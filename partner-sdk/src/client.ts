@@ -5,8 +5,8 @@ import fetch, { type RequestInit, type Response } from "node-fetch";
 import { canonicalize } from "json-canonicalize";
 import { sign } from "@noble/ed25519";
 
-import { decodePrivateKey, derivePublicKeyB64Url } from "./crypto";
-import { toBase64Url } from "./utils/base64";
+import { decodePrivateKey, derivePublicKeyB64Url } from "./crypto.js";
+import { toBase64Url } from "./utils/base64.js";
 
 const textEncoder = new TextEncoder();
 
@@ -574,7 +574,7 @@ export class ConduitClient {
     }
 
     return this.callTool<T>({
-      tool_id: options?.toolId ?? "http.fetch",
+      tool_id: options?.toolId ?? "http_fetch",
       intent: options?.intent ?? "http_request",
       args,
       meta: options?.meta,

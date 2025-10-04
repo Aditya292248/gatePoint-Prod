@@ -20,19 +20,19 @@ export {
   type ListPoliciesOptions,
   type SubmitPolicyOptions,
   ConduitHttpError,
-} from "./client";
+} from "./client.js";
 export {
   ConduitAgent,
   createConduitAgent,
   type ConduitAgentOptions,
-} from "./agent";
+} from "./agent.js";
 export {
   generateEd25519KeyPair,
   decodePrivateKey,
   decodePublicKey,
   derivePublicKeyB64Url,
   type Ed25519KeyPair,
-} from "./crypto";
+} from "./crypto.js";
 export {
   CityBriefingAgent,
   type CityBriefingAgentOptions,
@@ -40,9 +40,9 @@ export {
   type CityBriefingToolData,
   type CityBriefingNarrative,
   type CityBriefingNarrativeUsage,
-} from "./examples/cityBriefingAgent";
+} from "./examples/cityBriefingAgent.js";
 export {
   CityBriefingAgent as ExampleGatewayAgent,
   type CityBriefingAgentOptions as ExampleGatewayAgentOptions,
   type CityBriefingRunResult as ExampleRunResult,
-} from "./examples/cityBriefingAgent";
+} from "./examples/cityBriefingAgent.js";

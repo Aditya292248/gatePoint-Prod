@@ -1,4 +1,4 @@
-import { ConduitAgent, type ConduitAgentOptions } from "../agent";
+import { ConduitAgent, type ConduitAgentOptions } from "../agent.js";
 
 /**
  * Minimal example demonstrating how to execute an HTTP tool call in just a
@@ -13,4 +13,3 @@ export const runMinimalHttpAgent = async (
 
   console.log("Status", result.data.response.status);
 };
-
