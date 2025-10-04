@@ -16,16 +16,16 @@
       "phase": "request",
       "match": [
         { "jsonpath": "$.meta.stage", "operator": "equals", "value": "geocode" },
-        { "jsonpath": "$.http_request.method", "operator": "equals", "value": "GET" },
         {
-          "jsonpath": "$.http_request.url",
+          "jsonpath": "$.args.url",
           "operator": "hostname_in",
           "value": ["nominatim.openstreetmap.org"]
         },
-        { "jsonpath": "$.http_request.url", "operator": "contains", "value": "/search.php" }
+        { "jsonpath": "$.args.url", "operator": "contains", "value": "/search.php" }
       ],
       "effect": "allow",
-      "reason": "Permit the documented geocoding provider."
+      "reason": "Permit the documented geocoding provider.",
+      "redactions": []
     },
     {
       "id": "allow-open-meteo-weather",
@@ -33,15 +33,15 @@
       "phase": "request",
       "match": [
         { "jsonpath": "$.meta.stage", "operator": "equals", "value": "weather" },
-        { "jsonpath": "$.http_request.method", "operator": "equals", "value": "GET" },
         {
-          "jsonpath": "$.http_request.url",
+          "jsonpath": "$.args.url",
           "operator": "hostname_in",
           "value": ["api.open-meteo.com"]
         }
       ],
       "effect": "allow",
-      "reason": "Permit fetching current weather readings."
+      "reason": "Permit fetching current weather readings.",
+      "redactions": []
     },
     {
       "id": "allow-sunrise-sunset",
@@ -49,15 +49,15 @@
       "phase": "request",
       "match": [
         { "jsonpath": "$.meta.stage", "operator": "equals", "value": "daylight" },
-        { "jsonpath": "$.http_request.method", "operator": "equals", "value": "GET" },
         {
-          "jsonpath": "$.http_request.url",
+          "jsonpath": "$.args.url",
           "operator": "hostname_in",
           "value": ["api.sunrise-sunset.org"]
         }
       ],
       "effect": "allow",
-      "reason": "Permit daylight calculations for the requested city."
+      "reason": "Permit daylight calculations for the requested city.",
+      "redactions": []
     },
     {
       "id": "allow-insights-webhook",
@@ -65,15 +65,16 @@
       "phase": "request",
       "match": [
         { "jsonpath": "$.meta.stage", "operator": "equals", "value": "insights_webhook" },
-        { "jsonpath": "$.http_request.method", "operator": "equals", "value": "POST" },
+        { "jsonpath": "$.args.method", "operator": "equals", "value": "POST" },
         {
-          "jsonpath": "$.http_request.url",
+          "jsonpath": "$.args.url",
           "operator": "hostname_in",
           "value": ["webhook.site"]
         }
       ],
       "effect": "allow",
-      "reason": "Permit posting the compiled briefing to the approved webhook endpoint."
+      "reason": "Permit posting the compiled briefing to the approved webhook endpoint.",
+      "redactions": []
     },
     {
       "id": "redact-geocode-details",
@@ -103,7 +104,8 @@
         }
       ],
       "effect": "require_approval",
-      "reason": "High winds require operator confirmation before sharing guidance."
+      "reason": "High winds require operator confirmation before sharing guidance.",
+      "redactions": []
     }
   ]
 }
