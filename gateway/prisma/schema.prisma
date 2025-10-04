@@ -26,6 +26,7 @@ model Tenant {
   policies   Policy[]
   approvals  Approval[]
   nonces     Nonce[]
+  requestNonces RequestNonce[]
 }
 
 model Agent {
@@ -38,6 +39,7 @@ model Agent {
   policies   Policy[]
   approvals  Approval[]
   nonces     Nonce[]
+  requestNonces RequestNonce[]
 
   @@index([tenantId])
 }
