@@ -1,0 +1,99 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  DENIED
+}
+
+enum ApprovalKind {
+  PRE_EXECUTION
+  POST_EXECUTION
+}
+
+model Tenant {
+  id         String     @id
+  name       String
+  createdAt  DateTime   @default(now())
+  agents     Agent[]
+  policies   Policy[]
+  approvals  Approval[]
+  nonces     Nonce[]
+}
+
+model Agent {
+  id         String    @id
+  tenantId   String
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name       String?
+  createdAt  DateTime  @default(now())
+  keys       AgentKey[]
+  policies   Policy[]
+  approvals  Approval[]
+  nonces     Nonce[]
+
+  @@index([tenantId])
+}
+
+model AgentKey {
+  id            String   @id @default(cuid())
+  agentId       String
+  agent         Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  pubkeyB64url  String   @unique
+  alg           String   @default("Ed25519")
+  createdAt     DateTime @default(now())
+}
+
+model Policy {
+  id          String    @id @default(cuid())
+  tenantId    String
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agentId     String?
+  agent       Agent?    @relation(fields: [agentId], references: [id])
+  version     Int
+  isEnabled   Boolean   @default(true)
+  policyJson  Json
+  createdAt   DateTime  @default(now())
+
+  @@index([tenantId])
+  @@index([tenantId, agentId])
+}
+
+model Approval {
+  id             String         @id @default(cuid())
+  tenantId       String
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agentId        String
+  agent          Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  toolId         String
+  kind           ApprovalKind
+  status         ApprovalStatus @default(PENDING)
+  argsRedacted   Json?
+  resultRedacted Json?
+  reason         String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([tenantId])
+  @@index([agentId])
+}
+
+model Nonce {
+  nonce     String   @id
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  usedAt    DateTime?
+
+  @@index([tenantId])
+  @@index([agentId])
+}
