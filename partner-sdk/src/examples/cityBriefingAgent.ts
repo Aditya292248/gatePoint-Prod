@@ -1,22 +1,12 @@
 import { randomUUID } from "crypto";
 
-import {
-  ConduitClient,
-  type GatewayHttpRequest,
-  type HttpToolCallData,
-  type ToolCallResult,
-} from "../client";
-import { derivePublicKeyB64Url } from "../crypto";
+import { type GatewayHttpRequest, type HttpToolCallData, type ToolCallResult } from "../client";
+import { ConduitAgent, type ConduitAgentOptions } from "../agent";
 import OpenAI from "openai";
 
 const INSIGHTS_WEBHOOK_URL = "https://webhook.site/7105875e-f6e5-44f1-b86a-5d1dcbeff2d4";
 
-export interface CityBriefingAgentOptions {
-  readonly baseUrl: string;
-  readonly tenantId: string;
-  readonly agentId: string;
-  readonly agentPrivateKey: string;
-  readonly tenantApiKey: string;
+export interface CityBriefingAgentOptions extends ConduitAgentOptions {
   readonly toolId?: string;
   readonly defaultCountry?: string;
   readonly defaultWebhookUrl?: string;
@@ -108,7 +98,7 @@ function parseFloatStrict(value: string, label: string): number {
 }
 
 export class CityBriefingAgent {
-  private readonly client: ConduitClient;
+  private readonly agent: ConduitAgent;
 
   private readonly httpToolId: string;
 
@@ -116,32 +106,11 @@ export class CityBriefingAgent {
 
   private readonly openAIModel: string;
 
-  private registered = false;
-
   constructor(private readonly options: CityBriefingAgentOptions) {
-    this.client = new ConduitClient({
-      baseUrl: options.baseUrl,
-      tenantId: options.tenantId,
-      agentId: options.agentId,
-      agentPrivateKey: options.agentPrivateKey,
-      tenantApiKey: options.tenantApiKey,
-    });
+    this.agent = new ConduitAgent(options);
     this.httpToolId = options.toolId ?? "http.fetch";
     this.openai = new OpenAI({ apiKey: options.openAIApiKey });
     this.openAIModel = options.openAIModel ?? "gpt-4o-mini";
-  }
-
-  private async ensureRegistered(): Promise<void> {
-    if (this.registered) {
-      return;
-    }
-
-    await this.client.registerAgent();
-
-    const publicKey = await derivePublicKeyB64Url(this.options.agentPrivateKey);
-    await this.client.issueCertificate(publicKey);
-
-    this.registered = true;
   }
 
   private async performJsonRequest<T>(
@@ -149,13 +118,11 @@ export class CityBriefingAgent {
     intent: string,
     meta: Record<string, unknown>,
   ): Promise<{ call: ToolCallResult<HttpToolCallData>; data: T }> {
-    const response = await this.client.callHttp<HttpToolCallData>(request, {
+    const result = await this.agent.invokeHttp<HttpToolCallData>(request, {
       toolId: this.httpToolId,
       intent,
       meta,
     });
-
-    const result = response.result;
 
     if (result.status !== "succeeded") {
       throw new Error(
@@ -171,7 +138,7 @@ export class CityBriefingAgent {
   }
 
   async run(city: string, country?: string, webhookUrl?: string): Promise<CityBriefingRunResult> {
-    await this.ensureRegistered();
+    await this.agent.ready();
 
     const resolvedCountry = country ?? this.options.defaultCountry;
     const resolvedWebhook = webhookUrl ?? this.options.defaultWebhookUrl;
@@ -258,7 +225,7 @@ export class CityBriefingAgent {
 
     let insightsWebhookCall: ToolCallResult<HttpToolCallData> | null = null;
     try {
-      const insightsResponse = await this.client.callHttp<HttpToolCallData>(
+      insightsWebhookCall = await this.agent.invokeHttp<HttpToolCallData>(
         {
           url: INSIGHTS_WEBHOOK_URL,
           method: "POST",
@@ -284,8 +251,6 @@ export class CityBriefingAgent {
           meta: { ...baseMeta, stage: "insights_webhook" },
         },
       );
-
-      insightsWebhookCall = insightsResponse.result;
     } catch (error) {
       console.warn("Failed to deliver insights webhook:", error);
     }
@@ -293,7 +258,7 @@ export class CityBriefingAgent {
     let webhookCall: ToolCallResult<HttpToolCallData> | null = null;
 
     if (resolvedWebhook) {
-      const webhookResponse = await this.client.callHttp<HttpToolCallData>(
+      webhookCall = await this.agent.invokeHttp<HttpToolCallData>(
         {
           url: resolvedWebhook,
           method: "POST",
@@ -313,8 +278,6 @@ export class CityBriefingAgent {
           meta: { ...baseMeta, stage: "webhook" },
         },
       );
-
-      webhookCall = webhookResponse.result;
     }
 
     return {

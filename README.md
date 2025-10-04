@@ -57,9 +57,32 @@ npm run dev
 
 The gateway listens on `http://localhost:3000` by default.
 
+### Partner SDK quick start
+
+Use the new `ConduitAgent` helper to reach any gateway tool in just a few lines:
+
+```ts
+import { ConduitAgent } from "@conduit/partner-sdk";
+
+const agent = new ConduitAgent({
+  baseUrl: process.env.BASE_URL!,
+  tenantId: process.env.TENANT_ID!,
+  agentId: process.env.AGENT_ID!,
+  agentPrivateKey: process.env.AGENT_PRIVATE_KEY_B64URL!,
+  tenantApiKey: process.env.TENANT_API_KEY!,
+});
+
+const result = await agent.invokeHttp({ url: "https://example.org" });
+console.log(result.data.response.status);
+```
+
+The agent automatically registers itself (handling certificates and signed
+requests) the first time you invoke a tool, so you can plug this snippet into any
+orchestration stack or LLM runtime.
+
 ### Partner SDK example agent
 
-The partner SDK ships with an OpenAI-powered example agent that demonstrates:
+The partner SDK also ships with an OpenAI-powered example agent that demonstrates:
 
 1. Ed25519 key generation & agent registration
 2. Challenge/verify authentication to obtain a bearer token
