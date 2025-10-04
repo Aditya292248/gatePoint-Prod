@@ -1,4 +1,5 @@
 import express, { NextFunction, Request, Response as ExpressResponse } from "express";
+import cors from "cors";
 import { createHash, randomBytes } from "crypto";
 import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
@@ -552,6 +553,14 @@ async function verifyAgentCertificate(
 
 const app = express();
 
+// Configure CORS for web-ui
+app.use(cors({
+  origin: 'http://localhost:5173', // Allow requests from the web-ui
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Root-Admin-Token', 'X-Tenant-Api-Key', 'X-Conduit-Date', 'X-Conduit-Nonce', 'X-Conduit-Alg', 'X-Conduit-Signature']
+}));
+
 app.use(
   express.json({
     limit: '10kb', // Prevent resource exhaustion
@@ -945,6 +954,156 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
 
   next();
 };
+
+// Dashboard API endpoints
+app.get(
+  "/v1/dashboard/agents",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const agents = await prisma.agent.findMany({
+      include: {
+        _count: {
+          select: {
+            toolCalls: {
+              where: {
+                status: 'PENDING'
+              }
+            }
+          }
+        }
+      },
+      orderBy: {
+        createdAt: 'desc'
+      }
+    });
+
+    const formattedAgents = agents.map(agent => ({
+      id: agent.id,
+      name: agent.name || agent.id,
+      status: 'active', // You can add a status field to the Agent model if needed
+      pendingCount: agent._count.toolCalls,
+      color: getAgentColor(agent.id), // Helper function to assign colors
+      tenantId: agent.tenantId,
+      createdAt: agent.createdAt
+    }));
+
+    res.json({ agents: formattedAgents });
+  })
+);
+
+app.get(
+  "/v1/dashboard/agents/:agentId/tool-calls",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const { agentId } = req.params;
+    
+    const toolCalls = await prisma.toolCall.findMany({
+      where: {
+        agentId: agentId
+      },
+      orderBy: {
+        createdAt: 'desc'
+      },
+      take: 50 // Limit to recent 50 calls
+    });
+
+    // Group by toolId and format for dashboard
+    const toolGroups = toolCalls.reduce((acc, call) => {
+      if (!acc[call.toolId]) {
+        acc[call.toolId] = {
+          toolId: call.toolId,
+          calls: [],
+          pendingCount: 0,
+          totalCount: 0
+        };
+      }
+      
+      acc[call.toolId].calls.push({
+        id: call.id,
+        intent: call.intent || `Call to ${call.toolId}`,
+        timestamp: formatTimestamp(call.createdAt),
+        status: call.status.toLowerCase(),
+        args: call.args,
+        response: call.response,
+        errorMessage: call.errorMessage
+      });
+      
+      acc[call.toolId].totalCount++;
+      if (call.status === 'PENDING') {
+        acc[call.toolId].pendingCount++;
+      }
+      
+      return acc;
+    }, {} as Record<string, any>);
+
+    res.json({ toolGroups });
+  })
+);
+
+app.post(
+  "/v1/dashboard/tool-calls/:callId/approve",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const { callId } = req.params;
+    
+    const toolCall = await prisma.toolCall.update({
+      where: { id: callId },
+      data: { 
+        status: 'SUCCEEDED',
+        completedAt: new Date()
+      }
+    });
+
+    res.json({ success: true, toolCall });
+  })
+);
+
+app.post(
+  "/v1/dashboard/tool-calls/:callId/deny",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const { callId } = req.params;
+    
+    const toolCall = await prisma.toolCall.update({
+      where: { id: callId },
+      data: { 
+        status: 'FAILED',
+        completedAt: new Date(),
+        errorMessage: 'Denied by admin'
+      }
+    });
+
+    res.json({ success: true, toolCall });
+  })
+);
+
+// Helper functions
+function getAgentColor(agentId: string): string {
+  const colors = [
+    'from-blue-600 to-blue-800',
+    'from-purple-600 to-purple-800', 
+    'from-green-600 to-green-800',
+    'from-orange-600 to-orange-800',
+    'from-pink-600 to-pink-800',
+    'from-indigo-600 to-indigo-800'
+  ];
+  
+  // Use agentId hash to consistently assign colors
+  let hash = 0;
+  for (let i = 0; i < agentId.length; i++) {
+    hash = ((hash << 5) - hash + agentId.charCodeAt(i)) & 0xffffffff;
+  }
+  
+  return colors[Math.abs(hash) % colors.length];
+}
+
+function formatTimestamp(date: Date): string {
+  return date.toLocaleTimeString('en-US', { 
+    hour: 'numeric', 
+    minute: '2-digit',
+    hour12: true 
+  });
+}
 
 app.post(
   "/v1/agents/register",

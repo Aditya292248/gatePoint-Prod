@@ -1,3 +1,4 @@
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { useScrollAnimation } from './hooks/useScrollAnimation';
 import Navbar from './components/layout/Navbar';
 import HeroSection from './components/sections/HeroSection';
@@ -6,8 +7,9 @@ import DemoSection from './components/sections/DemoSection';
 import FeaturesSection from './components/sections/FeaturesSection';
 import CTASection from './components/sections/CTASection';
 import Footer from './components/layout/Footer';
+import ApprovalDashboard from './pages/ApprovalDashboard';
 
-function App() {
+function LandingPage() {
   const visibleSections = useScrollAnimation();
 
   return (
@@ -20,6 +22,17 @@ function App() {
       <CTASection isVisible={visibleSections.cta} />
       <Footer />
     </div>
+  );
+}
+
+function App() {
+  return (
+    <Router>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/dashboard" element={<ApprovalDashboard />} />
+      </Routes>
+    </Router>
   );
 }
 
