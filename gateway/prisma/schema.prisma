@@ -129,3 +129,24 @@ model TenantApiKey {
 
   @@index([keyHash])
 }
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  timestamp   DateTime @default(now())
+  eventType   String   // Event type (e.g., agent.register.success)
+  tenantId    String
+  agentId     String?
+  userId      String?  // Optional user ID for admin operations
+  ipAddress   String?  // Client IP address
+  userAgent   String?  // Client user agent
+  success     Boolean  // Whether the operation succeeded
+  errorCode   String?  // Error code if operation failed
+  metadata    Json?    // Additional event-specific data
+  
+  @@index([tenantId])
+  @@index([agentId])
+  @@index([timestamp])
+  @@index([eventType])
+  @@index([tenantId, timestamp])
+  @@index([agentId, timestamp])
+}

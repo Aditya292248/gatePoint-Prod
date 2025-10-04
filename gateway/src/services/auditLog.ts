@@ -1,0 +1,146 @@
+import { Request } from 'express';
+import { prisma } from '../prisma.js';
+
+export type AuditEventType = 
+  | 'agent.register.attempt'
+  | 'agent.register.success'
+  | 'agent.register.failure'
+  | 'agent.key.add'
+  | 'agent.key.revoke'
+  | 'rate_limit.exceeded'
+  | 'tenant_auth.failure'
+  | 'tenant.create'
+  | 'tenant.auth.success'
+  | 'tenant.auth.failure';
+
+export interface AuditEventData {
+  tenantId: string;
+  agentId?: string;
+  userId?: string;
+  success: boolean;
+  errorCode?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface AuditLogContext {
+  ipAddress?: string;
+  userAgent?: string;
+}
+
+/**
+ * Logs an audit event asynchronously without blocking the response
+ * Never logs sensitive data like private keys or passwords
+ */
+export async function logAuditEvent(
+  eventType: AuditEventType,
+  data: AuditEventData,
+  context: AuditLogContext
+): Promise<void> {
+  try {
+    // Sanitize metadata to remove sensitive information
+    const sanitizedMetadata = data.metadata ? sanitizeMetadata(data.metadata) : null;
+
+    await prisma.auditLog.create({
+      data: {
+        eventType,
+        tenantId: data.tenantId,
+        agentId: data.agentId,
+        userId: data.userId,
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+        success: data.success,
+        errorCode: data.errorCode,
+        metadata: sanitizedMetadata as any,
+      },
+    });
+  } catch (error) {
+    // Log audit failures to console but don't throw - audit logging should never break the main flow
+    console.error('Failed to log audit event:', {
+      eventType,
+      error: error instanceof Error ? error.message : String(error),
+      timestamp: new Date().toISOString(),
+    });
+  }
+}
+
+/**
+ * Extracts audit context from Express request
+ */
+export function extractAuditContext(req: Request): AuditLogContext {
+  return {
+    ipAddress: req.ip || req.connection.remoteAddress || req.socket.remoteAddress,
+    userAgent: req.get('User-Agent') || req.get('user-agent'),
+  };
+}
+
+/**
+ * Sanitizes metadata to remove sensitive information
+ */
+function sanitizeMetadata(metadata: Record<string, unknown>): Record<string, unknown> {
+  const sanitized: Record<string, unknown> = {};
+  
+  for (const [key, value] of Object.entries(metadata)) {
+    // Skip sensitive fields
+    if (isSensitiveField(key)) {
+      continue;
+    }
+    
+    // Recursively sanitize nested objects
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      sanitized[key] = sanitizeMetadata(value as Record<string, unknown>);
+    } else {
+      sanitized[key] = value;
+    }
+  }
+  
+  return sanitized;
+}
+
+/**
+ * Checks if a field name indicates sensitive data
+ */
+function isSensitiveField(fieldName: string): boolean {
+  const sensitivePatterns = [
+    /password/i,
+    /secret/i,
+    /key/i,
+    /token/i,
+    /auth/i,
+    /credential/i,
+    /private/i,
+    /hash/i,
+    /salt/i,
+  ];
+  
+  return sensitivePatterns.some(pattern => pattern.test(fieldName));
+}
+
+/**
+ * Logs audit event asynchronously (fire and forget)
+ * Use this for non-critical audit events to avoid blocking responses
+ */
+export function logAuditEventAsync(
+  eventType: AuditEventType,
+  data: AuditEventData,
+  context: AuditLogContext
+): void {
+  // Fire and forget - don't await
+  logAuditEvent(eventType, data, context).catch(error => {
+    console.error('Async audit logging failed:', error);
+  });
+}
+
+/**
+ * Event type definitions for type safety
+ */
+export const AUDIT_EVENTS = {
+  AGENT_REGISTER_ATTEMPT: 'agent.register.attempt' as const,
+  AGENT_REGISTER_SUCCESS: 'agent.register.success' as const,
+  AGENT_REGISTER_FAILURE: 'agent.register.failure' as const,
+  AGENT_KEY_ADD: 'agent.key.add' as const,
+  AGENT_KEY_REVOKE: 'agent.key.revoke' as const,
+  RATE_LIMIT_EXCEEDED: 'rate_limit.exceeded' as const,
+  TENANT_AUTH_FAILURE: 'tenant_auth.failure' as const,
+  TENANT_CREATE: 'tenant.create' as const,
+  TENANT_AUTH_SUCCESS: 'tenant.auth.success' as const,
+} as const;
