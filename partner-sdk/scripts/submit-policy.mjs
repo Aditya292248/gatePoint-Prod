@@ -7,9 +7,9 @@ import { dirname, resolve } from "node:path";
 import { canonicalize } from "json-canonicalize";
 import { hashes as edHashes, sign as edSign, verify as edVerify } from "@noble/ed25519";
 
-import { ConduitClient } from "../dist/client.js";
-import { decodePrivateKey, derivePublicKeyB64Url } from "../dist/crypto.js";
-import { fromBase64Url, toBase64Url } from "../dist/utils/base64.js";
+import { ConduitClient } from "../dist/src/client.js";
+import { decodePrivateKey, derivePublicKeyB64Url } from "../dist/src/crypto.js";
+import { fromBase64Url, toBase64Url } from "../dist/src/utils/base64.js";
 	edHashes.sha512 = (message) => {
   const hash = createHash("sha512");
 

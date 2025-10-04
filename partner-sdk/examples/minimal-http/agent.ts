@@ -1,4 +1,4 @@
-import { ConduitAgent, type ConduitAgentOptions } from "../agent.js";
+import { ConduitAgent, type ConduitAgentOptions } from "../../src/agent.js";
 
 /**
  * Minimal example demonstrating how to execute an HTTP tool call in just a

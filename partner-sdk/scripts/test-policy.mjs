@@ -3,8 +3,8 @@ import "./load-env.mjs";
 import { createHash } from "node:crypto";
 import { hashes as edHashes } from "@noble/ed25519";
 
-import { ConduitAgent } from "../dist/agent.js";
-import { ConduitHttpError } from "../dist/client.js";
+import { ConduitAgent } from "../dist/src/agent.js";
+import { ConduitHttpError } from "../dist/src/client.js";
 	edHashes.sha512 = (message) => {
   const hash = createHash("sha512");
 

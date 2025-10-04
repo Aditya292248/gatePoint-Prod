@@ -2,14 +2,16 @@
   "name": "@conduit/partner-sdk",
   "version": "0.1.0",
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "register-agent": "npm run build && node scripts/register-agent.mjs",
     "submit-policy": "npm run build && node scripts/submit-policy.mjs",
     "test-policy": "npm run build && node scripts/test-policy.mjs",
-    "run-city-briefing": "npm run build && node scripts/run-city-briefing.mjs"
+    "run:city-briefing": "npm run build && CONDUIT_ENV_FILE=${CONDUIT_ENV_FILE:-examples/city-briefing/env/.env.dev.local} node scripts/run-city-briefing.mjs",
+    "run-city-briefing": "npm run run:city-briefing",
+    "run:minimal-http": "npm run build && CONDUIT_ENV_FILE=${CONDUIT_ENV_FILE:-examples/minimal-http/env/.env.dev.local} node scripts/run-minimal-http.mjs"
   },
   "dependencies": {
     "@noble/ed25519": "^3.0.0",

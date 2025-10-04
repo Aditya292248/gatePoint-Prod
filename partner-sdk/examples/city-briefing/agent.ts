@@ -1,7 +1,11 @@
 import { randomUUID } from "crypto";
 
-import { type GatewayHttpRequest, type HttpToolCallData, type ToolCallResult } from "../client.js";
-import { ConduitAgent, type ConduitAgentOptions } from "../agent.js";
+import {
+  type GatewayHttpRequest,
+  type HttpToolCallData,
+  type ToolCallResult,
+} from "../../src/client.js";
+import { ConduitAgent, type ConduitAgentOptions } from "../../src/agent.js";
 import OpenAI from "openai";
 
 const INSIGHTS_WEBHOOK_URL = "https://webhook.site/7105875e-f6e5-44f1-b86a-5d1dcbeff2d4";
@@ -211,74 +215,52 @@ export class CityBriefingAgent {
         day_length: daylight.data.results?.day_length ?? null,
       },
       sources: [
-        "https://nominatim.openstreetmap.org/search.php",
-        "https://api.open-meteo.com/v1/forecast",
-        "https://api.sunrise-sunset.org/json",
+        "https://nominatim.openstreetmap.org",
+        "https://api.open-meteo.com",
+        "https://api.sunrise-sunset.org",
       ],
-    } as const;
+    };
 
-    const narrative = await this.generateNarrative({
-      city,
-      country: resolvedCountry,
-      summary,
-    });
+    const { narrative, usage } = await this.generateNarrative(summary);
 
-    let insightsWebhookCall: ToolCallResult<HttpToolCallData> | null = null;
-    try {
-      insightsWebhookCall = await this.agent.invokeHttp<HttpToolCallData>(
-        {
-          url: INSIGHTS_WEBHOOK_URL,
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          payload: {
-            intent,
-            tenant_id: this.options.tenantId,
-            agent_id: this.options.agentId,
-            generated_at: new Date().toISOString(),
-            summary,
-            narrative: {
-              model: this.openAIModel,
-              content: narrative.content,
-              generated_at: narrative.generatedAt,
+    const webhookCall = resolvedWebhook
+      ? await this.agent.invokeHttp<HttpToolCallData>(
+          {
+            url: resolvedWebhook,
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
             },
-            insights: narrative.content,
-            meta: baseMeta,
+            payload: summary,
           },
-        },
-        {
-          toolId: this.httpToolId,
-          intent,
-          meta: { ...baseMeta, stage: "insights_webhook" },
-        },
-      );
-    } catch (error) {
-      console.warn("Failed to deliver insights webhook:", error);
-    }
-
-    let webhookCall: ToolCallResult<HttpToolCallData> | null = null;
-
-    if (resolvedWebhook) {
-      webhookCall = await this.agent.invokeHttp<HttpToolCallData>(
-        {
-          url: resolvedWebhook,
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          payload: {
+          {
+            toolId: this.httpToolId,
             intent,
-            tenant_id: this.options.tenantId,
-            agent_id: this.options.agentId,
-            generated_at: new Date().toISOString(),
-            briefing: summary,
-            meta: baseMeta,
+            meta: { ...baseMeta, stage: "webhook" },
           },
+        )
+      : null;
+
+    const insightsWebhookCall = await this.agent.invokeHttp<HttpToolCallData>(
+      {
+        url: INSIGHTS_WEBHOOK_URL,
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
         },
-        {
-          toolId: this.httpToolId,
-          intent,
-          meta: { ...baseMeta, stage: "webhook" },
+        payload: {
+          ...summary,
+          narrative,
+          usage,
+          correlation_id: correlationId,
         },
-      );
-    }
+      },
+      {
+        toolId: this.httpToolId,
+        intent,
+        meta: { ...baseMeta, stage: "insights_webhook" },
+      },
+    );
 
     return {
       intent,
@@ -286,12 +268,7 @@ export class CityBriefingAgent {
       country: resolvedCountry,
       webhookUrl: resolvedWebhook,
       summary,
-      narrative: {
-        model: this.openAIModel,
-        generatedAt: narrative.generatedAt,
-        content: narrative.content,
-        usage: narrative.usage,
-      },
+      narrative,
       calls: {
         geocode: geocode.call,
         weather: weather.call,
@@ -302,57 +279,60 @@ export class CityBriefingAgent {
     };
   }
 
-  private async generateNarrative(input: {
-    readonly city: string;
-    readonly country?: string;
-    readonly summary: CityBriefingToolData;
-  }): Promise<{
-    readonly content: string;
-    readonly usage: CityBriefingNarrativeUsage | null;
-    readonly generatedAt: string;
-  }> {
-    const completion = await this.openai.chat.completions.create({
+  private async generateNarrative(summary: CityBriefingToolData) {
+    const prompt = [
+      "You are Conduit's City Briefing agent.",
+      "Produce a short narrative that summarizes the following information for a traveler.",
+      "Focus on practical details like weather, daylight, and notable context.",
+      "The tone should be informative and friendly.",
+      "",
+      JSON.stringify(summary, null, 2),
+    ].join("\n");
+
+    const response = await this.openai.responses.create({
       model: this.openAIModel,
-      temperature: 0.2,
-      messages: [
+      input: [
         {
           role: "system",
-          content:
-            "You are an operations analyst preparing concise safety and readiness briefings for field teams. Summarize the structured data you receive into actionable insights, highlight weather considerations, and call out any missing information that a human should confirm.",
-        },
-        {
-          role: "user",
-          content: `City briefing input:\n${JSON.stringify(
-            {
-              city: input.city,
-              country: input.country ?? null,
-              summary: input.summary,
-            },
-            null,
-            2,
-          )}`,
+          content: prompt,
         },
       ],
     });
 
-    const message = completion.choices[0]?.message?.content?.trim();
+    const output = response.output?.[0];
 
-    if (!message) {
-      throw new Error("OpenAI response did not include any content.");
+    if (!output || output.type !== "message") {
+      throw new Error("Unexpected OpenAI response format.");
     }
 
-    const usage = completion.usage
+    const message = output;
+    const content = message.content?.[0];
+
+    if (!content || content.type !== "output_text") {
+      throw new Error("Unexpected OpenAI message format.");
+    }
+
+    const generatedAt = new Date().toISOString();
+
+    const usage = response.usage
       ? {
-          promptTokens: completion.usage.prompt_tokens ?? 0,
-          completionTokens: completion.usage.completion_tokens ?? 0,
-          totalTokens: completion.usage.total_tokens ?? 0,
+          promptTokens: response.usage.input_tokens,
+          completionTokens: response.usage.output_tokens,
+          totalTokens: response.usage.total_tokens,
         }
       : null;
 
-    const generatedAt = completion.created
-      ? new Date(completion.created * 1000).toISOString()
-      : new Date().toISOString();
-
-    return { content: message, usage, generatedAt };
+    return {
+      narrative: {
+        model: response.model,
+        generatedAt,
+        content: content.text,
+        usage,
+      },
+      usage,
+    } satisfies {
+      narrative: CityBriefingNarrative;
+      usage: CityBriefingNarrativeUsage | null;
+    };
   }
 }

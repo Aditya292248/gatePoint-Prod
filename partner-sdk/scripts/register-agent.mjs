@@ -3,7 +3,7 @@ import "./load-env.mjs";
 import { createHash } from "node:crypto";
 import { hashes as edHashes } from "@noble/ed25519";
 
-import { createConduitAgent } from "../dist/index.js";
+import { createConduitAgent } from "../dist/src/index.js";
 
 edHashes.sha512 = (message) => {
   const hash = createHash("sha512");
