@@ -20,6 +20,8 @@ export {
   type CityBriefingAgentOptions,
   type CityBriefingRunResult,
   type CityBriefingToolData,
+  type CityBriefingNarrative,
+  type CityBriefingNarrativeUsage,
 } from "./examples/cityBriefingAgent";
 export {
   CityBriefingAgent as ExampleGatewayAgent,

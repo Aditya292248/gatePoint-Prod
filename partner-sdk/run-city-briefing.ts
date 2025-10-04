@@ -29,7 +29,9 @@ const agent = new CityBriefingAgent({
   agentId: requireEnv("AGENT_ID"),
   agentPrivateKey: requireEnv("AGENT_PRIVATE_KEY_B64URL"),
   tenantApiKey: requireEnv("TENANT_API_KEY"),
-  toolId: process.env.HTTP_TOOL_ID ?? "http_fetch",
+  openAIApiKey: requireEnv("OPENAI_API_KEY"),
+  openAIModel: process.env.OPENAI_MODEL,
+  toolId: process.env.TOOL_ID ?? process.env.HTTP_TOOL_ID ?? "http_fetch",
   defaultCountry: process.env.DEFAULT_COUNTRY,
   defaultWebhookUrl: process.env.DEFAULT_WEBHOOK_URL,
 });

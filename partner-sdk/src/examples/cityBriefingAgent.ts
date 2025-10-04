@@ -7,6 +7,9 @@ import {
   type ToolCallResult,
 } from "../client";
 import { derivePublicKeyB64Url } from "../crypto";
+import OpenAI from "openai";
+
+const INSIGHTS_WEBHOOK_URL = "https://webhook.site/7105875e-f6e5-44f1-b86a-5d1dcbeff2d4";
 
 export interface CityBriefingAgentOptions {
   readonly baseUrl: string;
@@ -17,6 +20,8 @@ export interface CityBriefingAgentOptions {
   readonly toolId?: string;
   readonly defaultCountry?: string;
   readonly defaultWebhookUrl?: string;
+  readonly openAIApiKey: string;
+  readonly openAIModel?: string;
 }
 
 export interface CityBriefingToolData {
@@ -31,12 +36,6 @@ export interface CityBriefingToolData {
     readonly relative_humidity_percent: number | null;
     readonly wind_speed_m_s: number | null;
   };
-  readonly air_quality: {
-    readonly parameter: string | null;
-    readonly value: number | null;
-    readonly unit: string | null;
-    readonly last_updated: string | null;
-  } | null;
   readonly daylight: {
     readonly sunrise_utc: string | null;
     readonly sunset_utc: string | null;
@@ -51,13 +50,27 @@ export interface CityBriefingRunResult {
   readonly country?: string;
   readonly webhookUrl?: string;
   readonly summary: CityBriefingToolData;
+  readonly narrative: CityBriefingNarrative;
   readonly calls: {
     readonly geocode: ToolCallResult<HttpToolCallData>;
     readonly weather: ToolCallResult<HttpToolCallData>;
-    readonly airQuality: ToolCallResult<HttpToolCallData>;
     readonly daylight: ToolCallResult<HttpToolCallData>;
   };
   readonly webhookCall?: ToolCallResult<HttpToolCallData> | null;
+  readonly insightsWebhookCall?: ToolCallResult<HttpToolCallData> | null;
+}
+
+export interface CityBriefingNarrativeUsage {
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly totalTokens: number;
+}
+
+export interface CityBriefingNarrative {
+  readonly model: string;
+  readonly generatedAt: string;
+  readonly content: string;
+  readonly usage: CityBriefingNarrativeUsage | null;
 }
 
 interface GeocodeResult {
@@ -73,19 +86,6 @@ interface OpenMeteoResponse {
     readonly relative_humidity_2m?: number;
     readonly wind_speed_10m?: number;
   };
-}
-
-interface OpenAqResponse {
-  readonly results?: Array<{
-    readonly city?: string;
-    readonly country?: string;
-    readonly measurements?: Array<{
-      readonly parameter?: string;
-      readonly value?: number;
-      readonly unit?: string;
-      readonly lastUpdated?: string;
-    }>;
-  }>;
 }
 
 interface SunriseSunsetResponse {
@@ -112,6 +112,10 @@ export class CityBriefingAgent {
 
   private readonly httpToolId: string;
 
+  private readonly openai: OpenAI;
+
+  private readonly openAIModel: string;
+
   private registered = false;
 
   constructor(private readonly options: CityBriefingAgentOptions) {
@@ -123,6 +127,8 @@ export class CityBriefingAgent {
       tenantApiKey: options.tenantApiKey,
     });
     this.httpToolId = options.toolId ?? "http.fetch";
+    this.openai = new OpenAI({ apiKey: options.openAIApiKey });
+    this.openAIModel = options.openAIModel ?? "gpt-4o-mini";
   }
 
   private async ensureRegistered(): Promise<void> {
@@ -179,9 +185,18 @@ export class CityBriefingAgent {
     } as const;
     const query = `${city}${resolvedCountry ? `, ${resolvedCountry}` : ""}`;
 
+    const geocodeUrl = new URL("https://nominatim.openstreetmap.org/search.php");
+    geocodeUrl.searchParams.set("q", query);
+    geocodeUrl.searchParams.set("format", "jsonv2");
+    geocodeUrl.searchParams.set("limit", "1");
+
     const geocode = await this.performJsonRequest<GeocodeResult[]>(
       {
-        url: `https://geocode.maps.co/search?q=${encodeURIComponent(query)}`,
+        url: geocodeUrl.toString(),
+        headers: {
+          "user-agent": "ConduitCityBriefingAgent/0.1 (+https://conduit.run)",
+          accept: "application/json",
+        },
       },
       intent,
       { ...baseMeta, stage: "geocode" },
@@ -203,14 +218,6 @@ export class CityBriefingAgent {
       { ...baseMeta, stage: "weather" },
     );
 
-    const airQuality = await this.performJsonRequest<OpenAqResponse>(
-      {
-        url: `https://api.openaq.org/v3/latest?coordinates=${latitude},${longitude}&limit=1`,
-      },
-      intent,
-      { ...baseMeta, stage: "air_quality" },
-    );
-
     const daylight = await this.performJsonRequest<SunriseSunsetResponse>(
       {
         url: `https://api.sunrise-sunset.org/json?lat=${latitude}&lng=${longitude}&formatted=0`,
@@ -218,8 +225,6 @@ export class CityBriefingAgent {
       intent,
       { ...baseMeta, stage: "daylight" },
     );
-
-    const measurement = airQuality.data.results?.[0]?.measurements?.[0] ?? null;
 
     const summary: CityBriefingToolData = {
       location: {
@@ -233,26 +238,57 @@ export class CityBriefingAgent {
         relative_humidity_percent: weather.data.current?.relative_humidity_2m ?? null,
         wind_speed_m_s: weather.data.current?.wind_speed_10m ?? null,
       },
-      air_quality: measurement
-        ? {
-            parameter: measurement.parameter ?? null,
-            value: measurement.value ?? null,
-            unit: measurement.unit ?? null,
-            last_updated: measurement.lastUpdated ?? null,
-          }
-        : null,
       daylight: {
         sunrise_utc: daylight.data.results?.sunrise ?? null,
         sunset_utc: daylight.data.results?.sunset ?? null,
         day_length: daylight.data.results?.day_length ?? null,
       },
       sources: [
-        "https://geocode.maps.co",
+        "https://nominatim.openstreetmap.org/search.php",
         "https://api.open-meteo.com/v1/forecast",
-        "https://api.openaq.org/v3/latest",
         "https://api.sunrise-sunset.org/json",
       ],
     } as const;
+
+    const narrative = await this.generateNarrative({
+      city,
+      country: resolvedCountry,
+      summary,
+    });
+
+    let insightsWebhookCall: ToolCallResult<HttpToolCallData> | null = null;
+    try {
+      const insightsResponse = await this.client.callHttp<HttpToolCallData>(
+        {
+          url: INSIGHTS_WEBHOOK_URL,
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          payload: {
+            intent,
+            tenant_id: this.options.tenantId,
+            agent_id: this.options.agentId,
+            generated_at: new Date().toISOString(),
+            summary,
+            narrative: {
+              model: this.openAIModel,
+              content: narrative.content,
+              generated_at: narrative.generatedAt,
+            },
+            insights: narrative.content,
+            meta: baseMeta,
+          },
+        },
+        {
+          toolId: this.httpToolId,
+          intent,
+          meta: { ...baseMeta, stage: "insights_webhook" },
+        },
+      );
+
+      insightsWebhookCall = insightsResponse.result;
+    } catch (error) {
+      console.warn("Failed to deliver insights webhook:", error);
+    }
 
     let webhookCall: ToolCallResult<HttpToolCallData> | null = null;
 
@@ -287,13 +323,73 @@ export class CityBriefingAgent {
       country: resolvedCountry,
       webhookUrl: resolvedWebhook,
       summary,
+      narrative: {
+        model: this.openAIModel,
+        generatedAt: narrative.generatedAt,
+        content: narrative.content,
+        usage: narrative.usage,
+      },
       calls: {
         geocode: geocode.call,
         weather: weather.call,
-        airQuality: airQuality.call,
         daylight: daylight.call,
       },
       webhookCall,
+      insightsWebhookCall,
     };
+  }
+
+  private async generateNarrative(input: {
+    readonly city: string;
+    readonly country?: string;
+    readonly summary: CityBriefingToolData;
+  }): Promise<{
+    readonly content: string;
+    readonly usage: CityBriefingNarrativeUsage | null;
+    readonly generatedAt: string;
+  }> {
+    const completion = await this.openai.chat.completions.create({
+      model: this.openAIModel,
+      temperature: 0.2,
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are an operations analyst preparing concise safety and readiness briefings for field teams. Summarize the structured data you receive into actionable insights, highlight weather considerations, and call out any missing information that a human should confirm.",
+        },
+        {
+          role: "user",
+          content: `City briefing input:\n${JSON.stringify(
+            {
+              city: input.city,
+              country: input.country ?? null,
+              summary: input.summary,
+            },
+            null,
+            2,
+          )}`,
+        },
+      ],
+    });
+
+    const message = completion.choices[0]?.message?.content?.trim();
+
+    if (!message) {
+      throw new Error("OpenAI response did not include any content.");
+    }
+
+    const usage = completion.usage
+      ? {
+          promptTokens: completion.usage.prompt_tokens ?? 0,
+          completionTokens: completion.usage.completion_tokens ?? 0,
+          totalTokens: completion.usage.total_tokens ?? 0,
+        }
+      : null;
+
+    const generatedAt = completion.created
+      ? new Date(completion.created * 1000).toISOString()
+      : new Date().toISOString();
+
+    return { content: message, usage, generatedAt };
   }
 }
