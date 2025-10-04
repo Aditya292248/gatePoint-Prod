@@ -68,6 +68,24 @@ export interface ToolCallRequest {
   intent?: string;
 }
 
+interface KeyInfo {
+  id: string;
+  pubkeyB64url: string;
+  createdAt: string;
+  isActive: boolean;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  revokedReason: string | null;
+}
+
+interface ListKeysResponse {
+  keys: KeyInfo[];
+}
+
+interface RevokeKeyResponse {
+  success: boolean;
+}
+
 export class ConduitClient {
   private readonly fetchImpl: FetchLike;
 
@@ -286,4 +304,19 @@ export class ConduitClient {
       meta,
     });
   }
+
+  // Key management methods
+  async listKeys(): Promise<ListKeysResponse> {
+    return this.signedJsonRequest<ListKeysResponse>("/v1/agent/keys", null, { method: "GET" });
+  }
+
+  async revokeKey(keyId: string, reason: string): Promise<RevokeKeyResponse> {
+    return this.signedJsonRequest<RevokeKeyResponse>(`/v1/agent/keys/${keyId}/revoke`, { reason });
+  }
+
+  // Convenience methods for testing
+  async getChallenge(): Promise<ChallengeResponse> {
+    return this.requestChallenge();
+  }
+
 }
