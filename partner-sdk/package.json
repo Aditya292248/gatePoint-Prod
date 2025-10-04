@@ -10,8 +10,7 @@
   "dependencies": {
     "@noble/ed25519": "^3.0.0",
     "json-canonicalize": "^1.0.6",
-    "node-fetch": "^3.3.2",
-    "openai": "^4.47.0"
+    "node-fetch": "^3.3.2"
   },
   "devDependencies": {
     "@types/node": "^20.11.30",

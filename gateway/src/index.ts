@@ -19,12 +19,13 @@ import {
   isApiKeyExpired
 } from "./utils/security";
 import { toBase64Url, fromBase64Url, Base64ValidationError } from "./utils/base64";
-import { 
-  logAuditEvent, 
-  logAuditEventAsync, 
-  extractAuditContext, 
-  AUDIT_EVENTS 
+import {
+  logAuditEvent,
+  logAuditEventAsync,
+  extractAuditContext,
+  AUDIT_EVENTS
 } from "./services/auditLog";
+import { executeTool, ToolExecutionError } from "./services/tools";
 
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -135,6 +136,32 @@ const certificateRequestSchema = z.object({
     .optional(),
 }).strict("Unknown fields are not allowed");
 
+const agentCertificateSchema = z
+  .object({
+    tenant_id: z.string()
+      .min(3)
+      .max(128)
+      .regex(/^[a-zA-Z0-9_-]+$/, "tenant_id must contain only alphanumeric characters, underscores, and hyphens"),
+    agent_id: z.string()
+      .min(3)
+      .max(128)
+      .regex(/^[a-zA-Z0-9_-]+$/, "agent_id must contain only alphanumeric characters, underscores, and hyphens"),
+    token_nonce: z.string().min(8).max(256),
+    issued_at: z.string().datetime(),
+    expires_at: z.string().datetime(),
+    subject_pubkey_b64url: z
+      .string()
+      .min(32)
+      .max(256)
+      .regex(/^[A-Za-z0-9_-]+$/, "subject_pubkey_b64url must be valid base64url format"),
+    issuer_pubkey_b64url: z
+      .string()
+      .min(32)
+      .max(256)
+      .regex(/^[A-Za-z0-9_-]+$/, "issuer_pubkey_b64url must be valid base64url format"),
+  })
+  .strict("Unknown fields are not allowed");
+
 const toolCallSchema = z.object({
   tenant_id: z.string()
     .min(3, "Tenant ID must be at least 3 characters")
@@ -157,6 +184,12 @@ const toolCallSchema = z.object({
   args: z.unknown().optional(),
   meta: z.record(z.unknown()).optional(),
   intent: z.string().max(512).optional(),
+  certificate: agentCertificateSchema,
+  certificate_signature_b64url: z
+    .string()
+    .min(64)
+    .max(256)
+    .regex(/^[A-Za-z0-9_-]+$/, "Certificate signature must be valid base64url format"),
 }).strict("Unknown fields are not allowed");
 
 const createTenantSchema = z.object({
@@ -616,6 +649,8 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
     throw new HttpError(401, "signature_invalid", "Signature validation failed.");
   }
 
+  req.agentPublicKeyB64Url = latestKey.pubkeyB64url;
+
   try {
     await prisma.requestNonce.create({
       data: {
@@ -956,14 +991,105 @@ app.post(
       throw new HttpError(400, "identity_mismatch", "Body tenant/agent identifiers must match the authenticated agent.");
     }
 
+    if (!env.GW_CA_ED25519_PUBLIC_B64) {
+      throw new HttpError(503, "certificate_unavailable", "Gateway certificate authority is not configured.");
+    }
+
+    const caPublicKey = decodeBase64Flexible(env.GW_CA_ED25519_PUBLIC_B64);
+    assertPublicKeyLength(caPublicKey);
+
+    const expectedIssuer = toBase64Url(caPublicKey);
+
+    if (payload.certificate.issuer_pubkey_b64url !== expectedIssuer) {
+      throw new HttpError(401, "certificate_issuer_mismatch", "Certificate was not issued by this gateway.");
+    }
+
+    const certificateSignature = decodeBase64Url(payload.certificate_signature_b64url);
+    assertSignatureLength(certificateSignature);
+
+    const canonicalCertificate = canonicalize(payload.certificate);
+    const certificateBytes = textEncoder.encode(canonicalCertificate);
+    const certificateValid = await verifyEd25519(certificateSignature, certificateBytes, caPublicKey);
+
+    if (!certificateValid) {
+      throw new HttpError(401, "certificate_invalid", "Certificate signature verification failed.");
+    }
+
+    if (
+      payload.certificate.tenant_id !== req.auth.tenantId ||
+      payload.certificate.agent_id !== req.auth.agentId
+    ) {
+      throw new HttpError(401, "certificate_identity_mismatch", "Certificate identity does not match authenticated agent.");
+    }
+
+    if (payload.certificate.token_nonce !== req.auth.tokenNonce) {
+      throw new HttpError(401, "certificate_nonce_mismatch", "Certificate token nonce does not match access token.");
+    }
+
+    if (
+      req.agentPublicKeyB64Url &&
+      payload.certificate.subject_pubkey_b64url !== req.agentPublicKeyB64Url
+    ) {
+      throw new HttpError(401, "certificate_subject_mismatch", "Certificate subject key is not the active agent key.");
+    }
+
+    const issuedAt = new Date(payload.certificate.issued_at);
+    const expiresAt = new Date(payload.certificate.expires_at);
+
+    if (Number.isNaN(issuedAt.getTime()) || Number.isNaN(expiresAt.getTime())) {
+      throw new HttpError(400, "certificate_invalid", "Certificate timestamps must be ISO 8601 strings.");
+    }
+
+    const now = Date.now();
+
+    if (issuedAt.getTime() - now > 60_000) {
+      throw new HttpError(401, "certificate_not_yet_valid", "Certificate is not yet valid.");
+    }
+
+    if (expiresAt.getTime() <= now) {
+      throw new HttpError(401, "certificate_expired", "Certificate has expired and must be renewed.");
+    }
+
+    let executionResult;
+
+    try {
+      executionResult = await executeTool(
+        payload.tool_id,
+        payload.args ?? null,
+        payload.meta,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          intent: payload.intent ?? null,
+          certificateSubjectPublicKey: payload.certificate.subject_pubkey_b64url,
+        },
+      );
+    } catch (error) {
+      if (error instanceof ToolExecutionError) {
+        throw new HttpError(error.status, error.code, error.message, error.details);
+      }
+
+      throw error;
+    }
+
+    const webhookDelivery = executionResult.webhookDelivery
+      ? {
+          attempted: executionResult.webhookDelivery.attempted,
+          url: executionResult.webhookDelivery.url,
+          status_code: executionResult.webhookDelivery.statusCode ?? null,
+          error: executionResult.webhookDelivery.error ?? null,
+        }
+      : null;
+
     res.json({
       result: {
-        status: "accepted",
-        received_at: new Date().toISOString(),
+        status: "succeeded",
+        executed_at: new Date().toISOString(),
         tool_id: payload.tool_id,
-        intent: payload.intent,
-        args: payload.args ?? null,
-        meta: payload.meta ?? null,
+        intent: payload.intent ?? null,
+        data: executionResult.data,
+        metadata: executionResult.metadata ?? null,
+        webhook_delivery: webhookDelivery,
       },
     });
   }),

@@ -3,6 +3,8 @@ export {
   type ConduitClientOptions,
   type ToolCallRequest,
   type ToolCallResponse,
+  type ToolCallResult,
+  ConduitHttpError,
 } from "./client";
 export {
   generateEd25519KeyPair,
@@ -11,4 +13,14 @@ export {
   derivePublicKeyB64Url,
   type Ed25519KeyPair,
 } from "./crypto";
-export { ExampleGatewayAgent, type ExampleGatewayAgentOptions } from "./examples/openaiAgent";
+export {
+  CityBriefingAgent,
+  type CityBriefingAgentOptions,
+  type CityBriefingRunResult,
+  type CityBriefingToolData,
+} from "./examples/cityBriefingAgent";
+export {
+  CityBriefingAgent as ExampleGatewayAgent,
+  type CityBriefingAgentOptions as ExampleGatewayAgentOptions,
+  type CityBriefingRunResult as ExampleRunResult,
+} from "./examples/cityBriefingAgent";
