@@ -18,6 +18,7 @@ import {
   validateApiKeyFormat,
   isApiKeyExpired
 } from "./utils/security";
+import { toBase64Url, fromBase64Url, Base64ValidationError } from "./utils/base64";
 
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -43,58 +44,140 @@ function asyncHandler(fn: AsyncHandler) {
   };
 }
 
-function toBase64Url(buffer: Buffer): string {
-  return buffer.toString("base64url");
-}
-
 function decodeBase64Url(value: string): Buffer {
-  return Buffer.from(value, "base64url");
+  return Buffer.from(fromBase64Url(value));
 }
 
 const registerAgentSchema = z.object({
-  tenant_id: z.string().min(1),
-  agent_id: z.string().min(1),
-  agent_pubkey_b64url: z.string().min(1),
-});
+  tenant_id: z.string()
+    .min(3, "Tenant ID must be at least 3 characters")
+    .max(128, "Tenant ID must be at most 128 characters")
+    .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
+    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
+      message: "Tenant ID cannot contain path traversal patterns or null bytes"
+    }),
+  agent_id: z.string()
+    .min(3, "Agent ID must be at least 3 characters")
+    .max(128, "Agent ID must be at most 128 characters")
+    .regex(/^[a-zA-Z0-9_-]+$/, "Agent ID must contain only alphanumeric characters, underscores, and hyphens")
+    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
+      message: "Agent ID cannot contain path traversal patterns or null bytes"
+    }),
+  agent_pubkey_b64url: z.string()
+    .min(1, "Agent public key is required")
+    .regex(/^[A-Za-z0-9_-]+$/, "Agent public key must be valid base64url format (no padding)")
+    .refine((val) => val.length >= 32 && val.length <= 256, {
+      message: "Agent public key must be between 32 and 256 characters"
+    }),
+}).strict("Unknown fields are not allowed");
 
 const challengeSchema = z.object({
-  tenant_id: z.string().min(1),
-  agent_id: z.string().min(1),
-});
+  tenant_id: z.string()
+    .min(3, "Tenant ID must be at least 3 characters")
+    .max(128, "Tenant ID must be at most 128 characters")
+    .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
+    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
+      message: "Tenant ID cannot contain path traversal patterns or null bytes"
+    }),
+  agent_id: z.string()
+    .min(3, "Agent ID must be at least 3 characters")
+    .max(128, "Agent ID must be at most 128 characters")
+    .regex(/^[a-zA-Z0-9_-]+$/, "Agent ID must contain only alphanumeric characters, underscores, and hyphens")
+    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
+      message: "Agent ID cannot contain path traversal patterns or null bytes"
+    }),
+}).strict("Unknown fields are not allowed");
 
 const verifySchema = z.object({
-  tenant_id: z.string().min(1),
-  agent_id: z.string().min(1),
-  ts: z.string().min(1),
-  nonce: z.string().min(1),
-  sig_b64: z.string().min(1),
-});
+  tenant_id: z.string()
+    .min(3, "Tenant ID must be at least 3 characters")
+    .max(128, "Tenant ID must be at most 128 characters")
+    .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
+    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
+      message: "Tenant ID cannot contain path traversal patterns or null bytes"
+    }),
+  agent_id: z.string()
+    .min(3, "Agent ID must be at least 3 characters")
+    .max(128, "Agent ID must be at most 128 characters")
+    .regex(/^[a-zA-Z0-9_-]+$/, "Agent ID must contain only alphanumeric characters, underscores, and hyphens")
+    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
+      message: "Agent ID cannot contain path traversal patterns or null bytes"
+    }),
+  ts: z.string()
+    .min(1, "Timestamp is required")
+    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z?$/, "Timestamp must be in ISO 8601 format"),
+  nonce: z.string()
+    .min(32, "Nonce must be at least 32 characters")
+    .max(128, "Nonce must be at most 128 characters")
+    .regex(/^[A-Za-z0-9_-]+$/, "Nonce must be valid base64url format"),
+  sig_b64: z.string()
+    .min(64, "Signature must be at least 64 characters")
+    .max(256, "Signature must be at most 256 characters")
+    .regex(/^[A-Za-z0-9_-]+$/, "Signature must be valid base64url format"),
+}).strict("Unknown fields are not allowed");
 
 const certificateRequestSchema = z.object({
-  subject_pubkey_b64url: z.string().min(1),
+  subject_pubkey_b64url: z.string()
+    .min(32, "Subject public key must be at least 32 characters")
+    .max(256, "Subject public key must be at most 256 characters")
+    .regex(/^[A-Za-z0-9_-]+$/, "Subject public key must be valid base64url format (no padding)"),
   expires_in_seconds: z
     .number({ coerce: true })
     .int()
     .min(60)
     .max(24 * 60 * 60)
     .optional(),
-});
+}).strict("Unknown fields are not allowed");
 
 const toolCallSchema = z.object({
-  tenant_id: z.string().min(1),
-  agent_id: z.string().min(1),
-  tool_id: z.string().min(1),
+  tenant_id: z.string()
+    .min(3, "Tenant ID must be at least 3 characters")
+    .max(128, "Tenant ID must be at most 128 characters")
+    .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
+    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
+      message: "Tenant ID cannot contain path traversal patterns or null bytes"
+    }),
+  agent_id: z.string()
+    .min(3, "Agent ID must be at least 3 characters")
+    .max(128, "Agent ID must be at most 128 characters")
+    .regex(/^[a-zA-Z0-9_-]+$/, "Agent ID must contain only alphanumeric characters, underscores, and hyphens")
+    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
+      message: "Agent ID cannot contain path traversal patterns or null bytes"
+    }),
+  tool_id: z.string()
+    .min(1, "Tool ID is required")
+    .max(128, "Tool ID must be at most 128 characters")
+    .regex(/^[a-zA-Z0-9_-]+$/, "Tool ID must contain only alphanumeric characters, underscores, and hyphens"),
   args: z.unknown().optional(),
   meta: z.record(z.unknown()).optional(),
-  intent: z.string().optional(),
-});
+  intent: z.string().max(512).optional(),
+}).strict("Unknown fields are not allowed");
 
 const createTenantSchema = z.object({
-  tenant_id: z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, hyphens, and underscores"),
-  name: z.string().min(1).max(256),
-  api_key_name: z.string().min(1).max(128).optional(),
-  expires_in_days: z.number().int().min(1).max(365).optional(),
-});
+  tenant_id: z.string()
+    .min(3, "Tenant ID must be at least 3 characters")
+    .max(128, "Tenant ID must be at most 128 characters")
+    .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
+    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
+      message: "Tenant ID cannot contain path traversal patterns or null bytes"
+    }),
+  name: z.string()
+    .min(1, "Tenant name is required")
+    .max(256, "Tenant name must be at most 256 characters")
+    .refine((val) => !val.includes('\0'), {
+      message: "Tenant name cannot contain null bytes"
+    }),
+  api_key_name: z.string()
+    .min(1, "API key name must be at least 1 character")
+    .max(128, "API key name must be at most 128 characters")
+    .regex(/^[a-zA-Z0-9_-]+$/, "API key name must contain only alphanumeric characters, underscores, and hyphens")
+    .optional(),
+  expires_in_days: z.number()
+    .int()
+    .min(1)
+    .max(365)
+    .optional(),
+}).strict("Unknown fields are not allowed");
 
 const textEncoder = new TextEncoder();
 
@@ -127,7 +210,7 @@ function assertSignatureLength(signature: Buffer): void {
 
 function decodeBase64Flexible(value: string): Buffer {
   if (value.includes("-") || value.includes("_")) {
-    return Buffer.from(value, "base64url");
+    return Buffer.from(fromBase64Url(value));
   }
 
   return Buffer.from(value, "base64");
@@ -137,6 +220,7 @@ const app = express();
 
 app.use(
   express.json({
+    limit: '10kb', // Prevent resource exhaustion
     verify: (req: Request, _res: Response, buf: Buffer) => {
       if (buf.length > 0) {
         req.rawBody = buf.toString("utf8");
@@ -462,8 +546,15 @@ app.post(
   asyncHandler(async (req, res) => {
     const payload = registerAgentSchema.parse(req.body);
 
-    const decodedKey = decodeBase64Url(payload.agent_pubkey_b64url);
-    assertPublicKeyLength(decodedKey);
+    try {
+      const decodedKey = decodeBase64Url(payload.agent_pubkey_b64url);
+      assertPublicKeyLength(decodedKey);
+    } catch (error) {
+      if (error instanceof Base64ValidationError) {
+        throw new HttpError(400, "invalid_public_key_format", error.message);
+      }
+      throw error;
+    }
 
     const existingAgent = await prisma.agent.findUnique({
       where: { id: payload.agent_id },
