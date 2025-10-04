@@ -72,13 +72,14 @@ const agent = new ConduitAgent({
   tenantApiKey: process.env.TENANT_API_KEY!,
 });
 
-const result = await agent.invokeHttp({ url: "https://example.org" });
+const result = await agent.http("https://example.org");
 console.log(result.data.response.status);
 ```
 
 The agent automatically registers itself (handling certificates and signed
-requests) the first time you invoke a tool, so you can plug this snippet into any
-orchestration stack or LLM runtime.
+requests) the first time you invoke a tool. If you disable auto-registration by
+passing `{ autoRegister: false }`, call `await agent.register()` before making
+any requests.
 
 ### Partner SDK example agent
 
