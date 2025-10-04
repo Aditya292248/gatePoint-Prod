@@ -7,6 +7,7 @@ import {
   type ToolCallResult,
 } from "../client";
 import { derivePublicKeyB64Url } from "../crypto";
+import OpenAI from "openai";
 
 export interface CityBriefingAgentOptions {
   readonly baseUrl: string;
@@ -17,6 +18,8 @@ export interface CityBriefingAgentOptions {
   readonly toolId?: string;
   readonly defaultCountry?: string;
   readonly defaultWebhookUrl?: string;
+  readonly openAIApiKey: string;
+  readonly openAIModel?: string;
 }
 
 export interface CityBriefingToolData {
@@ -51,6 +54,7 @@ export interface CityBriefingRunResult {
   readonly country?: string;
   readonly webhookUrl?: string;
   readonly summary: CityBriefingToolData;
+  readonly narrative: CityBriefingNarrative;
   readonly calls: {
     readonly geocode: ToolCallResult<HttpToolCallData>;
     readonly weather: ToolCallResult<HttpToolCallData>;
@@ -58,6 +62,19 @@ export interface CityBriefingRunResult {
     readonly daylight: ToolCallResult<HttpToolCallData>;
   };
   readonly webhookCall?: ToolCallResult<HttpToolCallData> | null;
+}
+
+export interface CityBriefingNarrativeUsage {
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly totalTokens: number;
+}
+
+export interface CityBriefingNarrative {
+  readonly model: string;
+  readonly generatedAt: string;
+  readonly content: string;
+  readonly usage: CityBriefingNarrativeUsage | null;
 }
 
 interface GeocodeResult {
@@ -112,6 +129,10 @@ export class CityBriefingAgent {
 
   private readonly httpToolId: string;
 
+  private readonly openai: OpenAI;
+
+  private readonly openAIModel: string;
+
   private registered = false;
 
   constructor(private readonly options: CityBriefingAgentOptions) {
@@ -123,6 +144,8 @@ export class CityBriefingAgent {
       tenantApiKey: options.tenantApiKey,
     });
     this.httpToolId = options.toolId ?? "http.fetch";
+    this.openai = new OpenAI({ apiKey: options.openAIApiKey });
+    this.openAIModel = options.openAIModel ?? "gpt-4o-mini";
   }
 
   private async ensureRegistered(): Promise<void> {
@@ -179,9 +202,18 @@ export class CityBriefingAgent {
     } as const;
     const query = `${city}${resolvedCountry ? `, ${resolvedCountry}` : ""}`;
 
+    const geocodeUrl = new URL("https://nominatim.openstreetmap.org/search.php");
+    geocodeUrl.searchParams.set("q", query);
+    geocodeUrl.searchParams.set("format", "jsonv2");
+    geocodeUrl.searchParams.set("limit", "1");
+
     const geocode = await this.performJsonRequest<GeocodeResult[]>(
       {
-        url: `https://geocode.maps.co/search?q=${encodeURIComponent(query)}`,
+        url: geocodeUrl.toString(),
+        headers: {
+          "user-agent": "ConduitCityBriefingAgent/0.1 (+https://conduit.run)",
+          accept: "application/json",
+        },
       },
       intent,
       { ...baseMeta, stage: "geocode" },
@@ -247,12 +279,18 @@ export class CityBriefingAgent {
         day_length: daylight.data.results?.day_length ?? null,
       },
       sources: [
-        "https://geocode.maps.co",
+        "https://nominatim.openstreetmap.org/search.php",
         "https://api.open-meteo.com/v1/forecast",
         "https://api.openaq.org/v3/latest",
         "https://api.sunrise-sunset.org/json",
       ],
     } as const;
+
+    const narrative = await this.generateNarrative({
+      city,
+      country: resolvedCountry,
+      summary,
+    });
 
     let webhookCall: ToolCallResult<HttpToolCallData> | null = null;
 
@@ -287,6 +325,12 @@ export class CityBriefingAgent {
       country: resolvedCountry,
       webhookUrl: resolvedWebhook,
       summary,
+      narrative: {
+        model: this.openAIModel,
+        generatedAt: narrative.generatedAt,
+        content: narrative.content,
+        usage: narrative.usage,
+      },
       calls: {
         geocode: geocode.call,
         weather: weather.call,
@@ -295,5 +339,59 @@ export class CityBriefingAgent {
       },
       webhookCall,
     };
+  }
+
+  private async generateNarrative(input: {
+    readonly city: string;
+    readonly country?: string;
+    readonly summary: CityBriefingToolData;
+  }): Promise<{
+    readonly content: string;
+    readonly usage: CityBriefingNarrativeUsage | null;
+    readonly generatedAt: string;
+  }> {
+    const completion = await this.openai.chat.completions.create({
+      model: this.openAIModel,
+      temperature: 0.2,
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are an operations analyst preparing concise safety and readiness briefings for field teams. Summarize the structured data you receive into actionable insights, highlight weather considerations, and call out any missing information that a human should confirm.",
+        },
+        {
+          role: "user",
+          content: `City briefing input:\n${JSON.stringify(
+            {
+              city: input.city,
+              country: input.country ?? null,
+              summary: input.summary,
+            },
+            null,
+            2,
+          )}`,
+        },
+      ],
+    });
+
+    const message = completion.choices[0]?.message?.content?.trim();
+
+    if (!message) {
+      throw new Error("OpenAI response did not include any content.");
+    }
+
+    const usage = completion.usage
+      ? {
+          promptTokens: completion.usage.prompt_tokens ?? 0,
+          completionTokens: completion.usage.completion_tokens ?? 0,
+          totalTokens: completion.usage.total_tokens ?? 0,
+        }
+      : null;
+
+    const generatedAt = completion.created
+      ? new Date(completion.created * 1000).toISOString()
+      : new Date().toISOString();
+
+    return { content: message, usage, generatedAt };
   }
 }
