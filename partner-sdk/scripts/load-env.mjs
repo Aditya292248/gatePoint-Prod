@@ -1,13 +1,18 @@
-import { readFileSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const envPath = resolve(__dirname, "../.env");
 
-if (existsSync(envPath)) {
-  const contents = readFileSync(envPath, "utf8");
+const loadEnvFile = (candidate) => {
+  const absolute = resolve(__dirname, "..", candidate);
+
+  if (!existsSync(absolute)) {
+    throw new Error(`Env file not found at ${absolute}`);
+  }
+
+  const contents = readFileSync(absolute, "utf8");
 
   for (const line of contents.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -28,5 +33,15 @@ if (existsSync(envPath)) {
     if (key && typeof process.env[key] === "undefined") {
       process.env[key] = value;
     }
+  }
+};
+
+if (process.env.CONDUIT_ENV_FILE) {
+  loadEnvFile(process.env.CONDUIT_ENV_FILE);
+} else {
+  const fallback = resolve(__dirname, "../.env");
+
+  if (existsSync(fallback)) {
+    loadEnvFile(".env");
   }
 }

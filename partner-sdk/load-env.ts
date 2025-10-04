@@ -3,12 +3,19 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const baseDir = fileURLToPath(new URL(".", import.meta.url));
-const envPath = resolve(baseDir, ".env");
 
-if (existsSync(envPath)) {
-  const contents = readFileSync(envPath, "utf8");
+const loadEnvFile = (candidate: string): void => {
+  const absolute = resolve(baseDir, candidate);
+
+  if (!existsSync(absolute)) {
+    throw new Error(`Env file not found at ${absolute}`);
+  }
+
+  const contents = readFileSync(absolute, "utf8");
+
   for (const line of contents.split(/\r?\n/)) {
     const trimmed = line.trim();
+
     if (!trimmed || trimmed.startsWith("#")) {
       continue;
     }
@@ -25,5 +32,17 @@ if (existsSync(envPath)) {
     if (key && typeof process.env[key] === "undefined") {
       process.env[key] = value;
     }
+  }
+};
+
+const explicitEnvFile = process.env.CONDUIT_ENV_FILE;
+
+if (explicitEnvFile) {
+  loadEnvFile(explicitEnvFile);
+} else {
+  const fallbackEnv = resolve(baseDir, ".env");
+
+  if (existsSync(fallbackEnv)) {
+    loadEnvFile(".env");
   }
 }
