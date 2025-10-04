@@ -22,6 +22,11 @@ export {
   ConduitHttpError,
 } from "./client";
 export {
+  ConduitAgent,
+  createConduitAgent,
+  type ConduitAgentOptions,
+} from "./agent";
+export {
   generateEd25519KeyPair,
   decodePrivateKey,
   decodePublicKey,
