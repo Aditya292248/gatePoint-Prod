@@ -9,6 +9,7 @@ const envSchema = z.object({
   PORT: z.string().optional(),
   GW_CA_ED25519_PRIVATE_B64: z.string().optional(),
   GW_CA_ED25519_PUBLIC_B64: z.string().optional(),
+  ROOT_ADMIN_TOKEN: z.string().min(1, "ROOT_ADMIN_TOKEN is required for tenant creation"),
 });
 
 export const env = envSchema.parse(process.env);

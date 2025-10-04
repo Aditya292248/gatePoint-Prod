@@ -25,6 +25,7 @@ export interface ConduitClientOptions {
   readonly agentId: string;
   readonly agentPrivateKey: string;
   readonly agentPublicKey?: string;
+  readonly tenantApiKey: string; // Required for agent registration
   readonly fetchImpl?: FetchLike;
 }
 
@@ -122,6 +123,7 @@ export class ConduitClient {
       method: "POST",
       headers: {
         "content-type": "application/json",
+        "x-tenant-api-key": this.options.tenantApiKey,
       },
       body: JSON.stringify({
         tenant_id: this.options.tenantId,

@@ -7,6 +7,10 @@ declare module "express-serve-static-core" {
       tenantId: string;
       tokenNonce: string;
     };
+    tenant?: {
+      id: string;
+      name: string;
+    };
     rawBody?: string;
   }
 }

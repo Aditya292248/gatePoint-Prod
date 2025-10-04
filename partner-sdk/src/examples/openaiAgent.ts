@@ -8,6 +8,7 @@ export interface ExampleGatewayAgentOptions {
   readonly tenantId: string;
   readonly agentId: string;
   readonly agentPrivateKey: string;
+  readonly tenantApiKey: string; // Required for agent registration
   readonly openAiApiKey: string;
   readonly toolId: string;
   readonly toolMeta?: Record<string, unknown>;
@@ -35,6 +36,7 @@ export class ExampleGatewayAgent {
       tenantId: options.tenantId,
       agentId: options.agentId,
       agentPrivateKey: options.agentPrivateKey,
+      tenantApiKey: options.tenantApiKey,
     });
 
     this.openai = new OpenAI({ apiKey: options.openAiApiKey });

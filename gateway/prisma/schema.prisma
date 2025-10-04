@@ -27,6 +27,7 @@ model Tenant {
   approvals  Approval[]
   nonces     Nonce[]
   requestNonces RequestNonce[]
+  apiKey     TenantApiKey?
 }
 
 model Agent {
@@ -110,4 +111,18 @@ model RequestNonce {
 
   @@index([tenantId])
   @@index([agentId])
+}
+
+model TenantApiKey {
+  id          String    @id @default(cuid())
+  tenantId    String    @unique // One-to-one relationship
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  keyHash     String    // bcrypt hash of the API key
+  name        String    // Human-readable name for the key
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime? // Optional expiration date
+  lastUsedAt  DateTime? // Track last usage
+  isActive    Boolean   @default(true) // Allow soft disabling
+
+  @@index([keyHash])
 }
