@@ -1,8 +1,8 @@
 import express, { NextFunction, Request, Response as ExpressResponse } from "express";
-import { randomBytes } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
-import { sign as signEd25519, verify as verifyEd25519 } from "@noble/ed25519";
+import { sign as signEd25519, verify as verifyEd25519, hashes as edHashes } from "@noble/ed25519";
 import { canonicalize } from "json-canonicalize";
 import { Prisma } from "@prisma/client";
 import { z, ZodError } from "zod";
@@ -28,6 +28,20 @@ import {
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
+
+edHashes.sha512 = (message: Uint8Array | Uint8Array[]): Uint8Array => {
+  const hash = createHash("sha512");
+
+  if (Array.isArray(message)) {
+    for (const chunk of message) {
+      hash.update(chunk);
+    }
+  } else {
+    hash.update(message);
+  }
+
+  return new Uint8Array(hash.digest());
+};
 
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;

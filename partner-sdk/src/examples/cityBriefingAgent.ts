@@ -205,7 +205,7 @@ export class CityBriefingAgent {
 
     const airQuality = await this.performJsonRequest<OpenAqResponse>(
       {
-        url: `https://api.openaq.org/v2/latest?coordinates=${latitude},${longitude}&limit=1`,
+        url: `https://api.openaq.org/v3/latest?coordinates=${latitude},${longitude}&limit=1`,
       },
       intent,
       { ...baseMeta, stage: "air_quality" },
@@ -249,7 +249,7 @@ export class CityBriefingAgent {
       sources: [
         "https://geocode.maps.co",
         "https://api.open-meteo.com/v1/forecast",
-        "https://api.openaq.org/v2/latest",
+        "https://api.openaq.org/v3/latest",
         "https://api.sunrise-sunset.org/json",
       ],
     } as const;
