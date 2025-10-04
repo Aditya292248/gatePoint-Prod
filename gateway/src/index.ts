@@ -19,6 +19,12 @@ import {
   isApiKeyExpired
 } from "./utils/security";
 import { toBase64Url, fromBase64Url, Base64ValidationError } from "./utils/base64";
+import { 
+  logAuditEvent, 
+  logAuditEventAsync, 
+  extractAuditContext, 
+  AUDIT_EVENTS 
+} from "./services/auditLog";
 
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -188,6 +194,16 @@ const revokeKeySchema = z.object({
     }),
 }).strict("Unknown fields are not allowed");
 
+const auditLogsQuerySchema = z.object({
+  tenantId: z.string().min(1).max(128).optional(),
+  agentId: z.string().min(1).max(128).optional(),
+  eventType: z.string().min(1).max(128).optional(),
+  startDate: z.string().datetime().optional(),
+  endDate: z.string().datetime().optional(),
+  limit: z.coerce.number().int().min(1).max(1000).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+}).strict("Unknown fields are not allowed");
+
 const textEncoder = new TextEncoder();
 
 function encodeAuthMessage(payload: z.infer<typeof verifySchema>): Uint8Array {
@@ -347,6 +363,8 @@ function authenticateTenantApiKey(req: Request, _res: Response, next: NextFuncti
 }
 
 async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request, next: NextFunction): Promise<void> {
+  const auditContext = extractAuditContext(req);
+  
   try {
     // Find tenant API key (one-to-one relationship)
     const tenantApiKey = await prisma.tenantApiKey.findUnique({
@@ -359,17 +377,48 @@ async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request
     });
 
     if (!tenantApiKey) {
+      // Log tenant auth failure
+      logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_FAILURE, {
+        tenantId,
+        success: false,
+        errorCode: "no_api_key_found",
+        metadata: {
+          apiKeyLength: apiKey.length,
+        },
+      }, auditContext);
+
       next(new HttpError(401, "unauthorized", "No API key found for tenant."));
       return;
     }
 
     if (!tenantApiKey.isActive) {
+      // Log tenant auth failure
+      logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_FAILURE, {
+        tenantId,
+        success: false,
+        errorCode: "api_key_disabled",
+        metadata: {
+          apiKeyLength: apiKey.length,
+        },
+      }, auditContext);
+
       next(new HttpError(401, "unauthorized", "API key is disabled."));
       return;
     }
 
     // Check if API key has expired
     if (isApiKeyExpired(tenantApiKey.expiresAt)) {
+      // Log tenant auth failure
+      logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_FAILURE, {
+        tenantId,
+        success: false,
+        errorCode: "api_key_expired",
+        metadata: {
+          apiKeyLength: apiKey.length,
+          expiresAt: tenantApiKey.expiresAt?.toISOString(),
+        },
+      }, auditContext);
+
       next(new HttpError(401, "unauthorized", "API key has expired."));
       return;
     }
@@ -378,6 +427,16 @@ async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request
     const isValidKey = await verifyApiKey(apiKey, tenantApiKey.keyHash);
 
     if (!isValidKey) {
+      // Log tenant auth failure
+      logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_FAILURE, {
+        tenantId,
+        success: false,
+        errorCode: "invalid_api_key",
+        metadata: {
+          apiKeyLength: apiKey.length,
+        },
+      }, auditContext);
+
       next(new HttpError(401, "unauthorized", "Invalid API key."));
       return;
     }
@@ -388,6 +447,16 @@ async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request
       data: { lastUsedAt: new Date() }
     });
 
+    // Log successful tenant auth
+    logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_SUCCESS, {
+      tenantId,
+      success: true,
+      metadata: {
+        apiKeyLength: apiKey.length,
+        lastUsedAt: new Date().toISOString(),
+      },
+    }, auditContext);
+
     // Add tenant info to request for later use
     req.tenant = {
       id: tenantId,
@@ -396,6 +465,17 @@ async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request
 
     next();
   } catch (error) {
+    // Log tenant auth failure
+    logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_FAILURE, {
+      tenantId,
+      success: false,
+      errorCode: "internal_error",
+      metadata: {
+        apiKeyLength: apiKey.length,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      },
+    }, auditContext);
+
     console.error('Error verifying tenant API key:', error);
     next(new HttpError(500, "internal_server_error", "Failed to verify API key."));
   }
@@ -560,11 +640,36 @@ app.post(
   authenticateTenantApiKey,
   asyncHandler(async (req, res) => {
     const payload = registerAgentSchema.parse(req.body);
+    const auditContext = extractAuditContext(req);
+
+    // Log registration attempt
+    logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_ATTEMPT, {
+      tenantId: payload.tenant_id,
+      agentId: payload.agent_id,
+      success: false, // Will be updated on success
+      metadata: {
+        publicKeyLength: payload.agent_pubkey_b64url.length,
+        hasExistingAgent: false, // Will be updated below
+      },
+    }, auditContext);
 
     try {
       const decodedKey = decodeBase64Url(payload.agent_pubkey_b64url);
       assertPublicKeyLength(decodedKey);
     } catch (error) {
+      const errorCode = error instanceof Base64ValidationError ? "invalid_public_key_format" : "invalid_public_key";
+      
+      // Log registration failure
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_FAILURE, {
+        tenantId: payload.tenant_id,
+        agentId: payload.agent_id,
+        success: false,
+        errorCode,
+        metadata: {
+          errorMessage: error instanceof Error ? error.message : String(error),
+        },
+      }, auditContext);
+
       if (error instanceof Base64ValidationError) {
         throw new HttpError(400, "invalid_public_key_format", error.message);
       }
@@ -576,6 +681,17 @@ app.post(
     });
 
     if (existingAgent && existingAgent.tenantId !== payload.tenant_id) {
+      // Log registration failure
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_FAILURE, {
+        tenantId: payload.tenant_id,
+        agentId: payload.agent_id,
+        success: false,
+        errorCode: "agent_tenant_conflict",
+        metadata: {
+          existingTenantId: existingAgent.tenantId,
+        },
+      }, auditContext);
+
       throw new HttpError(
         409,
         "agent_tenant_conflict",
@@ -584,11 +700,13 @@ app.post(
     }
 
     let createdKey = false;
+    let createdAgent = false;
 
     try {
       await prisma.$transaction(async (tx) => {
         // Tenant must already exist (verified by API key authentication)
         if (!existingAgent) {
+          createdAgent = true;
           await tx.agent.create({
             data: {
               id: payload.agent_id,
@@ -615,7 +733,48 @@ app.post(
           });
         }
       });
+
+      // Log successful registration
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_SUCCESS, {
+        tenantId: payload.tenant_id,
+        agentId: payload.agent_id,
+        success: true,
+        metadata: {
+          createdAgent,
+          createdKey,
+          publicKeyLength: payload.agent_pubkey_b64url.length,
+        },
+      }, auditContext);
+
+      // Log key addition if a new key was created
+      if (createdKey) {
+        logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_ADD, {
+          tenantId: payload.tenant_id,
+          agentId: payload.agent_id,
+          success: true,
+          metadata: {
+            publicKeyLength: payload.agent_pubkey_b64url.length,
+          },
+        }, auditContext);
+      }
+
     } catch (error) {
+      const errorCode = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" 
+        ? "public_key_conflict" 
+        : "database_error";
+
+      // Log registration failure
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_FAILURE, {
+        tenantId: payload.tenant_id,
+        agentId: payload.agent_id,
+        success: false,
+        errorCode,
+        metadata: {
+          errorMessage: error instanceof Error ? error.message : String(error),
+          prismaErrorCode: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
+        },
+      }, auditContext);
+
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new HttpError(409, "public_key_conflict", "Public key is already registered.");
       }
@@ -822,9 +981,22 @@ app.post(
 
     const { keyId } = req.params;
     const payload = revokeKeySchema.parse(req.body);
+    const auditContext = extractAuditContext(req);
 
     // Validate keyId format
     if (!keyId || typeof keyId !== 'string' || keyId.length < 1 || keyId.length > 128) {
+      // Log revocation failure
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_REVOKE, {
+        tenantId: req.auth.tenantId,
+        agentId: req.auth.agentId,
+        success: false,
+        errorCode: "invalid_key_id",
+        metadata: {
+          keyId,
+          reasonLength: payload.reason.length,
+        },
+      }, auditContext);
+
       throw new HttpError(400, "invalid_key_id", "Key ID must be a valid string between 1 and 128 characters.");
     }
 
@@ -835,28 +1007,95 @@ app.post(
     });
 
     if (!agentKey) {
+      // Log revocation failure
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_REVOKE, {
+        tenantId: req.auth.tenantId,
+        agentId: req.auth.agentId,
+        success: false,
+        errorCode: "key_not_found",
+        metadata: {
+          keyId,
+          reasonLength: payload.reason.length,
+        },
+      }, auditContext);
+
       throw new HttpError(404, "key_not_found", "Agent key not found.");
     }
 
     if (agentKey.agentId !== req.auth.agentId) {
+      // Log revocation failure
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_REVOKE, {
+        tenantId: req.auth.tenantId,
+        agentId: req.auth.agentId,
+        success: false,
+        errorCode: "key_not_owned",
+        metadata: {
+          keyId,
+          actualOwner: agentKey.agentId,
+          reasonLength: payload.reason.length,
+        },
+      }, auditContext);
+
       throw new HttpError(403, "key_not_owned", "You can only revoke your own keys.");
     }
 
     if (agentKey.revokedAt) {
+      // Log revocation failure
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_REVOKE, {
+        tenantId: req.auth.tenantId,
+        agentId: req.auth.agentId,
+        success: false,
+        errorCode: "key_already_revoked",
+        metadata: {
+          keyId,
+          revokedAt: agentKey.revokedAt.toISOString(),
+          reasonLength: payload.reason.length,
+        },
+      }, auditContext);
+
       throw new HttpError(409, "key_already_revoked", `Key was already revoked at ${agentKey.revokedAt.toISOString()}.`);
     }
 
-    // Revoke the key
-    await prisma.agentKey.update({
-      where: { id: keyId },
-      data: {
-        revokedAt: new Date(),
-        revokedBy: req.auth.agentId,
-        revokedReason: payload.reason,
-      },
-    });
+    try {
+      // Revoke the key
+      await prisma.agentKey.update({
+        where: { id: keyId },
+        data: {
+          revokedAt: new Date(),
+          revokedBy: req.auth.agentId,
+          revokedReason: payload.reason,
+        },
+      });
 
-    res.json({ success: true });
+      // Log successful revocation
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_REVOKE, {
+        tenantId: req.auth.tenantId,
+        agentId: req.auth.agentId,
+        success: true,
+        metadata: {
+          keyId,
+          reasonLength: payload.reason.length,
+          keyCreatedAt: agentKey.createdAt.toISOString(),
+        },
+      }, auditContext);
+
+      res.json({ success: true });
+    } catch (error) {
+      // Log revocation failure
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_REVOKE, {
+        tenantId: req.auth.tenantId,
+        agentId: req.auth.agentId,
+        success: false,
+        errorCode: "database_error",
+        metadata: {
+          keyId,
+          reasonLength: payload.reason.length,
+          errorMessage: error instanceof Error ? error.message : String(error),
+        },
+      }, auditContext);
+
+      throw error;
+    }
   }),
 );
 
@@ -894,6 +1133,107 @@ app.get(
     }));
 
     res.json({ keys: formattedKeys });
+  }),
+);
+
+// Audit logs query endpoint
+app.get(
+  "/v1/audit-logs",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const query = auditLogsQuerySchema.parse(req.query);
+    const auditContext = extractAuditContext(req);
+
+    // Build where clause for filtering
+    const where: any = {};
+    
+    if (query.tenantId) {
+      where.tenantId = query.tenantId;
+    }
+    
+    if (query.agentId) {
+      where.agentId = query.agentId;
+    }
+    
+    if (query.eventType) {
+      where.eventType = query.eventType;
+    }
+    
+    if (query.startDate || query.endDate) {
+      where.timestamp = {};
+      if (query.startDate) {
+        where.timestamp.gte = new Date(query.startDate);
+      }
+      if (query.endDate) {
+        where.timestamp.lte = new Date(query.endDate);
+      }
+    }
+
+    // Get total count for pagination
+    const total = await prisma.auditLog.count({ where });
+
+    // Get paginated results
+    const logs = await prisma.auditLog.findMany({
+      where,
+      orderBy: { timestamp: 'desc' },
+      take: query.limit,
+      skip: query.offset,
+      select: {
+        id: true,
+        timestamp: true,
+        eventType: true,
+        tenantId: true,
+        agentId: true,
+        userId: true,
+        ipAddress: true,
+        userAgent: true,
+        success: true,
+        errorCode: true,
+        metadata: true,
+      },
+    });
+
+    // Log audit query access
+    logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_SUCCESS, {
+      tenantId: 'system',
+      userId: 'admin',
+      success: true,
+      metadata: {
+        queryFilters: {
+          tenantId: query.tenantId,
+          agentId: query.agentId,
+          eventType: query.eventType,
+          startDate: query.startDate,
+          endDate: query.endDate,
+        },
+        resultCount: logs.length,
+        totalCount: total,
+        limit: query.limit,
+        offset: query.offset,
+      },
+    }, auditContext);
+
+    res.json({
+      logs: logs.map(log => ({
+        id: log.id,
+        timestamp: log.timestamp.toISOString(),
+        eventType: log.eventType,
+        tenantId: log.tenantId,
+        agentId: log.agentId,
+        userId: log.userId,
+        ipAddress: log.ipAddress,
+        userAgent: log.userAgent,
+        success: log.success,
+        errorCode: log.errorCode,
+        metadata: log.metadata,
+      })),
+      total,
+      page: {
+        limit: query.limit,
+        offset: query.offset,
+        hasMore: query.offset + query.limit < total,
+      },
+    });
   }),
 );
 
