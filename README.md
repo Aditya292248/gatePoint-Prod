@@ -26,6 +26,7 @@ Populate the following values:
 
 - `DATABASE_URL`: Supabase/Postgres connection string
 - `JWT_SECRET`: Secret used to sign short-lived bearer tokens
+- `ROOT_ADMIN_TOKEN`: Secure token for tenant creation (see Security section)
 - `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64`: Optional gateway certificate authority key pair encoded as Base64 (not URL-safe). These enable certificate issuance for agents.
 
 ### Install dependencies
@@ -102,6 +103,46 @@ To try it out:
    ```
 
    The response echoes the intent payload acknowledged by the gateway.
+
+## 🔐 Security
+
+The gateway uses **tenant API keys** for secure agent registration. Each tenant must have a valid API key to register agents.
+
+### Setup Security
+
+1. **Generate root admin token:**
+   ```bash
+   cd gateway
+   node scripts/generate-admin-token.js
+   ```
+
+2. **Add token to .env:**
+   ```bash
+   ROOT_ADMIN_TOKEN=your-generated-token
+   ```
+
+3. **Create a tenant:**
+   ```bash
+   curl -X POST http://localhost:3000/v1/tenants \
+     -H "Content-Type: application/json" \
+     -H "X-Root-Admin-Token: YOUR_TOKEN" \
+     -d '{"tenant_id": "demo-tenant", "name": "Demo Tenant"}'
+   ```
+
+4. **Use API key for agent registration:**
+   ```bash
+   curl -X POST http://localhost:3000/v1/agents/register \
+     -H "Content-Type: application/json" \
+     -H "X-Tenant-Api-Key: YOUR_TENANT_API_KEY" \
+     -d '{"tenant_id": "demo-tenant", "agent_id": "demo-agent", "agent_pubkey_b64url": "YOUR_ED25519_KEY"}'
+   ```
+
+### Security Features
+- ✅ **bcrypt-hashed API keys** (never stored in plaintext)
+- ✅ **32-byte random keys** with base64url encoding
+- ✅ **Constant-time comparison** (prevents timing attacks)
+- ✅ **API key expiration** support
+- ✅ **Tenant isolation** (each tenant has its own API key)
 
 ## Testing
 

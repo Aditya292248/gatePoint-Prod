@@ -9,6 +9,15 @@ import { z, ZodError } from "zod";
 
 import { env, port } from "./env";
 import { prisma } from "./prisma";
+import { 
+  generateApiKey, 
+  hashApiKey, 
+  validateRootAdminToken,
+  sanitizeTenantId,
+  verifyApiKey,
+  validateApiKeyFormat,
+  isApiKeyExpired
+} from "./utils/security";
 
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -80,6 +89,13 @@ const toolCallSchema = z.object({
   intent: z.string().optional(),
 });
 
+const createTenantSchema = z.object({
+  tenant_id: z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, hyphens, and underscores"),
+  name: z.string().min(1).max(256),
+  api_key_name: z.string().min(1).max(128).optional(),
+  expires_in_days: z.number().int().min(1).max(365).optional(),
+});
+
 const textEncoder = new TextEncoder();
 
 function encodeAuthMessage(payload: z.infer<typeof verifySchema>): Uint8Array {
@@ -132,6 +148,165 @@ app.use(
 app.get("/health", (_req: Request, res: Response) => {
   res.json({ status: "ok" });
 });
+
+app.post(
+  "/v1/tenants",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const payload = createTenantSchema.parse(req.body);
+
+    // Check if tenant already exists
+    const existingTenant = await prisma.tenant.findUnique({
+      where: { id: payload.tenant_id }
+    });
+
+    if (existingTenant) {
+      throw new HttpError(409, "tenant_exists", "Tenant with this ID already exists.");
+    }
+
+    // Generate API key
+    const apiKey = generateApiKey();
+    const keyHash = await hashApiKey(apiKey);
+
+    // Calculate expiration date if provided
+    const expiresAt = payload.expires_in_days 
+      ? new Date(Date.now() + payload.expires_in_days * 24 * 60 * 60 * 1000)
+      : null;
+
+    // Create tenant and API key in transaction
+    await prisma.$transaction(async (tx) => {
+      // Create tenant
+      await tx.tenant.create({
+        data: {
+          id: payload.tenant_id,
+          name: payload.name,
+          // Create API key in the same transaction
+          apiKey: {
+            create: {
+              keyHash,
+              name: payload.api_key_name || "Default API Key",
+              expiresAt,
+              isActive: true
+            }
+          }
+        }
+      });
+    });
+
+    // Log tenant creation for audit
+    console.info('Tenant created:', {
+      tenantId: sanitizeTenantId(payload.tenant_id),
+      name: payload.name,
+      hasApiKey: true,
+      expiresAt: expiresAt?.toISOString(),
+      timestamp: new Date().toISOString()
+    });
+
+    res.status(201).json({
+      tenant_id: payload.tenant_id,
+      api_key: apiKey, // Only returned once during creation
+      expires_at: expiresAt?.toISOString() || null
+    });
+  })
+);
+
+function authenticateRootAdmin(req: Request, _res: Response, next: NextFunction): void {
+  const adminToken = req.header("x-root-admin-token");
+
+  if (!adminToken) {
+    next(new HttpError(401, "unauthorized", "Missing X-Root-Admin-Token header."));
+    return;
+  }
+
+  if (!validateRootAdminToken(adminToken)) {
+    next(new HttpError(401, "unauthorized", "Invalid root admin token."));
+    return;
+  }
+
+  next();
+}
+
+function authenticateTenantApiKey(req: Request, _res: Response, next: NextFunction): void {
+  const apiKey = req.header("x-tenant-api-key");
+
+  if (!apiKey) {
+    next(new HttpError(401, "unauthorized", "Missing X-Tenant-Api-Key header."));
+    return;
+  }
+
+  // Validate API key format
+  if (!validateApiKeyFormat(apiKey)) {
+    next(new HttpError(401, "unauthorized", "Invalid API key format."));
+    return;
+  }
+
+  // Get tenant_id from request body
+  const body = req.body as { tenant_id?: string };
+  const tenantId = body?.tenant_id;
+
+  if (!tenantId) {
+    next(new HttpError(400, "bad_request", "tenant_id is required in request body."));
+    return;
+  }
+
+  // Verify API key against database
+  void verifyTenantApiKey(apiKey, tenantId, req, next);
+}
+
+async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request, next: NextFunction): Promise<void> {
+  try {
+    // Find tenant API key (one-to-one relationship)
+    const tenantApiKey = await prisma.tenantApiKey.findUnique({
+      where: {
+        tenantId
+      },
+      include: {
+        tenant: true
+      }
+    });
+
+    if (!tenantApiKey) {
+      next(new HttpError(401, "unauthorized", "No API key found for tenant."));
+      return;
+    }
+
+    if (!tenantApiKey.isActive) {
+      next(new HttpError(401, "unauthorized", "API key is disabled."));
+      return;
+    }
+
+    // Check if API key has expired
+    if (isApiKeyExpired(tenantApiKey.expiresAt)) {
+      next(new HttpError(401, "unauthorized", "API key has expired."));
+      return;
+    }
+
+    // Verify API key hash
+    const isValidKey = await verifyApiKey(apiKey, tenantApiKey.keyHash);
+
+    if (!isValidKey) {
+      next(new HttpError(401, "unauthorized", "Invalid API key."));
+      return;
+    }
+
+    // Update last used timestamp
+    await prisma.tenantApiKey.update({
+      where: { id: tenantApiKey.id },
+      data: { lastUsedAt: new Date() }
+    });
+
+    // Add tenant info to request for later use
+    req.tenant = {
+      id: tenantId,
+      name: tenantApiKey.tenant.name
+    };
+
+    next();
+  } catch (error) {
+    console.error('Error verifying tenant API key:', error);
+    next(new HttpError(500, "internal_server_error", "Failed to verify API key."));
+  }
+}
 
 function authenticateAgent(req: Request, _res: Response, next: NextFunction): void {
   const authorization = req.header("authorization");
@@ -283,6 +458,7 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
 
 app.post(
   "/v1/agents/register",
+  authenticateTenantApiKey,
   asyncHandler(async (req, res) => {
     const payload = registerAgentSchema.parse(req.body);
 
@@ -305,12 +481,7 @@ app.post(
 
     try {
       await prisma.$transaction(async (tx) => {
-        await tx.tenant.upsert({
-          where: { id: payload.tenant_id },
-          create: { id: payload.tenant_id, name: payload.tenant_id },
-          update: {},
-        });
-
+        // Tenant must already exist (verified by API key authentication)
         if (!existingAgent) {
           await tx.agent.create({
             data: {
@@ -562,6 +733,6 @@ export function startServer(): void {
 
 export { app };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && (import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` || import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/')))) {
   startServer();
 }
