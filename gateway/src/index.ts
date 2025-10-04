@@ -2,7 +2,8 @@ import express, { NextFunction, Request, Response } from "express";
 import { randomBytes } from "crypto";
 import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
-import { verify as verifyEd25519 } from "@noble/ed25519";
+import { sign as signEd25519, verify as verifyEd25519 } from "@noble/ed25519";
+import canonicalize from "json-canonicalize";
 import { Prisma } from "@prisma/client";
 import { z, ZodError } from "zod";
 
@@ -11,6 +12,7 @@ import { prisma } from "./prisma";
 
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const SIGNATURE_TTL_MS = 5 * 60 * 1000;
 
 type AsyncHandler = (req: Request, res: Response, next: NextFunction) => Promise<void>;
 
@@ -59,6 +61,25 @@ const verifySchema = z.object({
   sig_b64: z.string().min(1),
 });
 
+const certificateRequestSchema = z.object({
+  subject_pubkey_b64url: z.string().min(1),
+  expires_in_seconds: z
+    .number({ coerce: true })
+    .int()
+    .min(60)
+    .max(24 * 60 * 60)
+    .optional(),
+});
+
+const toolCallSchema = z.object({
+  tenant_id: z.string().min(1),
+  agent_id: z.string().min(1),
+  tool_id: z.string().min(1),
+  args: z.unknown().optional(),
+  meta: z.record(z.unknown()).optional(),
+  intent: z.string().optional(),
+});
+
 const textEncoder = new TextEncoder();
 
 function encodeAuthMessage(payload: z.infer<typeof verifySchema>): Uint8Array {
@@ -88,13 +109,177 @@ function assertSignatureLength(signature: Buffer): void {
   }
 }
 
+function decodeBase64Flexible(value: string): Buffer {
+  if (value.includes("-") || value.includes("_")) {
+    return Buffer.from(value, "base64url");
+  }
+
+  return Buffer.from(value, "base64");
+}
+
 const app = express();
 
-app.use(express.json());
+app.use(
+  express.json({
+    verify: (req: Request, _res: Response, buf: Buffer) => {
+      if (buf.length > 0) {
+        req.rawBody = buf.toString("utf8");
+      }
+    },
+  }),
+);
 
-app.get("/health", (_req, res) => {
+app.get("/health", (_req: Request, res: Response) => {
   res.json({ status: "ok" });
 });
+
+function authenticateAgent(req: Request, _res: Response, next: NextFunction): void {
+  const authorization = req.header("authorization");
+
+  if (!authorization) {
+    next(new HttpError(401, "unauthorized", "Missing Authorization header."));
+    return;
+  }
+
+  const [scheme, token] = authorization.split(" ");
+
+  if (!scheme || scheme.toLowerCase() !== "bearer" || !token) {
+    next(new HttpError(401, "unauthorized", "Authorization header must be a Bearer token."));
+    return;
+  }
+
+  try {
+    const payload = jwt.verify(token, env.JWT_SECRET) as jwt.JwtPayload & {
+      sub?: string;
+      tenant_id?: string;
+      nonce?: string;
+    };
+
+    if (!payload.sub || !payload.tenant_id || !payload.nonce) {
+      throw new HttpError(401, "unauthorized", "Token payload missing required claims.");
+    }
+
+    req.auth = {
+      agentId: payload.sub,
+      tenantId: payload.tenant_id,
+      tokenNonce: payload.nonce,
+    };
+  } catch (error) {
+    if (error instanceof HttpError) {
+      next(error);
+      return;
+    }
+
+    next(new HttpError(401, "unauthorized", "Invalid or expired access token."));
+    return;
+  }
+
+  next();
+}
+
+function normalizeQuery(query: Request["query"]): Record<string, unknown> | undefined {
+  const entries = Object.entries(query ?? {});
+
+  if (entries.length === 0) {
+    return undefined;
+  }
+
+  return entries.reduce<Record<string, unknown>>((acc, [key, value]) => {
+    acc[key] = value;
+    return acc;
+  }, {});
+}
+
+const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
+  if (!req.auth) {
+    throw new HttpError(500, "internal_server_error", "Request missing authentication context.");
+  }
+
+  const dateHeader = req.header("x-conduit-date");
+  const nonceHeader = req.header("x-conduit-nonce");
+  const signatureHeader = req.header("x-conduit-signature");
+  const algHeader = req.header("x-conduit-alg");
+
+  if (!dateHeader || !nonceHeader || !signatureHeader || !algHeader) {
+    throw new HttpError(400, "missing_signature_headers", "Required signature headers were not provided.");
+  }
+
+  if (algHeader !== "Ed25519") {
+    throw new HttpError(400, "unsupported_algorithm", "Only Ed25519 signatures are supported.");
+  }
+
+  const requestTimestamp = new Date(dateHeader);
+
+  if (Number.isNaN(requestTimestamp.getTime())) {
+    throw new HttpError(400, "invalid_signature_timestamp", "X-Conduit-Date must be an ISO 8601 timestamp.");
+  }
+
+  const now = Date.now();
+
+  if (Math.abs(now - requestTimestamp.getTime()) > SIGNATURE_TTL_MS) {
+    throw new HttpError(400, "signature_timestamp_out_of_range", "Signature timestamp is outside the allowed window.");
+  }
+
+  const signature = decodeBase64Url(signatureHeader);
+  assertSignatureLength(signature);
+
+  const agent = await prisma.agent.findUnique({
+    where: { id: req.auth.agentId },
+    include: { keys: { orderBy: { createdAt: "desc" } } },
+  });
+
+  if (!agent || agent.tenantId !== req.auth.tenantId) {
+    throw new HttpError(401, "agent_not_authorized", "Agent is not registered for tenant.");
+  }
+
+  if (agent.keys.length === 0) {
+    throw new HttpError(400, "agent_missing_key", "Agent does not have any registered keys.");
+  }
+
+  const latestKey = agent.keys[0];
+  const publicKey = decodeBase64Url(latestKey.pubkeyB64url);
+  assertPublicKeyLength(publicKey);
+
+  const [path] = req.originalUrl.split("?");
+  const canonicalPayload = canonicalize({
+    tenant_id: req.auth.tenantId,
+    agent_id: req.auth.agentId,
+    method: req.method.toUpperCase(),
+    path,
+    query: normalizeQuery(req.query),
+    headers: {
+      "x-conduit-date": dateHeader,
+      "x-conduit-nonce": nonceHeader,
+      "x-conduit-alg": algHeader,
+    },
+    body: typeof req.body === "undefined" ? null : req.body,
+  });
+
+  const payloadBytes = textEncoder.encode(canonicalPayload);
+  const signatureValid = await verifyEd25519(signature, payloadBytes, publicKey);
+
+  if (!signatureValid) {
+    throw new HttpError(401, "signature_invalid", "Signature validation failed.");
+  }
+
+  try {
+    await prisma.requestNonce.create({
+      data: {
+        nonce: nonceHeader,
+        tenantId: req.auth.tenantId,
+        agentId: req.auth.agentId,
+      },
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new HttpError(409, "replay_detected", "The provided request nonce has already been used.");
+    }
+
+    throw error;
+  }
+
+  next();
+};
 
 app.post(
   "/v1/agents/register",
@@ -268,7 +453,81 @@ app.post(
   }),
 );
 
-app.use((_req, res) => {
+app.post(
+  "/v1/auth/certificate",
+  authenticateAgent,
+  asyncHandler(enforceSignedRequest),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) {
+      throw new HttpError(500, "internal_server_error", "Missing authentication context.");
+    }
+
+    if (!env.GW_CA_ED25519_PRIVATE_B64 || !env.GW_CA_ED25519_PUBLIC_B64) {
+      throw new HttpError(503, "certificate_unavailable", "Gateway certificate authority is not configured.");
+    }
+
+    const payload = certificateRequestSchema.parse(req.body);
+    const expiresInSeconds = payload.expires_in_seconds ?? 15 * 60;
+
+    const issuedAt = new Date();
+    const expiresAt = new Date(issuedAt.getTime() + expiresInSeconds * 1000);
+
+    const certificate = {
+      tenant_id: req.auth.tenantId,
+      agent_id: req.auth.agentId,
+      token_nonce: req.auth.tokenNonce,
+      issued_at: issuedAt.toISOString(),
+      expires_at: expiresAt.toISOString(),
+      subject_pubkey_b64url: payload.subject_pubkey_b64url,
+      issuer_pubkey_b64url: toBase64Url(decodeBase64Flexible(env.GW_CA_ED25519_PUBLIC_B64)),
+    } as const;
+
+    const canonicalCertificate = canonicalize(certificate);
+    const certificateBytes = textEncoder.encode(canonicalCertificate);
+    const caPrivateKey = decodeBase64Flexible(env.GW_CA_ED25519_PRIVATE_B64);
+
+    if (caPrivateKey.length !== 32) {
+      throw new HttpError(500, "certificate_authority_invalid", "Gateway CA private key must be 32 bytes.");
+    }
+
+    const signature = await signEd25519(certificateBytes, caPrivateKey);
+
+    res.json({
+      certificate,
+      signature_b64url: toBase64Url(Buffer.from(signature)),
+    });
+  }),
+);
+
+app.post(
+  "/v1/call",
+  authenticateAgent,
+  asyncHandler(enforceSignedRequest),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) {
+      throw new HttpError(500, "internal_server_error", "Missing authentication context.");
+    }
+
+    const payload = toolCallSchema.parse(req.body);
+
+    if (payload.tenant_id !== req.auth.tenantId || payload.agent_id !== req.auth.agentId) {
+      throw new HttpError(400, "identity_mismatch", "Body tenant/agent identifiers must match the authenticated agent.");
+    }
+
+    res.json({
+      result: {
+        status: "accepted",
+        received_at: new Date().toISOString(),
+        tool_id: payload.tool_id,
+        intent: payload.intent,
+        args: payload.args ?? null,
+        meta: payload.meta ?? null,
+      },
+    });
+  }),
+);
+
+app.use((_req: Request, res: Response) => {
   res.status(404).json({ error: { code: "not_found", message: "Not Found" } });
 });
 

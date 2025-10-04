@@ -97,3 +97,15 @@ model Nonce {
   @@index([tenantId])
   @@index([agentId])
 }
+
+model RequestNonce {
+  nonce     String   @id
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([agentId])
+}
