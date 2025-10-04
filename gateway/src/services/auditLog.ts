@@ -1,7 +1,7 @@
 import { Request } from 'express';
 import { prisma } from '../prisma.js';
 
-export type AuditEventType = 
+export type AuditEventType =
   | 'agent.register.attempt'
   | 'agent.register.success'
   | 'agent.register.failure'
@@ -11,7 +11,11 @@ export type AuditEventType =
   | 'tenant_auth.failure'
   | 'tenant.create'
   | 'tenant.auth.success'
-  | 'tenant.auth.failure';
+  | 'tenant.auth.failure'
+  | 'policy.submit.success'
+  | 'policy.submit.failure'
+  | 'policy.evaluate.deny'
+  | 'policy.evaluate.require_approval';
 
 export interface AuditEventData {
   tenantId: string;
@@ -143,4 +147,8 @@ export const AUDIT_EVENTS = {
   TENANT_AUTH_FAILURE: 'tenant_auth.failure' as const,
   TENANT_CREATE: 'tenant.create' as const,
   TENANT_AUTH_SUCCESS: 'tenant.auth.success' as const,
+  POLICY_SUBMIT_SUCCESS: 'policy.submit.success' as const,
+  POLICY_SUBMIT_FAILURE: 'policy.submit.failure' as const,
+  POLICY_EVALUATE_DENY: 'policy.evaluate.deny' as const,
+  POLICY_EVALUATE_REQUIRE_APPROVAL: 'policy.evaluate.require_approval' as const,
 } as const;

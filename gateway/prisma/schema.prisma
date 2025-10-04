@@ -44,7 +44,8 @@ model Agent {
   name       String?
   createdAt  DateTime  @default(now())
   keys       AgentKey[]
-  policies   Policy[]
+  policies   Policy[]   @relation("PolicyTargetAgent")
+  createdPolicies Policy[] @relation("PolicyCreatedBy")
   approvals  Approval[]
   nonces     Nonce[]
   requestNonces RequestNonce[]
@@ -66,18 +67,30 @@ model AgentKey {
 }
 
 model Policy {
-  id          String    @id @default(cuid())
-  tenantId    String
-  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  agentId     String?
-  agent       Agent?    @relation(fields: [agentId], references: [id])
-  version     Int
-  isEnabled   Boolean   @default(true)
-  policyJson  Json
-  createdAt   DateTime  @default(now())
+  id                String   @id @default(cuid())
+  tenantId          String
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agentId           String?
+  agent             Agent?   @relation("PolicyTargetAgent", fields: [agentId], references: [id])
+  createdByAgentId  String?
+  createdByAgent    Agent?   @relation("PolicyCreatedBy", fields: [createdByAgentId], references: [id])
+  policyIdentifier  String   @default("legacy")
+  toolId            String?
+  name              String   @default("Untitled Policy")
+  description       String?
+  schemaVersion     String   @default("legacy")
+  policyHash        String   @default("")
+  version           Int
+  isEnabled         Boolean  @default(true)
+  policyJson        Json
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   @@index([tenantId])
   @@index([tenantId, agentId])
+  @@index([tenantId, toolId])
+  @@index([tenantId, policyIdentifier])
+  @@unique([tenantId, policyIdentifier, version])
 }
 
 model Approval {
