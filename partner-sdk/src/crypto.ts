@@ -1,0 +1,45 @@
+import { getPublicKey, utils as edUtils } from "@noble/ed25519";
+
+import { fromBase64Url, toBase64Url } from "./utils/base64";
+
+export interface Ed25519KeyPair {
+  privateKeyB64Url: string;
+  publicKeyB64Url: string;
+}
+
+export async function generateEd25519KeyPair(): Promise<Ed25519KeyPair> {
+  const privateKey = edUtils.randomPrivateKey();
+  const publicKey = await getPublicKey(privateKey);
+
+  return {
+    privateKeyB64Url: toBase64Url(privateKey),
+    publicKeyB64Url: toBase64Url(publicKey),
+  };
+}
+
+export function decodePrivateKey(privateKeyB64Url: string): Uint8Array {
+  const privateKey = fromBase64Url(privateKeyB64Url);
+
+  if (privateKey.length !== 32) {
+    throw new Error("Ed25519 private key must be 32 bytes.");
+  }
+
+  return privateKey;
+}
+
+export function decodePublicKey(publicKeyB64Url: string): Uint8Array {
+  const publicKey = fromBase64Url(publicKeyB64Url);
+
+  if (publicKey.length !== 32) {
+    throw new Error("Ed25519 public key must be 32 bytes.");
+  }
+
+  return publicKey;
+}
+
+export async function derivePublicKeyB64Url(privateKeyB64Url: string): Promise<string> {
+  const privateKey = decodePrivateKey(privateKeyB64Url);
+  const publicKey = await getPublicKey(privateKey);
+
+  return toBase64Url(publicKey);
+}
