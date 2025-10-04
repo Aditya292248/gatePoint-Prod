@@ -4,7 +4,7 @@ import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
 import { sign as signEd25519, verify as verifyEd25519, hashes as edHashes } from "@noble/ed25519";
 import { canonicalize } from "json-canonicalize";
-import { Prisma } from "@prisma/client";
+import { Prisma, ToolCallStatus } from "@prisma/client";
 import { z, ZodError } from "zod";
 
 import { env, port } from "./env";
@@ -1206,66 +1206,132 @@ app.post(
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     const startedAt = Date.now();
-    let upstreamResponse: globalThis.Response;
+    const storedArgs = {
+      url: httpArgs.url,
+      method,
+      headers: requestHeaders,
+      payload: (httpArgs.payload ?? null) as Prisma.JsonValue,
+      timeout_ms: timeoutMs,
+    } satisfies Prisma.JsonObject;
 
-    try {
-      upstreamResponse = await fetch(httpArgs.url, {
-        method,
-        headers: requestHeaders,
-        body,
-        signal: controller.signal,
-      });
-    } catch (error) {
-      if (error instanceof HttpError) {
-        throw error;
-      }
-
-      if (error instanceof DOMException && error.name === "AbortError") {
-        throw new HttpError(
-          504,
-          "upstream_timeout",
-          `Request to ${httpArgs.url} timed out after ${timeoutMs}ms.`,
-        );
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-      throw new HttpError(502, "upstream_error", `Failed to reach upstream service: ${message}`);
-    } finally {
-      clearTimeout(timeoutId);
-    }
-
-    const durationMs = Date.now() - startedAt;
-    const responseHeaders = serializeResponseHeaders(upstreamResponse.headers);
-    const responseBody = await readResponseBody(upstreamResponse);
-    const resultStatus = upstreamResponse.ok ? "succeeded" : "failed";
-
-    res.json({
-      result: {
-        status: resultStatus,
-        executed_at: new Date().toISOString(),
-        tool_id: payload.tool_id,
+    const toolCallRecord = await prisma.toolCall.create({
+      data: {
+        tenantId: req.auth.tenantId,
+        agentId: req.auth.agentId,
+        toolId: payload.tool_id,
         intent: payload.intent ?? null,
-        data: {
-          request: {
-            url: httpArgs.url,
-            method,
-            headers: requestHeaders,
-            payload: httpArgs.payload ?? null,
-            timeout_ms: timeoutMs,
-          },
-          response: {
-            status: upstreamResponse.status,
-            status_text: upstreamResponse.statusText,
-            headers: responseHeaders,
-            body: responseBody.body,
-            body_encoding: responseBody.encoding,
-            duration_ms: durationMs,
-          },
-        },
-        metadata: payload.meta ?? null,
-        webhook_delivery: null,
+        args: storedArgs,
+        meta:
+          payload.meta !== undefined
+            ? (payload.meta as Prisma.InputJsonValue)
+            : Prisma.DbNull,
       },
     });
+
+    let durationMs: number | undefined;
+
+    try {
+      let upstreamResponse: globalThis.Response;
+
+      try {
+        upstreamResponse = await fetch(httpArgs.url, {
+          method,
+          headers: requestHeaders,
+          body,
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (error instanceof HttpError) {
+          throw error;
+        }
+
+        if (error instanceof DOMException && error.name === "AbortError") {
+          throw new HttpError(
+            504,
+            "upstream_timeout",
+            `Request to ${httpArgs.url} timed out after ${timeoutMs}ms.`,
+          );
+        }
+
+        const message = error instanceof Error ? error.message : String(error);
+        throw new HttpError(502, "upstream_error", `Failed to reach upstream service: ${message}`);
+      } finally {
+        clearTimeout(timeoutId);
+      }
+
+      durationMs = Date.now() - startedAt;
+      const responseHeaders = serializeResponseHeaders(upstreamResponse.headers);
+      const responseBody = await readResponseBody(upstreamResponse);
+      const resultStatus = upstreamResponse.ok ? "succeeded" : "failed";
+      const responseRecord = {
+        status: upstreamResponse.status,
+        status_text: upstreamResponse.statusText,
+        headers: responseHeaders,
+        body: (responseBody.body ?? null) as Prisma.JsonValue,
+        body_encoding: responseBody.encoding,
+      } satisfies Prisma.JsonObject;
+
+      await prisma.toolCall.update({
+        where: { id: toolCallRecord.id },
+        data: {
+          status: upstreamResponse.ok ? ToolCallStatus.SUCCEEDED : ToolCallStatus.FAILED,
+          response: responseRecord,
+          errorCode: upstreamResponse.ok ? null : `http_status_${upstreamResponse.status}`,
+          errorMessage: upstreamResponse.ok ? null : upstreamResponse.statusText,
+          durationMs,
+          completedAt: new Date(),
+        },
+      });
+
+      res.json({
+        result: {
+          status: resultStatus,
+          executed_at: new Date().toISOString(),
+          tool_id: payload.tool_id,
+          intent: payload.intent ?? null,
+          data: {
+            request: {
+              url: httpArgs.url,
+              method,
+              headers: requestHeaders,
+              payload: httpArgs.payload ?? null,
+              timeout_ms: timeoutMs,
+            },
+            response: {
+              status: upstreamResponse.status,
+              status_text: upstreamResponse.statusText,
+              headers: responseHeaders,
+              body: responseBody.body,
+              body_encoding: responseBody.encoding,
+              duration_ms: durationMs,
+            },
+          },
+          metadata: payload.meta ?? null,
+          webhook_delivery: null,
+        },
+      });
+    } catch (error) {
+      const durationForError = durationMs ?? Date.now() - startedAt;
+      const errorCode = error instanceof HttpError ? error.code : "internal_error";
+      const errorMessage = error instanceof Error ? error.message : String(error);
+
+      try {
+        await prisma.toolCall.update({
+          where: { id: toolCallRecord.id },
+          data: {
+            status: ToolCallStatus.FAILED,
+            errorCode,
+            errorMessage,
+            durationMs: durationForError,
+            completedAt: new Date(),
+          },
+        });
+      } catch (updateError) {
+        console.error("Failed to record tool call failure", updateError);
+      }
+
+      throw error;
+    }
   }),
 );
 
