@@ -1,4 +1,5 @@
 import { Shield } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { scrollToSection } from '../../utils/scrollToSection';
 
 const Navbar = ({ onNavigate }) => {
@@ -44,9 +45,12 @@ const Navbar = ({ onNavigate }) => {
             >
               Demo
             </a>
-            <button className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg flex items-center gap-2 text-sm transition-colors">
+            <Link 
+              to="/dashboard"
+              className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg flex items-center gap-2 text-sm transition-colors"
+            >
               Dashboard
-            </button>
+            </Link>
           </div>
         </div>
       </div>

@@ -4,7 +4,7 @@ import { type GatewayHttpRequest, type HttpToolCallData, type ToolCallResult } f
 import { ConduitAgent, type ConduitAgentOptions } from "../agent.js";
 import OpenAI from "openai";
 
-const INSIGHTS_WEBHOOK_URL = "https://webhook.site/7105875e-f6e5-44f1-b86a-5d1dcbeff2d4";
+const INSIGHTS_WEBHOOK_URL = "https://webhook.site/b2148e83-ba45-494f-85c2-6e1a4058353a";
 
 export interface CityBriefingAgentOptions extends ConduitAgentOptions {
   readonly toolId?: string;
