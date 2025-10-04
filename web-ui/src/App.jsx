@@ -1,0 +1,26 @@
+import { useScrollAnimation } from './hooks/useScrollAnimation';
+import Navbar from './components/layout/Navbar';
+import HeroSection from './components/sections/HeroSection';
+import CodeExampleSection from './components/sections/CodeExampleSection';
+import DemoSection from './components/sections/DemoSection';
+import FeaturesSection from './components/sections/FeaturesSection';
+import CTASection from './components/sections/CTASection';
+import Footer from './components/layout/Footer';
+
+function App() {
+  const visibleSections = useScrollAnimation();
+
+  return (
+    <div className="min-h-screen bg-gray-950 text-white scroll-smooth">
+      <Navbar />
+      <HeroSection isVisible={visibleSections.hero} />
+      <CodeExampleSection isVisible={visibleSections.code} />
+      <DemoSection isVisible={visibleSections.demo} />
+      <FeaturesSection isVisible={visibleSections.features} />
+      <CTASection isVisible={visibleSections.cta} />
+      <Footer />
+    </div>
+  );
+}
+
+export default App;
