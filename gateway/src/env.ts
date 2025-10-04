@@ -1,0 +1,20 @@
+import { config } from "dotenv";
+import { z } from "zod";
+
+config();
+
+const envSchema = z.object({
+  DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  JWT_SECRET: z.string().min(1, "JWT_SECRET is required"),
+  PORT: z.string().optional(),
+  GW_CA_ED25519_PRIVATE_B64: z.string().optional(),
+  GW_CA_ED25519_PUBLIC_B64: z.string().optional(),
+});
+
+export const env = envSchema.parse(process.env);
+
+export const port = env.PORT ? Number(env.PORT) : 3000;
+
+if (Number.isNaN(port)) {
+  throw new Error("PORT must be a number");
+}
