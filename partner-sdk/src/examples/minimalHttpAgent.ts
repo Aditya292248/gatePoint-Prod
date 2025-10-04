@@ -9,7 +9,7 @@ export const runMinimalHttpAgent = async (
 ): Promise<void> => {
   const agent = new ConduitAgent(options);
 
-  const result = await agent.invokeHttp({ url: "https://example.org" });
+  const result = await agent.http("https://example.org");
 
   console.log("Status", result.data.response.status);
 };

@@ -25,6 +25,10 @@ export {
   ConduitAgent,
   createConduitAgent,
   type ConduitAgentOptions,
+  type HttpAliasOptions,
+  type HttpCallOptions,
+  type HttpRequestOptions,
+  type HttpRequestConfig,
 } from "./agent.js";
 export {
   generateEd25519KeyPair,

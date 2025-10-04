@@ -27,6 +27,14 @@ interface InvokeOptions {
   readonly meta?: Record<string, unknown>;
 }
 
+export type HttpCallOptions = InvokeOptions & { readonly toolId?: string };
+
+export type HttpRequestConfig = Omit<GatewayHttpRequest, "url">;
+
+export type HttpRequestOptions = HttpRequestConfig & HttpCallOptions;
+
+export type HttpAliasOptions = Omit<HttpRequestOptions, "method" | "payload">;
+
 export class ConduitAgent {
   private readonly client: ConduitClient;
 
@@ -36,14 +44,16 @@ export class ConduitAgent {
 
   private registered = false;
 
+  private registrationPromise?: Promise<void>;
+
   constructor(options: ConduitAgentOptions) {
     this.client = new ConduitClient(options);
     this.autoRegister = options.autoRegister ?? true;
     this.autoIssueCertificate = options.autoIssueCertificate ?? true;
   }
 
-  private async registerAgent(): Promise<void> {
-    if (!this.autoRegister || this.registered) {
+  private async performRegistration(): Promise<void> {
+    if (this.registered) {
       return;
     }
 
@@ -65,8 +75,26 @@ export class ConduitAgent {
     this.registered = true;
   }
 
+  private async ensureRegistered(): Promise<void> {
+    if (this.registered) {
+      return;
+    }
+
+    if (!this.registrationPromise) {
+      if (!this.autoRegister) {
+        throw new Error(
+          "Agent must be registered before it can interact with Conduit. Call agent.register() first.",
+        );
+      }
+
+      this.registrationPromise = this.performRegistration();
+    }
+
+    await this.registrationPromise;
+  }
+
   private async ensureReady(): Promise<void> {
-    await this.registerAgent();
+    await this.ensureRegistered();
   }
 
   /**
@@ -75,6 +103,19 @@ export class ConduitAgent {
    */
   async ready(): Promise<void> {
     await this.ensureReady();
+  }
+
+  /**
+   * Registers the agent with Conduit if it has not been registered yet. This is
+   * required before invoking any tools when {@link ConduitAgentOptions.autoRegister}
+   * is set to `false`.
+   */
+  async register(): Promise<void> {
+    if (!this.registrationPromise || this.registered) {
+      this.registrationPromise = this.performRegistration();
+    }
+
+    await this.registrationPromise;
   }
 
   /**
@@ -103,17 +144,141 @@ export class ConduitAgent {
 
   async invokeHttp<TData extends HttpToolCallData = HttpToolCallData>(
     request: GatewayHttpRequest,
-    options: InvokeOptions & { readonly toolId?: string } = {},
+    options: HttpCallOptions = {},
+  ): Promise<ToolCallResult<TData>> {
+    return this.http<TData>(request, options);
+  }
+
+  async http<TData extends HttpToolCallData = HttpToolCallData>(
+    request: GatewayHttpRequest,
+    options?: HttpCallOptions,
+  ): Promise<ToolCallResult<TData>>;
+  async http<TData extends HttpToolCallData = HttpToolCallData>(
+    url: string,
+    options?: HttpRequestOptions,
+  ): Promise<ToolCallResult<TData>>;
+  async http<TData extends HttpToolCallData = HttpToolCallData>(
+    requestOrUrl: GatewayHttpRequest | string,
+    options?: HttpCallOptions | HttpRequestOptions,
   ): Promise<ToolCallResult<TData>> {
     await this.ensureReady();
 
+    let request: GatewayHttpRequest;
+    let callOptions: HttpCallOptions | undefined;
+
+    if (typeof requestOrUrl === "string") {
+      const { toolId, intent, meta, ...requestConfig } = (options ?? {}) as HttpRequestOptions;
+      request = { url: requestOrUrl, ...requestConfig };
+      callOptions = { toolId, intent, meta };
+    } else {
+      request = requestOrUrl;
+      callOptions = options as HttpCallOptions | undefined;
+    }
+
     const response = await this.client.callHttp<TData>(request, {
-      toolId: options.toolId,
-      intent: options.intent,
-      meta: options.meta,
+      toolId: callOptions?.toolId,
+      intent: callOptions?.intent,
+      meta: callOptions?.meta,
     });
 
     return response.result;
+  }
+
+  async get<TData extends HttpToolCallData = HttpToolCallData>(
+    url: string,
+    options?: HttpAliasOptions,
+  ): Promise<ToolCallResult<TData>> {
+    return this.http<TData>(url, options);
+  }
+
+  async delete<TData extends HttpToolCallData = HttpToolCallData>(
+    url: string,
+    options?: HttpAliasOptions,
+  ): Promise<ToolCallResult<TData>> {
+    const { toolId, intent, meta, ...requestConfig } = options ?? {};
+    return this.http<TData>(url, {
+      ...requestConfig,
+      method: "DELETE",
+      toolId,
+      intent,
+      meta,
+    });
+  }
+
+  async head<TData extends HttpToolCallData = HttpToolCallData>(
+    url: string,
+    options?: HttpAliasOptions,
+  ): Promise<ToolCallResult<TData>> {
+    const { toolId, intent, meta, ...requestConfig } = options ?? {};
+    return this.http<TData>(url, {
+      ...requestConfig,
+      method: "HEAD",
+      toolId,
+      intent,
+      meta,
+    });
+  }
+
+  async options<TData extends HttpToolCallData = HttpToolCallData>(
+    url: string,
+    options?: HttpAliasOptions,
+  ): Promise<ToolCallResult<TData>> {
+    const { toolId, intent, meta, ...requestConfig } = options ?? {};
+    return this.http<TData>(url, {
+      ...requestConfig,
+      method: "OPTIONS",
+      toolId,
+      intent,
+      meta,
+    });
+  }
+
+  async post<TData extends HttpToolCallData = HttpToolCallData>(
+    url: string,
+    data?: unknown,
+    options?: HttpAliasOptions,
+  ): Promise<ToolCallResult<TData>> {
+    const { toolId, intent, meta, ...requestConfig } = options ?? {};
+    return this.http<TData>(url, {
+      ...requestConfig,
+      method: "POST",
+      payload: data,
+      toolId,
+      intent,
+      meta,
+    });
+  }
+
+  async put<TData extends HttpToolCallData = HttpToolCallData>(
+    url: string,
+    data?: unknown,
+    options?: HttpAliasOptions,
+  ): Promise<ToolCallResult<TData>> {
+    const { toolId, intent, meta, ...requestConfig } = options ?? {};
+    return this.http<TData>(url, {
+      ...requestConfig,
+      method: "PUT",
+      payload: data,
+      toolId,
+      intent,
+      meta,
+    });
+  }
+
+  async patch<TData extends HttpToolCallData = HttpToolCallData>(
+    url: string,
+    data?: unknown,
+    options?: HttpAliasOptions,
+  ): Promise<ToolCallResult<TData>> {
+    const { toolId, intent, meta, ...requestConfig } = options ?? {};
+    return this.http<TData>(url, {
+      ...requestConfig,
+      method: "PATCH",
+      payload: data,
+      toolId,
+      intent,
+      meta,
+    });
   }
 }
 

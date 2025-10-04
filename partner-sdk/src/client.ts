@@ -81,7 +81,7 @@ export interface ToolCallRequest {
 
 export interface GatewayHttpRequest {
   url: string;
-  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
   headers?: Record<string, string>;
   payload?: unknown;
   timeoutMs?: number;
