@@ -126,6 +126,17 @@ The partner SDK exposes matching helpers:
 
 All helpers canonicalize and sign the policy document automatically using the agent's keypair and cached certificate.
 
+### Example: city briefing agent guardrails
+
+The sample policy at [`policies/city-briefing-policy.json`](policies/city-briefing-policy.json) demonstrates how to lock the
+city briefing agent to the public APIs it expects and sanitize risky outputs:
+
+- Default effect is `deny`, so only the documented hosts (`nominatim.openstreetmap.org`, `api.open-meteo.com`,
+  `api.sunrise-sunset.org`, and `webhook.site`) are explicitly allowed.
+- Response-phase rules redact OpenStreetMap licence and bounding box fields before they are recorded.
+- High wind speeds (>15 m/s) from Open-Meteo trigger a `require_approval` decision so an operator can confirm any
+  resulting guidance before it is delivered.
+
 ## 🔐 Security
 
 The gateway uses **tenant API keys** for secure agent registration. Each tenant must have a valid API key to register agents.
