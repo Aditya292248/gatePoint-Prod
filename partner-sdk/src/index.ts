@@ -4,6 +4,8 @@ export {
   type ToolCallRequest,
   type ToolCallResponse,
   type ToolCallResult,
+  type GatewayHttpRequest,
+  type HttpToolCallData,
   ConduitHttpError,
 } from "./client";
 export {

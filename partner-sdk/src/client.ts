@@ -79,6 +79,32 @@ export interface ToolCallRequest {
   intent?: string;
 }
 
+export interface GatewayHttpRequest {
+  url: string;
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  headers?: Record<string, string>;
+  payload?: unknown;
+  timeoutMs?: number;
+}
+
+export interface HttpToolCallData {
+  request: {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    payload: unknown;
+    timeout_ms: number;
+  };
+  response: {
+    status: number;
+    status_text: string;
+    headers: Record<string, string>;
+    body: unknown;
+    body_encoding: "json" | "text" | "base64";
+    duration_ms: number;
+  };
+}
+
 interface KeyInfo {
   id: string;
   pubkeyB64url: string;
@@ -389,13 +415,22 @@ export class ConduitClient {
     while (attempt < 2) {
       const certificate = await this.getAgentCertificate(attempt > 0);
 
-      const body = {
+      const body: Record<string, unknown> = {
         tenant_id: this.options.tenantId,
         agent_id: this.options.agentId,
-        ...request,
+        tool_id: request.tool_id,
+        args: request.args ?? null,
         certificate: certificate.certificate,
         certificate_signature_b64url: certificate.signature,
       };
+
+      if (request.meta) {
+        body.meta = request.meta;
+      }
+
+      if (request.intent) {
+        body.intent = request.intent;
+      }
 
       try {
         return await this.signedJsonRequest<ToolCallResponse<T>>("/v1/call", body);
@@ -411,6 +446,40 @@ export class ConduitClient {
     }
 
     throw new Error("Failed to submit tool call after refreshing certificate.");
+  }
+
+  async callHttp<T = HttpToolCallData>(
+    request: GatewayHttpRequest,
+    options?: {
+      toolId?: string;
+      intent?: string;
+      meta?: Record<string, unknown>;
+    },
+  ): Promise<ToolCallResponse<T>> {
+    const args: Record<string, unknown> = { url: request.url };
+
+    if (request.method) {
+      args.method = request.method;
+    }
+
+    if (request.headers) {
+      args.headers = request.headers;
+    }
+
+    if (request.payload !== undefined) {
+      args.payload = request.payload;
+    }
+
+    if (typeof request.timeoutMs === "number") {
+      args.timeout_ms = request.timeoutMs;
+    }
+
+    return this.callTool<T>({
+      tool_id: options?.toolId ?? "http.fetch",
+      intent: options?.intent ?? "http_request",
+      args,
+      meta: options?.meta,
+    });
   }
 
   async submitIntent<T = unknown>(

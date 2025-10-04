@@ -1,4 +1,4 @@
-import express, { NextFunction, Request, Response } from "express";
+import express, { NextFunction, Request, Response as ExpressResponse } from "express";
 import { randomBytes } from "crypto";
 import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
@@ -25,13 +25,15 @@ import {
   extractAuditContext,
   AUDIT_EVENTS
 } from "./services/auditLog";
-import { executeTool, ToolExecutionError } from "./services/tools";
+const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+
+const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
 
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const SIGNATURE_TTL_MS = 5 * 60 * 1000;
 
-type AsyncHandler = (req: Request, res: Response, next: NextFunction) => Promise<void>;
+type AsyncHandler = (req: Request, res: ExpressResponse, next: NextFunction) => Promise<void>;
 
 class HttpError extends Error {
   constructor(
@@ -46,7 +48,7 @@ class HttpError extends Error {
 }
 
 function asyncHandler(fn: AsyncHandler) {
-  return (req: Request, res: Response, next: NextFunction): void => {
+  return (req: Request, res: ExpressResponse, next: NextFunction): void => {
     void fn(req, res, next).catch(next);
   };
 }
@@ -181,7 +183,7 @@ const toolCallSchema = z.object({
     .min(1, "Tool ID is required")
     .max(128, "Tool ID must be at most 128 characters")
     .regex(/^[a-zA-Z0-9_-]+$/, "Tool ID must contain only alphanumeric characters, underscores, and hyphens"),
-  args: z.unknown().optional(),
+  args: z.unknown(),
   meta: z.record(z.unknown()).optional(),
   intent: z.string().max(512).optional(),
   certificate: agentCertificateSchema,
@@ -191,6 +193,31 @@ const toolCallSchema = z.object({
     .max(256)
     .regex(/^[A-Za-z0-9_-]+$/, "Certificate signature must be valid base64url format"),
 }).strict("Unknown fields are not allowed");
+
+const httpCallArgsSchema = z
+  .object({
+    url: z
+      .string()
+      .url("url must be a valid http or https URL")
+      .refine((value) => {
+        try {
+          const { protocol } = new URL(value);
+          return protocol === "https:" || protocol === "http:";
+        } catch {
+          return false;
+        }
+      }, "url must use the http or https scheme"),
+    method: z.enum(HTTP_METHODS).optional(),
+    headers: z.record(z.string()).optional(),
+    payload: z.unknown().optional(),
+    timeout_ms: z
+      .number({ coerce: true })
+      .int()
+      .min(1_000)
+      .max(60_000)
+      .optional(),
+  })
+  .strict("Unknown fields are not allowed");
 
 const createTenantSchema = z.object({
   tenant_id: z.string()
@@ -274,12 +301,119 @@ function decodeBase64Flexible(value: string): Buffer {
   return Buffer.from(value, "base64");
 }
 
+function normalizeRequestHeaders(headers?: Record<string, string>): Record<string, string> {
+  if (!headers) {
+    return {};
+  }
+
+  const normalized: Record<string, string> = {};
+
+  for (const [rawKey, rawValue] of Object.entries(headers)) {
+    const key = rawKey.trim();
+
+    if (!key) {
+      throw new HttpError(400, "invalid_header", "Header names cannot be empty.");
+    }
+
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key)) {
+      throw new HttpError(400, "invalid_header", `Header "${rawKey}" contains invalid characters.`);
+    }
+
+    const value = String(rawValue);
+
+    if (/[\r\n]/.test(value)) {
+      throw new HttpError(400, "invalid_header", `Header "${rawKey}" contains invalid characters in the value.`);
+    }
+
+    normalized[key] = value;
+  }
+
+  return normalized;
+}
+
+function hasHeader(headers: Record<string, string>, name: string): boolean {
+  const target = name.toLowerCase();
+
+  return Object.keys(headers).some((key) => key.toLowerCase() === target);
+}
+
+function serializePayload(payload: unknown, headers: Record<string, string>): BodyInit | undefined {
+  if (payload === undefined) {
+    return undefined;
+  }
+
+  if (payload === null) {
+    if (!hasHeader(headers, "content-type")) {
+      headers["content-type"] = "application/json";
+    }
+
+    return "null";
+  }
+
+  if (typeof payload === "string") {
+    return payload;
+  }
+
+  if (typeof payload === "number" || typeof payload === "boolean") {
+    return String(payload);
+  }
+
+  if (typeof payload === "object") {
+    if (!hasHeader(headers, "content-type")) {
+      headers["content-type"] = "application/json";
+    }
+
+    try {
+      return JSON.stringify(payload);
+    } catch {
+      throw new HttpError(400, "invalid_payload", "Payload must be JSON-serializable.");
+    }
+  }
+
+  throw new HttpError(400, "invalid_payload", "Unsupported payload type provided.");
+}
+
+function serializeResponseHeaders(headers: globalThis.Headers): Record<string, string> {
+  const record: Record<string, string> = {};
+
+  headers.forEach((value, key) => {
+    record[key] = value;
+  });
+
+  return record;
+}
+
+async function readResponseBody(response: globalThis.Response): Promise<{ body: unknown; encoding: "json" | "text" | "base64" }> {
+  const contentType = response.headers.get("content-type") ?? "";
+  const buffer = Buffer.from(await response.arrayBuffer());
+
+  if (buffer.length === 0) {
+    return { body: null, encoding: contentType.includes("json") ? "json" : "text" };
+  }
+
+  const text = buffer.toString("utf-8");
+
+  if (contentType.includes("json")) {
+    try {
+      return { body: JSON.parse(text), encoding: "json" };
+    } catch {
+      return { body: text, encoding: "text" };
+    }
+  }
+
+  if (contentType.startsWith("text/") || contentType.includes("charset")) {
+    return { body: text, encoding: "text" };
+  }
+
+  return { body: buffer.toString("base64"), encoding: "base64" };
+}
+
 const app = express();
 
 app.use(
   express.json({
     limit: '10kb', // Prevent resource exhaustion
-    verify: (req: Request, _res: Response, buf: Buffer) => {
+    verify: (req: Request, _res: ExpressResponse, buf: Buffer) => {
       if (buf.length > 0) {
         req.rawBody = buf.toString("utf8");
       }
@@ -287,7 +421,7 @@ app.use(
   }),
 );
 
-app.get("/health", (_req: Request, res: Response) => {
+app.get("/health", (_req: Request, res: ExpressResponse) => {
   res.json({ status: "ok" });
 });
 
@@ -352,7 +486,7 @@ app.post(
   })
 );
 
-function authenticateRootAdmin(req: Request, _res: Response, next: NextFunction): void {
+function authenticateRootAdmin(req: Request, _res: ExpressResponse, next: NextFunction): void {
   const adminToken = req.header("x-root-admin-token");
 
   if (!adminToken) {
@@ -368,7 +502,7 @@ function authenticateRootAdmin(req: Request, _res: Response, next: NextFunction)
   next();
 }
 
-function authenticateTenantApiKey(req: Request, _res: Response, next: NextFunction): void {
+function authenticateTenantApiKey(req: Request, _res: ExpressResponse, next: NextFunction): void {
   const apiKey = req.header("x-tenant-api-key");
 
   if (!apiKey) {
@@ -514,7 +648,7 @@ async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request
   }
 }
 
-function authenticateAgent(req: Request, _res: Response, next: NextFunction): void {
+function authenticateAgent(req: Request, _res: ExpressResponse, next: NextFunction): void {
   const authorization = req.header("authorization");
 
   if (!authorization) {
@@ -1050,46 +1184,72 @@ app.post(
       throw new HttpError(401, "certificate_expired", "Certificate has expired and must be renewed.");
     }
 
-    let executionResult;
+    const httpArgs = httpCallArgsSchema.parse(payload.args);
+    const requestHeaders = normalizeRequestHeaders(httpArgs.headers);
+    const body = serializePayload(httpArgs.payload, requestHeaders);
+    const method = httpArgs.method ?? "GET";
+    const timeoutMs = httpArgs.timeout_ms ?? DEFAULT_HTTP_TIMEOUT_MS;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const startedAt = Date.now();
+    let upstreamResponse: globalThis.Response;
 
     try {
-      executionResult = await executeTool(
-        payload.tool_id,
-        payload.args ?? null,
-        payload.meta,
-        {
-          tenantId: req.auth.tenantId,
-          agentId: req.auth.agentId,
-          intent: payload.intent ?? null,
-          certificateSubjectPublicKey: payload.certificate.subject_pubkey_b64url,
-        },
-      );
+      upstreamResponse = await fetch(httpArgs.url, {
+        method,
+        headers: requestHeaders,
+        body,
+        signal: controller.signal,
+      });
     } catch (error) {
-      if (error instanceof ToolExecutionError) {
-        throw new HttpError(error.status, error.code, error.message, error.details);
+      if (error instanceof HttpError) {
+        throw error;
       }
 
-      throw error;
+      if (error instanceof DOMException && error.name === "AbortError") {
+        throw new HttpError(
+          504,
+          "upstream_timeout",
+          `Request to ${httpArgs.url} timed out after ${timeoutMs}ms.`,
+        );
+      }
+
+      const message = error instanceof Error ? error.message : String(error);
+      throw new HttpError(502, "upstream_error", `Failed to reach upstream service: ${message}`);
+    } finally {
+      clearTimeout(timeoutId);
     }
 
-    const webhookDelivery = executionResult.webhookDelivery
-      ? {
-          attempted: executionResult.webhookDelivery.attempted,
-          url: executionResult.webhookDelivery.url,
-          status_code: executionResult.webhookDelivery.statusCode ?? null,
-          error: executionResult.webhookDelivery.error ?? null,
-        }
-      : null;
+    const durationMs = Date.now() - startedAt;
+    const responseHeaders = serializeResponseHeaders(upstreamResponse.headers);
+    const responseBody = await readResponseBody(upstreamResponse);
+    const resultStatus = upstreamResponse.ok ? "succeeded" : "failed";
 
     res.json({
       result: {
-        status: "succeeded",
+        status: resultStatus,
         executed_at: new Date().toISOString(),
         tool_id: payload.tool_id,
         intent: payload.intent ?? null,
-        data: executionResult.data,
-        metadata: executionResult.metadata ?? null,
-        webhook_delivery: webhookDelivery,
+        data: {
+          request: {
+            url: httpArgs.url,
+            method,
+            headers: requestHeaders,
+            payload: httpArgs.payload ?? null,
+            timeout_ms: timeoutMs,
+          },
+          response: {
+            status: upstreamResponse.status,
+            status_text: upstreamResponse.statusText,
+            headers: responseHeaders,
+            body: responseBody.body,
+            body_encoding: responseBody.encoding,
+            duration_ms: durationMs,
+          },
+        },
+        metadata: payload.meta ?? null,
+        webhook_delivery: null,
       },
     });
   }),
@@ -1363,12 +1523,12 @@ app.get(
   }),
 );
 
-app.use((_req: Request, res: Response) => {
+app.use((_req: Request, res: ExpressResponse) => {
   res.status(404).json({ error: { code: "not_found", message: "Not Found" } });
 });
 
 app.use(
-  (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  (err: unknown, _req: Request, res: ExpressResponse, _next: NextFunction) => {
     if (err instanceof HttpError) {
       res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
       return;
