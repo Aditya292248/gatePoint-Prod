@@ -7,6 +7,7 @@ declare module "express-serve-static-core" {
       tenantId: string;
       tokenNonce: string;
     };
+    agentPublicKeyB64Url?: string;
     tenant?: {
       id: string;
       name: string;

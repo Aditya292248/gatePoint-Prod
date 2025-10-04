@@ -2,7 +2,7 @@ import { randomBytes } from "crypto";
 import { TextEncoder } from "util";
 
 import fetch, { type RequestInit, type Response } from "node-fetch";
-import canonicalize from "json-canonicalize";
+import { canonicalize } from "json-canonicalize";
 import { sign } from "@noble/ed25519";
 
 import { decodePrivateKey, derivePublicKeyB64Url } from "./crypto";
@@ -13,6 +13,17 @@ const textEncoder = new TextEncoder();
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 const defaultFetch: FetchLike = (url, init) => fetch(url, init);
+
+export class ConduitHttpError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly body: unknown,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ConduitHttpError";
+  }
+}
 
 interface AccessTokenState {
   token: string;
@@ -58,7 +69,7 @@ interface CertificateResponse {
 }
 
 export interface ToolCallResponse<T = unknown> {
-  result: T;
+  result: ToolCallResult<T>;
 }
 
 export interface ToolCallRequest {
@@ -66,6 +77,32 @@ export interface ToolCallRequest {
   args?: unknown;
   meta?: Record<string, unknown>;
   intent?: string;
+}
+
+export interface GatewayHttpRequest {
+  url: string;
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  headers?: Record<string, string>;
+  payload?: unknown;
+  timeoutMs?: number;
+}
+
+export interface HttpToolCallData {
+  request: {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    payload: unknown;
+    timeout_ms: number;
+  };
+  response: {
+    status: number;
+    status_text: string;
+    headers: Record<string, string>;
+    body: unknown;
+    body_encoding: "json" | "text" | "base64";
+    duration_ms: number;
+  };
 }
 
 interface KeyInfo {
@@ -86,10 +123,33 @@ interface RevokeKeyResponse {
   success: boolean;
 }
 
+export interface ToolCallResult<TData = unknown> {
+  status: string;
+  tool_id: string;
+  executed_at: string;
+  intent: string | null;
+  data: TData;
+  metadata: Record<string, unknown> | null;
+  webhook_delivery: {
+    attempted: boolean;
+    url: string;
+    status_code: number | null;
+    error: string | null;
+  } | null;
+}
+
+interface AgentCertificateState {
+  certificate: CertificateResponse["certificate"];
+  signature: string;
+  expiresAt: number;
+}
+
 export class ConduitClient {
   private readonly fetchImpl: FetchLike;
 
   private accessToken?: AccessTokenState;
+
+  private agentCertificate?: AgentCertificateState;
 
   private cachedPublicKey?: string;
 
@@ -128,7 +188,21 @@ export class ConduitClient {
 
     if (!okStatuses.includes(response.status)) {
       const text = await response.text();
-      throw new Error(`Conduit request to ${path} failed (${response.status}): ${text}`);
+      let body: unknown = text;
+
+      if (text) {
+        try {
+          body = JSON.parse(text) as unknown;
+        } catch {
+          body = text;
+        }
+      }
+
+      throw new ConduitHttpError(
+        response.status,
+        body,
+        `Conduit request to ${path} failed with status ${response.status}`,
+      );
     }
 
     return (await response.json()) as T;
@@ -219,7 +293,43 @@ export class ConduitClient {
       expiresAt: Number.isNaN(expiresAt) ? Date.now() + 10 * 60_000 : expiresAt,
     };
 
+    // Certificates are bound to the token nonce. Refresh after obtaining a new token.
+    this.agentCertificate = undefined;
+
     return verify.access_token;
+  }
+
+  private shouldRefreshCertificate(error: ConduitHttpError): boolean {
+    if (typeof error.body !== "object" || error.body === null) {
+      return false;
+    }
+
+    const code = (error.body as { error?: { code?: unknown } }).error?.code;
+
+    if (typeof code !== "string") {
+      return false;
+    }
+
+    return code.startsWith("certificate_") && code !== "certificate_identity_mismatch";
+  }
+
+  private async getAgentCertificate(forceRefresh = false): Promise<AgentCertificateState> {
+    if (
+      !forceRefresh &&
+      this.agentCertificate &&
+      Date.now() < this.agentCertificate.expiresAt - 30_000
+    ) {
+      return this.agentCertificate;
+    }
+
+    const publicKey = await this.derivePublicKey();
+    await this.issueCertificate(publicKey);
+
+    if (!this.agentCertificate) {
+      throw new Error("Failed to cache issued certificate state.");
+    }
+
+    return this.agentCertificate;
   }
 
   private async signRequest(
@@ -285,19 +395,100 @@ export class ConduitClient {
       payload.expires_in_seconds = expiresInSeconds;
     }
 
-    return this.signedJsonRequest<CertificateResponse>("/v1/auth/certificate", payload);
+    const response = await this.signedJsonRequest<CertificateResponse>("/v1/auth/certificate", payload);
+
+    const parsedExpiry = Date.parse(response.certificate.expires_at);
+    const fallbackTtl = typeof expiresInSeconds === "number" ? expiresInSeconds * 1000 : 15 * 60 * 1000;
+
+    this.agentCertificate = {
+      certificate: response.certificate,
+      signature: response.signature_b64url,
+      expiresAt: Number.isNaN(parsedExpiry) ? Date.now() + fallbackTtl : parsedExpiry,
+    };
+
+    return response;
   }
 
   async callTool<T = unknown>(request: ToolCallRequest): Promise<ToolCallResponse<T>> {
-    return this.signedJsonRequest<ToolCallResponse<T>>("/v1/call", {
-      tenant_id: this.options.tenantId,
-      agent_id: this.options.agentId,
-      ...request,
+    let attempt = 0;
+
+    while (attempt < 2) {
+      const certificate = await this.getAgentCertificate(attempt > 0);
+
+      const body: Record<string, unknown> = {
+        tenant_id: this.options.tenantId,
+        agent_id: this.options.agentId,
+        tool_id: request.tool_id,
+        args: request.args ?? null,
+        certificate: certificate.certificate,
+        certificate_signature_b64url: certificate.signature,
+      };
+
+      if (request.meta) {
+        body.meta = request.meta;
+      }
+
+      if (request.intent) {
+        body.intent = request.intent;
+      }
+
+      try {
+        return await this.signedJsonRequest<ToolCallResponse<T>>("/v1/call", body);
+      } catch (error) {
+        if (error instanceof ConduitHttpError && this.shouldRefreshCertificate(error) && attempt === 0) {
+          this.agentCertificate = undefined;
+          attempt += 1;
+          continue;
+        }
+
+        throw error;
+      }
+    }
+
+    throw new Error("Failed to submit tool call after refreshing certificate.");
+  }
+
+  async callHttp<T = HttpToolCallData>(
+    request: GatewayHttpRequest,
+    options?: {
+      toolId?: string;
+      intent?: string;
+      meta?: Record<string, unknown>;
+    },
+  ): Promise<ToolCallResponse<T>> {
+    const args: Record<string, unknown> = { url: request.url };
+
+    if (request.method) {
+      args.method = request.method;
+    }
+
+    if (request.headers) {
+      args.headers = request.headers;
+    }
+
+    if (request.payload !== undefined) {
+      args.payload = request.payload;
+    }
+
+    if (typeof request.timeoutMs === "number") {
+      args.timeout_ms = request.timeoutMs;
+    }
+
+    return this.callTool<T>({
+      tool_id: options?.toolId ?? "http.fetch",
+      intent: options?.intent ?? "http_request",
+      args,
+      meta: options?.meta,
     });
   }
 
-  async submitIntent(intent: string, toolId: string, args?: unknown, meta?: Record<string, unknown>): Promise<ToolCallResponse> {
-    return this.callTool({
+  async submitIntent<T = unknown>(
+    intent: string,
+    toolId: string,
+    args?: unknown,
+    meta?: Record<string, unknown>,
+  ): Promise<ToolCallResponse<T>> {
+    return this.callTool<T>({
       tool_id: toolId,
       intent,
       args,

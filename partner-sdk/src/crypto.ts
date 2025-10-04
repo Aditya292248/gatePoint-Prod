@@ -1,3 +1,5 @@
+import { randomBytes } from "crypto";
+
 import { getPublicKey, utils as edUtils } from "@noble/ed25519";
 
 import { fromBase64Url, toBase64Url } from "./utils/base64";
@@ -8,7 +10,8 @@ export interface Ed25519KeyPair {
 }
 
 export async function generateEd25519KeyPair(): Promise<Ed25519KeyPair> {
-  const privateKey = edUtils.randomPrivateKey();
+  const randomPrivateKey = (edUtils as { randomPrivateKey?: () => Uint8Array }).randomPrivateKey;
+  const privateKey = typeof randomPrivateKey === "function" ? randomPrivateKey() : randomBytes(32);
   const publicKey = await getPublicKey(privateKey);
 
   return {
