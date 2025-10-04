@@ -104,6 +104,39 @@ To try it out:
 
    The response echoes the intent payload acknowledged by the gateway.
 
+## 🛡️ Policy management
+
+Partners can register deterministic JSON policies that guard both tool inputs and outputs.
+
+- **Submit policy** – `POST /v1/policies/submit`
+  - Body includes the policy document, an agent certificate, and a detached Ed25519 signature over the canonical policy JSON.
+  - Policies are versioned automatically (`version` increments per `policy_id`).
+- **List policies** – `GET /v1/policies`
+  - Filter by `policy_id`, `tool_id`, `agent_id`, or include disabled versions via `include_disabled=true`.
+- **Toggle policy** – `PATCH /v1/policies/:policyRecordId`
+  - Enables/disables a stored version without resubmitting the policy JSON.
+
+At call time the gateway loads the tenant's active policies and evaluates request and response phases. `deny` responses block execution, `require_approval` creates `Approval` records for human review, and `redact` applies JSONPath-driven masking before results return to the agent.
+
+The partner SDK exposes matching helpers:
+
+- `client.submitPolicy(document, { isEnabled })`
+- `client.listPolicies({ policyId, toolId, agentId, includeDisabled })`
+- `client.setPolicyEnabled(policyRecordId, enabled)`
+
+All helpers canonicalize and sign the policy document automatically using the agent's keypair and cached certificate.
+
+### Example: city briefing agent guardrails
+
+The sample policy at [`policies/city-briefing-policy.json`](policies/city-briefing-policy.json) demonstrates how to lock the
+city briefing agent to the public APIs it expects and sanitize risky outputs:
+
+- Default effect is `deny`, so only the documented hosts (`nominatim.openstreetmap.org`, `api.open-meteo.com`,
+  `api.sunrise-sunset.org`, and `webhook.site`) are explicitly allowed.
+- Response-phase rules redact OpenStreetMap licence and bounding box fields before they are recorded.
+- High wind speeds (>15 m/s) from Open-Meteo trigger a `require_approval` decision so an operator can confirm any
+  resulting guidance before it is delivered.
+
 ## 🔐 Security
 
 The gateway uses **tenant API keys** for secure agent registration. Each tenant must have a valid API key to register agents.

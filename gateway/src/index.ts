@@ -4,7 +4,7 @@ import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
 import { sign as signEd25519, verify as verifyEd25519, hashes as edHashes } from "@noble/ed25519";
 import { canonicalize } from "json-canonicalize";
-import { Prisma, ToolCallStatus } from "@prisma/client";
+import { Prisma, ToolCallStatus, ApprovalKind } from "@prisma/client";
 import { z, ZodError } from "zod";
 
 import { env, port } from "./env";
@@ -19,6 +19,13 @@ import {
   isApiKeyExpired
 } from "./utils/security";
 import { toBase64Url, fromBase64Url, Base64ValidationError } from "./utils/base64";
+import { policyDocumentSchema } from "./policies/types";
+import {
+  loadActivePolicies,
+  evaluatePolicies,
+  createApprovalRecord,
+  applyRedactionsToPayload,
+} from "./policies/engine";
 import {
   logAuditEvent,
   logAuditEventAsync,
@@ -207,6 +214,39 @@ const toolCallSchema = z.object({
     .max(256)
     .regex(/^[A-Za-z0-9_-]+$/, "Certificate signature must be valid base64url format"),
 }).strict("Unknown fields are not allowed");
+
+const policySubmissionSchema = z
+  .object({
+    policy: policyDocumentSchema,
+    is_enabled: z.boolean().optional(),
+    certificate: agentCertificateSchema,
+    certificate_signature_b64url: z
+      .string()
+      .min(64)
+      .max(256)
+      .regex(/^[A-Za-z0-9_-]+$/, "Certificate signature must be valid base64url format"),
+    policy_signature_b64url: z
+      .string()
+      .min(64)
+      .max(256)
+      .regex(/^[A-Za-z0-9_-]+$/, "Policy signature must be valid base64url format"),
+  })
+  .strict("Unknown fields are not allowed");
+
+const policyToggleSchema = z
+  .object({
+    is_enabled: z.boolean(),
+  })
+  .strict("Unknown fields are not allowed");
+
+const listPoliciesQuerySchema = z
+  .object({
+    policy_id: z.string().min(1).max(256).optional(),
+    tool_id: z.string().min(1).max(128).optional(),
+    agent_id: z.string().min(1).max(128).optional(),
+    include_disabled: z.coerce.boolean().default(false),
+  })
+  .strict("Unknown fields are not allowed");
 
 const httpCallArgsSchema = z
   .object({
@@ -397,6 +437,14 @@ function serializeResponseHeaders(headers: globalThis.Headers): Record<string, s
   return record;
 }
 
+function deepClone<T>(value: T): T {
+  if (typeof structuredClone === "function") {
+    return structuredClone(value);
+  }
+
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 async function readResponseBody(response: globalThis.Response): Promise<{ body: unknown; encoding: "json" | "text" | "base64" }> {
   const contentType = response.headers.get("content-type") ?? "";
   const buffer = Buffer.from(await response.arrayBuffer());
@@ -420,6 +468,86 @@ async function readResponseBody(response: globalThis.Response): Promise<{ body: 
   }
 
   return { body: buffer.toString("base64"), encoding: "base64" };
+}
+
+let cachedCaPublicKey: Buffer | null = null;
+let cachedCaPublicKeyB64Url: string | null = null;
+
+function getCertificateAuthorityPublicKey(): Buffer {
+  if (!env.GW_CA_ED25519_PUBLIC_B64) {
+    throw new HttpError(503, "certificate_unavailable", "Gateway certificate authority is not configured.");
+  }
+
+  if (!cachedCaPublicKey) {
+    const caPublicKey = decodeBase64Flexible(env.GW_CA_ED25519_PUBLIC_B64);
+    assertPublicKeyLength(caPublicKey);
+    cachedCaPublicKey = caPublicKey;
+    cachedCaPublicKeyB64Url = toBase64Url(caPublicKey);
+  }
+
+  return cachedCaPublicKey;
+}
+
+async function verifyAgentCertificate(
+  req: Request,
+  certificate: z.infer<typeof agentCertificateSchema>,
+  certificateSignatureB64Url: string,
+): Promise<{ subjectPublicKey: Buffer; subjectPublicKeyB64Url: string }> {
+  if (!req.auth) {
+    throw new HttpError(500, "internal_server_error", "Missing authentication context.");
+  }
+
+  const caPublicKey = getCertificateAuthorityPublicKey();
+  const expectedIssuer = cachedCaPublicKeyB64Url ?? toBase64Url(caPublicKey);
+
+  if (certificate.issuer_pubkey_b64url !== expectedIssuer) {
+    throw new HttpError(401, "certificate_issuer_mismatch", "Certificate was not issued by this gateway.");
+  }
+
+  const certificateSignature = decodeBase64Url(certificateSignatureB64Url);
+  assertSignatureLength(certificateSignature);
+
+  const canonicalCertificate = canonicalize(certificate);
+  const certificateBytes = textEncoder.encode(canonicalCertificate);
+  const certificateValid = await verifyEd25519(certificateSignature, certificateBytes, caPublicKey);
+
+  if (!certificateValid) {
+    throw new HttpError(401, "certificate_invalid", "Certificate signature verification failed.");
+  }
+
+  if (certificate.tenant_id !== req.auth.tenantId || certificate.agent_id !== req.auth.agentId) {
+    throw new HttpError(401, "certificate_identity_mismatch", "Certificate identity does not match authenticated agent.");
+  }
+
+  if (certificate.token_nonce !== req.auth.tokenNonce) {
+    throw new HttpError(401, "certificate_nonce_mismatch", "Certificate token nonce does not match access token.");
+  }
+
+  if (req.agentPublicKeyB64Url && certificate.subject_pubkey_b64url !== req.agentPublicKeyB64Url) {
+    throw new HttpError(401, "certificate_subject_mismatch", "Certificate subject key is not the active agent key.");
+  }
+
+  const issuedAt = new Date(certificate.issued_at);
+  const expiresAt = new Date(certificate.expires_at);
+
+  if (Number.isNaN(issuedAt.getTime()) || Number.isNaN(expiresAt.getTime())) {
+    throw new HttpError(400, "certificate_invalid", "Certificate timestamps must be ISO 8601 strings.");
+  }
+
+  const now = Date.now();
+
+  if (issuedAt.getTime() - now > 60_000) {
+    throw new HttpError(401, "certificate_not_yet_valid", "Certificate is not yet valid.");
+  }
+
+  if (expiresAt.getTime() <= now) {
+    throw new HttpError(401, "certificate_expired", "Certificate has expired and must be renewed.");
+  }
+
+  const subjectPublicKey = decodeBase64Flexible(certificate.subject_pubkey_b64url);
+  assertPublicKeyLength(subjectPublicKey);
+
+  return { subjectPublicKey, subjectPublicKeyB64Url: certificate.subject_pubkey_b64url };
 }
 
 const app = express();
@@ -1125,6 +1253,361 @@ app.post(
 );
 
 app.post(
+  "/v1/policies/submit",
+  authenticateAgent,
+  asyncHandler(enforceSignedRequest),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) {
+      throw new HttpError(500, "internal_server_error", "Missing authentication context.");
+    }
+
+    const auditContext = extractAuditContext(req);
+    let payload: z.infer<typeof policySubmissionSchema>;
+
+    try {
+      payload = policySubmissionSchema.parse(req.body);
+    } catch (error) {
+      logAuditEventAsync(
+        AUDIT_EVENTS.POLICY_SUBMIT_FAILURE,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: false,
+          errorCode: "invalid_request",
+          metadata: { validationError: error instanceof Error ? error.message : String(error) },
+        },
+        auditContext,
+      );
+
+      throw error;
+    }
+
+    const policy = payload.policy;
+
+    if (policy.scope.tenant_id !== req.auth.tenantId) {
+      logAuditEventAsync(
+        AUDIT_EVENTS.POLICY_SUBMIT_FAILURE,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: false,
+          errorCode: "tenant_mismatch",
+          metadata: { policyId: policy.policy_id, scopeTenant: policy.scope.tenant_id },
+        },
+        auditContext,
+      );
+
+      throw new HttpError(403, "tenant_mismatch", "Policies may only target the authenticated tenant.");
+    }
+
+    let scopedAgentId: string | null = null;
+
+    if (policy.scope.agent_id !== "*") {
+      scopedAgentId = policy.scope.agent_id;
+
+      if (policy.scope.agent_id !== req.auth.agentId) {
+        const scopedAgent = await prisma.agent.findUnique({ where: { id: policy.scope.agent_id } });
+
+        if (!scopedAgent || scopedAgent.tenantId !== req.auth.tenantId) {
+          logAuditEventAsync(
+            AUDIT_EVENTS.POLICY_SUBMIT_FAILURE,
+            {
+              tenantId: req.auth.tenantId,
+              agentId: req.auth.agentId,
+              success: false,
+              errorCode: "agent_scope_invalid",
+              metadata: { policyId: policy.policy_id, scopedAgentId: policy.scope.agent_id },
+            },
+            auditContext,
+          );
+
+          throw new HttpError(403, "agent_scope_invalid", "Specified agent scope is not part of the tenant.");
+        }
+      }
+    }
+
+    const toolScope = policy.scope.tool_id === "*" ? null : policy.scope.tool_id;
+
+    const { subjectPublicKey } = await verifyAgentCertificate(
+      req,
+      payload.certificate,
+      payload.certificate_signature_b64url,
+    );
+
+    const policySignature = decodeBase64Url(payload.policy_signature_b64url);
+    assertSignatureLength(policySignature);
+
+    const canonicalPolicy = canonicalize(policy);
+    const policyBytes = textEncoder.encode(canonicalPolicy);
+    const signatureValid = await verifyEd25519(policySignature, policyBytes, subjectPublicKey);
+
+    if (!signatureValid) {
+      logAuditEventAsync(
+        AUDIT_EVENTS.POLICY_SUBMIT_FAILURE,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: false,
+          errorCode: "policy_signature_invalid",
+          metadata: { policyId: policy.policy_id },
+        },
+        auditContext,
+      );
+
+      throw new HttpError(401, "policy_signature_invalid", "Policy signature verification failed.");
+    }
+
+    const policyHash = createHash("sha256").update(policyBytes).digest("hex");
+    const isEnabled = payload.is_enabled ?? true;
+    const policyIdentifier = policy.policy_id;
+
+    try {
+      const createdPolicy = await prisma.$transaction(async (tx) => {
+        const latest = await tx.policy.findFirst({
+          where: { tenantId: req.auth!.tenantId, policyIdentifier },
+          orderBy: { version: "desc" },
+        });
+
+        if (isEnabled) {
+          await tx.policy.updateMany({
+            where: { tenantId: req.auth!.tenantId, policyIdentifier, isEnabled: true },
+            data: { isEnabled: false },
+          });
+        }
+
+        const created = await tx.policy.create({
+          data: {
+            tenantId: req.auth!.tenantId,
+            agentId: scopedAgentId,
+            createdByAgentId: req.auth!.agentId,
+            policyIdentifier,
+            toolId: toolScope,
+            name: policy.name,
+            description: policy.description ?? null,
+            schemaVersion: policy.schema_version,
+            policyHash,
+            version: (latest?.version ?? 0) + 1,
+            isEnabled,
+            policyJson: policy as Prisma.InputJsonValue,
+          },
+        });
+
+        return created;
+      });
+
+      logAuditEventAsync(
+        AUDIT_EVENTS.POLICY_SUBMIT_SUCCESS,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: true,
+          metadata: {
+            policyId: createdPolicy.policyIdentifier,
+            version: createdPolicy.version,
+            enabled: createdPolicy.isEnabled,
+          },
+        },
+        auditContext,
+      );
+
+      res.status(201).json({
+        record_id: createdPolicy.id,
+        policy_id: createdPolicy.policyIdentifier,
+        version: createdPolicy.version,
+        is_enabled: createdPolicy.isEnabled,
+        policy_hash: createdPolicy.policyHash,
+        name: createdPolicy.name,
+        schema_version: createdPolicy.schemaVersion,
+        scope: {
+          tenant_id: createdPolicy.tenantId,
+          agent_id: createdPolicy.agentId ?? "*",
+          tool_id: createdPolicy.toolId ?? "*",
+        },
+        created_at: createdPolicy.createdAt.toISOString(),
+        updated_at: createdPolicy.updatedAt.toISOString(),
+      });
+    } catch (error) {
+      logAuditEventAsync(
+        AUDIT_EVENTS.POLICY_SUBMIT_FAILURE,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: false,
+          errorCode: "database_error",
+          metadata: {
+            policyId: policyIdentifier,
+            errorMessage: error instanceof Error ? error.message : String(error),
+          },
+        },
+        auditContext,
+      );
+
+      throw error;
+    }
+  }),
+);
+
+app.get(
+  "/v1/policies",
+  authenticateAgent,
+  asyncHandler(enforceSignedRequest),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) {
+      throw new HttpError(500, "internal_server_error", "Missing authentication context.");
+    }
+
+    const query = listPoliciesQuerySchema.parse(req.query);
+    const where: Prisma.PolicyWhereInput = {
+      tenantId: req.auth.tenantId,
+    };
+
+    if (!query.include_disabled) {
+      where.isEnabled = true;
+    }
+
+    if (query.policy_id) {
+      where.policyIdentifier = query.policy_id;
+    }
+
+    if (query.tool_id) {
+      where.toolId = query.tool_id === "*" ? null : query.tool_id;
+    }
+
+    if (query.agent_id) {
+      where.agentId = query.agent_id === "*" ? null : query.agent_id;
+    }
+
+    const policies = await prisma.policy.findMany({
+      where,
+      orderBy: [
+        { policyIdentifier: "asc" },
+        { version: "desc" },
+      ],
+    });
+
+    res.json({
+      policies: policies.map((policy) => ({
+        record_id: policy.id,
+        policy_id: policy.policyIdentifier,
+        version: policy.version,
+        is_enabled: policy.isEnabled,
+        name: policy.name,
+        description: policy.description,
+        schema_version: policy.schemaVersion,
+        policy_hash: policy.policyHash,
+        scope: {
+          tenant_id: policy.tenantId,
+          agent_id: policy.agentId ?? "*",
+          tool_id: policy.toolId ?? "*",
+        },
+        created_at: policy.createdAt.toISOString(),
+        updated_at: policy.updatedAt.toISOString(),
+        policy: policy.policyJson,
+      })),
+    });
+  }),
+);
+
+app.patch(
+  "/v1/policies/:policyId",
+  authenticateAgent,
+  asyncHandler(enforceSignedRequest),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) {
+      throw new HttpError(500, "internal_server_error", "Missing authentication context.");
+    }
+
+    const { policyId } = req.params;
+
+    if (!policyId || typeof policyId !== "string") {
+      throw new HttpError(400, "invalid_policy_id", "Policy identifier must be provided.");
+    }
+
+    const payload = policyToggleSchema.parse(req.body);
+    const auditContext = extractAuditContext(req);
+
+    const existing = await prisma.policy.findFirst({
+      where: { id: policyId, tenantId: req.auth.tenantId },
+    });
+
+    if (!existing) {
+      throw new HttpError(404, "policy_not_found", "Policy was not found for tenant.");
+    }
+
+    try {
+      const updated = await prisma.$transaction(async (tx) => {
+        if (payload.is_enabled) {
+          await tx.policy.updateMany({
+            where: {
+              tenantId: req.auth!.tenantId,
+              policyIdentifier: existing.policyIdentifier,
+              isEnabled: true,
+              NOT: { id: existing.id },
+            },
+            data: { isEnabled: false },
+          });
+        }
+
+        return tx.policy.update({
+          where: { id: existing.id },
+          data: { isEnabled: payload.is_enabled },
+        });
+      });
+
+      logAuditEventAsync(
+        AUDIT_EVENTS.POLICY_SUBMIT_SUCCESS,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: true,
+          metadata: {
+            policyId: updated.policyIdentifier,
+            version: updated.version,
+            enabled: updated.isEnabled,
+            action: "toggle",
+          },
+        },
+        auditContext,
+      );
+
+      res.json({
+        record_id: updated.id,
+        policy_id: updated.policyIdentifier,
+        version: updated.version,
+        is_enabled: updated.isEnabled,
+        policy_hash: updated.policyHash,
+        name: updated.name,
+        schema_version: updated.schemaVersion,
+        scope: {
+          tenant_id: updated.tenantId,
+          agent_id: updated.agentId ?? "*",
+          tool_id: updated.toolId ?? "*",
+        },
+        created_at: updated.createdAt.toISOString(),
+        updated_at: updated.updatedAt.toISOString(),
+      });
+    } catch (error) {
+      logAuditEventAsync(
+        AUDIT_EVENTS.POLICY_SUBMIT_FAILURE,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: false,
+          errorCode: "database_error",
+          metadata: {
+            policyId: existing.policyIdentifier,
+            errorMessage: error instanceof Error ? error.message : String(error),
+          },
+        },
+        auditContext,
+      );
+
+      throw error;
+    }
+  }),
+);
+
+app.post(
   "/v1/call",
   authenticateAgent,
   asyncHandler(enforceSignedRequest),
@@ -1139,72 +1622,14 @@ app.post(
       throw new HttpError(400, "identity_mismatch", "Body tenant/agent identifiers must match the authenticated agent.");
     }
 
-    if (!env.GW_CA_ED25519_PUBLIC_B64) {
-      throw new HttpError(503, "certificate_unavailable", "Gateway certificate authority is not configured.");
-    }
-
-    const caPublicKey = decodeBase64Flexible(env.GW_CA_ED25519_PUBLIC_B64);
-    assertPublicKeyLength(caPublicKey);
-
-    const expectedIssuer = toBase64Url(caPublicKey);
-
-    if (payload.certificate.issuer_pubkey_b64url !== expectedIssuer) {
-      throw new HttpError(401, "certificate_issuer_mismatch", "Certificate was not issued by this gateway.");
-    }
-
-    const certificateSignature = decodeBase64Url(payload.certificate_signature_b64url);
-    assertSignatureLength(certificateSignature);
-
-    const canonicalCertificate = canonicalize(payload.certificate);
-    const certificateBytes = textEncoder.encode(canonicalCertificate);
-    const certificateValid = await verifyEd25519(certificateSignature, certificateBytes, caPublicKey);
-
-    if (!certificateValid) {
-      throw new HttpError(401, "certificate_invalid", "Certificate signature verification failed.");
-    }
-
-    if (
-      payload.certificate.tenant_id !== req.auth.tenantId ||
-      payload.certificate.agent_id !== req.auth.agentId
-    ) {
-      throw new HttpError(401, "certificate_identity_mismatch", "Certificate identity does not match authenticated agent.");
-    }
-
-    if (payload.certificate.token_nonce !== req.auth.tokenNonce) {
-      throw new HttpError(401, "certificate_nonce_mismatch", "Certificate token nonce does not match access token.");
-    }
-
-    if (
-      req.agentPublicKeyB64Url &&
-      payload.certificate.subject_pubkey_b64url !== req.agentPublicKeyB64Url
-    ) {
-      throw new HttpError(401, "certificate_subject_mismatch", "Certificate subject key is not the active agent key.");
-    }
-
-    const issuedAt = new Date(payload.certificate.issued_at);
-    const expiresAt = new Date(payload.certificate.expires_at);
-
-    if (Number.isNaN(issuedAt.getTime()) || Number.isNaN(expiresAt.getTime())) {
-      throw new HttpError(400, "certificate_invalid", "Certificate timestamps must be ISO 8601 strings.");
-    }
-
-    const now = Date.now();
-
-    if (issuedAt.getTime() - now > 60_000) {
-      throw new HttpError(401, "certificate_not_yet_valid", "Certificate is not yet valid.");
-    }
-
-    if (expiresAt.getTime() <= now) {
-      throw new HttpError(401, "certificate_expired", "Certificate has expired and must be renewed.");
-    }
+    await verifyAgentCertificate(req, payload.certificate, payload.certificate_signature_b64url);
 
     const httpArgs = httpCallArgsSchema.parse(payload.args);
     const requestHeaders = normalizeRequestHeaders(httpArgs.headers);
     const body = serializePayload(httpArgs.payload, requestHeaders);
     const method = httpArgs.method ?? "GET";
     const timeoutMs = httpArgs.timeout_ms ?? DEFAULT_HTTP_TIMEOUT_MS;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const auditContext = extractAuditContext(req);
     const startedAt = Date.now();
     const storedArgs = {
       url: httpArgs.url,
@@ -1228,12 +1653,151 @@ app.post(
       },
     });
 
+    type PolicyEvaluationPayload = {
+      tenant_id: string;
+      agent_id: string;
+      tool_id: string;
+      intent: string | null;
+      args: unknown;
+      meta: Record<string, unknown> | null;
+      http_request: {
+        url: string;
+        method: string;
+        headers: Record<string, string>;
+        payload: unknown;
+        timeout_ms: number;
+      };
+      http_response?: {
+        status: number;
+        status_text: string;
+        headers: Record<string, string>;
+        body: unknown;
+        body_encoding: string;
+        duration_ms: number;
+      };
+    };
+
+    const evaluationPayload: PolicyEvaluationPayload = {
+      tenant_id: req.auth.tenantId,
+      agent_id: req.auth.agentId,
+      tool_id: payload.tool_id,
+      intent: payload.intent ?? null,
+      args: payload.args ?? null,
+      meta: (payload.meta ?? null) as Record<string, unknown> | null,
+      http_request: {
+        url: httpArgs.url,
+        method,
+        headers: requestHeaders,
+        payload: httpArgs.payload ?? null,
+        timeout_ms: timeoutMs,
+      },
+    };
+
+    const activePolicies = await loadActivePolicies(req.auth.tenantId, req.auth.agentId, payload.tool_id);
+
+    const requestEvaluation = evaluatePolicies(activePolicies, {
+      tenantId: req.auth.tenantId,
+      agentId: req.auth.agentId,
+      toolId: payload.tool_id,
+      phase: "request",
+      payload: evaluationPayload as unknown as Record<string, unknown>,
+    });
+
+    const requestPolicyMetadata = requestEvaluation.decision.policy
+      ? {
+          policyId: requestEvaluation.decision.policy.identifier,
+          policyVersion: requestEvaluation.decision.policy.version,
+          ruleId: requestEvaluation.decision.rule?.id ?? null,
+        }
+      : undefined;
+
+    if (requestEvaluation.decision.effect === "deny") {
+      const reason = requestEvaluation.decision.reason ?? "Policy evaluation denied the request.";
+
+      await prisma.toolCall.update({
+        where: { id: toolCallRecord.id },
+        data: {
+          status: ToolCallStatus.FAILED,
+          errorCode: "policy_denied",
+          errorMessage: reason,
+          response: Prisma.DbNull,
+          completedAt: new Date(),
+        },
+      });
+
+      logAuditEventAsync(
+        AUDIT_EVENTS.POLICY_EVALUATE_DENY,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: false,
+          errorCode: "policy_denied",
+          metadata: {
+            phase: "request",
+            toolId: payload.tool_id,
+            reason,
+            ...(requestPolicyMetadata ?? {}),
+          },
+        },
+        auditContext,
+      );
+
+      throw new HttpError(403, "policy_denied", reason);
+    }
+
+    if (requestEvaluation.decision.effect === "require_approval") {
+      const reason =
+        requestEvaluation.decision.reason ?? "Policy evaluation requires human approval before execution.";
+
+      await createApprovalRecord({
+        tenantId: req.auth.tenantId,
+        agentId: req.auth.agentId,
+        toolId: payload.tool_id,
+        kind: ApprovalKind.PRE_EXECUTION,
+        args: storedArgs,
+        reason,
+      });
+
+      await prisma.toolCall.update({
+        where: { id: toolCallRecord.id },
+        data: {
+          status: ToolCallStatus.PENDING,
+          errorCode: "pending_approval",
+          errorMessage: reason,
+          response: Prisma.DbNull,
+        },
+      });
+
+      logAuditEventAsync(
+        AUDIT_EVENTS.POLICY_EVALUATE_REQUIRE_APPROVAL,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: false,
+          errorCode: "pending_approval",
+          metadata: {
+            phase: "request",
+            toolId: payload.tool_id,
+            reason,
+            ...(requestPolicyMetadata ?? {}),
+          },
+        },
+        auditContext,
+      );
+
+      throw new HttpError(423, "pending_approval", reason);
+    }
+
+    const controller = new AbortController();
+    let timeoutId: NodeJS.Timeout | undefined;
     let durationMs: number | undefined;
 
     try {
       let upstreamResponse: globalThis.Response;
 
       try {
+        timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
         upstreamResponse = await fetch(httpArgs.url, {
           method,
           headers: requestHeaders,
@@ -1241,6 +1805,10 @@ app.post(
           signal: controller.signal,
         });
       } catch (error) {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+        }
+
         if (error instanceof HttpError) {
           throw error;
         }
@@ -1256,20 +1824,143 @@ app.post(
         const message = error instanceof Error ? error.message : String(error);
         throw new HttpError(502, "upstream_error", `Failed to reach upstream service: ${message}`);
       } finally {
-        clearTimeout(timeoutId);
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+        }
       }
 
       durationMs = Date.now() - startedAt;
       const responseHeaders = serializeResponseHeaders(upstreamResponse.headers);
       const responseBody = await readResponseBody(upstreamResponse);
       const resultStatus = upstreamResponse.ok ? "succeeded" : "failed";
+
+      const responsePayload: PolicyEvaluationPayload = {
+        ...evaluationPayload,
+        http_response: {
+          status: upstreamResponse.status,
+          status_text: upstreamResponse.statusText,
+          headers: responseHeaders,
+          body: responseBody.body ?? null,
+          body_encoding: responseBody.encoding,
+          duration_ms: durationMs,
+        },
+      };
+
+      const responseEvaluation = evaluatePolicies(activePolicies, {
+        tenantId: req.auth.tenantId,
+        agentId: req.auth.agentId,
+        toolId: payload.tool_id,
+        phase: "response",
+        payload: responsePayload as unknown as Record<string, unknown>,
+      });
+
+      const sanitizedPayload = deepClone(responsePayload);
+      applyRedactionsToPayload(
+        sanitizedPayload as unknown as Record<string, unknown>,
+        responseEvaluation.redactions,
+      );
+
+      const sanitizedResponse = sanitizedPayload.http_response ?? responsePayload.http_response!;
+
       const responseRecord = {
-        status: upstreamResponse.status,
-        status_text: upstreamResponse.statusText,
-        headers: responseHeaders,
-        body: (responseBody.body ?? null) as Prisma.JsonValue,
-        body_encoding: responseBody.encoding,
+        status: sanitizedResponse.status,
+        status_text: sanitizedResponse.status_text,
+        headers: sanitizedResponse.headers,
+        body: (sanitizedResponse.body ?? null) as Prisma.JsonValue,
+        body_encoding: sanitizedResponse.body_encoding,
+        duration_ms: sanitizedResponse.duration_ms ?? durationMs ?? null,
       } satisfies Prisma.JsonObject;
+
+      const responsePolicyMetadata = responseEvaluation.decision.policy
+        ? {
+            policyId: responseEvaluation.decision.policy.identifier,
+            policyVersion: responseEvaluation.decision.policy.version,
+            ruleId: responseEvaluation.decision.rule?.id ?? null,
+          }
+        : undefined;
+
+      if (responseEvaluation.decision.effect === "deny") {
+        const reason =
+          responseEvaluation.decision.reason ?? "Policy evaluation denied the tool response.";
+
+        await prisma.toolCall.update({
+          where: { id: toolCallRecord.id },
+          data: {
+            status: ToolCallStatus.FAILED,
+            response: responseRecord,
+            errorCode: "policy_denied",
+            errorMessage: reason,
+            durationMs,
+            completedAt: new Date(),
+          },
+        });
+
+        logAuditEventAsync(
+          AUDIT_EVENTS.POLICY_EVALUATE_DENY,
+          {
+            tenantId: req.auth.tenantId,
+            agentId: req.auth.agentId,
+            success: false,
+            errorCode: "policy_denied",
+            metadata: {
+              phase: "response",
+              toolId: payload.tool_id,
+              reason,
+              ...(responsePolicyMetadata ?? {}),
+            },
+          },
+          auditContext,
+        );
+
+        throw new HttpError(403, "policy_denied", reason);
+      }
+
+      if (responseEvaluation.decision.effect === "require_approval") {
+        const reason =
+          responseEvaluation.decision.reason ??
+          "Policy evaluation requires approval before releasing the response.";
+
+        await createApprovalRecord({
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          toolId: payload.tool_id,
+          kind: ApprovalKind.POST_EXECUTION,
+          args: storedArgs,
+          result: responseRecord as Prisma.InputJsonValue,
+          reason,
+        });
+
+        await prisma.toolCall.update({
+          where: { id: toolCallRecord.id },
+          data: {
+            status: ToolCallStatus.PENDING,
+            response: responseRecord,
+            errorCode: "pending_approval",
+            errorMessage: reason,
+            durationMs,
+            completedAt: new Date(),
+          },
+        });
+
+        logAuditEventAsync(
+          AUDIT_EVENTS.POLICY_EVALUATE_REQUIRE_APPROVAL,
+          {
+            tenantId: req.auth.tenantId,
+            agentId: req.auth.agentId,
+            success: false,
+            errorCode: "pending_approval",
+            metadata: {
+              phase: "response",
+              toolId: payload.tool_id,
+              reason,
+              ...(responsePolicyMetadata ?? {}),
+            },
+          },
+          auditContext,
+        );
+
+        throw new HttpError(423, "pending_approval", reason);
+      }
 
       await prisma.toolCall.update({
         where: { id: toolCallRecord.id },
@@ -1298,12 +1989,12 @@ app.post(
               timeout_ms: timeoutMs,
             },
             response: {
-              status: upstreamResponse.status,
-              status_text: upstreamResponse.statusText,
-              headers: responseHeaders,
-              body: responseBody.body,
-              body_encoding: responseBody.encoding,
-              duration_ms: durationMs,
+              status: sanitizedResponse.status,
+              status_text: sanitizedResponse.status_text,
+              headers: sanitizedResponse.headers,
+              body: sanitizedResponse.body,
+              body_encoding: sanitizedResponse.body_encoding,
+              duration_ms: sanitizedResponse.duration_ms ?? durationMs ?? null,
             },
           },
           metadata: payload.meta ?? null,
@@ -1311,26 +2002,40 @@ app.post(
         },
       });
     } catch (error) {
-      const durationForError = durationMs ?? Date.now() - startedAt;
-      const errorCode = error instanceof HttpError ? error.code : "internal_error";
-      const errorMessage = error instanceof Error ? error.message : String(error);
-
-      try {
-        await prisma.toolCall.update({
-          where: { id: toolCallRecord.id },
-          data: {
-            status: ToolCallStatus.FAILED,
-            errorCode,
-            errorMessage,
-            durationMs: durationForError,
-            completedAt: new Date(),
-          },
-        });
-      } catch (updateError) {
-        console.error("Failed to record tool call failure", updateError);
+      if (timeoutId) {
+        clearTimeout(timeoutId);
       }
 
-      throw error;
+      const durationForError = durationMs ?? Date.now() - startedAt;
+      const isPolicyError =
+        error instanceof HttpError &&
+        (error.code === "policy_denied" || error.code === "pending_approval");
+
+      if (!isPolicyError) {
+        const errorCode = error instanceof HttpError ? error.code : "internal_error";
+        const errorMessage = error instanceof Error ? error.message : String(error);
+
+        try {
+          await prisma.toolCall.update({
+            where: { id: toolCallRecord.id },
+            data: {
+              status: ToolCallStatus.FAILED,
+              errorCode,
+              errorMessage,
+              durationMs: durationForError,
+              completedAt: new Date(),
+            },
+          });
+        } catch (updateError) {
+          console.error("Failed to record tool call failure", updateError);
+        }
+      }
+
+      if (error instanceof HttpError) {
+        throw error;
+      }
+
+      throw new HttpError(500, "internal_server_error", "An unexpected error occurred during tool execution.");
     }
   }),
 );

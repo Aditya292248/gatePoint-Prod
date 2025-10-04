@@ -123,6 +123,105 @@ interface RevokeKeyResponse {
   success: boolean;
 }
 
+export type PolicyRuleOperator =
+  | "equals"
+  | "not_equals"
+  | "in"
+  | "not_in"
+  | "prefix"
+  | "suffix"
+  | "regex"
+  | "exists"
+  | "not_exists"
+  | "greater_than"
+  | "greater_than_or_equal"
+  | "less_than"
+  | "less_than_or_equal"
+  | "length_greater_than"
+  | "length_less_than"
+  | "contains"
+  | "contains_any"
+  | "hostname_in";
+
+export type PolicyRulePhase = "request" | "response" | "both";
+
+export type PolicyRuleEffect = "allow" | "deny" | "require_approval" | "redact";
+
+export interface PolicyRuleRedaction {
+  jsonpath: string;
+  replacement?: unknown;
+}
+
+export interface PolicyRuleMatchCondition {
+  jsonpath: string;
+  operator: PolicyRuleOperator;
+  value?: unknown;
+  values?: unknown[];
+  flags?: string;
+}
+
+export interface PolicyRule {
+  id: string;
+  description?: string;
+  phase?: PolicyRulePhase;
+  match: PolicyRuleMatchCondition[];
+  effect: PolicyRuleEffect;
+  reason?: string;
+  redactions?: PolicyRuleRedaction[];
+}
+
+export interface PolicyScope {
+  tenant_id: string;
+  agent_id?: string;
+  tool_id?: string;
+}
+
+export type PolicyDefaultEffect = "allow" | "deny" | "require_approval";
+
+export interface PolicyDocument {
+  policy_id: string;
+  schema_version: string;
+  name: string;
+  description?: string;
+  scope: PolicyScope;
+  default_effect: PolicyDefaultEffect;
+  rules?: PolicyRule[];
+  metadata?: Record<string, unknown>;
+}
+
+export interface SubmitPolicyResponse {
+  record_id: string;
+  policy_id: string;
+  version: number;
+  is_enabled: boolean;
+  policy_hash: string;
+  name: string;
+  schema_version: string;
+  scope: PolicyScope;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PolicyRecord extends SubmitPolicyResponse {
+  description?: string;
+  policy: PolicyDocument;
+}
+
+export interface ListPoliciesResponse {
+  policies: PolicyRecord[];
+}
+
+export interface ListPoliciesOptions {
+  policyId?: string;
+  toolId?: string;
+  agentId?: string;
+  includeDisabled?: boolean;
+}
+
+export interface SubmitPolicyOptions {
+  isEnabled?: boolean;
+}
+
 export interface ToolCallResult<TData = unknown> {
   status: string;
   tool_id: string;
@@ -494,6 +593,58 @@ export class ConduitClient {
       args,
       meta,
     });
+  }
+
+  async submitPolicy(policy: PolicyDocument, options: SubmitPolicyOptions = {}): Promise<SubmitPolicyResponse> {
+    const certificateState = await this.getAgentCertificate();
+    const canonicalPolicy = canonicalize(policy);
+    const privateKey = decodePrivateKey(this.options.agentPrivateKey);
+    const signature = await sign(textEncoder.encode(canonicalPolicy), privateKey);
+
+    const body: Record<string, unknown> = {
+      policy,
+      certificate: certificateState.certificate,
+      certificate_signature_b64url: certificateState.signature,
+      policy_signature_b64url: toBase64Url(signature),
+    };
+
+    if (typeof options.isEnabled === "boolean") {
+      body.is_enabled = options.isEnabled;
+    }
+
+    return this.signedJsonRequest<SubmitPolicyResponse>("/v1/policies/submit", body, { expectStatus: 201 });
+  }
+
+  async listPolicies(options: ListPoliciesOptions = {}): Promise<ListPoliciesResponse> {
+    const params = new URLSearchParams();
+
+    if (options.policyId) {
+      params.set("policy_id", options.policyId);
+    }
+
+    if (options.toolId) {
+      params.set("tool_id", options.toolId);
+    }
+
+    if (options.agentId) {
+      params.set("agent_id", options.agentId);
+    }
+
+    if (typeof options.includeDisabled === "boolean") {
+      params.set("include_disabled", String(options.includeDisabled));
+    }
+
+    const path = params.size > 0 ? `/v1/policies?${params.toString()}` : "/v1/policies";
+
+    return this.signedJsonRequest<ListPoliciesResponse>(path, null, { method: "GET" });
+  }
+
+  async setPolicyEnabled(policyRecordId: string, isEnabled: boolean): Promise<PolicyRecord> {
+    return this.signedJsonRequest<PolicyRecord>(
+      `/v1/policies/${policyRecordId}`,
+      { is_enabled: isEnabled },
+      { method: "PATCH" },
+    );
   }
 
   // Key management methods
