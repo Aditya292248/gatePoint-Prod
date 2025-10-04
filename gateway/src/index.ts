@@ -3,7 +3,7 @@ import { randomBytes } from "crypto";
 import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
 import { sign as signEd25519, verify as verifyEd25519 } from "@noble/ed25519";
-import canonicalize from "json-canonicalize";
+import { canonicalize } from "json-canonicalize";
 import { Prisma } from "@prisma/client";
 import { z, ZodError } from "zod";
 
@@ -177,6 +177,15 @@ const createTenantSchema = z.object({
     .min(1)
     .max(365)
     .optional(),
+}).strict("Unknown fields are not allowed");
+
+const revokeKeySchema = z.object({
+  reason: z.string()
+    .min(1, "Revocation reason is required")
+    .max(512, "Revocation reason must be at most 512 characters")
+    .refine((val) => !val.includes('\0'), {
+      message: "Revocation reason cannot contain null bytes"
+    }),
 }).strict("Unknown fields are not allowed");
 
 const textEncoder = new TextEncoder();
@@ -496,6 +505,12 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
   }
 
   const latestKey = agent.keys[0];
+  
+  // Check if the key is revoked
+  if (latestKey.revokedAt) {
+    throw new HttpError(401, "key_revoked", `Agent key was revoked at ${latestKey.revokedAt.toISOString()}. Reason: ${latestKey.revokedReason || 'No reason provided'}`);
+  }
+  
   const publicKey = decodeBase64Url(latestKey.pubkeyB64url);
   assertPublicKeyLength(publicKey);
 
@@ -685,6 +700,12 @@ app.post(
     assertSignatureLength(signature);
 
     const latestKey = agent.keys[0];
+    
+    // Check if the key is revoked
+    if (latestKey.revokedAt) {
+      throw new HttpError(401, "key_revoked", `Agent key was revoked at ${latestKey.revokedAt.toISOString()}. Reason: ${latestKey.revokedReason || 'No reason provided'}`);
+    }
+    
     const publicKey = decodeBase64Url(latestKey.pubkeyB64url);
     assertPublicKeyLength(publicKey);
 
@@ -786,6 +807,93 @@ app.post(
         meta: payload.meta ?? null,
       },
     });
+  }),
+);
+
+// Key revocation endpoint
+app.post(
+  "/v1/agent/keys/:keyId/revoke",
+  authenticateAgent,
+  asyncHandler(enforceSignedRequest),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) {
+      throw new HttpError(500, "internal_server_error", "Missing authentication context.");
+    }
+
+    const { keyId } = req.params;
+    const payload = revokeKeySchema.parse(req.body);
+
+    // Validate keyId format
+    if (!keyId || typeof keyId !== 'string' || keyId.length < 1 || keyId.length > 128) {
+      throw new HttpError(400, "invalid_key_id", "Key ID must be a valid string between 1 and 128 characters.");
+    }
+
+    // Find the key and verify ownership
+    const agentKey = await prisma.agentKey.findUnique({
+      where: { id: keyId },
+      include: { agent: true },
+    });
+
+    if (!agentKey) {
+      throw new HttpError(404, "key_not_found", "Agent key not found.");
+    }
+
+    if (agentKey.agentId !== req.auth.agentId) {
+      throw new HttpError(403, "key_not_owned", "You can only revoke your own keys.");
+    }
+
+    if (agentKey.revokedAt) {
+      throw new HttpError(409, "key_already_revoked", `Key was already revoked at ${agentKey.revokedAt.toISOString()}.`);
+    }
+
+    // Revoke the key
+    await prisma.agentKey.update({
+      where: { id: keyId },
+      data: {
+        revokedAt: new Date(),
+        revokedBy: req.auth.agentId,
+        revokedReason: payload.reason,
+      },
+    });
+
+    res.json({ success: true });
+  }),
+);
+
+// List agent keys endpoint
+app.get(
+  "/v1/agent/keys",
+  authenticateAgent,
+  asyncHandler(enforceSignedRequest),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) {
+      throw new HttpError(500, "internal_server_error", "Missing authentication context.");
+    }
+
+    const keys = await prisma.agentKey.findMany({
+      where: { agentId: req.auth.agentId },
+      select: {
+        id: true,
+        pubkeyB64url: true,
+        createdAt: true,
+        revokedAt: true,
+        revokedBy: true,
+        revokedReason: true,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const formattedKeys = keys.map(key => ({
+      id: key.id,
+      pubkeyB64url: key.pubkeyB64url,
+      createdAt: key.createdAt.toISOString(),
+      isActive: !key.revokedAt,
+      revokedAt: key.revokedAt?.toISOString() || null,
+      revokedBy: key.revokedBy || null,
+      revokedReason: key.revokedReason || null,
+    }));
+
+    res.json({ keys: formattedKeys });
   }),
 );
 

@@ -52,6 +52,9 @@ model AgentKey {
   pubkeyB64url  String   @unique
   alg           String   @default("Ed25519")
   createdAt     DateTime @default(now())
+  revokedAt     DateTime? // When the key was revoked
+  revokedBy     String?   // Who revoked the key (agent_id)
+  revokedReason String?   // Reason for revocation
 }
 
 model Policy {
