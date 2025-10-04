@@ -18,6 +18,12 @@ enum ApprovalKind {
   POST_EXECUTION
 }
 
+enum ToolCallStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
 model Tenant {
   id         String     @id
   name       String
@@ -28,6 +34,7 @@ model Tenant {
   nonces     Nonce[]
   requestNonces RequestNonce[]
   apiKey     TenantApiKey?
+  toolCalls  ToolCall[]
 }
 
 model Agent {
@@ -41,6 +48,7 @@ model Agent {
   approvals  Approval[]
   nonces     Nonce[]
   requestNonces RequestNonce[]
+  toolCalls  ToolCall[]
 
   @@index([tenantId])
 }
@@ -128,6 +136,29 @@ model TenantApiKey {
   isActive    Boolean   @default(true) // Allow soft disabling
 
   @@index([keyHash])
+}
+
+model ToolCall {
+  id           String         @id @default(cuid())
+  tenantId     String
+  tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agentId      String
+  agent        Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  toolId       String
+  intent       String?
+  args         Json
+  meta         Json?
+  status       ToolCallStatus @default(PENDING)
+  response     Json?
+  errorCode    String?
+  errorMessage String?
+  durationMs   Int?
+  createdAt    DateTime       @default(now())
+  completedAt  DateTime?
+
+  @@index([tenantId])
+  @@index([agentId])
+  @@index([tenantId, toolId])
 }
 
 model AuditLog {
