@@ -1,7 +1,9 @@
+import "./load-env.ts";
+
 import { createHash } from "node:crypto";
 import * as ed from "@noble/ed25519";
 
-import { CityBriefingAgent } from "./src/examples/cityBriefingAgent";
+import { CityBriefingAgent } from "./src/examples/cityBriefingAgent.ts";
 
 ed.hashes.sha512 = (message: Uint8Array | Uint8Array[]) => {
   const hash = createHash("sha512");

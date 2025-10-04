@@ -1,0 +1,65 @@
+import "./load-env.mjs";
+
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+import { canonicalize } from "json-canonicalize";
+import { hashes as edHashes, sign as edSign, verify as edVerify } from "@noble/ed25519";
+
+import { ConduitClient } from "../dist/client.js";
+import { decodePrivateKey, derivePublicKeyB64Url } from "../dist/crypto.js";
+import { fromBase64Url, toBase64Url } from "../dist/utils/base64.js";
+	edHashes.sha512 = (message) => {
+  const hash = createHash("sha512");
+
+  if (Array.isArray(message)) {
+    for (const chunk of message) {
+      hash.update(chunk);
+    }
+  } else {
+    hash.update(message);
+  }
+
+  return new Uint8Array(hash.digest());
+};
+
+const requireEnv = (key) => {
+  const value = process.env[key];
+
+  if (!value) {
+    throw new Error(`Missing ${key}`);
+  }
+
+  return value;
+};
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const policyPath = resolve(__dirname, "../../policies/city-briefing-policy.json");
+const policy = JSON.parse(readFileSync(policyPath, "utf8"));
+
+const client = new ConduitClient({
+  baseUrl: requireEnv("BASE_URL"),
+  tenantId: requireEnv("TENANT_ID"),
+  agentId: requireEnv("AGENT_ID"),
+  agentPrivateKey: requireEnv("AGENT_PRIVATE_KEY_B64URL"),
+  tenantApiKey: requireEnv("TENANT_API_KEY"),
+});
+
+const certificateState = await client.getAgentCertificate();
+console.log("Certificate subject:", certificateState.certificate.subject_pubkey_b64url);
+
+const canonicalPolicy = canonicalize(policy);
+const bytes = new TextEncoder().encode(canonicalPolicy);
+const privateKey = decodePrivateKey(requireEnv("AGENT_PRIVATE_KEY_B64URL"));
+const signature = await edSign(bytes, privateKey);
+
+const derivedKey = fromBase64Url(await derivePublicKeyB64Url(requireEnv("AGENT_PRIVATE_KEY_B64URL")));
+const subjectKey = fromBase64Url(certificateState.certificate.subject_pubkey_b64url);
+console.log("Derived matches certificate subject:", Buffer.from(derivedKey).equals(Buffer.from(subjectKey)));
+console.log("Local signature verify:", await edVerify(signature, bytes, subjectKey));
+
+const response = await client.submitPolicy(policy, { isEnabled: true });
+
+console.log("Policy submitted:", response);

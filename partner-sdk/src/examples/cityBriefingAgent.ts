@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 
-import { type GatewayHttpRequest, type HttpToolCallData, type ToolCallResult } from "../client";
-import { ConduitAgent, type ConduitAgentOptions } from "../agent";
+import { type GatewayHttpRequest, type HttpToolCallData, type ToolCallResult } from "../client.js";
+import { ConduitAgent, type ConduitAgentOptions } from "../agent.js";
 import OpenAI from "openai";
 
 const INSIGHTS_WEBHOOK_URL = "https://webhook.site/7105875e-f6e5-44f1-b86a-5d1dcbeff2d4";
@@ -108,7 +108,7 @@ export class CityBriefingAgent {
 
   constructor(private readonly options: CityBriefingAgentOptions) {
     this.agent = new ConduitAgent(options);
-    this.httpToolId = options.toolId ?? "http.fetch";
+    this.httpToolId = options.toolId ?? "http_fetch";
     this.openai = new OpenAI({ apiKey: options.openAIApiKey });
     this.openAIModel = options.openAIModel ?? "gpt-4o-mini";
   }

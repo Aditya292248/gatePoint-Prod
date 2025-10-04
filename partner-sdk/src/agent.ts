@@ -5,8 +5,8 @@ import {
   type GatewayHttpRequest,
   type HttpToolCallData,
   type ToolCallResult,
-} from "./client";
-import { derivePublicKeyB64Url } from "./crypto";
+} from "./client.js";
+import { derivePublicKeyB64Url } from "./crypto.js";
 
 export interface ConduitAgentOptions extends ConduitClientOptions {
   /**
@@ -119,4 +119,3 @@ export class ConduitAgent {
 
 export const createConduitAgent = (options: ConduitAgentOptions): ConduitAgent =>
   new ConduitAgent(options);
-

@@ -5,7 +5,11 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "register-agent": "npm run build && node scripts/register-agent.mjs",
+    "submit-policy": "npm run build && node scripts/submit-policy.mjs",
+    "test-policy": "npm run build && node scripts/test-policy.mjs",
+    "run-city-briefing": "npm run build && node scripts/run-city-briefing.mjs"
   },
   "dependencies": {
     "@noble/ed25519": "^3.0.0",
@@ -15,6 +19,7 @@
   },
   "devDependencies": {
     "@types/node": "^20.19.19",
+    "ts-node": "^10.9.2",
     "typescript": "^5.4.2"
   }
 }
