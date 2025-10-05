@@ -46,6 +46,8 @@ app.get("/api/products/:id", (req, res) => {
 });
 
 // Instantiate agent once
+const toolIdOverride = process.env.TOOL_ID;
+
 const agent = new EcommerceAgent({
   baseUrl: process.env.BASE_URL || "http://localhost:3000",
   tenantId: process.env.TENANT_ID || "demo-tenant",
@@ -55,8 +57,8 @@ const agent = new EcommerceAgent({
   stripeApiKey: process.env.STRIPE_API_KEY || "sk_test_xxx",
   sendgridApiKey: process.env.SENDGRID_API_KEY,
   insightsWebhookUrl: process.env.INSIGHTS_WEBHOOK_URL,
-  toolId: process.env.TOOL_ID ?? "http_fetch",
   defaultCurrency: process.env.DEFAULT_CURRENCY ?? "usd",
+  ...(toolIdOverride ? { toolId: toolIdOverride } : {}),
 });
 
 // Buy endpoint the storefront calls

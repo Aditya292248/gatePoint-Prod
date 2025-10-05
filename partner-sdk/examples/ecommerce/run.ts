@@ -22,6 +22,8 @@ const requireEnv = (k: string) => {
   return v;
 };
 
+const toolIdOverride = process.env.TOOL_ID;
+
 const agent = new EcommerceAgent({
   baseUrl: requireEnv("BASE_URL"),
   tenantId: requireEnv("TENANT_ID"),
@@ -31,8 +33,8 @@ const agent = new EcommerceAgent({
   stripeApiKey: requireEnv("STRIPE_API_KEY"),         // sk_test_...
   sendgridApiKey: process.env.SENDGRID_API_KEY,       // optional
   insightsWebhookUrl: process.env.INSIGHTS_WEBHOOK_URL,
-  toolId: process.env.TOOL_ID ?? "http_fetch",
   defaultCurrency: process.env.DEFAULT_CURRENCY ?? "usd",
+  ...(toolIdOverride ? { toolId: toolIdOverride } : {}),
 });
 
 const productId = process.env.PRODUCT_ID ?? "sku-001";

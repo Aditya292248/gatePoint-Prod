@@ -1122,6 +1122,7 @@ app.get(
         timestamp: formatTimestamp(call.createdAt),
         status: call.status.toLowerCase(),
         args: call.args,
+        meta: call.meta,
         response: call.response,
         errorMessage: call.errorMessage,
         read: isRead,

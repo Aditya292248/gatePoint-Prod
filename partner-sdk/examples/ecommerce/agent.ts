@@ -1,6 +1,7 @@
 // partner-sdk/examples/ecommerce/agent.ts
 import { randomUUID } from "crypto";
 import {
+  deriveToolIdFromUrl,
   type GatewayHttpRequest,
   type HttpToolCallData,
   type ToolCallResult,
@@ -37,7 +38,6 @@ export interface PurchaseResult {
 
 export class EcommerceAgent {
   private readonly agent: ConduitAgent;
-  private readonly httpToolId: string;
   private readonly stripeApiKey: string;
   private readonly sendgridApiKey?: string;
   private readonly defaultCurrency: string;
@@ -45,11 +45,18 @@ export class EcommerceAgent {
 
   constructor(private readonly opts: EcommerceAgentOptions) {
     this.agent = new ConduitAgent(opts);
-    this.httpToolId = opts.toolId ?? "http_fetch";
     this.stripeApiKey = opts.stripeApiKey;
     this.sendgridApiKey = opts.sendgridApiKey;
     this.defaultCurrency = opts.defaultCurrency ?? "usd";
     this.defaultInsightsUrl = opts.insightsWebhookUrl ?? opts.defaultWebhookUrl;
+  }
+
+  private resolveToolId(url: string): string {
+    if (this.opts.toolId) {
+      return this.opts.toolId;
+    }
+
+    return deriveToolIdFromUrl(url);
   }
 
   private async performJsonRequest<T>(
@@ -58,7 +65,7 @@ export class EcommerceAgent {
     meta: Record<string, unknown>
   ): Promise<{ call: ToolCallResult<HttpToolCallData>; data: T }> {
     const result = await this.agent.invokeHttp<HttpToolCallData>(request, {
-      toolId: this.httpToolId,
+      toolId: this.resolveToolId(request.url),
       intent,
       meta,
     });
@@ -134,7 +141,7 @@ export class EcommerceAgent {
     };
 
     const stripeCall = await this.agent.invokeHttp<HttpToolCallData>(stripeReq, {
-      toolId: this.httpToolId,
+      toolId: this.resolveToolId(stripeReq.url),
       intent,
       meta: { ...baseMeta, stage: "create_payment" },
     });
@@ -187,7 +194,7 @@ export class EcommerceAgent {
         },
       };
       emailSendResult = await this.agent.invokeHttp<HttpToolCallData>(emailReq, {
-        toolId: this.httpToolId,
+        toolId: this.resolveToolId(emailReq.url),
         intent,
         meta: { ...baseMeta, stage: "send_email" },
       });
@@ -212,7 +219,7 @@ export class EcommerceAgent {
           },
         },
         {
-          toolId: this.httpToolId,
+          toolId: this.resolveToolId(insightsUrl),
           intent,
           meta: { ...baseMeta, stage: "insights_webhook" },
         }

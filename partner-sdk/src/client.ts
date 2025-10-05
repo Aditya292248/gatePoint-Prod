@@ -105,15 +105,36 @@ export interface HttpToolCallData {
   };
 }
 
-function deriveToolIdFromUrl(url: string): string {
+export function deriveToolIdFromUrl(url: string): string {
+  let parsed: URL;
+
   try {
-    const parsed = new URL(url);
-    return parsed.origin;
+    parsed = new URL(url);
   } catch (error) {
     throw new Error(
       `Unable to derive tool ID from request URL "${url}". Provide options.toolId explicitly.`,
     );
   }
+
+  const sanitize = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
+  const hostPart = sanitize(parsed.hostname);
+  const portPart = parsed.port ? sanitize(parsed.port) : "";
+
+  const segments = [hostPart, portPart].filter(Boolean);
+  const candidate = segments.join("_").replace(/_{2,}/g, "_").replace(/-{2,}/g, "-");
+
+  if (!candidate) {
+    throw new Error(
+      `Unable to derive tool ID from request URL "${url}". Provide options.toolId explicitly.`,
+    );
+  }
+
+  return candidate;
 }
 
 interface KeyInfo {

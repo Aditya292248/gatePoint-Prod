@@ -1,7 +1,24 @@
 import React from 'react';
-import { Check, X, FileText, Eye, EyeOff, Volume2, Loader2 } from 'lucide-react';
+import { Check, X, FileText, Eye, EyeOff, Volume2, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
+
+const formatJson = (value) => {
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch (error) {
+    return String(value);
+  }
+};
 
 const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onBulkReadChange, onToggleRead, onNarrateIntent, narratingIntentId }) => {
+  const [expanded, setExpanded] = React.useState({});
+
+  const toggleExpanded = (intentId) => {
+    setExpanded((prev) => ({
+      ...prev,
+      [intentId]: !prev[intentId],
+    }));
+  };
+
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden h-[700px] flex flex-col">
       <div className="bg-gray-950 border-b border-gray-800 px-6 py-4 flex-shrink-0">
@@ -58,6 +75,13 @@ const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onB
                   </div>
                   <div className="flex flex-wrap gap-2 justify-end">
                     <button
+                      onClick={() => toggleExpanded(intent.id)}
+                      className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 text-gray-300 hover:bg-gray-700 transition-colors"
+                    >
+                      {expanded[intent.id] ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                      {expanded[intent.id] ? 'Hide details' : 'View details'}
+                    </button>
+                    <button
                       onClick={() => onToggleRead(intent.id, !intent.read)}
                       className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                         intent.read
@@ -111,6 +135,56 @@ const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onB
                   </div>
                 )}
               </div>
+              {expanded[intent.id] && (
+                <div className="mt-3 space-y-3 rounded-lg border border-gray-800/60 bg-gray-950/50 p-3 text-xs text-gray-200">
+                  {(() => {
+                    const schema = intent && intent.args && typeof intent.args === 'object' && intent.args !== null && 'schema' in intent.args
+                      ? intent.args.schema
+                      : intent && intent.meta && typeof intent.meta === 'object' && intent.meta !== null && 'schema' in intent.meta
+                        ? intent.meta.schema
+                        : null;
+
+                    if (!schema) {
+                      return null;
+                    }
+
+                    return (
+                      <div>
+                        <p className="mb-1 font-semibold text-gray-300">Schema</p>
+                        <pre className="max-h-48 overflow-auto rounded-md border border-gray-800/80 bg-gray-950 px-3 py-2 text-[11px] leading-relaxed">{formatJson(schema)}</pre>
+                      </div>
+                    );
+                  })()}
+
+                  {intent.args ? (
+                    <div>
+                      <p className="mb-1 font-semibold text-gray-300">Request</p>
+                      <pre className="max-h-48 overflow-auto rounded-md border border-gray-800/80 bg-gray-950 px-3 py-2 text-[11px] leading-relaxed">{formatJson(intent.args)}</pre>
+                    </div>
+                  ) : null}
+
+                  {intent.response ? (
+                    <div>
+                      <p className="mb-1 font-semibold text-gray-300">Response</p>
+                      <pre className="max-h-48 overflow-auto rounded-md border border-gray-800/80 bg-gray-950 px-3 py-2 text-[11px] leading-relaxed">{formatJson(intent.response)}</pre>
+                    </div>
+                  ) : null}
+
+                  {intent.meta ? (
+                    <div>
+                      <p className="mb-1 font-semibold text-gray-300">Metadata</p>
+                      <pre className="max-h-48 overflow-auto rounded-md border border-gray-800/80 bg-gray-950 px-3 py-2 text-[11px] leading-relaxed">{formatJson(intent.meta)}</pre>
+                    </div>
+                  ) : null}
+
+                  {intent.errorMessage ? (
+                    <div>
+                      <p className="mb-1 font-semibold text-gray-300">Error</p>
+                      <pre className="rounded-md border border-gray-800/80 bg-gray-950 px-3 py-2 text-[11px] leading-relaxed text-red-300">{intent.errorMessage}</pre>
+                    </div>
+                  ) : null}
+                </div>
+              )}
             </div>
           ))
         )}

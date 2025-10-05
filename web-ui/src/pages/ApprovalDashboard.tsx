@@ -516,6 +516,18 @@ const ApprovalDashboard = () => {
     return value.length > max ? `${value.slice(0, max - 1)}…` : value;
   }, []);
 
+  const formatToolLabel = useCallback((toolId: string) => {
+    if (!toolId) {
+      return '';
+    }
+
+    return toolId
+      .split(/[-_]/)
+      .filter(Boolean)
+      .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+      .join(' ');
+  }, []);
+
   const stopNarration = useCallback(() => {
     stopAudioPlayback();
     setNarratingIntentId('');
@@ -562,7 +574,7 @@ const ApprovalDashboard = () => {
   // Format tools for ToolList component
   const currentTools = Object.entries(toolCalls).map(([toolId, data]) => ({
     id: toolId,
-    name: toolId.charAt(0).toUpperCase() + toolId.slice(1),
+    name: formatToolLabel(toolId),
     icon: toolIconMap[toolId] || Code,
     count: data.totalCount,
     pending: data.pendingCount,
