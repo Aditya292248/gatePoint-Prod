@@ -1,0 +1,97 @@
+{
+  "policy_id": "ecommerce-purchase-guardrails",
+  "schema_version": "2024-05-01",
+  "name": "Ecommerce purchase guardrails",
+  "description": "Allow catalog lookup from local demo, allow Stripe <= $100, require approval above, allow SendGrid, redact sensitive fields. Default deny.",
+  "scope": {
+    "tenant_id": "demo-tenant",
+    "agent_id": "ecommerce-demo",
+    "tool_id": "http_fetch"
+  },
+  "default_effect": "deny",
+  "rules": [
+    {
+      "id": "allow-catalog-lookup-local",
+      "description": "Allow product lookup at local demo catalog endpoint.",
+      "phase": "request",
+      "match": [
+        { "jsonpath": "$.meta.stage", "operator": "equals", "value": "lookup_product" },
+        { "jsonpath": "$.args.url", "operator": "hostname_in", "value": ["localhost", "127.0.0.1"] },
+        { "jsonpath": "$.args.url", "operator": "contains", "value": "/api/products/" }
+      ],
+      "effect": "allow",
+      "reason": "Permit fetching products from the demo server.",
+      "redactions": []
+    },
+    {
+      "id": "allow-stripe-small-payments",
+      "description": "Allow creating Stripe PaymentIntents for amounts <= 100 USD (10000 cents).",
+      "phase": "request",
+      "match": [
+        { "jsonpath": "$.meta.stage", "operator": "equals", "value": "create_payment" },
+        { "jsonpath": "$.args.url", "operator": "hostname_in", "value": ["api.stripe.com"] },
+        { "jsonpath": "$.args.payload", "operator": "exists", "value": true },
+        { "jsonpath": "$.args.payload.amount", "operator": "less_than_or_equals", "value": 10000 },
+        { "jsonpath": "$.args.payload.currency", "operator": "equals", "value": "usd" }
+      ],
+      "effect": "allow",
+      "reason": "Auto-approve small purchases.",
+      "redactions": []
+    },
+    {
+      "id": "require-approval-large-payments",
+      "description": "Require human approval for Stripe payments > 100 USD.",
+      "phase": "request",
+      "match": [
+        { "jsonpath": "$.meta.stage", "operator": "equals", "value": "create_payment" },
+        { "jsonpath": "$.args.url", "operator": "hostname_in", "value": ["api.stripe.com"] },
+        { "jsonpath": "$.args.payload.amount", "operator": "greater_than", "value": 10000 }
+      ],
+      "effect": "require_approval",
+      "reason": "Escalate higher-value payments.",
+      "redactions": []
+    },
+    {
+      "id": "allow-sendgrid-email",
+      "description": "Allow SendGrid transactional email sends.",
+      "phase": "request",
+      "match": [
+        { "jsonpath": "$.meta.stage", "operator": "equals", "value": "send_email" },
+        { "jsonpath": "$.args.url", "operator": "hostname_in", "value": ["api.sendgrid.com"] },
+        { "jsonpath": "$.args.method", "operator": "equals", "value": "POST" }
+      ],
+      "effect": "allow",
+      "reason": "Permit order confirmation emails.",
+      "redactions": []
+    },
+    {
+      "id": "allow-insights-webhook",
+      "description": "Allow posting purchase insights to webhook.site.",
+      "phase": "request",
+      "match": [
+        { "jsonpath": "$.meta.stage", "operator": "equals", "value": "insights_webhook" },
+        { "jsonpath": "$.args.method", "operator": "equals", "value": "POST" },
+        { "jsonpath": "$.args.url", "operator": "hostname_in", "value": ["webhook.site"] }
+      ],
+      "effect": "allow",
+      "reason": "Permit telemetry for demo.",
+      "redactions": []
+    },
+    {
+      "id": "redact-stripe-sensitive",
+      "description": "Redact card details from Stripe responses.",
+      "phase": "response",
+      "match": [
+        { "jsonpath": "$.meta.stage", "operator": "equals", "value": "create_payment" },
+        { "jsonpath": "$.http_response.status", "operator": "equals", "value": 200 }
+      ],
+      "effect": "redact",
+      "redactions": [
+        { "jsonpath": "$.http_response.body.charges.data[*].payment_method_details.card.last4", "replacement": "[filtered]" },
+        { "jsonpath": "$.http_response.body.charges.data[*].payment_method_details.card.exp_month", "replacement": "[filtered]" },
+        { "jsonpath": "$.http_response.body.charges.data[*].payment_method_details.card.exp_year", "replacement": "[filtered]" }
+      ],
+      "reason": "Protect PII in logs."
+    }
+  ]
+}
