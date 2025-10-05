@@ -45,7 +45,7 @@ const allowed = await agent.invokeHttp(
   {
     url: "https://api.open-meteo.com/v1/forecast?latitude=37.7793&longitude=-122.4193&current=temperature_2m",
   },
-  { meta: { stage: "weather" }, toolId: "http_fetch" },
+  { meta: { stage: "weather" }, toolId: "https://api.open-meteo.com" },
 );
 console.log(" -> status", allowed.data.response.status);
 
@@ -53,7 +53,7 @@ console.log("2) Blocked call: example.org (should fail)");
 try {
   await agent.invokeHttp(
     { url: "https://example.org" },
-    { meta: { stage: "blocked_test" }, toolId: "http_fetch" },
+    { meta: { stage: "blocked_test" }, toolId: "https://example.org" },
   );
   console.log(" -> unexpectedly succeeded");
 } catch (error) {
