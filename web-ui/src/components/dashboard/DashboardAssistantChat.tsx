@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Loader2, MessageCircle, RotateCcw, Send, Square, Volume2 } from 'lucide-react';
+import { Bot, Loader2, MessageCircle, Play, RotateCcw, Send, Square, Volume2 } from 'lucide-react';
 
 import type {
   AssistantQuickAction,
@@ -14,6 +14,9 @@ type DashboardAssistantChatProps = {
   onQuickAction: (action: AssistantQuickAction) => Promise<void>;
   onResetConversation: () => void;
   onStopAudio: () => void;
+  onStartListening: () => void;
+  onStopListening: () => void;
+  isListening: boolean;
   isStreaming: boolean;
   conversationId?: string;
 };
@@ -44,6 +47,9 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
   onQuickAction,
   onResetConversation,
   onStopAudio,
+  onStartListening,
+  onStopListening,
+  isListening,
   isStreaming,
   conversationId,
 }) => {
@@ -96,6 +102,24 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
     onResetConversation();
   }, [onResetConversation]);
 
+  const handleStopButtonClick = useCallback(() => {
+    onStopAudio();
+
+    if (!isListening) {
+      onStartListening();
+    }
+  }, [isListening, onStartListening, onStopAudio]);
+
+  const handleStopButtonDoubleClick = useCallback(() => {
+    onStopAudio();
+
+    if (isListening) {
+      onStopListening();
+    } else {
+      onStartListening();
+    }
+  }, [isListening, onStartListening, onStopListening, onStopAudio]);
+
   const renderMessages = () => {
     if (sortedMessages.length === 0) {
       return (
@@ -140,11 +164,21 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={onStopAudio}
+            onClick={handleStopButtonClick}
+            onDoubleClick={handleStopButtonDoubleClick}
             className="inline-flex items-center gap-1 rounded-lg border border-gray-700 px-2 py-1 text-xs text-gray-400 hover:text-white hover:border-gray-500 transition"
           >
-            <Square className="w-3 h-3" />
-            Stop
+            {isListening ? (
+              <>
+                <Square className="w-3 h-3" />
+                Stop
+              </>
+            ) : (
+              <>
+                <Play className="w-3 h-3" />
+                Start
+              </>
+            )}
           </button>
           <button
             type="button"

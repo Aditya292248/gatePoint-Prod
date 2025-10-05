@@ -1,18 +1,31 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 type VoiceAssistantOptions = {
   enabled: boolean;
   onTranscript: (transcript: string) => void | Promise<void>;
 };
 
-const useVoiceDashboardAssistant = ({ enabled, onTranscript }: VoiceAssistantOptions) => {
+type VoiceAssistantControls = {
+  isListening: boolean;
+  startListening: () => void;
+  stopListening: () => void;
+};
+
+const useVoiceDashboardAssistant = ({ enabled, onTranscript }: VoiceAssistantOptions): VoiceAssistantControls => {
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const isListeningRef = useRef(false);
+  const shouldAutoRestartRef = useRef(true);
   const onTranscriptRef = useRef(onTranscript);
+  const enabledRef = useRef(enabled);
+  const [isListening, setIsListening] = useState(false);
 
   useEffect(() => {
     onTranscriptRef.current = onTranscript;
   }, [onTranscript]);
+
+  useEffect(() => {
+    enabledRef.current = enabled;
+  }, [enabled]);
 
   const stopRecognition = useCallback(() => {
     const recognition = recognitionRef.current;
@@ -26,10 +39,41 @@ const useVoiceDashboardAssistant = ({ enabled, onTranscript }: VoiceAssistantOpt
       console.error('Failed to stop speech recognition', error);
     }
     isListeningRef.current = false;
+    setIsListening(false);
   }, []);
+
+  const startRecognition = useCallback(() => {
+    const recognition = recognitionRef.current;
+    if (!recognition || isListeningRef.current) {
+      return;
+    }
+
+    try {
+      recognition.start();
+      isListeningRef.current = true;
+      setIsListening(true);
+    } catch (error) {
+      console.error('Failed to start speech recognition', error);
+    }
+  }, []);
+
+  const stopListening = useCallback(() => {
+    shouldAutoRestartRef.current = false;
+    stopRecognition();
+  }, [stopRecognition]);
+
+  const startListening = useCallback(() => {
+    if (!recognitionRef.current) {
+      return;
+    }
+
+    shouldAutoRestartRef.current = true;
+    startRecognition();
+  }, [startRecognition]);
 
   useEffect(() => {
     if (!enabled) {
+      shouldAutoRestartRef.current = false;
       stopRecognition();
       recognitionRef.current = null;
       return;
@@ -72,10 +116,13 @@ const useVoiceDashboardAssistant = ({ enabled, onTranscript }: VoiceAssistantOpt
 
     recognition.onend = () => {
       isListeningRef.current = false;
-      if (enabled) {
+      setIsListening(false);
+
+      if (enabledRef.current && shouldAutoRestartRef.current) {
         try {
           recognition.start();
           isListeningRef.current = true;
+          setIsListening(true);
         } catch (error) {
           console.error('Failed to restart speech recognition', error);
         }
@@ -84,12 +131,8 @@ const useVoiceDashboardAssistant = ({ enabled, onTranscript }: VoiceAssistantOpt
 
     recognitionRef.current = recognition;
 
-    try {
-      recognition.start();
-      isListeningRef.current = true;
-    } catch (error) {
-      console.error('Failed to start speech recognition', error);
-    }
+    shouldAutoRestartRef.current = true;
+    startRecognition();
 
     return () => {
       recognition.onresult = null;
@@ -98,7 +141,13 @@ const useVoiceDashboardAssistant = ({ enabled, onTranscript }: VoiceAssistantOpt
       stopRecognition();
       recognitionRef.current = null;
     };
-  }, [enabled, stopRecognition]);
+  }, [enabled, startRecognition, stopRecognition]);
+
+  return {
+    isListening,
+    startListening,
+    stopListening,
+  };
 };
 
 export default useVoiceDashboardAssistant;

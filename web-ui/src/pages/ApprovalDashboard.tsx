@@ -527,7 +527,11 @@ const ApprovalDashboard = () => {
     };
   }, [stopNarration]);
 
-  useVoiceDashboardAssistant({
+  const {
+    isListening: voiceAssistantListening,
+    startListening: startVoiceAssistantListening,
+    stopListening: stopVoiceAssistantListening,
+  } = useVoiceDashboardAssistant({
     enabled: hasAdminToken && !loading,
     onTranscript: (transcript: string) => {
       const normalized = transcript.trim();
@@ -753,6 +757,9 @@ const ApprovalDashboard = () => {
               onQuickAction={handleAssistantQuickAction}
               onResetConversation={resetAssistantConversation}
               onStopAudio={stopAudioPlayback}
+              onStartListening={startVoiceAssistantListening}
+              onStopListening={stopVoiceAssistantListening}
+              isListening={voiceAssistantListening}
               isStreaming={assistantStreaming}
               conversationId={conversationId}
             />
