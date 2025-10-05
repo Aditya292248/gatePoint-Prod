@@ -1,4 +1,4 @@
-import "./load-env.ts";
+import "./load-env.js";
 
 import { createHash } from "node:crypto";
 import * as ed from "@noble/ed25519";

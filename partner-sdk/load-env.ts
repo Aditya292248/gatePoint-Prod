@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const baseDir = fileURLToPath(new URL(".", import.meta.url));
+const rawBaseDir = fileURLToPath(new URL(".", import.meta.url));
+const baseDir = basename(rawBaseDir) === "dist" ? resolve(rawBaseDir, "..") : rawBaseDir;
 
 const loadEnvFile = (candidate: string): void => {
   const absolute = resolve(baseDir, candidate);
