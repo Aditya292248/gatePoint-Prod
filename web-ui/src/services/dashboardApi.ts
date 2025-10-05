@@ -81,4 +81,21 @@ export const dashboardApi = {
   getDashboardSummary: async () => {
     return apiRequest('/v1/dashboard/summary');
   },
+
+  narrateSummary: async (activitySummary: string, approvalSummary: string) => {
+    return apiRequest('/v1/dashboard/summary/narrate', {
+      method: 'POST',
+      body: JSON.stringify({
+        activity_summary: activitySummary,
+        approval_summary: approvalSummary,
+      }),
+    });
+  },
+
+  narrateIntent: async (callId: string) => {
+    return apiRequest(`/v1/dashboard/tool-calls/${callId}/narrate`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
 };

@@ -35,6 +35,7 @@ import {
   AUDIT_EVENTS
 } from "./services/auditLog";
 import { openai } from "./services/openai";
+import { synthesizeSpeech } from "./services/elevenLabs";
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
@@ -233,6 +234,20 @@ const bulkIntentReadStatusSchema = z
       .regex(/^[a-zA-Z0-9_-]+$/, "tool_id must contain only alphanumeric characters, underscores, and hyphens")
       .optional(),
     read: z.boolean(),
+  })
+  .strict("Unknown fields are not allowed");
+
+const narrateSummarySchema = z
+  .object({
+    activity_summary: z.string().min(1, "activity_summary is required"),
+    approval_summary: z.string().min(1, "approval_summary is required"),
+    voice_id: z.string().min(1).optional(),
+  })
+  .strict("Unknown fields are not allowed");
+
+const narrateIntentSchema = z
+  .object({
+    voice_id: z.string().min(1).optional(),
   })
   .strict("Unknown fields are not allowed");
 
@@ -1347,6 +1362,40 @@ app.get(
 );
 
 app.post(
+  "/v1/dashboard/summary/narrate",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const payload = narrateSummarySchema.parse(req.body);
+
+    const narrationText = [
+      "Here's what happened while you were away.",
+      payload.activity_summary.trim(),
+      "Here are the items that need your approval.",
+      payload.approval_summary.trim(),
+    ]
+      .filter((part) => part && part.length > 0)
+      .map((part) => ensureSentence(part))
+      .join(" ");
+
+    let audioBuffer: Buffer;
+    try {
+      audioBuffer = await synthesizeSpeech(narrationText, {
+        voiceId: payload.voice_id,
+      });
+    } catch (error) {
+      console.error("Failed to synthesize ElevenLabs summary narration", error);
+      throw new HttpError(502, "speech_synthesis_failed", "Unable to generate narration audio at this time.");
+    }
+
+    res.json({
+      narration_text: narrationText,
+      mime_type: "audio/mpeg",
+      audio_base64: audioBuffer.toString("base64"),
+    });
+  })
+);
+
+app.post(
   "/v1/dashboard/agents/:agentId/read-status",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -1451,11 +1500,89 @@ app.post(
   })
 );
 
+app.post(
+  "/v1/dashboard/tool-calls/:callId/narrate",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const { callId } = req.params;
+    const payload = narrateIntentSchema.parse(req.body ?? {});
+
+    const toolCall = await prisma.toolCall.findUnique({
+      where: { id: callId },
+      include: {
+        agent: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    });
+
+    if (!toolCall) {
+      throw new HttpError(404, "tool_call_not_found", "Tool call not found.");
+    }
+
+    const agentName = toolCall.agent?.name?.trim() || toolCall.agentId || "unknown agent";
+    const intentName = toolCall.intent?.trim() || `call to ${toolCall.toolId}`;
+    const timestamp = formatNarrationTimestamp(toolCall.createdAt);
+
+    const narrationParts: string[] = [];
+    narrationParts.push(
+      ensureSentence(
+        `Intent ${intentName} from agent ${agentName} ran on ${timestamp} using the ${toolCall.toolId} tool`,
+      ),
+    );
+
+    narrationParts.push(describeToolCallStatus(toolCall.status));
+
+    if (toolCall.status === ToolCallStatus.FAILED && toolCall.errorMessage) {
+      narrationParts.push(ensureSentence(`It failed because ${toolCall.errorMessage}`));
+    }
+
+    if (toolCall.status === ToolCallStatus.PENDING) {
+      narrationParts.push("It is waiting for your approval.");
+    }
+
+    if (toolCall.status === ToolCallStatus.SUCCEEDED) {
+      narrationParts.push("No additional action is required.");
+    }
+
+    const argsSnippet = toNarrationSnippet(toolCall.args);
+    if (argsSnippet) {
+      narrationParts.push(ensureSentence(`Inputs: ${argsSnippet}`));
+    }
+
+    const responseSnippet = toNarrationSnippet(toolCall.response);
+    if (responseSnippet) {
+      narrationParts.push(ensureSentence(`Result: ${responseSnippet}`));
+    }
+
+    const narrationText = narrationParts.join(" ").replace(/\s+/g, " ").trim();
+
+    let audioBuffer: Buffer;
+    try {
+      audioBuffer = await synthesizeSpeech(narrationText, {
+        voiceId: payload.voice_id,
+      });
+    } catch (error) {
+      console.error("Failed to synthesize ElevenLabs intent narration", error);
+      throw new HttpError(502, "speech_synthesis_failed", "Unable to generate narration audio at this time.");
+    }
+
+    res.json({
+      narration_text: narrationText,
+      mime_type: "audio/mpeg",
+      audio_base64: audioBuffer.toString("base64"),
+    });
+  })
+);
+
 // Helper functions
 function getAgentColor(agentId: string): string {
   const colors = [
     'from-blue-600 to-blue-800',
-    'from-purple-600 to-purple-800', 
+    'from-purple-600 to-purple-800',
     'from-green-600 to-green-800',
     'from-orange-600 to-orange-800',
     'from-pink-600 to-pink-800',
@@ -1467,8 +1594,64 @@ function getAgentColor(agentId: string): string {
   for (let i = 0; i < agentId.length; i++) {
     hash = ((hash << 5) - hash + agentId.charCodeAt(i)) & 0xffffffff;
   }
-  
+
   return colors[Math.abs(hash) % colors.length];
+}
+
+function ensureSentence(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return "";
+  }
+
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+function describeToolCallStatus(status: ToolCallStatus): string {
+  switch (status) {
+    case ToolCallStatus.SUCCEEDED:
+      return "It completed successfully.";
+    case ToolCallStatus.FAILED:
+      return "It did not complete successfully.";
+    case ToolCallStatus.PENDING:
+      return "It is pending review.";
+    default:
+      return `Current status is ${status.toLowerCase()}.`;
+  }
+}
+
+function formatNarrationTimestamp(date: Date): string {
+  return date.toLocaleString('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
+
+function toNarrationSnippet(value: Prisma.JsonValue | null | undefined, maxLength = 320): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  try {
+    const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+    if (!serialized) {
+      return null;
+    }
+
+    const normalized = serialized.replace(/\s+/g, ' ').trim();
+    if (!normalized) {
+      return null;
+    }
+
+    if (normalized.length <= maxLength) {
+      return normalized;
+    }
+
+    return `${normalized.slice(0, maxLength - 3)}...`;
+  } catch (error) {
+    console.error('Failed to summarize JSON value for narration', error);
+    return null;
+  }
 }
 
 function formatTimestamp(date: Date): string {
