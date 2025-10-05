@@ -22,7 +22,7 @@ const CodeExampleSection = ({ isVisible }) => {
               <span className="text-purple-400">const</span> <span className="text-blue-300">keyPair</span> = <span className="text-purple-400">await</span> <span className="text-yellow-300">generateEd25519KeyPair</span>();{'\n\n'}
               <span className="text-purple-400">const</span> <span className="text-blue-300">client</span> = <span className="text-purple-400">new</span> <span className="text-yellow-300">ConduitClient</span>(&#123;{'\n'}
               {'  '}<span className="text-blue-300">baseUrl</span>: <span className="text-green-400">'http://localhost:3000'</span>,{'\n'}
-              {'  '}<span className="text-blue-300">tenantId</span>: <span className="text-green-400">'my-tenant'</span>,{'\n'}
+              {'  '}<span className="text-blue-300">tenantId</span>: <span className="text-green-400">'conduit-tenant'</span>,{'\n'}
               {'  '}<span className="text-blue-300">agentPrivateKey</span>: <span className="text-blue-300">keyPair</span>.<span className="text-blue-300">privateKeyB64Url</span>{'\n'}
               &#125;);{'\n\n'}
               <span className="text-purple-400">await</span> <span className="text-blue-300">client</span>.<span className="text-yellow-300">registerAgent</span>();{'\n\n'}

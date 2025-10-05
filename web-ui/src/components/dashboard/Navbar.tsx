@@ -1,7 +1,7 @@
 import React from 'react';
 import { Shield } from 'lucide-react';
 
-const DashboardNavbar = ({ tenantId = 'my-tenant' }) => {
+const DashboardNavbar = ({ tenantId = 'conduit-tenant' }) => {
   return (
     <div className="w-full bg-gray-950 border-b border-gray-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
