@@ -6,17 +6,19 @@ import ToolList from '../components/dashboard/ToolList';
 import IntentHistory from '../components/dashboard/IntentHistory';
 import AdminTokenSetup from '../components/dashboard/AdminTokenSetup';
 import { dashboardApi } from '../services/dashboardApi';
-import { getAdminTokenCookie } from '../utils/adminToken';
+import { getAdminTokenCookie, refreshAdminTokenCookie } from '../utils/adminToken';
 import useVoiceDashboardAssistant from '../hooks/useVoiceDashboardAssistant';
 
 const ApprovalDashboard = () => {
+  const initialAdminToken = typeof document !== 'undefined' ? getAdminTokenCookie() : '';
+
+  const [adminToken, setAdminToken] = useState(initialAdminToken);
   const [selectedAgent, setSelectedAgent] = useState('');
   const [selectedTool, setSelectedTool] = useState('');
   const [agents, setAgents] = useState([]);
   const [toolCalls, setToolCalls] = useState({});
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => initialAdminToken.length > 0);
   const [error, setError] = useState('');
-  const [hasAdminToken, setHasAdminToken] = useState(false);
   const [summary, setSummary] = useState({
     activitySummary: '',
     approvalSummary: '',
@@ -29,6 +31,7 @@ const ApprovalDashboard = () => {
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryNarrating, setSummaryNarrating] = useState(false);
   const [narratingIntentId, setNarratingIntentId] = useState('');
+  const hasAdminToken = adminToken.length > 0;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playbackResolverRef = useRef<(() => void) | null>(null);
   const playbackRejectRef = useRef<((reason?: unknown) => void) | null>(null);
@@ -130,15 +133,6 @@ const ApprovalDashboard = () => {
     }
   }, []);
 
-  // Check for admin token on mount
-  useEffect(() => {
-    const token = getAdminTokenCookie();
-    setHasAdminToken(!!token);
-    if (!token) {
-      setLoading(false);
-    }
-  }, []);
-
   // Tool icon mapping
   const toolIconMap = {
     'gmail': Mail,
@@ -152,38 +146,86 @@ const ApprovalDashboard = () => {
     'slack': Code,
   };
 
-  // Fetch agents once admin token is available
+  // Fetch agents once an admin token is available
   useEffect(() => {
-    if (!hasAdminToken) {
+    if (!adminToken) {
       return;
     }
+
+    const tokenFromCookie = refreshAdminTokenCookie();
+    if (!tokenFromCookie) {
+      setAdminToken('');
+      return;
+    }
+
+    if (tokenFromCookie !== adminToken) {
+      setAdminToken(tokenFromCookie);
+      return;
+    }
+
+    let isActive = true;
 
     const fetchAgents = async () => {
       try {
         setLoading(true);
+        setError('');
         const response = await dashboardApi.getAgents();
+        if (!isActive) {
+          return;
+        }
+
         setAgents(response.agents);
 
-        // Auto-select first agent if available
         if (response.agents.length > 0) {
           setSelectedAgent(response.agents[0].id);
+        } else {
+          setSelectedAgent('');
+          setToolCalls({});
+          setSelectedTool('');
         }
       } catch (err) {
-        setError('Failed to load agents. Please check your admin token.');
+        if (!isActive) {
+          return;
+        }
+
         console.error('Error fetching agents:', err);
+
+        if (err instanceof Error && err.message.includes('No admin token')) {
+          setAdminToken('');
+          setError('');
+        } else {
+          setError('Failed to load agents. Please check your admin token.');
+        }
       } finally {
-        setLoading(false);
+        if (isActive) {
+          setLoading(false);
+        }
       }
     };
 
     fetchAgents();
-  }, [hasAdminToken]);
+
+    return () => {
+      isActive = false;
+    };
+  }, [adminToken]);
 
   useEffect(() => {
-    if (hasAdminToken) {
+    if (adminToken) {
       fetchSummary();
     }
-  }, [hasAdminToken, fetchSummary]);
+  }, [adminToken, fetchSummary]);
+
+  useEffect(() => {
+    if (!adminToken) {
+      setAgents([]);
+      setToolCalls({});
+      setSelectedAgent('');
+      setSelectedTool('');
+      setError('');
+      setLoading(false);
+    }
+  }, [adminToken]);
 
   // Fetch tool calls when agent changes
   useEffect(() => {
@@ -502,8 +544,12 @@ const ApprovalDashboard = () => {
   const selectedAgentDetails = agents.find(agent => agent.id === selectedAgent);
   const selectedAgentDisplayName = selectedAgentDetails?.name || selectedAgent;
 
-  const handleTokenSet = (token) => {
-    setHasAdminToken(true);
+  const handleTokenSet = (token: string) => {
+    setAdminToken(token);
+    setAgents([]);
+    setToolCalls({});
+    setSelectedAgent('');
+    setSelectedTool('');
     setLoading(true);
     setError('');
   };
