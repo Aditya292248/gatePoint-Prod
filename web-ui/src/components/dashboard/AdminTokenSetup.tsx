@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { setAdminTokenCookie } from '../../utils/adminToken';
 
 const AdminTokenSetup = ({ onTokenSet }) => {
   const [token, setToken] = useState('');
@@ -10,8 +11,8 @@ const AdminTokenSetup = ({ onTokenSet }) => {
 
     setIsSubmitting(true);
     
-    // Store token in localStorage
-    localStorage.setItem('adminToken', token.trim());
+    // Store token in cookie for future sessions
+    setAdminTokenCookie(token.trim());
     
     // Notify parent component
     onTokenSet(token.trim());

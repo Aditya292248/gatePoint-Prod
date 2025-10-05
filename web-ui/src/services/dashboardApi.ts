@@ -1,8 +1,10 @@
+import { getAdminTokenCookie } from '../utils/adminToken';
+
 const API_BASE_URL = 'http://localhost:3000';
 
-// Get the admin token from localStorage
+// Get the admin token from cookies
 const getAdminToken = () => {
-  return localStorage.getItem('adminToken') || '';
+  return getAdminTokenCookie();
 };
 
 const apiRequest = async (endpoint: string, options: RequestInit = {}) => {

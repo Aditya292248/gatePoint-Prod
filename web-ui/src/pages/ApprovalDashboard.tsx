@@ -6,6 +6,7 @@ import ToolList from '../components/dashboard/ToolList';
 import IntentHistory from '../components/dashboard/IntentHistory';
 import AdminTokenSetup from '../components/dashboard/AdminTokenSetup';
 import { dashboardApi } from '../services/dashboardApi';
+import { getAdminTokenCookie } from '../utils/adminToken';
 import useVoiceDashboardAssistant from '../hooks/useVoiceDashboardAssistant';
 
 const ApprovalDashboard = () => {
@@ -131,7 +132,7 @@ const ApprovalDashboard = () => {
 
   // Check for admin token on mount
   useEffect(() => {
-    const token = localStorage.getItem('adminToken');
+    const token = getAdminTokenCookie();
     setHasAdminToken(!!token);
     if (!token) {
       setLoading(false);
