@@ -32,11 +32,19 @@ const ToolList = ({ tools, selectedTool, onSelect }) => {
                   <div className="text-xs text-gray-500">{tool.count} intents</div>
                 </div>
               </div>
-              {tool.pending > 0 && (
-                <div className="flex items-center gap-1 px-2 py-1 bg-yellow-500/20 rounded text-xs text-yellow-400 font-semibold">
-                  {tool.pending}
-                </div>
-              )}
+              <div className="flex items-center gap-2">
+                {tool.unread > 0 && (
+                  <div className="flex items-center gap-1 px-2 py-1 bg-purple-500/20 rounded text-xs text-purple-300 font-semibold">
+                    {tool.unread}
+                    <span className="hidden xl:inline">new</span>
+                  </div>
+                )}
+                {tool.pending > 0 && (
+                  <div className="flex items-center gap-1 px-2 py-1 bg-yellow-500/20 rounded text-xs text-yellow-400 font-semibold">
+                    {tool.pending}
+                  </div>
+                )}
+              </div>
             </button>
           );
         })}

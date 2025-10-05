@@ -216,6 +216,24 @@ const toolCallSchema = z.object({
     .regex(/^[A-Za-z0-9_-]+$/, "Certificate signature must be valid base64url format"),
 }).strict("Unknown fields are not allowed");
 
+const updateIntentReadStatusSchema = z
+  .object({
+    read: z.boolean(),
+  })
+  .strict("Unknown fields are not allowed");
+
+const bulkIntentReadStatusSchema = z
+  .object({
+    tool_id: z
+      .string()
+      .min(1, "tool_id must be at least 1 character")
+      .max(128, "tool_id must be at most 128 characters")
+      .regex(/^[a-zA-Z0-9_-]+$/, "tool_id must contain only alphanumeric characters, underscores, and hyphens")
+      .optional(),
+    read: z.boolean(),
+  })
+  .strict("Unknown fields are not allowed");
+
 const policySubmissionSchema = z
   .object({
     policy: policyDocumentSchema,
@@ -1014,10 +1032,13 @@ app.get(
           toolId: call.toolId,
           calls: [],
           pendingCount: 0,
-          totalCount: 0
+          totalCount: 0,
+          unreadCount: 0,
         };
       }
-      
+
+      const isRead = call.readAt !== null;
+
       acc[call.toolId].calls.push({
         id: call.id,
         intent: call.intent || `Call to ${call.toolId}`,
@@ -1025,18 +1046,186 @@ app.get(
         status: call.status.toLowerCase(),
         args: call.args,
         response: call.response,
-        errorMessage: call.errorMessage
+        errorMessage: call.errorMessage,
+        read: isRead,
       });
-      
+
       acc[call.toolId].totalCount++;
       if (call.status === 'PENDING') {
         acc[call.toolId].pendingCount++;
       }
-      
+
+      if (!isRead) {
+        acc[call.toolId].unreadCount++;
+      }
+
       return acc;
     }, {} as Record<string, any>);
 
     res.json({ toolGroups });
+  })
+);
+
+app.get(
+  "/v1/dashboard/summary",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const [unreadCalls, pendingCalls] = await Promise.all([
+      prisma.toolCall.findMany({
+        where: { readAt: null },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          agent: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+        take: 100,
+      }),
+      prisma.toolCall.findMany({
+        where: { status: ToolCallStatus.PENDING },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          agent: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+        take: 100,
+      }),
+    ]);
+
+    type UnreadStats = {
+      agentName: string;
+      total: number;
+      succeeded: number;
+      failed: number;
+      pending: number;
+      tools: Set<string>;
+    };
+
+    const unreadStats = new Map<string, UnreadStats>();
+
+    for (const call of unreadCalls) {
+      const stats = unreadStats.get(call.agentId) ?? {
+        agentName: call.agent?.name ?? call.agentId,
+        total: 0,
+        succeeded: 0,
+        failed: 0,
+        pending: 0,
+        tools: new Set<string>(),
+      };
+
+      stats.total += 1;
+      stats.tools.add(call.toolId);
+
+      if (call.status === ToolCallStatus.SUCCEEDED) {
+        stats.succeeded += 1;
+      } else if (call.status === ToolCallStatus.FAILED) {
+        stats.failed += 1;
+      } else {
+        stats.pending += 1;
+      }
+
+      unreadStats.set(call.agentId, stats);
+    }
+
+    const agentSummaries = Array.from(unreadStats.values()).map((stats) => {
+      const toolCount = stats.tools.size;
+      const outcomeBits: string[] = [];
+      if (stats.succeeded > 0) {
+        outcomeBits.push(`${stats.succeeded} ${pluralize('success', stats.succeeded)}`);
+      }
+      if (stats.failed > 0) {
+        outcomeBits.push(`${stats.failed} ${pluralize('failure', stats.failed)}`);
+      }
+      if (stats.pending > 0) {
+        outcomeBits.push(`${stats.pending} pending`);
+      }
+      const outcomeSummary = outcomeBits.length > 0 ? ` (${outcomeBits.join(', ')})` : '';
+      return `${stats.agentName} ran ${stats.total} ${pluralize('intent', stats.total)} across ${toolCount} ${pluralize('tool', toolCount)}${outcomeSummary}`;
+    });
+
+    const activitySummary = unreadCalls.length === 0
+      ? 'No new agent activity since your last visit.'
+      : `While you were away, ${agentSummaries.join('; ')}.`;
+
+    type PendingStats = {
+      agentName: string;
+      total: number;
+      tools: Set<string>;
+    };
+
+    const pendingStats = new Map<string, PendingStats>();
+
+    for (const call of pendingCalls) {
+      const stats = pendingStats.get(call.agentId) ?? {
+        agentName: call.agent?.name ?? call.agentId,
+        total: 0,
+        tools: new Set<string>(),
+      };
+
+      stats.total += 1;
+      stats.tools.add(call.toolId);
+      pendingStats.set(call.agentId, stats);
+    }
+
+    const pendingDetails = Array.from(pendingStats.values()).map((stats) => {
+      const toolCount = stats.tools.size;
+      return `${stats.agentName} (${stats.total} ${pluralize('intent', stats.total)} across ${toolCount} ${pluralize('tool', toolCount)})`;
+    });
+
+    const approvalSummary = pendingCalls.length === 0
+      ? 'No actions require your approval right now.'
+      : `You have ${pendingCalls.length} pending ${pluralize('approval', pendingCalls.length)} across ${pendingStats.size} ${pluralize('agent', pendingStats.size)}. ${pendingDetails.join('; ')}.`;
+
+    res.json({
+      activitySummary,
+      approvalSummary,
+      unreadCount: unreadCalls.length,
+      pendingCount: pendingCalls.length,
+      unreadAgents: unreadStats.size,
+      pendingAgents: pendingStats.size,
+    });
+  })
+);
+
+app.post(
+  "/v1/dashboard/agents/:agentId/read-status",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const { agentId } = req.params;
+    const payload = bulkIntentReadStatusSchema.parse(req.body);
+
+    const result = await prisma.toolCall.updateMany({
+      where: {
+        agentId,
+        ...(payload.tool_id ? { toolId: payload.tool_id } : {}),
+      },
+      data: payload.read ? { readAt: new Date() } : { readAt: null },
+    });
+
+    res.json({ success: true, updatedCount: result.count });
+  })
+);
+
+app.post(
+  "/v1/dashboard/tool-calls/:callId/read-status",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const { callId } = req.params;
+    const payload = updateIntentReadStatusSchema.parse(req.body);
+
+    const toolCall = await prisma.toolCall.update({
+      where: { id: callId },
+      data: payload.read ? { readAt: new Date() } : { readAt: null },
+    });
+
+    res.json({ success: true, toolCall });
   })
 );
 
@@ -1048,9 +1237,10 @@ app.post(
     
     const toolCall = await prisma.toolCall.update({
       where: { id: callId },
-      data: { 
+      data: {
         status: 'SUCCEEDED',
-        completedAt: new Date()
+        completedAt: new Date(),
+        readAt: new Date(),
       }
     });
 
@@ -1066,10 +1256,11 @@ app.post(
     
     const toolCall = await prisma.toolCall.update({
       where: { id: callId },
-      data: { 
+      data: {
         status: 'FAILED',
         completedAt: new Date(),
-        errorMessage: 'Denied by admin'
+        errorMessage: 'Denied by admin',
+        readAt: new Date(),
       }
     });
 
@@ -1098,11 +1289,15 @@ function getAgentColor(agentId: string): string {
 }
 
 function formatTimestamp(date: Date): string {
-  return date.toLocaleTimeString('en-US', { 
-    hour: 'numeric', 
+  return date.toLocaleTimeString('en-US', {
+    hour: 'numeric',
     minute: '2-digit',
-    hour12: true 
+    hour12: true
   });
+}
+
+function pluralize(word: string, count: number): string {
+  return count === 1 ? word : `${word}s`;
 }
 
 app.post(

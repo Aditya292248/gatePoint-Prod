@@ -168,6 +168,7 @@ model ToolCall {
   durationMs   Int?
   createdAt    DateTime       @default(now())
   completedAt  DateTime?
+  readAt       DateTime?
 
   @@index([tenantId])
   @@index([agentId])

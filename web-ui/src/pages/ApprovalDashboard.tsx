@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Mail, Database, Search, Code, FileText } from 'lucide-react';
 import DashboardNavbar from '../components/dashboard/Navbar';
 import AgentList from '../components/dashboard/AgentList';
@@ -15,6 +15,31 @@ const ApprovalDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [hasAdminToken, setHasAdminToken] = useState(false);
+  const [summary, setSummary] = useState({
+    activitySummary: '',
+    approvalSummary: '',
+    unreadCount: 0,
+    pendingCount: 0,
+    unreadAgents: 0,
+    pendingAgents: 0,
+    fetchedAt: '',
+  });
+  const [summaryLoading, setSummaryLoading] = useState(true);
+
+  const fetchSummary = useCallback(async () => {
+    try {
+      setSummaryLoading(true);
+      const response = await dashboardApi.getDashboardSummary();
+      setSummary({
+        ...response,
+        fetchedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error('Error fetching dashboard summary:', err);
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, []);
 
   // Check for admin token on mount
   useEffect(() => {
@@ -38,14 +63,18 @@ const ApprovalDashboard = () => {
     'slack': Code,
   };
 
-  // Fetch agents on component mount
+  // Fetch agents once admin token is available
   useEffect(() => {
+    if (!hasAdminToken) {
+      return;
+    }
+
     const fetchAgents = async () => {
       try {
         setLoading(true);
         const response = await dashboardApi.getAgents();
         setAgents(response.agents);
-        
+
         // Auto-select first agent if available
         if (response.agents.length > 0) {
           setSelectedAgent(response.agents[0].id);
@@ -59,7 +88,13 @@ const ApprovalDashboard = () => {
     };
 
     fetchAgents();
-  }, []);
+  }, [hasAdminToken]);
+
+  useEffect(() => {
+    if (hasAdminToken) {
+      fetchSummary();
+    }
+  }, [hasAdminToken, fetchSummary]);
 
   // Fetch tool calls when agent changes
   useEffect(() => {
@@ -68,7 +103,7 @@ const ApprovalDashboard = () => {
         try {
           const response = await dashboardApi.getAgentToolCalls(selectedAgent);
           setToolCalls(response.toolGroups);
-          
+
           // Auto-select first tool if available
           const toolIds = Object.keys(response.toolGroups);
           if (toolIds.length > 0) {
@@ -98,18 +133,32 @@ const ApprovalDashboard = () => {
   const handleApprove = async (intentId) => {
     try {
       await dashboardApi.approveToolCall(intentId);
-      
+
       // Update local state
-      setToolCalls(prev => ({
-        ...prev,
-        [selectedTool]: {
-          ...prev[selectedTool],
-          calls: prev[selectedTool].calls.map(call =>
-            call.id === intentId ? { ...call, status: 'succeeded' } : call
-          ),
-          pendingCount: Math.max(0, prev[selectedTool].pendingCount - 1)
+      setToolCalls(prev => {
+        const current = prev[selectedTool];
+        if (!current) {
+          return prev;
         }
-      }));
+
+        const updatedCalls = current.calls.map(call =>
+          call.id === intentId ? { ...call, status: 'succeeded', read: true } : call
+        );
+
+        const unreadCount = updatedCalls.filter(call => !call.read).length;
+
+        return {
+          ...prev,
+          [selectedTool]: {
+            ...current,
+            calls: updatedCalls,
+            pendingCount: Math.max(0, current.pendingCount - 1),
+            unreadCount,
+          }
+        };
+      });
+
+      await fetchSummary();
     } catch (err) {
       console.error('Error approving tool call:', err);
     }
@@ -118,40 +167,164 @@ const ApprovalDashboard = () => {
   const handleDeny = async (intentId) => {
     try {
       await dashboardApi.denyToolCall(intentId);
-      
+
       // Update local state
-      setToolCalls(prev => ({
-        ...prev,
-        [selectedTool]: {
-          ...prev[selectedTool],
-          calls: prev[selectedTool].calls.map(call =>
-            call.id === intentId ? { ...call, status: 'failed' } : call
-          ),
-          pendingCount: Math.max(0, prev[selectedTool].pendingCount - 1)
+      setToolCalls(prev => {
+        const current = prev[selectedTool];
+        if (!current) {
+          return prev;
         }
-      }));
+
+        const updatedCalls = current.calls.map(call =>
+          call.id === intentId ? { ...call, status: 'failed', read: true } : call
+        );
+
+        const unreadCount = updatedCalls.filter(call => !call.read).length;
+
+        return {
+          ...prev,
+          [selectedTool]: {
+            ...current,
+            calls: updatedCalls,
+            pendingCount: Math.max(0, current.pendingCount - 1),
+            unreadCount,
+          }
+        };
+      });
+
+      await fetchSummary();
     } catch (err) {
       console.error('Error denying tool call:', err);
     }
   };
 
+  const handleAgentWideReadChange = async (shouldMarkRead) => {
+    if (!selectedAgent) {
+      return;
+    }
+
+    try {
+      await dashboardApi.setAgentIntentReadStatus(selectedAgent, shouldMarkRead);
+
+      setToolCalls(prev => {
+        const nextState = {};
+
+        Object.entries(prev).forEach(([toolId, current]) => {
+          const updatedCalls = current.calls.map(call => ({
+            ...call,
+            read: shouldMarkRead,
+          }));
+
+          nextState[toolId] = {
+            ...current,
+            calls: updatedCalls,
+            unreadCount: shouldMarkRead ? 0 : updatedCalls.length,
+          };
+        });
+
+        return nextState;
+      });
+
+      await fetchSummary();
+    } catch (err) {
+      console.error('Error updating agent intent read status:', err);
+    }
+  };
+
+  const handleMarkAllRead = async (shouldMarkRead) => {
+    if (!selectedAgent || !selectedTool) {
+      return;
+    }
+
+    try {
+      await dashboardApi.setAgentIntentReadStatus(selectedAgent, shouldMarkRead, selectedTool);
+
+      setToolCalls(prev => {
+        const current = prev[selectedTool];
+        if (!current) {
+          return prev;
+        }
+
+        const updatedCalls = current.calls.map(call => ({
+          ...call,
+          read: shouldMarkRead,
+        }));
+
+        const unreadCount = shouldMarkRead ? 0 : updatedCalls.length;
+
+        return {
+          ...prev,
+          [selectedTool]: {
+            ...current,
+            calls: updatedCalls,
+            unreadCount,
+          }
+        };
+      });
+
+      await fetchSummary();
+    } catch (err) {
+      console.error('Error updating intent read status:', err);
+    }
+  };
+
+  const handleToggleIntentRead = async (intentId, shouldMarkRead) => {
+    if (!selectedTool) {
+      return;
+    }
+
+    try {
+      await dashboardApi.setIntentReadStatus(intentId, shouldMarkRead);
+
+      setToolCalls(prev => {
+        const current = prev[selectedTool];
+        if (!current) {
+          return prev;
+        }
+
+        const updatedCalls = current.calls.map(call =>
+          call.id === intentId ? { ...call, read: shouldMarkRead } : call
+        );
+
+        const unreadCount = updatedCalls.filter(call => !call.read).length;
+
+        return {
+          ...prev,
+          [selectedTool]: {
+            ...current,
+            calls: updatedCalls,
+            unreadCount,
+          }
+        };
+      });
+
+      await fetchSummary();
+    } catch (err) {
+      console.error('Error toggling intent read status:', err);
+    }
+  };
+
   // Format tools for ToolList component
-  const currentTools = selectedTool ? Object.entries(toolCalls).map(([toolId, data]) => ({
+  const currentTools = Object.entries(toolCalls).map(([toolId, data]) => ({
     id: toolId,
     name: toolId.charAt(0).toUpperCase() + toolId.slice(1),
     icon: toolIconMap[toolId] || Code,
     count: data.totalCount,
-    pending: data.pendingCount
-  })) : [];
+    pending: data.pendingCount,
+    unread: data.unreadCount ?? data.calls.filter(call => !call.read).length,
+  }));
 
   // Format intents for IntentHistory component
-  const currentIntents = selectedTool && toolCalls[selectedTool] 
-    ? toolCalls[selectedTool].calls 
+  const currentIntents = selectedTool && toolCalls[selectedTool]
+    ? toolCalls[selectedTool].calls
     : [];
 
-  const currentToolName = selectedTool 
+  const currentToolName = selectedTool
     ? selectedTool.charAt(0).toUpperCase() + selectedTool.slice(1)
     : '';
+
+  const selectedAgentDetails = agents.find(agent => agent.id === selectedAgent);
+  const selectedAgentDisplayName = selectedAgentDetails?.name || selectedAgent;
 
   const handleTokenSet = (token) => {
     setHasAdminToken(true);
@@ -192,6 +365,58 @@ const ApprovalDashboard = () => {
       
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Summary Row */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-purple-300 uppercase tracking-wider">While you were away</h3>
+              {!summaryLoading && summary.fetchedAt && (
+                <span className="text-xs text-gray-500">{new Date(summary.fetchedAt).toLocaleTimeString()}</span>
+              )}
+            </div>
+            <p className="mt-3 text-sm text-gray-200 leading-6">
+              {summaryLoading ? 'Generating summary...' : summary.activitySummary || 'No new agent activity since your last visit.'}
+            </p>
+            {!summaryLoading && (
+              <div className="mt-4 text-xs text-gray-500">
+                <span>{summary.unreadCount} unread {summary.unreadCount === 1 ? 'intent' : 'intents'} across {summary.unreadAgents} {summary.unreadAgents === 1 ? 'agent' : 'agents'}.</span>
+              </div>
+            )}
+            {!summaryLoading && selectedAgent && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  onClick={() => handleAgentWideReadChange(true)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/80 text-white hover:bg-purple-600 transition-colors"
+                >
+                  Mark {selectedAgentDisplayName || 'agent'} read
+                </button>
+                <button
+                  onClick={() => handleAgentWideReadChange(false)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 text-gray-300 hover:bg-gray-700 transition-colors"
+                >
+                  Mark {selectedAgentDisplayName || 'agent'} unread
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-blue-300 uppercase tracking-wider">Needs your approval</h3>
+              {!summaryLoading && (
+                <span className="text-xs text-gray-500">{summary.pendingCount} pending</span>
+              )}
+            </div>
+            <p className="mt-3 text-sm text-gray-200 leading-6">
+              {summaryLoading ? 'Checking pending actions...' : summary.approvalSummary || 'No actions require your approval right now.'}
+            </p>
+            {!summaryLoading && (
+              <div className="mt-4 text-xs text-gray-500">
+                <span>{summary.pendingAgents} {summary.pendingAgents === 1 ? 'agent' : 'agents'} affected.</span>
+              </div>
+            )}
+          </div>
+        </div>
+
         {/* Agents Row */}
         <AgentList
           agents={agents}
@@ -218,6 +443,8 @@ const ApprovalDashboard = () => {
               toolName={currentToolName}
               onApprove={handleApprove}
               onDeny={handleDeny}
+              onBulkReadChange={handleMarkAllRead}
+              onToggleRead={handleToggleIntentRead}
             />
           </div>
         </div>
