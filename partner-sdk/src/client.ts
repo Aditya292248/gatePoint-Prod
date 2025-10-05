@@ -105,6 +105,17 @@ export interface HttpToolCallData {
   };
 }
 
+function deriveToolIdFromUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin;
+  } catch (error) {
+    throw new Error(
+      `Unable to derive tool ID from request URL "${url}". Provide options.toolId explicitly.`,
+    );
+  }
+}
+
 interface KeyInfo {
   id: string;
   pubkeyB64url: string;
@@ -573,8 +584,10 @@ export class ConduitClient {
       args.timeout_ms = request.timeoutMs;
     }
 
+    const toolId = options?.toolId ?? deriveToolIdFromUrl(request.url);
+
     return this.callTool<T>({
-      tool_id: options?.toolId ?? "http_fetch",
+      tool_id: toolId,
       intent: options?.intent ?? "http_request",
       args,
       meta: options?.meta,

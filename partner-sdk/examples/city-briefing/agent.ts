@@ -104,7 +104,7 @@ function parseFloatStrict(value: string, label: string): number {
 export class CityBriefingAgent {
   private readonly agent: ConduitAgent;
 
-  private readonly httpToolId: string;
+  private readonly httpToolId?: string;
 
   private readonly openai: OpenAI;
 
@@ -112,7 +112,7 @@ export class CityBriefingAgent {
 
   constructor(private readonly options: CityBriefingAgentOptions) {
     this.agent = new ConduitAgent(options);
-    this.httpToolId = options.toolId ?? "http_fetch";
+    this.httpToolId = options.toolId;
     this.openai = new OpenAI({ apiKey: options.openAIApiKey });
     this.openAIModel = options.openAIModel ?? "gpt-4o-mini";
   }
@@ -123,7 +123,7 @@ export class CityBriefingAgent {
     meta: Record<string, unknown>,
   ): Promise<{ call: ToolCallResult<HttpToolCallData>; data: T }> {
     const result = await this.agent.invokeHttp<HttpToolCallData>(request, {
-      toolId: this.httpToolId,
+      ...(this.httpToolId ? { toolId: this.httpToolId } : {}),
       intent,
       meta,
     });

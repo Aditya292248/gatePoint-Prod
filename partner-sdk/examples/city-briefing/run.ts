@@ -29,6 +29,8 @@ const requireEnv = (key: string): string => {
   return value;
 };
 
+const toolId = process.env.TOOL_ID ?? process.env.HTTP_TOOL_ID;
+
 const agent = new CityBriefingAgent({
   baseUrl: requireEnv("BASE_URL"),
   tenantId: requireEnv("TENANT_ID"),
@@ -37,7 +39,7 @@ const agent = new CityBriefingAgent({
   tenantApiKey: requireEnv("TENANT_API_KEY"),
   openAIApiKey: requireEnv("OPENAI_API_KEY"),
   openAIModel: process.env.OPENAI_MODEL,
-  toolId: process.env.TOOL_ID ?? process.env.HTTP_TOOL_ID ?? "http_fetch",
+  ...(toolId ? { toolId } : {}),
   defaultCountry: process.env.DEFAULT_COUNTRY,
   defaultWebhookUrl: process.env.DEFAULT_WEBHOOK_URL,
 });

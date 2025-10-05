@@ -6,7 +6,7 @@
   "scope": {
     "tenant_id": "demo-tenant",
     "agent_id": "city-briefing-demo",
-    "tool_id": "http_fetch"
+    "tool_id": "*"
   },
   "default_effect": "deny",
   "rules": [
