@@ -5,8 +5,9 @@ import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
 import { sign as signEd25519, verify as verifyEd25519, hashes as edHashes } from "@noble/ed25519";
 import { canonicalize } from "json-canonicalize";
-import { Prisma, ToolCallStatus, ApprovalKind } from "@prisma/client";
+import { Prisma, ToolCallStatus, ApprovalKind, ApprovalStatus } from "@prisma/client";
 import { z, ZodError } from "zod";
+import { zodTextFormat } from "openai/helpers/zod";
 
 import { env, port } from "./env";
 import { prisma } from "./prisma";
@@ -1016,15 +1017,33 @@ app.get(
   asyncHandler(async (req, res) => {
     const { agentId } = req.params;
     
-    const toolCalls = await prisma.toolCall.findMany({
-      where: {
-        agentId: agentId
-      },
-      orderBy: {
-        createdAt: 'desc'
-      },
-      take: 50 // Limit to recent 50 calls
-    });
+    const [recentCalls, pendingCalls] = await Promise.all([
+      prisma.toolCall.findMany({
+        where: {
+          agentId: agentId
+        },
+        orderBy: {
+          createdAt: 'desc'
+        },
+        take: 50 // Baseline recent history
+      }),
+      prisma.toolCall.findMany({
+        where: {
+          agentId: agentId,
+          status: ToolCallStatus.PENDING,
+        },
+        orderBy: {
+          createdAt: 'desc'
+        },
+        take: 200,
+      }),
+    ]);
+
+    const toolCalls = Array.from(
+      new Map(
+        [...recentCalls, ...pendingCalls].map((call) => [call.id, call])
+      ).values()
+    ).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
     // Group by toolId and format for dashboard
     const toolGroups = toolCalls.reduce((acc, call) => {
@@ -1368,13 +1387,29 @@ app.post(
   asyncHandler(async (req, res) => {
     const { callId } = req.params;
     
-    const toolCall = await prisma.toolCall.update({
-      where: { id: callId },
-      data: {
-        status: 'SUCCEEDED',
-        completedAt: new Date(),
-        readAt: new Date(),
-      }
+    const toolCall = await prisma.$transaction(async (tx) => {
+      const updated = await tx.toolCall.update({
+        where: { id: callId },
+        data: {
+          status: 'SUCCEEDED',
+          completedAt: new Date(),
+          readAt: new Date(),
+          errorCode: null,
+          errorMessage: null,
+        }
+      });
+
+      await tx.approval.updateMany({
+        where: {
+          toolCallId: callId,
+          status: ApprovalStatus.PENDING,
+        },
+        data: {
+          status: ApprovalStatus.APPROVED,
+        },
+      });
+
+      return updated;
     });
 
     res.json({ success: true, toolCall });
@@ -1387,14 +1422,29 @@ app.post(
   asyncHandler(async (req, res) => {
     const { callId } = req.params;
     
-    const toolCall = await prisma.toolCall.update({
-      where: { id: callId },
-      data: {
-        status: 'FAILED',
-        completedAt: new Date(),
-        errorMessage: 'Denied by admin',
-        readAt: new Date(),
-      }
+    const toolCall = await prisma.$transaction(async (tx) => {
+      const updated = await tx.toolCall.update({
+        where: { id: callId },
+        data: {
+          status: 'FAILED',
+          completedAt: new Date(),
+          errorCode: 'denied_by_admin',
+          errorMessage: 'Denied by admin',
+          readAt: new Date(),
+        }
+      });
+
+      await tx.approval.updateMany({
+        where: {
+          toolCallId: callId,
+          status: ApprovalStatus.PENDING,
+        },
+        data: {
+          status: ApprovalStatus.DENIED,
+        },
+      });
+
+      return updated;
     });
 
     res.json({ success: true, toolCall });
@@ -1487,6 +1537,16 @@ type PolicyDetails = {
   version: number;
   description: string | null;
 };
+
+const dashboardSummarySchema = z.object({
+  activity_summary: z.string(),
+  approval_summary: z.string(),
+});
+
+const dashboardSummaryResponseFormat = zodTextFormat(
+  dashboardSummarySchema,
+  "dashboard_summary",
+);
 
 function truncateText(value: string, maxLength: number): string {
   if (value.length <= maxLength) {
@@ -1602,7 +1662,7 @@ async function generateDashboardSummary(
     "Use only the provided data, keep each paragraph under 120 words, respond in JSON, and avoid markdown.",
   ].join("\n");
 
-  const response = await openai.responses.create({
+  const response = await openai.responses.parse({
     model: "gpt-4o-mini",
     max_output_tokens: 300,
     input: [
@@ -1615,23 +1675,13 @@ async function generateDashboardSummary(
         content: JSON.stringify(payload, null, 2),
       },
     ],
+    text: {
+      format: dashboardSummaryResponseFormat,
+    },
   });
 
-  const output = response.output?.[0];
-  if (!output || output.type !== "message") {
-    throw new Error("Unexpected OpenAI response format");
-  }
-
-  const textPart = output.content?.find((part) => part.type === "output_text");
-  if (!textPart || textPart.type !== "output_text") {
-    throw new Error("Missing summary text in OpenAI response");
-  }
-
-  const parsed = JSON.parse(textPart.text);
-  if (
-    typeof parsed.activity_summary !== "string" ||
-    typeof parsed.approval_summary !== "string"
-  ) {
+  const parsed = response.output_parsed;
+  if (!parsed) {
     throw new Error("OpenAI response did not include required summary fields");
   }
 
@@ -2447,6 +2497,7 @@ app.post(
       await createApprovalRecord({
         tenantId: req.auth.tenantId,
         agentId: req.auth.agentId,
+        toolCallId: toolCallRecord.id,
         toolId: payload.tool_id,
         kind: ApprovalKind.PRE_EXECUTION,
         args: storedArgs,
@@ -2618,6 +2669,7 @@ app.post(
         await createApprovalRecord({
           tenantId: req.auth.tenantId,
           agentId: req.auth.agentId,
+          toolCallId: toolCallRecord.id,
           toolId: payload.tool_id,
           kind: ApprovalKind.POST_EXECUTION,
           args: storedArgs,
