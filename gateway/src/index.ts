@@ -5,7 +5,13 @@ import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
 import { sign as signEd25519, verify as verifyEd25519, hashes as edHashes } from "@noble/ed25519";
 import { canonicalize } from "json-canonicalize";
-import { Prisma, ToolCallStatus, ApprovalKind, ApprovalStatus } from "@prisma/client";
+import {
+  Prisma,
+  ToolCallStatus,
+  ApprovalKind,
+  ApprovalStatus,
+  DashboardAssistantMessage as DashboardAssistantMessageModel,
+} from "@prisma/client";
 import { z, ZodError } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 
@@ -36,6 +42,12 @@ import {
 } from "./services/auditLog";
 import { openai } from "./services/openai";
 import { synthesizeSpeech } from "./services/elevenLabs";
+import {
+  sendConversationalTurn,
+  DashboardAssistantContext,
+  ConversationMessage,
+} from "./services/elevenLabsConversation";
+import { loadPolicyDocuments } from "./utils/policyLoader";
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
@@ -260,6 +272,24 @@ const speakNarrationSchema = z
         message: "Message to speak cannot be empty",
       }),
     voice_id: z.string().optional(),
+  })
+  .strict("Unknown fields are not allowed");
+
+const dashboardAssistantChatSchema = z
+  .object({
+    conversation_id: z.string().optional(),
+    message: z
+      .string()
+      .min(1, "message is required")
+      .refine((value) => value.trim().length > 0, {
+        message: "message cannot be empty",
+      }),
+    metadata: z
+      .object({
+        source: z.enum(["text", "voice", "quick_action"]).optional(),
+      })
+      .catchall(z.unknown())
+      .optional(),
   })
   .strict("Unknown fields are not allowed");
 
@@ -1437,6 +1467,196 @@ app.post(
 );
 
 app.post(
+  "/v1/dashboard/assistant/chat",
+  authenticateRootAdmin,
+  (req, res, next) => {
+    void (async () => {
+      res.setHeader("Content-Type", "application/x-ndjson");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+
+      const flush = () => {
+        (res as unknown as { flush?: () => void }).flush?.();
+      };
+
+      const sendChunk = (chunk: Record<string, unknown>) => {
+        res.write(`${JSON.stringify(chunk)}\n`);
+        flush();
+      };
+
+      try {
+        const payload = dashboardAssistantChatSchema.parse(req.body ?? {});
+        const trimmedMessage = payload.message.trim();
+
+        if (!trimmedMessage) {
+          sendChunk({ type: "error", error: "message cannot be empty" });
+          res.end();
+          return;
+        }
+
+        let conversation = payload.conversation_id
+          ? await prisma.dashboardAssistantConversation.findUnique({
+              where: { id: payload.conversation_id },
+            })
+          : null;
+
+        if (!conversation) {
+          conversation = await prisma.dashboardAssistantConversation.create({
+            data: {},
+          });
+        }
+
+        sendChunk({ type: "state", conversation_id: conversation.id });
+
+        const metadataRecord = (payload.metadata ?? {}) as Record<string, unknown>;
+        const metadataJson = metadataRecord as Prisma.JsonObject;
+
+        const userMessageRecord = await prisma.dashboardAssistantMessage.create({
+          data: {
+            conversationId: conversation.id,
+            role: "user",
+            content: trimmedMessage,
+            metadata: metadataJson,
+          },
+        });
+
+        sendChunk({
+          type: "message",
+          message: serializeDashboardAssistantMessage(userMessageRecord),
+        });
+
+        const [conversationHistory, recentToolCalls, recentApprovals, policyDocuments] =
+          await Promise.all([
+            prisma.dashboardAssistantMessage.findMany({
+              where: { conversationId: conversation.id },
+              orderBy: { createdAt: "asc" },
+            }),
+            prisma.toolCall.findMany({
+              orderBy: { createdAt: "desc" },
+              take: 25,
+              include: { agent: true },
+            }),
+            prisma.approval.findMany({
+              orderBy: { createdAt: "desc" },
+              take: 25,
+              include: { agent: true },
+            }),
+            loadPolicyDocuments(),
+          ]);
+
+        const context: DashboardAssistantContext = {
+          intents: recentToolCalls.map((call) => ({
+            id: call.id,
+            agentId: call.agentId,
+            agentName: call.agent?.name ?? call.agentId,
+            toolId: call.toolId,
+            intent: call.intent,
+            status: call.status,
+            createdAt: call.createdAt.toISOString(),
+            errorCode: call.errorCode,
+            errorMessage: call.errorMessage,
+            response: call.response,
+          })),
+          approvals: recentApprovals.map((approval) => ({
+            id: approval.id,
+            agentId: approval.agentId,
+            agentName: approval.agent?.name ?? approval.agentId,
+            toolId: approval.toolId,
+            status: approval.status,
+            kind: approval.kind,
+            createdAt: approval.createdAt.toISOString(),
+            reason: approval.reason,
+          })),
+          policies: policyDocuments.map((doc) => ({
+            identifier: doc.identifier,
+            name: doc.name,
+            description: doc.description,
+            file: doc.file,
+          })),
+        } satisfies DashboardAssistantContext;
+
+        const conversationMessages: ConversationMessage[] = conversationHistory.map((message) => ({
+          role:
+            message.role === "assistant"
+              ? "assistant"
+              : message.role === "system"
+              ? "system"
+              : "user",
+          content: message.content,
+        }));
+
+        const turnResponse = await sendConversationalTurn({
+          messages: conversationMessages,
+          context,
+          metadata: metadataRecord,
+        });
+
+        const shouldSpeak = turnResponse.shouldSpeak ?? true;
+
+        const assistantMessageRecord = await prisma.dashboardAssistantMessage.create({
+          data: {
+            conversationId: conversation.id,
+            role: "assistant",
+            content: turnResponse.message,
+            metadata: {
+              shouldSpeak,
+              voicePrompt: turnResponse.voicePrompt ?? null,
+            } as Prisma.JsonObject,
+          },
+        });
+
+        sendChunk({
+          type: "message",
+          message: serializeDashboardAssistantMessage(assistantMessageRecord),
+        });
+
+        if (shouldSpeak) {
+          try {
+            const speechSource =
+              typeof turnResponse.voicePrompt === "string" && turnResponse.voicePrompt.trim().length > 0
+                ? turnResponse.voicePrompt
+                : assistantMessageRecord.content;
+            const audioBuffer = await synthesizeSpeech(speechSource);
+            sendChunk({
+              type: "speech",
+              message_id: assistantMessageRecord.id,
+              audio_base64: audioBuffer.toString("base64"),
+            });
+          } catch (error) {
+            console.error("Failed to synthesize assistant chat speech", error);
+          }
+        }
+
+        sendChunk({
+          type: "quick_actions",
+          quick_actions: buildAssistantQuickActions(context),
+        });
+
+        sendChunk({ type: "done" });
+      } catch (error) {
+        const message =
+          error instanceof ZodError
+            ? error.errors.map((issue) => issue.message).join(", ")
+            : error instanceof Error
+            ? error.message
+            : "Unexpected error";
+        console.error("Dashboard assistant chat failed", error);
+        sendChunk({ type: "error", error: message });
+      } finally {
+        res.end();
+      }
+    })().catch((error) => {
+      console.error("Unhandled error in dashboard assistant chat", error);
+      if (!res.writableEnded) {
+        res.write(`${JSON.stringify({ type: "error", error: "Internal server error" })}\n`);
+        res.end();
+      }
+      next(error);
+    });
+  },
+);
+
+app.post(
   "/v1/dashboard/agents/:agentId/read-status",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -1639,6 +1859,86 @@ function getAgentColor(agentId: string): string {
   return colors[Math.abs(hash) % colors.length];
 }
 
+type DashboardAssistantQuickAction = {
+  id: string;
+  label: string;
+  kind: "chat" | "narrate_intent";
+  message?: string;
+  intent_id?: string;
+};
+
+function serializeDashboardAssistantMessage(
+  message: DashboardAssistantMessageModel,
+): {
+  id: string;
+  role: string;
+  content: string;
+  created_at: string;
+  metadata?: Prisma.JsonValue;
+} {
+  return {
+    id: message.id,
+    role: message.role,
+    content: message.content,
+    created_at: message.createdAt.toISOString(),
+    metadata: message.metadata ?? undefined,
+  };
+}
+
+
+function buildAssistantQuickActions(context: DashboardAssistantContext): DashboardAssistantQuickAction[] {
+  const actions: DashboardAssistantQuickAction[] = [];
+
+  if (context.intents?.length > 0) {
+    actions.push({
+      id: "summarize-unread-intents",
+      label: "Summarize unread intents",
+      kind: "chat",
+      message: "Summarize the unread intents and highlight anything that changed while I was away.",
+    });
+
+    context.intents.slice(0, 3).forEach((intent) => {
+      const labelSource = intent.intent && intent.intent.length > 0 ? intent.intent : intent.toolId;
+      const safeLabel = labelSource && labelSource.length > 0 ? labelSource : intent.id;
+      const label = `Explain ${truncateText(safeLabel, 48)}`;
+      const detailMessage = `Give me more detail about intent ${safeLabel} from agent ${intent.agentName}.`;
+
+      actions.push({
+        id: `intent-${intent.id}`,
+        label,
+        kind: "chat",
+        message: detailMessage,
+        intent_id: typeof intent.id === "string" ? intent.id : undefined,
+      });
+    });
+  }
+
+  if (context.approvals?.length > 0) {
+    actions.push({
+      id: "pending-approvals",
+      label: "Review pending approvals",
+      kind: "chat",
+      message: "Walk me through the pending approvals that still need my attention.",
+    });
+  }
+
+  const policyActions = context.policies?.slice(0, 2) ?? [];
+  for (const policy of policyActions) {
+    const resolvedName = policy.name && policy.name.length > 0 ? policy.name : policy.identifier;
+    const policyLabel = `Explain policy ${truncateText(resolvedName, 42)}`;
+    const policyMessage = `Explain the policy ${resolvedName} and when it applies to my agents.`;
+
+    actions.push({
+      id: `policy-${policy.identifier || resolvedName}`,
+      label: policyLabel,
+      kind: "chat",
+      message: policyMessage,
+    });
+  }
+
+  return actions.slice(0, 8);
+}
+
 function ensureSentence(text: string): string {
   const trimmed = text.trim();
   if (!trimmed) {
@@ -1657,7 +1957,7 @@ function describeToolCallStatus(status: ToolCallStatus): string {
     case ToolCallStatus.PENDING:
       return "It is pending review.";
     default:
-      return `Current status is ${status.toLowerCase()}.`;
+      return `Current status is ${String(status).toLowerCase()}.`;
   }
 }
 

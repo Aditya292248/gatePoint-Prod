@@ -9,11 +9,11 @@ const getAdminToken = () => {
 
 const apiRequest = async (endpoint: string, options: RequestInit = {}) => {
   const token = getAdminToken();
-  
+
   if (!token) {
     throw new Error('No admin token found. Please enter your admin token.');
   }
-  
+
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...options,
     headers: {
@@ -31,6 +31,36 @@ const apiRequest = async (endpoint: string, options: RequestInit = {}) => {
   }
 
   return response.json();
+};
+
+const apiStreamRequest = async (endpoint: string, options: RequestInit = {}) => {
+  const token = getAdminToken();
+
+  if (!token) {
+    throw new Error('No admin token found. Please enter your admin token.');
+  }
+
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/x-ndjson',
+      'X-Root-Admin-Token': token,
+      ...options.headers,
+    },
+  });
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('Invalid admin token. Please check your token and try again.');
+    }
+    const errorBody = await response.text();
+    throw new Error(
+      `API request failed: ${response.status} ${response.statusText}${errorBody ? ` - ${errorBody}` : ''}`,
+    );
+  }
+
+  return response;
 };
 
 export const dashboardApi = {
@@ -84,16 +114,6 @@ export const dashboardApi = {
     return apiRequest('/v1/dashboard/summary');
   },
 
-  narrateSummary: async (activitySummary: string, approvalSummary: string) => {
-    return apiRequest('/v1/dashboard/summary/narrate', {
-      method: 'POST',
-      body: JSON.stringify({
-        activity_summary: activitySummary,
-        approval_summary: approvalSummary,
-      }),
-    });
-  },
-
   narrateIntent: async (callId: string) => {
     return apiRequest(`/v1/dashboard/tool-calls/${callId}/narrate`, {
       method: 'POST',
@@ -101,10 +121,14 @@ export const dashboardApi = {
     });
   },
 
-  speak: async (message: string) => {
-    return apiRequest('/v1/dashboard/narration/speak', {
+  chatStream: async (
+    payload: { conversation_id?: string; message: string; metadata?: Record<string, unknown> },
+    config: { signal?: AbortSignal } = {},
+  ) => {
+    return apiStreamRequest('/v1/dashboard/assistant/chat', {
       method: 'POST',
-      body: JSON.stringify({ message }),
+      body: JSON.stringify(payload),
+      signal: config.signal,
     });
   },
 };
