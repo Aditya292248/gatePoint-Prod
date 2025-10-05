@@ -752,6 +752,7 @@ const ApprovalDashboard = () => {
               onSendMessage={handleSendAssistantMessage}
               onQuickAction={handleAssistantQuickAction}
               onResetConversation={resetAssistantConversation}
+              onStopAudio={stopAudioPlayback}
               isStreaming={assistantStreaming}
               conversationId={conversationId}
             />

@@ -1591,13 +1591,15 @@ app.post(
           metadata: metadataRecord,
         });
 
+        const shouldSpeak = turnResponse.shouldSpeak ?? true;
+
         const assistantMessageRecord = await prisma.dashboardAssistantMessage.create({
           data: {
             conversationId: conversation.id,
             role: "assistant",
             content: turnResponse.message,
             metadata: {
-              shouldSpeak: Boolean(turnResponse.shouldSpeak),
+              shouldSpeak,
               voicePrompt: turnResponse.voicePrompt ?? null,
             } as Prisma.JsonObject,
           },
@@ -1608,7 +1610,7 @@ app.post(
           message: serializeDashboardAssistantMessage(assistantMessageRecord),
         });
 
-        if (turnResponse.shouldSpeak) {
+        if (shouldSpeak) {
           try {
             const speechSource =
               typeof turnResponse.voicePrompt === "string" && turnResponse.voicePrompt.trim().length > 0

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Loader2, MessageCircle, RotateCcw, Send, Volume2 } from 'lucide-react';
+import { Bot, Loader2, MessageCircle, RotateCcw, Send, Square, Volume2 } from 'lucide-react';
 
 import type {
   AssistantQuickAction,
@@ -13,6 +13,7 @@ type DashboardAssistantChatProps = {
   onSendMessage: (message: string, options?: SendMessageOptions) => Promise<void>;
   onQuickAction: (action: AssistantQuickAction) => Promise<void>;
   onResetConversation: () => void;
+  onStopAudio: () => void;
   isStreaming: boolean;
   conversationId?: string;
 };
@@ -42,6 +43,7 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
   onSendMessage,
   onQuickAction,
   onResetConversation,
+  onStopAudio,
   isStreaming,
   conversationId,
 }) => {
@@ -131,18 +133,28 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <Bot className="w-4 h-4 text-purple-400" />
             <span>Conduit Assistant</span>
-            <span className="text-[10px] uppercase tracking-wide bg-purple-500/20 text-purple-200 px-2 py-0.5 rounded-full">Beta</span>
+            <span className="inline-flex items-center h-6 rounded-full bg-purple-500/20 text-purple-200 text-[10px] uppercase tracking-wide px-3">Beta</span>
           </div>
           <p className="mt-1 text-xs text-gray-500">Talk to Conduit using text or by saying “Conduit” while speaking.</p>
         </div>
-        <button
-          type="button"
-          onClick={handleReset}
-          className="inline-flex items-center gap-1 rounded-lg border border-gray-700 px-2 py-1 text-xs text-gray-400 hover:text-white hover:border-gray-500 transition"
-        >
-          <RotateCcw className="w-3 h-3" />
-          Reset
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onStopAudio}
+            className="inline-flex items-center gap-1 rounded-lg border border-gray-700 px-2 py-1 text-xs text-gray-400 hover:text-white hover:border-gray-500 transition"
+          >
+            <Square className="w-3 h-3" />
+            Stop
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex items-center gap-1 rounded-lg border border-gray-700 px-2 py-1 text-xs text-gray-400 hover:text-white hover:border-gray-500 transition"
+          >
+            <RotateCcw className="w-3 h-3" />
+            Reset
+          </button>
+        </div>
       </div>
 
       <div ref={listRef} className="flex-1 overflow-y-auto p-4 space-y-3 flex flex-col">
@@ -155,20 +167,22 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
         )}
       </div>
       <div className="border-t border-gray-800 p-4 space-y-3">
-        {quickActions.length > 0 && (
+        {quickActions.filter(Boolean).length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {quickActions.map((action) => (
-              <button
-                key={action.id}
-                type="button"
-                className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-gray-700 text-xs text-gray-300 hover:text-white hover:border-gray-500 transition"
-                onClick={() => handleQuickAction(action)}
-                disabled={isStreaming}
-              >
-                <MessageCircle className="w-3 h-3" />
-                {action.label}
-              </button>
-            ))}
+            {quickActions
+              .filter((action): action is AssistantQuickAction => Boolean(action))
+              .map((action) => (
+                <button
+                  key={action.id}
+                  type="button"
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-gray-700 text-xs text-gray-300 hover:text-white hover:border-gray-500 transition"
+                  onClick={() => handleQuickAction(action)}
+                  disabled={isStreaming}
+                >
+                  <MessageCircle className="w-3 h-3" />
+                  {action.label}
+                </button>
+              ))}
           </div>
         )}
         <form onSubmit={handleSubmit} className="flex gap-2 items-end">
