@@ -10,6 +10,7 @@ const envSchema = z.object({
   GW_CA_ED25519_PRIVATE_B64: z.string().optional(),
   GW_CA_ED25519_PUBLIC_B64: z.string().optional(),
   ROOT_ADMIN_TOKEN: z.string().min(1, "ROOT_ADMIN_TOKEN is required for tenant creation"),
+  OPENAI_API_KEY: z.string().min(1, "OPENAI_API_KEY is required for dashboard summaries"),
 });
 
 export const env = envSchema.parse(process.env);
