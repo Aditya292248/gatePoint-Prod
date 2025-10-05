@@ -1860,7 +1860,7 @@ function getAgentColor(agentId: string): string {
 type DashboardAssistantQuickAction = {
   id: string;
   label: string;
-  kind: "chat" | "narrate_summary" | "narrate_intent";
+  kind: "chat" | "narrate_intent";
   message?: string;
   intent_id?: string;
 };
@@ -1933,12 +1933,6 @@ function buildAssistantQuickActions(context: DashboardAssistantContext): Dashboa
       message: policyMessage,
     });
   }
-
-  actions.push({
-    id: "legacy-summary-playback",
-    label: "Play legacy summary",
-    kind: "narrate_summary",
-  });
 
   return actions.slice(0, 8);
 }

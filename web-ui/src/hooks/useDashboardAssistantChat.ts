@@ -16,7 +16,7 @@ export type ChatMessage = {
 export type AssistantQuickAction = {
   id: string;
   label: string;
-  kind: 'chat' | 'narrate_summary' | 'narrate_intent';
+  kind: 'chat' | 'narrate_intent';
   message?: string;
   intent_id?: string;
 };
@@ -73,7 +73,6 @@ type UseDashboardAssistantChatOptions = {
   enabled: boolean;
   playAudioFromBase64: (audio: string) => Promise<void>;
   stopAudioPlayback: () => void;
-  onLegacySummary?: () => Promise<void> | void;
   onNarrateIntent?: (intentId: string) => Promise<void> | void;
 };
 
@@ -122,7 +121,6 @@ const useDashboardAssistantChat = ({
   enabled,
   playAudioFromBase64,
   stopAudioPlayback,
-  onLegacySummary,
   onNarrateIntent,
 }: UseDashboardAssistantChatOptions): UseDashboardAssistantChatResult => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -360,16 +358,11 @@ const useDashboardAssistantChat = ({
         return;
       }
 
-      if (action.kind === 'narrate_summary' && onLegacySummary) {
-        await Promise.resolve(onLegacySummary());
-        return;
-      }
-
       if (action.kind === 'narrate_intent' && action.intent_id && onNarrateIntent) {
         await Promise.resolve(onNarrateIntent(action.intent_id));
       }
     },
-    [onLegacySummary, onNarrateIntent, sendMessage],
+    [onNarrateIntent, sendMessage],
   );
 
   const sortedMessages = useMemo(() => sortMessages(messages), [messages]);

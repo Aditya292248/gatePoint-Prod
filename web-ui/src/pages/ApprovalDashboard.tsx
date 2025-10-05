@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Mail, Database, Search, Code, FileText, Volume2, Loader2 } from 'lucide-react';
+import { Mail, Database, Search, Code, FileText } from 'lucide-react';
 import DashboardNavbar from '../components/dashboard/Navbar';
 import AgentList from '../components/dashboard/AgentList';
 import ToolList from '../components/dashboard/ToolList';
@@ -11,6 +11,7 @@ import useVoiceDashboardAssistant from '../hooks/useVoiceDashboardAssistant';
 import DashboardAssistantChat from '../components/dashboard/DashboardAssistantChat';
 import useDashboardAssistantChat, {
   AssistantQuickAction,
+  ChatMessage,
   SendMessageOptions,
 } from '../hooks/useDashboardAssistantChat';
 
@@ -34,13 +35,12 @@ const ApprovalDashboard = () => {
     fetchedAt: '',
   });
   const [summaryLoading, setSummaryLoading] = useState(true);
-  const [summaryNarrating, setSummaryNarrating] = useState(false);
   const [narratingIntentId, setNarratingIntentId] = useState('');
-  const [assistantMode, setAssistantMode] = useState<'chat' | 'legacy'>('chat');
   const hasAdminToken = adminToken.length > 0;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playbackResolverRef = useRef<(() => void) | null>(null);
   const playbackRejectRef = useRef<((reason?: unknown) => void) | null>(null);
+  const lastVoiceTranscriptRef = useRef('');
 
   const stopAudioPlayback = useCallback(() => {
     const audio = audioRef.current;
@@ -444,28 +444,6 @@ const ApprovalDashboard = () => {
   const activitySummaryText = summary.activitySummary || 'No new agent activity since your last visit.';
   const approvalSummaryText = summary.approvalSummary || 'No actions require your approval right now.';
 
-  const handleNarrateSummary = useCallback(async () => {
-    if (summaryLoading || summaryNarrating) {
-      return;
-    }
-
-    try {
-      setSummaryNarrating(true);
-      const response = await dashboardApi.narrateSummary(activitySummaryText, approvalSummaryText);
-      await playAudioFromBase64(response.audio_base64);
-    } catch (err) {
-      console.error('Error narrating dashboard summary:', err);
-    } finally {
-      setSummaryNarrating(false);
-    }
-  }, [
-    activitySummaryText,
-    approvalSummaryText,
-    playAudioFromBase64,
-    summaryLoading,
-    summaryNarrating,
-  ]);
-
   const handleNarrateIntent = useCallback(
     async (intentId: string) => {
       if (!intentId) {
@@ -497,13 +475,11 @@ const ApprovalDashboard = () => {
     enabled: hasAdminToken && !loading,
     playAudioFromBase64,
     stopAudioPlayback,
-    onLegacySummary: handleNarrateSummary,
     onNarrateIntent: handleNarrateIntent,
   });
 
   const handleSendAssistantMessage = useCallback(
     async (message: string, options?: SendMessageOptions) => {
-      setAssistantMode('chat');
       await sendAssistantMessage(message, options);
     },
     [sendAssistantMessage],
@@ -511,13 +487,27 @@ const ApprovalDashboard = () => {
 
   const handleAssistantQuickAction = useCallback(
     async (action: AssistantQuickAction) => {
-      if (action.kind === 'chat') {
-        setAssistantMode('chat');
-      }
       await triggerQuickAction(action);
     },
     [triggerQuickAction],
   );
+
+  const welcomeAssistantMessage = useMemo<ChatMessage>(() => ({
+    id: 'conduit-welcome-message',
+    role: 'assistant',
+    content:
+      'Welcome back Conduit admin. Would you like to hear about what your AI agents were doing while you were gone? Say "Conduit" when you want me to listen.',
+    createdAt: new Date(0).toISOString(),
+  }), []);
+
+  const assistantMessagesWithWelcome = useMemo(() => {
+    if (assistantMessages.length === 0) {
+      return [welcomeAssistantMessage];
+    }
+
+    const hasWelcome = assistantMessages.some((message) => message.id === welcomeAssistantMessage.id);
+    return hasWelcome ? assistantMessages : [welcomeAssistantMessage, ...assistantMessages];
+  }, [assistantMessages, welcomeAssistantMessage]);
 
   const truncateLabel = useCallback((value: string, max = 36) => {
     if (!value) {
@@ -528,7 +518,6 @@ const ApprovalDashboard = () => {
 
   const stopNarration = useCallback(() => {
     stopAudioPlayback();
-    setSummaryNarrating(false);
     setNarratingIntentId('');
   }, [stopAudioPlayback]);
 
@@ -546,7 +535,23 @@ const ApprovalDashboard = () => {
         return;
       }
 
-      void handleSendAssistantMessage(normalized, { source: 'voice' });
+      if (!/\bconduit\b/i.test(normalized)) {
+        return;
+      }
+
+      if (normalized === lastVoiceTranscriptRef.current) {
+        return;
+      }
+
+      lastVoiceTranscriptRef.current = normalized;
+
+      void handleSendAssistantMessage(normalized, { source: 'voice' })
+        .catch((error) => {
+          console.error('Failed to send voice assistant message', error);
+        })
+        .finally(() => {
+          lastVoiceTranscriptRef.current = '';
+        });
     },
   });
 
@@ -596,12 +601,6 @@ const ApprovalDashboard = () => {
         intent_id: topIntent.id,
       });
     }
-
-    actions.push({
-      id: 'local-play-summary',
-      label: 'Play legacy summary',
-      kind: 'narrate_summary',
-    });
 
     return actions;
   }, [currentIntents, summary.pendingCount, summary.unreadCount, truncateLabel]);
@@ -668,19 +667,9 @@ const ApprovalDashboard = () => {
           <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-purple-300 uppercase tracking-wider">While you were away</h3>
-              <div className="flex items-center gap-3">
-                {!summaryLoading && summary.fetchedAt && (
-                  <span className="text-xs text-gray-500">{new Date(summary.fetchedAt).toLocaleTimeString()}</span>
-                )}
-                <button
-                  onClick={handleNarrateSummary}
-                  disabled={summaryLoading || summaryNarrating}
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/80 text-white hover:bg-blue-600 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                >
-                  {summaryNarrating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Volume2 className="w-4 h-4" />}
-                  {summaryNarrating ? 'Speaking...' : 'Play summary'}
-                </button>
-              </div>
+              {!summaryLoading && summary.fetchedAt && (
+                <span className="text-xs text-gray-500">{new Date(summary.fetchedAt).toLocaleTimeString()}</span>
+              )}
             </div>
             <p className="mt-3 text-sm text-gray-200 leading-6">
               {summaryLoading ? 'Generating summary...' : activitySummaryText}
@@ -758,23 +747,13 @@ const ApprovalDashboard = () => {
 
           <div className="col-span-12 lg:col-span-4 xl:col-span-3">
             <DashboardAssistantChat
-              messages={assistantMessages}
+              messages={assistantMessagesWithWelcome}
               quickActions={quickActions}
               onSendMessage={handleSendAssistantMessage}
               onQuickAction={handleAssistantQuickAction}
               onResetConversation={resetAssistantConversation}
               isStreaming={assistantStreaming}
               conversationId={conversationId}
-              mode={assistantMode}
-              onModeChange={setAssistantMode}
-              summary={{
-                activity: activitySummaryText,
-                approval: approvalSummaryText,
-                loading: summaryLoading,
-                narrating: summaryNarrating,
-                onNarrate: handleNarrateSummary,
-                fetchedAt: summary.fetchedAt,
-              }}
             />
           </div>
         </div>
