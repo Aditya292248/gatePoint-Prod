@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Conduit Smart Home Automation",
+  "description": "Prototype Chrome extension that uses the Conduit partner SDK to manage smart-home devices with policy-aware calls.",
+  "version": "0.1.0",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://mock.conduit.house/*",
+    "https://your-conduit-gateway.example/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Smart Home Automation"
+  }
+}

@@ -36,7 +36,40 @@ const requireEnv = (key) => {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const policyPath = resolve(__dirname, "../../policies/city-briefing-policy.json");
+const defaultPolicyPath = resolve(__dirname, "../../policies/city-briefing-policy.json");
+
+const args = process.argv.slice(2);
+let policyPath = defaultPolicyPath;
+
+for (let index = 0; index < args.length; index += 1) {
+  const arg = args[index];
+
+  if (arg === "--policy") {
+    const next = args[index + 1];
+
+    if (!next) {
+      throw new Error("--policy flag requires a file path");
+    }
+
+    policyPath = resolve(process.cwd(), next);
+    index += 1;
+    continue;
+  }
+
+  if (arg.startsWith("--policy=")) {
+    const [, candidate] = arg.split("=", 2);
+
+    if (!candidate) {
+      throw new Error("--policy flag requires a file path");
+    }
+
+    policyPath = resolve(process.cwd(), candidate);
+    continue;
+  }
+}
+
+console.log("Using policy document at", policyPath);
+
 const policy = JSON.parse(readFileSync(policyPath, "utf8"));
 
 const client = new ConduitClient({

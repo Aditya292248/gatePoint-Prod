@@ -11,7 +11,9 @@
     "test-policy": "npm run build && node scripts/test-policy.mjs",
     "run:city-briefing": "npm run build && CONDUIT_ENV_FILE=${CONDUIT_ENV_FILE:-examples/city-briefing/env/.env.dev.local} node scripts/run-city-briefing.mjs",
     "run-city-briefing": "npm run run:city-briefing",
-    "run:minimal-http": "npm run build && CONDUIT_ENV_FILE=${CONDUIT_ENV_FILE:-examples/minimal-http/env/.env.dev.local} node scripts/run-minimal-http.mjs"
+    "run:minimal-http": "npm run build && CONDUIT_ENV_FILE=${CONDUIT_ENV_FILE:-examples/minimal-http/env/.env.dev.local} node scripts/run-minimal-http.mjs",
+    "run:smart-home-extension": "npm run build && CONDUIT_ENV_FILE=${CONDUIT_ENV_FILE:-examples/smart-home-extension/env/.env.dev.local} node scripts/run-smart-home-extension.mjs",
+    "run-smart-home-extension": "npm run run:smart-home-extension"
   },
   "dependencies": {
     "@noble/ed25519": "^3.0.0",
