@@ -1,7 +1,7 @@
 import React from 'react';
-import { Check, X, FileText, Eye, EyeOff } from 'lucide-react';
+import { Check, X, FileText, Eye, EyeOff, Volume2, Loader2 } from 'lucide-react';
 
-const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onBulkReadChange, onToggleRead }) => {
+const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onBulkReadChange, onToggleRead, onNarrateIntent, narratingIntentId }) => {
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden h-[700px] flex flex-col">
       <div className="bg-gray-950 border-b border-gray-800 px-6 py-4 flex-shrink-0">
@@ -56,17 +56,35 @@ const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onB
                     </div>
                     <span className="text-xs text-gray-500 mt-1 block">{intent.timestamp}</span>
                   </div>
-                  <button
-                    onClick={() => onToggleRead(intent.id, !intent.read)}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                      intent.read
-                        ? 'bg-gray-800 text-gray-300 hover:bg-gray-700'
-                        : 'bg-purple-600/80 text-white hover:bg-purple-600'
-                    }`}
-                  >
-                    {intent.read ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    {intent.read ? 'Mark unread' : 'Mark read'}
-                  </button>
+                  <div className="flex flex-wrap gap-2 justify-end">
+                    <button
+                      onClick={() => onToggleRead(intent.id, !intent.read)}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                        intent.read
+                          ? 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+                          : 'bg-purple-600/80 text-white hover:bg-purple-600'
+                      }`}
+                    >
+                      {intent.read ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {intent.read ? 'Mark unread' : 'Mark read'}
+                    </button>
+                    <button
+                      onClick={() => onNarrateIntent(intent.id)}
+                      disabled={narratingIntentId === intent.id}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                        narratingIntentId === intent.id
+                          ? 'bg-gray-800 text-gray-400 cursor-not-allowed'
+                          : 'bg-blue-600/80 text-white hover:bg-blue-600'
+                      }`}
+                    >
+                      {narratingIntentId === intent.id ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Volume2 className="w-4 h-4" />
+                      )}
+                      {narratingIntentId === intent.id ? 'Explaining...' : 'Explain intent'}
+                    </button>
+                  </div>
                 </div>
                 {intent.status === 'pending' ? (
                   <div className="flex gap-2 mt-3">

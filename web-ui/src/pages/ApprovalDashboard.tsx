@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Mail, Database, Search, Code, FileText } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Mail, Database, Search, Code, FileText, Volume2, Loader2 } from 'lucide-react';
 import DashboardNavbar from '../components/dashboard/Navbar';
 import AgentList from '../components/dashboard/AgentList';
 import ToolList from '../components/dashboard/ToolList';
 import IntentHistory from '../components/dashboard/IntentHistory';
 import AdminTokenSetup from '../components/dashboard/AdminTokenSetup';
 import { dashboardApi } from '../services/dashboardApi';
+import useVoiceDashboardAssistant from '../hooks/useVoiceDashboardAssistant';
 
 const ApprovalDashboard = () => {
   const [selectedAgent, setSelectedAgent] = useState('');
@@ -25,6 +26,93 @@ const ApprovalDashboard = () => {
     fetchedAt: '',
   });
   const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryNarrating, setSummaryNarrating] = useState(false);
+  const [narratingIntentId, setNarratingIntentId] = useState('');
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playbackResolverRef = useRef<(() => void) | null>(null);
+  const playbackRejectRef = useRef<((reason?: unknown) => void) | null>(null);
+
+  const stopAudioPlayback = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.currentTime = 0;
+      audio.onended = null;
+      audio.onerror = null;
+      audioRef.current = null;
+    }
+
+    if (playbackResolverRef.current) {
+      playbackResolverRef.current();
+    }
+
+    playbackResolverRef.current = null;
+    playbackRejectRef.current = null;
+  }, []);
+
+  const playAudioFromBase64 = useCallback(
+    (base64Audio: string) => {
+      if (!base64Audio) {
+        return Promise.resolve();
+      }
+
+      stopAudioPlayback();
+
+      return new Promise<void>((resolve, reject) => {
+        const audio = new Audio(`data:audio/mpeg;base64,${base64Audio}`);
+        audioRef.current = audio;
+        playbackResolverRef.current = resolve;
+        playbackRejectRef.current = reject;
+
+        audio.onended = () => {
+          if (audioRef.current === audio) {
+            audioRef.current = null;
+          }
+
+          const resolveFn = playbackResolverRef.current;
+          playbackResolverRef.current = null;
+          playbackRejectRef.current = null;
+
+          if (resolveFn) {
+            resolveFn();
+          } else {
+            resolve();
+          }
+        };
+
+        audio.onerror = () => {
+          if (audioRef.current === audio) {
+            audioRef.current = null;
+          }
+
+          const rejectFn = playbackRejectRef.current;
+          playbackResolverRef.current = null;
+          playbackRejectRef.current = null;
+
+          if (rejectFn) {
+            rejectFn(new Error('Audio playback failed'));
+          } else {
+            resolve();
+          }
+        };
+
+        audio
+          .play()
+          .catch((error) => {
+            const rejectFn = playbackRejectRef.current;
+            playbackResolverRef.current = null;
+            playbackRejectRef.current = null;
+
+            if (rejectFn) {
+              rejectFn(error);
+            } else {
+              resolve();
+            }
+          });
+      });
+    },
+    [stopAudioPlayback],
+  );
 
   const fetchSummary = useCallback(async () => {
     try {
@@ -304,6 +392,93 @@ const ApprovalDashboard = () => {
     }
   };
 
+  const activitySummaryText = summary.activitySummary || 'No new agent activity since your last visit.';
+  const approvalSummaryText = summary.approvalSummary || 'No actions require your approval right now.';
+
+  const handleNarrateSummary = useCallback(async () => {
+    if (summaryLoading || summaryNarrating) {
+      return;
+    }
+
+    try {
+      setSummaryNarrating(true);
+      const response = await dashboardApi.narrateSummary(activitySummaryText, approvalSummaryText);
+      await playAudioFromBase64(response.audio_base64);
+    } catch (err) {
+      console.error('Error narrating dashboard summary:', err);
+    } finally {
+      setSummaryNarrating(false);
+    }
+  }, [
+    activitySummaryText,
+    approvalSummaryText,
+    playAudioFromBase64,
+    summaryLoading,
+    summaryNarrating,
+  ]);
+
+  const handleNarrateIntent = useCallback(
+    async (intentId: string) => {
+      if (!intentId) {
+        return;
+      }
+
+      try {
+        setNarratingIntentId(intentId);
+        const response = await dashboardApi.narrateIntent(intentId);
+        await playAudioFromBase64(response.audio_base64);
+      } catch (err) {
+        console.error('Error narrating intent:', err);
+      } finally {
+        setNarratingIntentId('');
+      }
+    },
+    [playAudioFromBase64],
+  );
+
+  const stopNarration = useCallback(() => {
+    stopAudioPlayback();
+    setSummaryNarrating(false);
+    setNarratingIntentId('');
+  }, [stopAudioPlayback]);
+
+  useEffect(() => {
+    return () => {
+      stopNarration();
+    };
+  }, [stopNarration]);
+
+  const allIntents = useMemo(() => {
+    const intents: { id: string; intent?: string }[] = [];
+
+    Object.values(toolCalls).forEach((group: any) => {
+      if (!group?.calls) {
+        return;
+      }
+
+      group.calls.forEach((call: any) => {
+        intents.push({
+          id: call.id,
+          intent: call.intent,
+        });
+      });
+    });
+
+    return intents;
+  }, [toolCalls]);
+
+  const getAllIntents = useCallback(() => allIntents, [allIntents]);
+
+  useVoiceDashboardAssistant({
+    enabled: hasAdminToken && !loading,
+    summaryLoading,
+    narrateSummary: handleNarrateSummary,
+    narrateIntent: handleNarrateIntent,
+    getAllIntents,
+    stopNarration,
+    playAudioFromBase64,
+  });
+
   // Format tools for ToolList component
   const currentTools = Object.entries(toolCalls).map(([toolId, data]) => ({
     id: toolId,
@@ -370,12 +545,22 @@ const ApprovalDashboard = () => {
           <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-purple-300 uppercase tracking-wider">While you were away</h3>
-              {!summaryLoading && summary.fetchedAt && (
-                <span className="text-xs text-gray-500">{new Date(summary.fetchedAt).toLocaleTimeString()}</span>
-              )}
+              <div className="flex items-center gap-3">
+                {!summaryLoading && summary.fetchedAt && (
+                  <span className="text-xs text-gray-500">{new Date(summary.fetchedAt).toLocaleTimeString()}</span>
+                )}
+                <button
+                  onClick={handleNarrateSummary}
+                  disabled={summaryLoading || summaryNarrating}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/80 text-white hover:bg-blue-600 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {summaryNarrating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Volume2 className="w-4 h-4" />}
+                  {summaryNarrating ? 'Speaking...' : 'Play summary'}
+                </button>
+              </div>
             </div>
             <p className="mt-3 text-sm text-gray-200 leading-6">
-              {summaryLoading ? 'Generating summary...' : summary.activitySummary || 'No new agent activity since your last visit.'}
+              {summaryLoading ? 'Generating summary...' : activitySummaryText}
             </p>
             {!summaryLoading && (
               <div className="mt-4 text-xs text-gray-500">
@@ -407,7 +592,7 @@ const ApprovalDashboard = () => {
               )}
             </div>
             <p className="mt-3 text-sm text-gray-200 leading-6">
-              {summaryLoading ? 'Checking pending actions...' : summary.approvalSummary || 'No actions require your approval right now.'}
+              {summaryLoading ? 'Checking pending actions...' : approvalSummaryText}
             </p>
             {!summaryLoading && (
               <div className="mt-4 text-xs text-gray-500">
@@ -445,6 +630,8 @@ const ApprovalDashboard = () => {
               onDeny={handleDeny}
               onBulkReadChange={handleMarkAllRead}
               onToggleRead={handleToggleIntentRead}
+              onNarrateIntent={handleNarrateIntent}
+              narratingIntentId={narratingIntentId}
             />
           </div>
         </div>
