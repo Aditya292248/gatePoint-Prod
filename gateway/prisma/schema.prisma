@@ -99,6 +99,8 @@ model Approval {
   tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   agentId        String
   agent          Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  toolCallId     String?
+  toolCall       ToolCall?      @relation(fields: [toolCallId], references: [id], onDelete: Cascade)
   toolId         String
   kind           ApprovalKind
   status         ApprovalStatus @default(PENDING)
@@ -168,6 +170,8 @@ model ToolCall {
   durationMs   Int?
   createdAt    DateTime       @default(now())
   completedAt  DateTime?
+  readAt       DateTime?
+  approvals    Approval[]
 
   @@index([tenantId])
   @@index([agentId])

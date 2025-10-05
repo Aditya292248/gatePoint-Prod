@@ -55,4 +55,30 @@ export const dashboardApi = {
       method: 'POST',
     });
   },
+
+  // Update read status for a specific intent
+  setIntentReadStatus: async (callId: string, read: boolean) => {
+    return apiRequest(`/v1/dashboard/tool-calls/${callId}/read-status`, {
+      method: 'POST',
+      body: JSON.stringify({ read }),
+    });
+  },
+
+  // Update read status for all intents on an agent (optionally scoped to a tool)
+  setAgentIntentReadStatus: async (agentId: string, read: boolean, toolId?: string) => {
+    const payload: Record<string, unknown> = { read };
+    if (toolId) {
+      payload.tool_id = toolId;
+    }
+
+    return apiRequest(`/v1/dashboard/agents/${agentId}/read-status`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Fetch dashboard summary
+  getDashboardSummary: async () => {
+    return apiRequest('/v1/dashboard/summary');
+  },
 };

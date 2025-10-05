@@ -387,6 +387,7 @@ export function evaluatePolicies(
 export async function createApprovalRecord(options: {
   tenantId: string;
   agentId: string;
+  toolCallId: string;
   toolId: string;
   kind: ApprovalKind;
   args?: Prisma.InputJsonValue;
@@ -397,6 +398,7 @@ export async function createApprovalRecord(options: {
     data: {
       tenantId: options.tenantId,
       agentId: options.agentId,
+      toolCallId: options.toolCallId,
       toolId: options.toolId,
       kind: options.kind,
       status: ApprovalStatus.PENDING,
