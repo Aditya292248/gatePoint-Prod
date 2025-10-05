@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Mail, Database, Search, Code, FileText, Volume2, Loader2 } from 'lucide-react';
 import DashboardNavbar from '../components/dashboard/Navbar';
 import AgentList from '../components/dashboard/AgentList';
@@ -6,6 +6,7 @@ import ToolList from '../components/dashboard/ToolList';
 import IntentHistory from '../components/dashboard/IntentHistory';
 import AdminTokenSetup from '../components/dashboard/AdminTokenSetup';
 import { dashboardApi } from '../services/dashboardApi';
+import useVoiceDashboardAssistant from '../hooks/useVoiceDashboardAssistant';
 
 const ApprovalDashboard = () => {
   const [selectedAgent, setSelectedAgent] = useState('');
@@ -27,6 +28,91 @@ const ApprovalDashboard = () => {
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryNarrating, setSummaryNarrating] = useState(false);
   const [narratingIntentId, setNarratingIntentId] = useState('');
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playbackResolverRef = useRef<(() => void) | null>(null);
+  const playbackRejectRef = useRef<((reason?: unknown) => void) | null>(null);
+
+  const stopAudioPlayback = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.currentTime = 0;
+      audio.onended = null;
+      audio.onerror = null;
+      audioRef.current = null;
+    }
+
+    if (playbackResolverRef.current) {
+      playbackResolverRef.current();
+    }
+
+    playbackResolverRef.current = null;
+    playbackRejectRef.current = null;
+  }, []);
+
+  const playAudioFromBase64 = useCallback(
+    (base64Audio: string) => {
+      if (!base64Audio) {
+        return Promise.resolve();
+      }
+
+      stopAudioPlayback();
+
+      return new Promise<void>((resolve, reject) => {
+        const audio = new Audio(`data:audio/mpeg;base64,${base64Audio}`);
+        audioRef.current = audio;
+        playbackResolverRef.current = resolve;
+        playbackRejectRef.current = reject;
+
+        audio.onended = () => {
+          if (audioRef.current === audio) {
+            audioRef.current = null;
+          }
+
+          const resolveFn = playbackResolverRef.current;
+          playbackResolverRef.current = null;
+          playbackRejectRef.current = null;
+
+          if (resolveFn) {
+            resolveFn();
+          } else {
+            resolve();
+          }
+        };
+
+        audio.onerror = () => {
+          if (audioRef.current === audio) {
+            audioRef.current = null;
+          }
+
+          const rejectFn = playbackRejectRef.current;
+          playbackResolverRef.current = null;
+          playbackRejectRef.current = null;
+
+          if (rejectFn) {
+            rejectFn(new Error('Audio playback failed'));
+          } else {
+            resolve();
+          }
+        };
+
+        audio
+          .play()
+          .catch((error) => {
+            const rejectFn = playbackRejectRef.current;
+            playbackResolverRef.current = null;
+            playbackRejectRef.current = null;
+
+            if (rejectFn) {
+              rejectFn(error);
+            } else {
+              resolve();
+            }
+          });
+      });
+    },
+    [stopAudioPlayback],
+  );
 
   const fetchSummary = useCallback(async () => {
     try {
@@ -309,20 +395,7 @@ const ApprovalDashboard = () => {
   const activitySummaryText = summary.activitySummary || 'No new agent activity since your last visit.';
   const approvalSummaryText = summary.approvalSummary || 'No actions require your approval right now.';
 
-  const playAudioFromBase64 = async (base64Audio: string) => {
-    if (!base64Audio) {
-      return;
-    }
-
-    const audio = new Audio(`data:audio/mpeg;base64,${base64Audio}`);
-    try {
-      await audio.play();
-    } catch (err) {
-      console.error('Audio playback failed:', err);
-    }
-  };
-
-  const handleNarrateSummary = async () => {
+  const handleNarrateSummary = useCallback(async () => {
     if (summaryLoading || summaryNarrating) {
       return;
     }
@@ -336,23 +409,75 @@ const ApprovalDashboard = () => {
     } finally {
       setSummaryNarrating(false);
     }
-  };
+  }, [
+    activitySummaryText,
+    approvalSummaryText,
+    playAudioFromBase64,
+    summaryLoading,
+    summaryNarrating,
+  ]);
 
-  const handleNarrateIntent = async (intentId: string) => {
-    if (!intentId) {
-      return;
-    }
+  const handleNarrateIntent = useCallback(
+    async (intentId: string) => {
+      if (!intentId) {
+        return;
+      }
 
-    try {
-      setNarratingIntentId(intentId);
-      const response = await dashboardApi.narrateIntent(intentId);
-      await playAudioFromBase64(response.audio_base64);
-    } catch (err) {
-      console.error('Error narrating intent:', err);
-    } finally {
-      setNarratingIntentId('');
-    }
-  };
+      try {
+        setNarratingIntentId(intentId);
+        const response = await dashboardApi.narrateIntent(intentId);
+        await playAudioFromBase64(response.audio_base64);
+      } catch (err) {
+        console.error('Error narrating intent:', err);
+      } finally {
+        setNarratingIntentId('');
+      }
+    },
+    [playAudioFromBase64],
+  );
+
+  const stopNarration = useCallback(() => {
+    stopAudioPlayback();
+    setSummaryNarrating(false);
+    setNarratingIntentId('');
+  }, [stopAudioPlayback]);
+
+  useEffect(() => {
+    return () => {
+      stopNarration();
+    };
+  }, [stopNarration]);
+
+  const allIntents = useMemo(() => {
+    const intents: { id: string; intent?: string }[] = [];
+
+    Object.values(toolCalls).forEach((group: any) => {
+      if (!group?.calls) {
+        return;
+      }
+
+      group.calls.forEach((call: any) => {
+        intents.push({
+          id: call.id,
+          intent: call.intent,
+        });
+      });
+    });
+
+    return intents;
+  }, [toolCalls]);
+
+  const getAllIntents = useCallback(() => allIntents, [allIntents]);
+
+  useVoiceDashboardAssistant({
+    enabled: hasAdminToken && !loading,
+    summaryLoading,
+    narrateSummary: handleNarrateSummary,
+    narrateIntent: handleNarrateIntent,
+    getAllIntents,
+    stopNarration,
+    playAudioFromBase64,
+  });
 
   // Format tools for ToolList component
   const currentTools = Object.entries(toolCalls).map(([toolId, data]) => ({

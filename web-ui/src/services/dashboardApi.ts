@@ -98,4 +98,11 @@ export const dashboardApi = {
       body: JSON.stringify({}),
     });
   },
+
+  speak: async (message: string) => {
+    return apiRequest('/v1/dashboard/narration/speak', {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    });
+  },
 };

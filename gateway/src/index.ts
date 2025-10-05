@@ -251,6 +251,18 @@ const narrateIntentSchema = z
   })
   .strict("Unknown fields are not allowed");
 
+const speakNarrationSchema = z
+  .object({
+    message: z
+      .string()
+      .min(1, "Message to speak is required")
+      .refine((value) => value.trim().length > 0, {
+        message: "Message to speak cannot be empty",
+      }),
+    voice_id: z.string().optional(),
+  })
+  .strict("Unknown fields are not allowed");
+
 const policySubmissionSchema = z
   .object({
     policy: policyDocumentSchema,
@@ -1389,6 +1401,35 @@ app.post(
 
     res.json({
       narration_text: narrationText,
+      mime_type: "audio/mpeg",
+      audio_base64: audioBuffer.toString("base64"),
+    });
+  })
+);
+
+app.post(
+  "/v1/dashboard/narration/speak",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const payload = speakNarrationSchema.parse(req.body ?? {});
+    const trimmedMessage = payload.message.trim();
+
+    let audioBuffer: Buffer;
+    try {
+      audioBuffer = await synthesizeSpeech(trimmedMessage, {
+        voiceId: payload.voice_id,
+      });
+    } catch (error) {
+      console.error("Failed to synthesize ElevenLabs ad-hoc narration", error);
+      throw new HttpError(
+        502,
+        "speech_synthesis_failed",
+        "Unable to generate narration audio at this time.",
+      );
+    }
+
+    res.json({
+      narration_text: trimmedMessage,
       mime_type: "audio/mpeg",
       audio_base64: audioBuffer.toString("base64"),
     });
