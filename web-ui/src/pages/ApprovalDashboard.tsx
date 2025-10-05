@@ -8,6 +8,11 @@ import AdminTokenSetup from '../components/dashboard/AdminTokenSetup';
 import { dashboardApi } from '../services/dashboardApi';
 import { getAdminTokenCookie, refreshAdminTokenCookie } from '../utils/adminToken';
 import useVoiceDashboardAssistant from '../hooks/useVoiceDashboardAssistant';
+import DashboardAssistantChat from '../components/dashboard/DashboardAssistantChat';
+import useDashboardAssistantChat, {
+  AssistantQuickAction,
+  SendMessageOptions,
+} from '../hooks/useDashboardAssistantChat';
 
 const ApprovalDashboard = () => {
   const initialAdminToken = typeof document !== 'undefined' ? getAdminTokenCookie() : '';
@@ -31,6 +36,7 @@ const ApprovalDashboard = () => {
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryNarrating, setSummaryNarrating] = useState(false);
   const [narratingIntentId, setNarratingIntentId] = useState('');
+  const [assistantMode, setAssistantMode] = useState<'chat' | 'legacy'>('chat');
   const hasAdminToken = adminToken.length > 0;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playbackResolverRef = useRef<(() => void) | null>(null);
@@ -479,6 +485,47 @@ const ApprovalDashboard = () => {
     [playAudioFromBase64],
   );
 
+  const {
+    messages: assistantMessages,
+    quickActions: serverQuickActions,
+    isStreaming: assistantStreaming,
+    conversationId,
+    sendMessage: sendAssistantMessage,
+    resetConversation: resetAssistantConversation,
+    triggerQuickAction,
+  } = useDashboardAssistantChat({
+    enabled: hasAdminToken && !loading,
+    playAudioFromBase64,
+    stopAudioPlayback,
+    onLegacySummary: handleNarrateSummary,
+    onNarrateIntent: handleNarrateIntent,
+  });
+
+  const handleSendAssistantMessage = useCallback(
+    async (message: string, options?: SendMessageOptions) => {
+      setAssistantMode('chat');
+      await sendAssistantMessage(message, options);
+    },
+    [sendAssistantMessage],
+  );
+
+  const handleAssistantQuickAction = useCallback(
+    async (action: AssistantQuickAction) => {
+      if (action.kind === 'chat') {
+        setAssistantMode('chat');
+      }
+      await triggerQuickAction(action);
+    },
+    [triggerQuickAction],
+  );
+
+  const truncateLabel = useCallback((value: string, max = 36) => {
+    if (!value) {
+      return 'intent';
+    }
+    return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+  }, []);
+
   const stopNarration = useCallback(() => {
     stopAudioPlayback();
     setSummaryNarrating(false);
@@ -491,35 +538,16 @@ const ApprovalDashboard = () => {
     };
   }, [stopNarration]);
 
-  const allIntents = useMemo(() => {
-    const intents: { id: string; intent?: string }[] = [];
-
-    Object.values(toolCalls).forEach((group: any) => {
-      if (!group?.calls) {
+  useVoiceDashboardAssistant({
+    enabled: hasAdminToken && !loading,
+    onTranscript: (transcript: string) => {
+      const normalized = transcript.trim();
+      if (!normalized) {
         return;
       }
 
-      group.calls.forEach((call: any) => {
-        intents.push({
-          id: call.id,
-          intent: call.intent,
-        });
-      });
-    });
-
-    return intents;
-  }, [toolCalls]);
-
-  const getAllIntents = useCallback(() => allIntents, [allIntents]);
-
-  useVoiceDashboardAssistant({
-    enabled: hasAdminToken && !loading,
-    summaryLoading,
-    narrateSummary: handleNarrateSummary,
-    narrateIntent: handleNarrateIntent,
-    getAllIntents,
-    stopNarration,
-    playAudioFromBase64,
+      void handleSendAssistantMessage(normalized, { source: 'voice' });
+    },
   });
 
   // Format tools for ToolList component
@@ -536,6 +564,54 @@ const ApprovalDashboard = () => {
   const currentIntents = selectedTool && toolCalls[selectedTool]
     ? toolCalls[selectedTool].calls
     : [];
+
+  const defaultQuickActions = useMemo<AssistantQuickAction[]>(() => {
+    const actions: AssistantQuickAction[] = [];
+
+    if (summary.unreadCount > 0) {
+      actions.push({
+        id: 'local-summarize-unread',
+        label: 'Summarize unread intents',
+        kind: 'chat',
+        message: 'Summarize the unread intents and highlight anything urgent.',
+      });
+    }
+
+    if (summary.pendingCount > 0) {
+      actions.push({
+        id: 'local-review-pending',
+        label: 'Review pending approvals',
+        kind: 'chat',
+        message: 'Walk me through the pending approvals that still need attention.',
+      });
+    }
+
+    if (currentIntents.length > 0) {
+      const topIntent = currentIntents[0];
+      const label = truncateLabel(topIntent.intent || topIntent.toolId || topIntent.id);
+      actions.push({
+        id: `local-intent-${topIntent.id}`,
+        label: `Narrate ${label}`,
+        kind: 'narrate_intent',
+        intent_id: topIntent.id,
+      });
+    }
+
+    actions.push({
+      id: 'local-play-summary',
+      label: 'Play legacy summary',
+      kind: 'narrate_summary',
+    });
+
+    return actions;
+  }, [currentIntents, summary.pendingCount, summary.unreadCount, truncateLabel]);
+
+  const quickActions = useMemo(() => {
+    const merged = new Map<string, AssistantQuickAction>();
+    defaultQuickActions.forEach((action) => merged.set(action.id, action));
+    serverQuickActions.forEach((action) => merged.set(action.id, action));
+    return Array.from(merged.values()).slice(0, 8);
+  }, [defaultQuickActions, serverQuickActions]);
 
   const currentToolName = selectedTool
     ? selectedTool.charAt(0).toUpperCase() + selectedTool.slice(1)
@@ -658,8 +734,7 @@ const ApprovalDashboard = () => {
 
         {/* Two Column Layout */}
         <div className="grid grid-cols-12 gap-6">
-          {/* Left Column - Tools List */}
-          <div className="col-span-3">
+          <div className="col-span-12 lg:col-span-3">
             <ToolList
               tools={currentTools}
               selectedTool={selectedTool}
@@ -667,8 +742,7 @@ const ApprovalDashboard = () => {
             />
           </div>
 
-          {/* Right Column - Chat-style Intent History */}
-          <div className="col-span-9">
+          <div className="col-span-12 lg:col-span-5 xl:col-span-6">
             <IntentHistory
               intents={currentIntents}
               selectedTool={selectedTool}
@@ -679,6 +753,28 @@ const ApprovalDashboard = () => {
               onToggleRead={handleToggleIntentRead}
               onNarrateIntent={handleNarrateIntent}
               narratingIntentId={narratingIntentId}
+            />
+          </div>
+
+          <div className="col-span-12 lg:col-span-4 xl:col-span-3">
+            <DashboardAssistantChat
+              messages={assistantMessages}
+              quickActions={quickActions}
+              onSendMessage={handleSendAssistantMessage}
+              onQuickAction={handleAssistantQuickAction}
+              onResetConversation={resetAssistantConversation}
+              isStreaming={assistantStreaming}
+              conversationId={conversationId}
+              mode={assistantMode}
+              onModeChange={setAssistantMode}
+              summary={{
+                activity: activitySummaryText,
+                approval: approvalSummaryText,
+                loading: summaryLoading,
+                narrating: summaryNarrating,
+                onNarrate: handleNarrateSummary,
+                fetchedAt: summary.fetchedAt,
+              }}
             />
           </div>
         </div>

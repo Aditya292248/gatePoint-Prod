@@ -190,11 +190,31 @@ model AuditLog {
   success     Boolean  // Whether the operation succeeded
   errorCode   String?  // Error code if operation failed
   metadata    Json?    // Additional event-specific data
-  
+
   @@index([tenantId])
   @@index([agentId])
   @@index([timestamp])
   @@index([eventType])
   @@index([tenantId, timestamp])
   @@index([agentId, timestamp])
+}
+
+model DashboardAssistantConversation {
+  id        String                     @id @default(cuid())
+  createdAt DateTime                   @default(now())
+  updatedAt DateTime                   @updatedAt
+  title     String?
+  messages  DashboardAssistantMessage[]
+}
+
+model DashboardAssistantMessage {
+  id              String                       @id @default(cuid())
+  conversationId  String
+  conversation    DashboardAssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role            String
+  content         String
+  metadata        Json?
+  createdAt       DateTime                     @default(now())
+
+  @@index([conversationId, createdAt])
 }
