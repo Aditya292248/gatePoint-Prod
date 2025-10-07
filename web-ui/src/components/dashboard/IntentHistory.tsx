@@ -208,7 +208,6 @@ const BusinessView = ({ intent }) => {
       // First try a simple test
       const simpleTest = `Hello, please respond with "AI is working" if you can read this message.`;
       
-      console.log('Testing AI with simple message first...');
       
       const testResponse = await fetch(`http://localhost:3000/v1/dashboard/assistant/chat`, {
         method: 'POST',
@@ -225,7 +224,6 @@ const BusinessView = ({ intent }) => {
         })
       });
       
-      console.log('Simple test response status:', testResponse.status);
       
       if (testResponse.ok) {
         const reader = testResponse.body?.getReader();
@@ -254,10 +252,8 @@ const BusinessView = ({ intent }) => {
             }
           }
           
-          console.log('Simple test result:', testResult);
           
           if (testResult && testResult.includes('AI is working')) {
-            console.log('✅ AI is working! Now trying detailed analysis...');
             
             // AI is working, now try detailed analysis
             const detailedMessage = `Based on this intent execution data, provide a natural business summary:
@@ -313,7 +309,6 @@ Please analyze the actual data and provide specific insights about what happened
                   }
                 }
                 
-                console.log('Detailed analysis result:', detailedResult);
                 
                 if (detailedResult && detailedResult.length > 10) {
                   setNarrationData(detailedResult);
@@ -326,7 +321,6 @@ Please analyze the actual data and provide specific insights about what happened
         }
       }
       
-      console.log('AI test failed, falling back to template');
       
     } catch (error) {
       console.error('AI test failed:', error);
@@ -777,7 +771,6 @@ const TechnicalDetailsModal = ({ intent, isOpen, onClose }) => {
   const copyToClipboard = async (text, label) => {
     try {
       await navigator.clipboard.writeText(text);
-      console.log(`${label} copied to clipboard`);
     } catch (error) {
       console.error('Failed to copy:', error);
     }
