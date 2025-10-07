@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Mail, Database, Search, Code, FileText } from 'lucide-react';
-import DashboardNavbar from '../components/dashboard/Navbar';
+import DashboardLayout from '../components/layout/DashboardLayout';
 import AgentList from '../components/dashboard/AgentList';
 import ToolList from '../components/dashboard/ToolList';
 import IntentHistory from '../components/dashboard/IntentHistory';
@@ -673,9 +673,7 @@ const ApprovalDashboard = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white">
-      <DashboardNavbar />
-      
+    <DashboardLayout>
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Summary Row */}
@@ -778,7 +776,7 @@ const ApprovalDashboard = () => {
           </div>
         </div>
       </div>
-    </div>
+    </DashboardLayout>
   );
 };
 

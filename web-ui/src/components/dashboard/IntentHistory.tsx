@@ -1421,6 +1421,7 @@ const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onB
       {/* Business View Modals */}
       {intents.map((intent) => (
         <BusinessViewModal
+          key={`business-${intent.id}`}
           intent={intent}
           isOpen={businessModalOpen[intent.id] || false}
           onClose={() => closeBusinessModal(intent.id)}
@@ -1430,6 +1431,7 @@ const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onB
       {/* Technical Details Modals */}
       {intents.map((intent) => (
         <TechnicalDetailsModal
+          key={`technical-${intent.id}`}
           intent={intent}
           isOpen={technicalModalOpen[intent.id] || false}
           onClose={() => closeTechnicalModal(intent.id)}
