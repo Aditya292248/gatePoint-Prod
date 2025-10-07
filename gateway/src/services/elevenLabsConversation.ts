@@ -186,7 +186,7 @@ export async function sendConversationalTurn(
 
   try {
     const response = await openai.responses.create({
-      model: "gpt-4o-mini",
+      model: process.env.OPENAI_MODEL || "gpt-4o-mini",
       max_output_tokens: 400,
       input,
     });

@@ -1997,7 +1997,10 @@ function toNarrationSnippet(value: Prisma.JsonValue | null | undefined, maxLengt
 }
 
 function formatTimestamp(date: Date): string {
-  return date.toLocaleTimeString('en-US', {
+  return date.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
     hour12: true
