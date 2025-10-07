@@ -8,6 +8,7 @@ import FeaturesSection from './components/sections/FeaturesSection';
 import CTASection from './components/sections/CTASection';
 import Footer from './components/layout/Footer';
 import ApprovalDashboard from './pages/ApprovalDashboard';
+import DocsPage from './pages/DocsPage';
 
 function LandingPage() {
   const visibleSections = useScrollAnimation();
@@ -31,6 +32,7 @@ function App() {
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/dashboard" element={<ApprovalDashboard />} />
+        <Route path="/docs" element={<DocsPage />} />
       </Routes>
     </Router>
   );

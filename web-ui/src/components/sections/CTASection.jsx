@@ -1,4 +1,5 @@
 import { Github, ArrowRight, FileText } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 const CTASection = ({ isVisible }) => {
   return (
@@ -32,10 +33,13 @@ const CTASection = ({ isVisible }) => {
             View on GitHub
             <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
           </button>
-          <button className="flex items-center justify-center gap-2 px-8 py-4 bg-gray-800/50 backdrop-blur border border-gray-700 rounded-xl text-lg font-semibold hover:bg-gray-800 transition-all hover:scale-105">
+          <Link 
+            to="/docs"
+            className="flex items-center justify-center gap-2 px-8 py-4 bg-gray-800/50 backdrop-blur border border-gray-700 rounded-xl text-lg font-semibold hover:bg-gray-800 transition-all hover:scale-105"
+          >
             <FileText className="w-5 h-5" />
             Read the Docs
-          </button>
+          </Link>
         </div>
 
         <div className="grid grid-cols-3 gap-8 max-w-2xl mx-auto pt-8 border-t border-gray-800">
