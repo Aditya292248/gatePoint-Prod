@@ -24,13 +24,12 @@ const Navbar = ({ onNavigate }) => {
             </div>
           </div>
           <div className="flex items-center gap-4">
-            <a 
-              href="#hero" 
-              onClick={(e) => handleNavigation(e, 'hero')} 
-              className="px-3 py-2 text-sm text-gray-300 hover:text-purple-400 transition-colors cursor-pointer"
+            <Link 
+              to="/"
+              className="px-3 py-2 text-sm text-gray-300 hover:text-purple-400 transition-colors"
             >
               Home
-            </a>
+            </Link>
             <a 
               href="#code" 
               onClick={(e) => handleNavigation(e, 'code')} 
@@ -45,6 +44,12 @@ const Navbar = ({ onNavigate }) => {
             >
               Demo
             </a>
+            <Link 
+              to="/docs"
+              className="px-3 py-2 text-sm text-gray-300 hover:text-purple-400 transition-colors"
+            >
+              Docs
+            </Link>
             <Link 
               to="/dashboard"
               className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg flex items-center gap-2 text-sm transition-colors"
