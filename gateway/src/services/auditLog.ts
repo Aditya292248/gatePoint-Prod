@@ -16,6 +16,7 @@ export type AuditEventType =
   | 'tenant.auth.failure'
   | 'tenant.api_key.issued'
   | 'tenant.api_key.rotated'
+  | 'portal.pat.issued'
   | 'policy.submit.success'
   | 'policy.submit.failure'
   | 'policy.evaluate.deny'
@@ -155,6 +156,7 @@ export const AUDIT_EVENTS = {
   TENANT_AUTH_SUCCESS: 'tenant.auth.success' as const,
   TENANT_API_KEY_ISSUED: 'tenant.api_key.issued' as const,
   TENANT_API_KEY_ROTATED: 'tenant.api_key.rotated' as const,
+  PORTAL_PAT_ISSUED: 'portal.pat.issued' as const,
   POLICY_SUBMIT_SUCCESS: 'policy.submit.success' as const,
   POLICY_SUBMIT_FAILURE: 'policy.submit.failure' as const,
   POLICY_EVALUATE_DENY: 'policy.evaluate.deny' as const,

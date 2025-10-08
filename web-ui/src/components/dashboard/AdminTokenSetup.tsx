@@ -145,9 +145,9 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
       <div className="w-full max-w-2xl bg-gray-900 border border-gray-800 rounded-2xl shadow-2xl p-8 md:p-10">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
           <div>
-            <h2 className="text-2xl font-bold text-white">Human-in-the-loop Inbox</h2>
+            <h2 className="text-2xl font-bold text-white">Sign up or log in</h2>
             <p className="text-gray-400 mt-1">
-              Sign in with your tenant workspace or create a new one to review and approve tool calls.
+              Access your Conduit workspace to manage agents, issue API keys, and approve tool calls.
             </p>
           </div>
           <div className="flex bg-gray-800 rounded-lg p-1">
@@ -229,7 +229,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
               disabled={!canSubmit || isSubmitting}
               className="w-full px-4 py-3 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-700 disabled:cursor-not-allowed rounded-lg text-white font-semibold transition-colors"
             >
-              {isSubmitting ? 'Signing in…' : 'Access inbox'}
+              {isSubmitting ? 'Signing in…' : 'Sign in'}
             </button>
           </form>
         ) : (

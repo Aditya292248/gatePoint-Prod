@@ -83,6 +83,9 @@ export type DashboardAgent = {
   color: string;
   tenantId: string;
   createdAt: string;
+  registeredAt: string | null;
+  hasRegisteredKey: boolean;
+  alias?: string | null;
 };
 
 export type TenantMetadataResponse = {
@@ -103,6 +106,25 @@ export type IssueTenantApiKeyResponse = {
   name: string;
   created_at: string;
   expires_at: string | null;
+};
+
+export type PersonalAccessTokenMetadata = {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+};
+
+export type IssuePersonalAccessTokenResponse = {
+  personal_access_token: string;
+  prefix: string;
+  name: string;
+  scopes: string[];
+  expires_at: string;
 };
 
 export const dashboardApi = {
@@ -190,6 +212,19 @@ export const dashboardApi = {
     payload: { name?: string; expires_in_days?: number } = {},
   ): Promise<IssueTenantApiKeyResponse> => {
     return apiRequest('/v1/dashboard/tenant/api-key', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listPersonalAccessTokens: async (): Promise<{ tokens: PersonalAccessTokenMetadata[] }> => {
+    return apiRequest('/v1/dashboard/personal-access-tokens');
+  },
+
+  createPersonalAccessToken: async (
+    payload: { label?: string; expires_in_minutes?: number } = {},
+  ): Promise<IssuePersonalAccessTokenResponse> => {
+    return apiRequest('/v1/dashboard/personal-access-tokens', {
       method: 'POST',
       body: JSON.stringify(payload),
     });

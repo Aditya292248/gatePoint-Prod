@@ -6,7 +6,12 @@ import ToolList from '../components/dashboard/ToolList';
 import IntentHistory from '../components/dashboard/IntentHistory';
 import AdminTokenSetup from '../components/dashboard/AdminTokenSetup';
 import AgentIntegrationCard from '../components/dashboard/AgentIntegrationCard';
-import { dashboardApi, type DashboardAgent } from '../services/dashboardApi';
+import {
+  dashboardApi,
+  type DashboardAgent,
+  type IssuePersonalAccessTokenResponse,
+  type PersonalAccessTokenMetadata,
+} from '../services/dashboardApi';
 import { getAdminTokenCookie, refreshAdminTokenCookie } from '../utils/adminToken';
 import useVoiceDashboardAssistant from '../hooks/useVoiceDashboardAssistant';
 import DashboardAssistantChat from '../components/dashboard/DashboardAssistantChat';
@@ -91,6 +96,11 @@ const ApprovalDashboard = () => {
   const [issuedTenantApiKey, setIssuedTenantApiKey] = useState('');
   const [issuingTenantApiKey, setIssuingTenantApiKey] = useState(false);
   const [tenantApiKeyError, setTenantApiKeyError] = useState('');
+  const [personalAccessTokens, setPersonalAccessTokens] = useState<PersonalAccessTokenMetadata[]>([]);
+  const [issuingPersonalAccessToken, setIssuingPersonalAccessToken] = useState(false);
+  const [issuedPersonalAccessToken, setIssuedPersonalAccessToken] =
+    useState<IssuePersonalAccessTokenResponse | null>(null);
+  const [personalAccessTokenError, setPersonalAccessTokenError] = useState('');
   const hasAdminToken = adminToken.length > 0;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playbackResolverRef = useRef<(() => void) | null>(null);
@@ -220,6 +230,19 @@ const ApprovalDashboard = () => {
     }
   }, []);
 
+  const fetchPersonalAccessTokens = useCallback(async () => {
+    if (!adminToken) {
+      return;
+    }
+
+    try {
+      const response = await dashboardApi.listPersonalAccessTokens();
+      setPersonalAccessTokens(response.tokens);
+    } catch (err) {
+      console.error('Error fetching personal access tokens:', err);
+    }
+  }, [adminToken]);
+
   // Tool icon mapping
   const toolIconMap = {
     'gmail': Mail,
@@ -303,8 +326,9 @@ const ApprovalDashboard = () => {
   useEffect(() => {
     if (adminToken) {
       fetchSummary();
+      fetchPersonalAccessTokens();
     }
-  }, [adminToken, fetchSummary]);
+  }, [adminToken, fetchSummary, fetchPersonalAccessTokens]);
 
   useEffect(() => {
     if (!adminToken) {
@@ -324,6 +348,9 @@ const ApprovalDashboard = () => {
       });
       setIssuedTenantApiKey('');
       setTenantApiKeyError('');
+      setPersonalAccessTokens([]);
+      setIssuedPersonalAccessToken(null);
+      setPersonalAccessTokenError('');
     }
   }, [adminToken]);
 
@@ -850,6 +877,45 @@ const ApprovalDashboard = () => {
     }
   };
 
+  const handleGeneratePersonalAccessToken = async () => {
+    if (issuingPersonalAccessToken) {
+      return;
+    }
+
+    const defaultLabel = tenantContext.name ? `${tenantContext.name} CLI token` : 'CLI setup token';
+    const requestedLabel = typeof window !== 'undefined'
+      ? window.prompt('Name this personal access token', defaultLabel)
+      : defaultLabel;
+
+    if (requestedLabel === null) {
+      return;
+    }
+
+    const trimmedLabel = requestedLabel.trim();
+
+    if (trimmedLabel.length === 0) {
+      setPersonalAccessTokenError('Token name cannot be empty.');
+      return;
+    }
+
+    setIssuingPersonalAccessToken(true);
+    setPersonalAccessTokenError('');
+    setIssuedPersonalAccessToken(null);
+
+    try {
+      const response = await dashboardApi.createPersonalAccessToken({ label: trimmedLabel });
+      setIssuedPersonalAccessToken(response);
+      await fetchPersonalAccessTokens();
+    } catch (err) {
+      console.error('Error creating personal access token:', err);
+      setPersonalAccessTokenError(
+        err instanceof Error ? err.message : 'Failed to create personal access token. Please try again.',
+      );
+    } finally {
+      setIssuingPersonalAccessToken(false);
+    }
+  };
+
   const handleTokenSet = (token: string) => {
     setAdminToken(token);
     setAgents([]);
@@ -977,6 +1043,9 @@ const ApprovalDashboard = () => {
           tenantName={resolvedTenantName}
           agentId={selectedAgent}
           agentName={selectedAgentDetails?.name}
+          agentAlias={selectedAgentDetails?.alias || ''}
+          agentRegistered={selectedAgentDetails?.hasRegisteredKey ?? false}
+          agentRegisteredAt={selectedAgentDetails?.registeredAt}
           hasApiKey={tenantMetadata.hasApiKey}
           apiKeyCreatedAt={tenantMetadata.apiKeyCreatedAt}
           apiKeyExpiresAt={tenantMetadata.apiKeyExpiresAt}
@@ -984,6 +1053,11 @@ const ApprovalDashboard = () => {
           generatingApiKey={issuingTenantApiKey}
           apiKeyError={tenantApiKeyError}
           onGenerateApiKey={handleGenerateTenantApiKey}
+          personalAccessTokens={personalAccessTokens}
+          issuedPersonalAccessToken={issuedPersonalAccessToken}
+          issuingPersonalAccessToken={issuingPersonalAccessToken}
+          personalAccessTokenError={personalAccessTokenError}
+          onGeneratePersonalAccessToken={handleGeneratePersonalAccessToken}
         />
 
         {/* Two Column Layout */}

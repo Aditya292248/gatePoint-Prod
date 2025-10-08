@@ -95,11 +95,33 @@ const IntegrationField: React.FC<IntegrationFieldProps> = ({ label, value, place
   );
 };
 
+type PersonalAccessTokenSummary = {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+};
+
+type IssuedPersonalAccessToken = {
+  personal_access_token: string;
+  prefix: string;
+  name: string;
+  scopes: string[];
+  expires_at: string;
+};
+
 type AgentIntegrationCardProps = {
   tenantId?: string;
   tenantName?: string;
   agentId?: string;
   agentName?: string;
+  agentAlias?: string;
+  agentRegistered?: boolean;
+  agentRegisteredAt?: string | null;
   hasApiKey: boolean;
   apiKeyCreatedAt?: string | null;
   apiKeyExpiresAt?: string | null;
@@ -107,6 +129,11 @@ type AgentIntegrationCardProps = {
   generatingApiKey?: boolean;
   apiKeyError?: string;
   onGenerateApiKey?: () => void;
+  personalAccessTokens?: PersonalAccessTokenSummary[];
+  issuedPersonalAccessToken?: IssuedPersonalAccessToken | null;
+  issuingPersonalAccessToken?: boolean;
+  personalAccessTokenError?: string;
+  onGeneratePersonalAccessToken?: () => void;
 };
 
 const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
@@ -114,6 +141,9 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
   tenantName = '',
   agentId = '',
   agentName = '',
+  agentAlias = '',
+  agentRegistered = false,
+  agentRegisteredAt,
   hasApiKey,
   apiKeyCreatedAt,
   apiKeyExpiresAt,
@@ -121,12 +151,18 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
   generatingApiKey,
   apiKeyError,
   onGenerateApiKey,
+  personalAccessTokens = [],
+  issuedPersonalAccessToken = null,
+  issuingPersonalAccessToken = false,
+  personalAccessTokenError,
+  onGeneratePersonalAccessToken,
 }) => {
   const [copiedLabel, setCopiedLabel] = useState('');
 
   const resolvedAgentName = agentName || agentId;
   const formattedCreatedAt = formatDateTime(apiKeyCreatedAt);
   const formattedExpiresAt = formatDate(apiKeyExpiresAt);
+  const formattedRegisteredAt = formatDateTime(agentRegisteredAt);
 
   const envSnippet = useMemo(() => {
     const lines = [
@@ -160,6 +196,19 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
 
   const showSnippet = Boolean(tenantId || agentId);
 
+  const registrationBadge = agentRegistered
+    ? {
+        label: 'Agent registered',
+        className: 'bg-emerald-500/10 text-emerald-300',
+        Icon: ShieldCheck,
+      }
+    : {
+        label: 'Awaiting registration',
+        className: 'bg-yellow-500/10 text-yellow-300',
+        Icon: ShieldAlert,
+      };
+  const RegistrationIcon = registrationBadge.Icon;
+
   return (
     <div className="mb-8 rounded-xl border border-gray-800 bg-gray-900 p-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -174,15 +223,31 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
               ' your tenant.'
             )}
           </p>
+          {agentAlias && (
+            <p className="mt-1 text-xs text-gray-400">
+              Alias: <span className="font-mono text-gray-200">{agentAlias}</span>
+            </p>
+          )}
+          {formattedRegisteredAt && agentRegistered && (
+            <p className="mt-1 text-xs text-gray-500">Registered {formattedRegisteredAt}</p>
+          )}
         </div>
-        <span
-          className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${
-            hasApiKey ? 'bg-emerald-500/10 text-emerald-300' : 'bg-yellow-500/10 text-yellow-300'
-          }`}
-        >
-          {hasApiKey ? <ShieldCheck className="h-4 w-4" /> : <ShieldAlert className="h-4 w-4" />}
-          {hasApiKey ? 'API key ready' : 'API key needed'}
-        </span>
+        <div className="flex flex-col items-end gap-2">
+          <span
+            className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${registrationBadge.className}`}
+          >
+            <RegistrationIcon className="h-4 w-4" />
+            {registrationBadge.label}
+          </span>
+          <span
+            className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${
+              hasApiKey ? 'bg-emerald-500/10 text-emerald-300' : 'bg-yellow-500/10 text-yellow-300'
+            }`}
+          >
+            {hasApiKey ? <ShieldCheck className="h-4 w-4" /> : <ShieldAlert className="h-4 w-4" />}
+            {hasApiKey ? 'API key ready' : 'API key needed'}
+          </span>
+        </div>
       </div>
 
       <div className="mt-6 space-y-4">
@@ -196,6 +261,12 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
           label="Agent ID"
           value={agentId}
           placeholder="Select an agent to populate"
+          onCopy={handleCopy}
+        />
+        <IntegrationField
+          label="Agent alias"
+          value={agentAlias || ''}
+          placeholder="Alias appears once the agent is registered"
           onCopy={handleCopy}
         />
 
@@ -253,6 +324,73 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
           Copy this key now. For security reasons it won’t be shown again after you navigate away.
         </p>
       )}
+
+      <div className="mt-6 rounded-lg border border-dashed border-blue-500/40 bg-blue-500/5 p-4">
+        <div className="flex items-start gap-3">
+          <div className="rounded-lg bg-blue-500/20 p-2">
+            <Sparkles className="h-4 w-4 text-blue-200" />
+          </div>
+          <div className="flex-1 text-sm text-gray-300">
+            <p className="font-semibold text-blue-200">Create a personal access token</p>
+            <p className="mt-1 text-xs text-gray-400">
+              Short-lived tokens let you authenticate the CLI without sharing your tenant API key. Each token is shown
+              only once and automatically expires.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={onGeneratePersonalAccessToken}
+                disabled={!onGeneratePersonalAccessToken || issuingPersonalAccessToken}
+                className={`flex items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors ${
+                  issuingPersonalAccessToken
+                    ? 'bg-gray-800 text-gray-400 cursor-wait'
+                    : 'bg-blue-600 text-white hover:bg-blue-500'
+                }`}
+              >
+                <Sparkles className="h-4 w-4" />
+                {issuingPersonalAccessToken ? 'Issuing token…' : 'Create personal access token'}
+              </button>
+              {personalAccessTokens.length > 0 && (
+                <span className="text-xs text-gray-400">
+                  {personalAccessTokens.length} active {personalAccessTokens.length === 1 ? 'token' : 'tokens'}
+                </span>
+              )}
+            </div>
+            {personalAccessTokenError && (
+              <p className="mt-2 text-xs text-red-300">{personalAccessTokenError}</p>
+            )}
+            {issuedPersonalAccessToken && (
+              <div className="mt-3">
+                <IntegrationField
+                  label="New personal access token"
+                  value={issuedPersonalAccessToken.personal_access_token}
+                  secret
+                  onCopy={handleCopy}
+                />
+                <p className="mt-2 text-xs text-amber-300">
+                  Copy this token now. You won’t be able to retrieve it later.
+                </p>
+              </div>
+            )}
+            {personalAccessTokens.length > 0 && (
+              <div className="mt-4">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-400">Recent tokens</h4>
+                <ul className="mt-2 space-y-2 text-xs text-gray-400">
+                  {personalAccessTokens.slice(0, 3).map((token) => (
+                    <li key={token.id} className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-gray-200">{token.name}</span>
+                      <span className="rounded bg-gray-800 px-2 py-0.5 font-mono text-[11px] text-gray-300">
+                        {token.prefix}••••
+                      </span>
+                      <span className="text-gray-500">Expires {formatDateTime(token.expires_at)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
 
       {showSnippet && (
         <div className="mt-6">

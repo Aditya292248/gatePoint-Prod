@@ -43,6 +43,7 @@ model Tenant {
   toolCalls  ToolCall[]
   memberships TenantMembership[]
   sessions   PortalSession[]
+  personalAccessTokens PortalPersonalAccessToken[]
 }
 
 model Agent {
@@ -50,6 +51,8 @@ model Agent {
   tenantId   String
   tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name       String?
+  slug       String?
+  registeredAt DateTime?
   createdAt  DateTime  @default(now())
   keys       AgentKey[]
   policies   Policy[]   @relation("PolicyTargetAgent")
@@ -60,6 +63,7 @@ model Agent {
   toolCalls  ToolCall[]
 
   @@index([tenantId])
+  @@unique([tenantId, slug])
 }
 
 model AgentKey {
@@ -215,6 +219,7 @@ model PortalUser {
   createdAt    DateTime           @default(now())
   memberships  TenantMembership[]
   sessions     PortalSession[]
+  personalAccessTokens PortalPersonalAccessToken[]
 }
 
 model TenantMembership {
@@ -245,6 +250,27 @@ model PortalSession {
   @@index([tenantId])
   @@index([userId])
   @@index([expiresAt])
+}
+
+model PortalPersonalAccessToken {
+  id         String          @id @default(cuid())
+  tenantId   String
+  tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId     String
+  user       PortalUser      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       MembershipRole
+  name       String
+  tokenHash  String          @unique
+  tokenPrefix String
+  scopes     String[]
+  createdAt  DateTime        @default(now())
+  expiresAt  DateTime
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([tokenPrefix])
 }
 
 model DashboardAssistantConversation {

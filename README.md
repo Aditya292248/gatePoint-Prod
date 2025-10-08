@@ -104,6 +104,17 @@ agent alias before it:
 Re-run the CLI any time you need a new agent workspace or to rotate the
 underlying project boilerplate.
 
+> **Local testing.** Run `npm install` from the repository root to link the
+> bundled `create-agent-gateway-app` package so that `npx create-agent-gateway-app`
+> resolves to the local binary even before publishing to npm.
+
+### Personal access tokens
+
+From the Conduit dashboard you can issue short-lived personal access tokens to
+authenticate development CLIs without exposing long-lived tenant API keys. Visit
+the **Connect partner SDK** card inside the dashboard to mint a token (visible
+only once) and review recent tokens for your workspace.
+
 ### Partner SDK example agent
 
 The partner SDK also ships with an OpenAI-powered example agent that demonstrates:

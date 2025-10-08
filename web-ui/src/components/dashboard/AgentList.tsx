@@ -61,12 +61,12 @@ const AgentList: React.FC<AgentListProps> = ({ agents, selectedAgent, onSelect, 
               <div className="flex items-center justify-between">
                 <span
                   className={`text-xs px-2 py-1 rounded ${
-                    agent.status === 'active'
-                      ? 'bg-green-500/20 text-green-400'
-                      : 'bg-gray-700 text-gray-400'
+                    agent.status === 'registered'
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'bg-yellow-500/10 text-yellow-300'
                   }`}
                 >
-                  {agent.status}
+                  {agent.status === 'registered' ? 'Registered' : 'Needs setup'}
                 </span>
                 {agent.pendingCount > 0 && (
                   <span className="flex items-center gap-1 text-xs text-yellow-400">
