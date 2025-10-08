@@ -5,6 +5,7 @@ import AgentList from '../components/dashboard/AgentList';
 import ToolList from '../components/dashboard/ToolList';
 import IntentHistory from '../components/dashboard/IntentHistory';
 import AdminTokenSetup from '../components/dashboard/AdminTokenSetup';
+import AgentIntegrationCard from '../components/dashboard/AgentIntegrationCard';
 import { dashboardApi, type DashboardAgent } from '../services/dashboardApi';
 import { getAdminTokenCookie, refreshAdminTokenCookie } from '../utils/adminToken';
 import useVoiceDashboardAssistant from '../hooks/useVoiceDashboardAssistant';
@@ -42,6 +43,15 @@ type DashboardSummaryState = {
   tenantName: string;
 };
 
+type TenantMetadataState = {
+  id: string;
+  name: string;
+  hasApiKey: boolean;
+  apiKeyActive: boolean;
+  apiKeyCreatedAt: string;
+  apiKeyExpiresAt: string;
+};
+
 const ApprovalDashboard = () => {
   const initialAdminToken = typeof document !== 'undefined' ? getAdminTokenCookie() : '';
 
@@ -70,6 +80,17 @@ const ApprovalDashboard = () => {
   }));
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [narratingIntentId, setNarratingIntentId] = useState('');
+  const [tenantMetadata, setTenantMetadata] = useState<TenantMetadataState>(() => ({
+    id: getStoredPortalValue('conduit.portalTenantId'),
+    name: getStoredPortalValue('conduit.portalTenantName'),
+    hasApiKey: false,
+    apiKeyActive: false,
+    apiKeyCreatedAt: '',
+    apiKeyExpiresAt: '',
+  }));
+  const [issuedTenantApiKey, setIssuedTenantApiKey] = useState('');
+  const [issuingTenantApiKey, setIssuingTenantApiKey] = useState(false);
+  const [tenantApiKeyError, setTenantApiKeyError] = useState('');
   const hasAdminToken = adminToken.length > 0;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playbackResolverRef = useRef<(() => void) | null>(null);
@@ -293,7 +314,67 @@ const ApprovalDashboard = () => {
       setSelectedTool('');
       setError('');
       setLoading(false);
+      setTenantMetadata({
+        id: '',
+        name: '',
+        hasApiKey: false,
+        apiKeyActive: false,
+        apiKeyCreatedAt: '',
+        apiKeyExpiresAt: '',
+      });
+      setIssuedTenantApiKey('');
+      setTenantApiKeyError('');
     }
+  }, [adminToken]);
+
+  useEffect(() => {
+    if (!adminToken) {
+      return;
+    }
+
+    let isActive = true;
+
+    const fetchTenantDetails = async () => {
+      try {
+        const response = await dashboardApi.getTenantMetadata();
+
+        if (!isActive) {
+          return;
+        }
+
+        setTenantMetadata({
+          id: response.tenant.id,
+          name: response.tenant.name,
+          hasApiKey: response.tenant.has_api_key,
+          apiKeyActive: response.tenant.api_key_active,
+          apiKeyCreatedAt: response.tenant.api_key_created_at ?? '',
+          apiKeyExpiresAt: response.tenant.api_key_expires_at ?? '',
+        });
+
+        setTenantContext({
+          id: response.tenant.id,
+          name: response.tenant.name,
+        });
+
+        setSummary((prev) => ({
+          ...prev,
+          tenantId: response.tenant.id,
+          tenantName: response.tenant.name,
+        }));
+      } catch (err) {
+        if (!isActive) {
+          return;
+        }
+
+        console.error('Error fetching tenant metadata:', err);
+      }
+    };
+
+    fetchTenantDetails();
+
+    return () => {
+      isActive = false;
+    };
   }, [adminToken]);
 
   // Fetch tool calls when agent changes
@@ -738,6 +819,36 @@ const ApprovalDashboard = () => {
 
   const selectedAgentDetails = agents.find(agent => agent.id === selectedAgent);
   const selectedAgentDisplayName = selectedAgentDetails?.name || selectedAgent;
+  const resolvedTenantId = tenantMetadata.id || summary.tenantId || tenantContext.id;
+  const resolvedTenantName = tenantMetadata.name || summary.tenantName || tenantContext.name;
+
+  const handleGenerateTenantApiKey = async () => {
+    if (issuingTenantApiKey) {
+      return;
+    }
+
+    setIssuingTenantApiKey(true);
+    setTenantApiKeyError('');
+
+    try {
+      const response = await dashboardApi.generateTenantApiKey();
+      setIssuedTenantApiKey(response.api_key);
+      setTenantMetadata((prev) => ({
+        ...prev,
+        hasApiKey: true,
+        apiKeyActive: true,
+        apiKeyCreatedAt: response.created_at,
+        apiKeyExpiresAt: response.expires_at ?? '',
+      }));
+    } catch (err) {
+      console.error('Error generating tenant API key:', err);
+      setTenantApiKeyError(
+        err instanceof Error ? err.message : 'Failed to generate tenant API key.',
+      );
+    } finally {
+      setIssuingTenantApiKey(false);
+    }
+  };
 
   const handleTokenSet = (token: string) => {
     setAdminToken(token);
@@ -755,6 +866,16 @@ const ApprovalDashboard = () => {
       tenantId: storedTenantId,
       tenantName: storedTenantName,
     }));
+    setTenantMetadata({
+      id: storedTenantId,
+      name: storedTenantName,
+      hasApiKey: false,
+      apiKeyActive: false,
+      apiKeyCreatedAt: '',
+      apiKeyExpiresAt: '',
+    });
+    setIssuedTenantApiKey('');
+    setTenantApiKeyError('');
   };
 
   // Show auth screen if no session token
@@ -849,6 +970,20 @@ const ApprovalDashboard = () => {
           onSelect={handleAgentSelect}
           onCreateAgent={adminToken ? handleCreateAgent : undefined}
           isCreatingAgent={isCreatingAgent}
+        />
+
+        <AgentIntegrationCard
+          tenantId={resolvedTenantId}
+          tenantName={resolvedTenantName}
+          agentId={selectedAgent}
+          agentName={selectedAgentDetails?.name}
+          hasApiKey={tenantMetadata.hasApiKey}
+          apiKeyCreatedAt={tenantMetadata.apiKeyCreatedAt}
+          apiKeyExpiresAt={tenantMetadata.apiKeyExpiresAt}
+          issuedApiKey={issuedTenantApiKey}
+          generatingApiKey={issuingTenantApiKey}
+          apiKeyError={tenantApiKeyError}
+          onGenerateApiKey={handleGenerateTenantApiKey}
         />
 
         {/* Two Column Layout */}

@@ -85,6 +85,26 @@ export type DashboardAgent = {
   createdAt: string;
 };
 
+export type TenantMetadataResponse = {
+  tenant: {
+    id: string;
+    name: string;
+    has_api_key: boolean;
+    api_key_active: boolean;
+    api_key_name: string | null;
+    api_key_created_at: string | null;
+    api_key_expires_at: string | null;
+    api_key_last_used_at: string | null;
+  };
+};
+
+export type IssueTenantApiKeyResponse = {
+  api_key: string;
+  name: string;
+  created_at: string;
+  expires_at: string | null;
+};
+
 export const dashboardApi = {
   // Fetch all agents
   getAgents: async (): Promise<{ agents: DashboardAgent[] }> => {
@@ -159,6 +179,19 @@ export const dashboardApi = {
       method: 'POST',
       body: JSON.stringify(payload),
       signal: config.signal,
+    });
+  },
+
+  getTenantMetadata: async (): Promise<TenantMetadataResponse> => {
+    return apiRequest('/v1/dashboard/tenant');
+  },
+
+  generateTenantApiKey: async (
+    payload: { name?: string; expires_in_days?: number } = {},
+  ): Promise<IssueTenantApiKeyResponse> => {
+    return apiRequest('/v1/dashboard/tenant/api-key', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 };

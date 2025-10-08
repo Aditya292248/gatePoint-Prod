@@ -195,7 +195,29 @@ The gateway uses **tenant API keys** for secure agent registration. Each tenant 
    ```
    This endpoint uses your portal session to scope the agent to the active tenant and returns the generated `agent_id`.
 
-5. **Use the tenant API key for agent registration:**
+5. **Generate a tenant API key for the SDK:**
+   In the dashboard, open the **Connect partner SDK** card and click **Generate API key**. The portal will mint a tenant-scoped
+   API key, display it once for you to copy, and update the instructions with a ready-to-run shell snippet. You can also issue
+   a key via the API:
+   ```bash
+   curl -X POST http://localhost:3000/v1/dashboard/tenant/api-key \
+     -H "Content-Type: application/json" \
+     -H "X-Root-Admin-Token: YOUR_PORTAL_SESSION_TOKEN"
+   ```
+
+6. **Configure the partner SDK with the portal-provisioned values:**
+   ```bash
+   cd partner-sdk
+   export BASE_URL=http://localhost:3000
+   export TENANT_ID=<tenant_id_from_dashboard>
+   export TENANT_API_KEY=<tenant_api_key_from_connect_card>
+   export AGENT_ID=<agent_id_from_dashboard>
+   # Run generate-keys.mjs to create an Ed25519 key pair and capture AGENT_PRIVATE_KEY_B64URL
+   export AGENT_PRIVATE_KEY_B64URL=<agent_private_key_from_generate_keys>
+   npx tsx register-agent.ts
+   ```
+
+7. **Use the tenant API key for agent registration:**
    ```bash
    curl -X POST http://localhost:3000/v1/agents/register \
      -H "Content-Type: application/json" \

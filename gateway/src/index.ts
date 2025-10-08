@@ -346,6 +346,23 @@ const dashboardCreateAgentSchema = z
   })
   .strict("Unknown fields are not allowed");
 
+const dashboardIssueTenantApiKeySchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, "API key name must be at least 1 character")
+      .max(128, "API key name must be at most 128 characters")
+      .optional(),
+    expires_in_days: z
+      .number({ invalid_type_error: "expires_in_days must be a number" })
+      .int("expires_in_days must be an integer")
+      .min(1, "expires_in_days must be at least 1 day")
+      .max(365, "expires_in_days must be at most 365 days")
+      .optional(),
+  })
+  .strict("Unknown fields are not allowed");
+
 const policySubmissionSchema = z
   .object({
     policy: policyDocumentSchema,
@@ -1285,6 +1302,153 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
 };
 
 // Dashboard API endpoints
+app.get(
+  "/v1/dashboard/tenant",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+
+    if (!auth || auth.kind !== "session") {
+      throw new HttpError(401, "unauthorized", "A tenant session is required to view tenant details.");
+    }
+
+    const tenantRecord = await prisma.tenant.findUnique({
+      where: { id: auth.tenantId },
+      select: {
+        id: true,
+        name: true,
+        apiKey: {
+          select: {
+            name: true,
+            createdAt: true,
+            expiresAt: true,
+            lastUsedAt: true,
+            isActive: true,
+          },
+        },
+      },
+    });
+
+    if (!tenantRecord) {
+      throw new HttpError(404, "tenant_not_found", "Tenant could not be found.");
+    }
+
+    const hasActiveKey = Boolean(tenantRecord.apiKey && tenantRecord.apiKey.isActive);
+
+    res.json({
+      tenant: {
+        id: tenantRecord.id,
+        name: tenantRecord.name,
+        has_api_key: hasActiveKey,
+        api_key_active: tenantRecord.apiKey?.isActive ?? false,
+        api_key_name: tenantRecord.apiKey?.name ?? null,
+        api_key_created_at: tenantRecord.apiKey?.createdAt
+          ? tenantRecord.apiKey.createdAt.toISOString()
+          : null,
+        api_key_expires_at: tenantRecord.apiKey?.expiresAt
+          ? tenantRecord.apiKey.expiresAt.toISOString()
+          : null,
+        api_key_last_used_at: tenantRecord.apiKey?.lastUsedAt
+          ? tenantRecord.apiKey.lastUsedAt.toISOString()
+          : null,
+      },
+    });
+  }),
+);
+
+app.post(
+  "/v1/dashboard/tenant/api-key",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+
+    if (!auth || auth.kind !== "session") {
+      throw new HttpError(401, "unauthorized", "A tenant session is required to manage API keys.");
+    }
+
+    if (auth.role !== MembershipRole.ADMIN) {
+      throw new HttpError(403, "insufficient_role", "Only administrators can generate tenant API keys.");
+    }
+
+    const payload = dashboardIssueTenantApiKeySchema.parse(req.body ?? {});
+    const existingKey = await prisma.tenantApiKey.findUnique({
+      where: { tenantId: auth.tenantId },
+    });
+
+    const expiresAt = payload.expires_in_days
+      ? new Date(Date.now() + payload.expires_in_days * 24 * 60 * 60 * 1000)
+      : null;
+    const label = payload.name ?? existingKey?.name ?? "Dashboard API key";
+    const auditContext = extractAuditContext(req);
+    const auditEvent = existingKey
+      ? AUDIT_EVENTS.TENANT_API_KEY_ROTATED
+      : AUDIT_EVENTS.TENANT_API_KEY_ISSUED;
+
+    const apiKey = generateApiKey();
+
+    try {
+      const keyHash = await hashApiKey(apiKey);
+      const record = await prisma.tenantApiKey.upsert({
+        where: { tenantId: auth.tenantId },
+        create: {
+          tenantId: auth.tenantId,
+          keyHash,
+          name: label,
+          expiresAt,
+          isActive: true,
+        },
+        update: {
+          keyHash,
+          name: label,
+          expiresAt,
+          isActive: true,
+          lastUsedAt: null,
+          createdAt: new Date(),
+        },
+      });
+
+      logAuditEventAsync(
+        auditEvent,
+        {
+          tenantId: auth.tenantId,
+          userId: auth.userId,
+          success: true,
+          metadata: {
+            rotated: Boolean(existingKey),
+            expiresAt: record.expiresAt ? record.expiresAt.toISOString() : null,
+            label,
+          },
+        },
+        auditContext,
+      );
+
+      res.status(existingKey ? 200 : 201).json({
+        api_key: apiKey,
+        name: record.name,
+        created_at: record.createdAt.toISOString(),
+        expires_at: record.expiresAt ? record.expiresAt.toISOString() : null,
+      });
+    } catch (error) {
+      logAuditEventAsync(
+        auditEvent,
+        {
+          tenantId: auth.tenantId,
+          userId: auth.userId,
+          success: false,
+          errorCode: error instanceof HttpError ? error.code : "unexpected_error",
+          metadata: {
+            rotated: Boolean(existingKey),
+            label,
+          },
+        },
+        auditContext,
+      );
+
+      throw error;
+    }
+  }),
+);
+
 app.post(
   "/v1/dashboard/agents",
   authenticateRootAdmin,
