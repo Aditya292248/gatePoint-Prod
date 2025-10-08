@@ -1,0 +1,7 @@
+{
+  "name": "conduit",
+  "private": true,
+  "devDependencies": {
+    "create-agent-gateway-app": "file:create-agent-gateway-app"
+  }
+}

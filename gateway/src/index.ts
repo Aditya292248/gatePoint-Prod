@@ -1,6 +1,6 @@
 import express, { NextFunction, Request, Response as ExpressResponse } from "express";
 import cors from "cors";
-import { createHash, randomBytes } from "crypto";
+import { createHash, randomBytes, randomUUID } from "crypto";
 import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
 import { sign as signEd25519, verify as verifyEd25519, hashes as edHashes } from "@noble/ed25519";
@@ -72,6 +72,13 @@ edHashes.sha512 = (message: Uint8Array | Uint8Array[]): Uint8Array => {
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const SIGNATURE_TTL_MS = 5 * 60 * 1000;
+const PAT_DEFAULT_TTL_MS = 60 * 60 * 1000;
+
+const DEFAULT_PAT_SCOPES = [
+  "agents:create",
+  "agents:keys:attach",
+  "agents:keys:verify",
+] as const;
 
 type AsyncHandler = (req: Request, res: ExpressResponse, next: NextFunction) => Promise<void>;
 
@@ -99,9 +106,21 @@ function decodeBase64Url(value: string): Buffer {
 
 type PortalAuthContext =
   | { kind: "root" }
-  | { kind: "session"; tenantId: string; userId: string; role: MembershipRole };
+  | { kind: "session"; tenantId: string; userId: string; role: MembershipRole }
+  | { kind: "pat"; tenantId: string; userId: string; role: MembershipRole; scopes: string[]; tokenId: string };
 
 type PortalRequest = Request & { portalAuth?: PortalAuthContext };
+
+type MembershipWithTenant = Prisma.TenantMembershipGetPayload<{
+  include: {
+    tenant: {
+      select: {
+        id: true;
+        name: true;
+      };
+    };
+  };
+}>;
 
 const tenantIdValidator = z
   .string()
@@ -159,7 +178,6 @@ const portalSignupSchema = z
       .string()
       .min(3, "Tenant name must be at least 3 characters")
       .max(128, "Tenant name must be at most 128 characters"),
-    tenant_id: tenantIdValidator.optional(),
     email: z
       .string()
       .email("A valid email address is required"),
@@ -177,7 +195,7 @@ const portalSignupSchema = z
 
 const portalLoginSchema = z
   .object({
-    tenant_id: tenantIdValidator,
+    tenant_id: tenantIdValidator.optional(),
     email: z
       .string()
       .email("A valid email address is required"),
@@ -190,43 +208,24 @@ const portalLoginSchema = z
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
-const slugifyTenantId = (value: string) => {
-  const base = value
+const sanitizeAgentSlug = (value: string | undefined | null): string | null => {
+  if (!value) {
+    return null;
+  }
+
+  const normalized = value
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/[^a-z0-9-]+/g, "-")
     .replace(/-{2,}/g, "-")
     .replace(/^-+|-+$/g, "");
 
-  let candidate = base.slice(0, 128);
-
-  if (candidate.length < 3) {
-    candidate = `${candidate}-${randomBytes(2).toString("hex")}`;
-  }
-
-  candidate = candidate.replace(/^-+/, "").replace(/-+$/, "");
-
-  if (!candidate) {
-    candidate = randomBytes(6).toString("hex");
-  }
-
-  candidate = candidate.replace(/[^a-z0-9_-]/g, "");
-
-  if (candidate.length > 128) {
-    candidate = candidate.slice(0, 128);
-  }
-
-  if (candidate.length < 3) {
-    candidate = `${candidate}${randomBytes(3).toString("hex")}`;
-    candidate = candidate.slice(0, 128);
-  }
-
-  return candidate;
+  return normalized.length > 0 ? normalized : null;
 };
 
 const getTenantScope = (req: Request): string | null => {
   const auth = (req as PortalRequest).portalAuth;
-  return auth?.kind === "session" ? auth.tenantId : null;
+  return auth && (auth.kind === "session" || auth.kind === "pat") ? auth.tenantId : null;
 };
 
 const certificateRequestSchema = z.object({
@@ -356,6 +355,59 @@ const dashboardAssistantChatSchema = z
         source: z.enum(["text", "voice", "quick_action"]).optional(),
       })
       .catchall(z.unknown())
+      .optional(),
+  })
+  .strict("Unknown fields are not allowed");
+
+const dashboardCreateAgentSchema = z
+  .object({
+    name: z
+      .string()
+      .min(1, "Agent name must be at least 1 character")
+      .max(128, "Agent name must be at most 128 characters")
+      .optional(),
+    alias: z
+      .string()
+      .min(1, "Agent alias must be at least 1 character")
+      .max(64, "Agent alias must be at most 64 characters")
+      .refine((value) => Boolean(sanitizeAgentSlug(value)), {
+        message: "Agent alias must contain at least one alphanumeric character",
+      })
+      .transform((value) => sanitizeAgentSlug(value) as string)
+      .optional(),
+  })
+  .strict("Unknown fields are not allowed");
+
+const dashboardCreatePersonalAccessTokenSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(1, "Token label must be at least 1 character")
+      .max(64, "Token label must be at most 64 characters")
+      .optional(),
+    expires_in_minutes: z
+      .number({ invalid_type_error: "expires_in_minutes must be a number" })
+      .int("expires_in_minutes must be an integer")
+      .min(5, "expires_in_minutes must be at least 5 minutes")
+      .max(24 * 60, "expires_in_minutes cannot exceed 24 hours")
+      .optional(),
+  })
+  .strict("Unknown fields are not allowed");
+
+const dashboardIssueTenantApiKeySchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, "API key name must be at least 1 character")
+      .max(128, "API key name must be at most 128 characters")
+      .optional(),
+    expires_in_days: z
+      .number({ invalid_type_error: "expires_in_days must be a number" })
+      .int("expires_in_days must be an integer")
+      .min(1, "expires_in_days must be at least 1 day")
+      .max(365, "expires_in_days must be at most 365 days")
       .optional(),
   })
   .strict("Unknown fields are not allowed");
@@ -725,18 +777,6 @@ app.post(
   asyncHandler(async (req, res) => {
     const payload = portalSignupSchema.parse(req.body ?? {});
     const email = normalizeEmail(payload.email);
-    const tenantIdInput = payload.tenant_id?.trim();
-    const tenantId = tenantIdInput && tenantIdInput.length > 0 ? tenantIdInput : slugifyTenantId(payload.tenant_name);
-
-    const tenantIdResult = tenantIdValidator.safeParse(tenantId);
-    if (!tenantIdResult.success) {
-      throw new HttpError(400, "invalid_tenant_id", tenantIdResult.error.errors[0]?.message ?? "Invalid tenant ID provided.");
-    }
-
-    const existingTenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
-    if (existingTenant) {
-      throw new HttpError(409, "tenant_exists", "A tenant with this ID already exists. Choose a different ID or contact an administrator.");
-    }
 
     const existingUser = await prisma.portalUser.findUnique({ where: { email } });
     if (existingUser) {
@@ -746,12 +786,36 @@ app.post(
     const passwordHash = await bcrypt.hash(payload.password, 12);
 
     const { tenant, user } = await prisma.$transaction(async (tx) => {
-      const tenantRecord = await tx.tenant.create({
-        data: {
-          id: tenantId,
-          name: payload.tenant_name,
-        },
-      });
+      let tenantRecord: { id: string; name: string } | null = null;
+
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        try {
+          tenantRecord = await tx.tenant.create({
+            data: {
+              id: randomUUID(),
+              name: payload.tenant_name,
+            },
+          });
+          break;
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+            if (attempt === 4) {
+              throw new HttpError(
+                500,
+                "tenant_id_collision",
+                "We couldn't allocate a unique tenant ID. Please try signing up again.",
+              );
+            }
+            continue;
+          }
+
+          throw error;
+        }
+      }
+
+      if (!tenantRecord) {
+        throw new HttpError(500, "tenant_creation_failed", "Unable to create tenant at this time. Please try again.");
+      }
 
       const userRecord = await tx.portalUser.create({
         data: {
@@ -800,30 +864,58 @@ app.post(
       throw new HttpError(401, "invalid_credentials", "Invalid email or password.");
     }
 
-    const membership = await prisma.tenantMembership.findUnique({
-      where: {
-        tenantId_userId: {
-          tenantId: payload.tenant_id,
-          userId: user.id,
-        },
-      },
-      include: {
-        tenant: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
-    });
-
-    if (!membership) {
-      throw new HttpError(403, "no_membership", "You do not have access to this tenant.");
-    }
-
     const passwordValid = await bcrypt.compare(payload.password, user.passwordHash);
     if (!passwordValid) {
       throw new HttpError(401, "invalid_credentials", "Invalid email or password.");
+    }
+
+    let membership: MembershipWithTenant | null = null;
+    let membershipsForUser: MembershipWithTenant[] | null = null;
+
+    if (payload.tenant_id) {
+      membership = await prisma.tenantMembership.findUnique({
+        where: {
+          tenantId_userId: {
+            tenantId: payload.tenant_id,
+            userId: user.id,
+          },
+        },
+        include: {
+          tenant: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      });
+
+      if (!membership) {
+        throw new HttpError(403, "no_membership", "You do not have access to this tenant.");
+      }
+    } else {
+      membershipsForUser = await prisma.tenantMembership.findMany({
+        where: { userId: user.id },
+        include: {
+          tenant: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+        orderBy: { createdAt: "asc" },
+      });
+
+      if (!membershipsForUser || membershipsForUser.length === 0) {
+        throw new HttpError(403, "no_membership", "You do not have access to any tenants.");
+      }
+
+      [membership] = membershipsForUser;
+    }
+
+    if (!membership) {
+      throw new HttpError(500, "membership_not_found", "Unable to resolve tenant membership for this user.");
     }
 
     const session = await createPortalSession({
@@ -831,6 +923,14 @@ app.post(
       userId: user.id,
       role: membership.role,
     });
+
+    const availableTenants = !payload.tenant_id && membershipsForUser
+      ? membershipsForUser.map((record) => ({
+          tenant_id: record.tenantId,
+          tenant_name: record.tenant?.name ?? record.tenantId,
+          role: record.role,
+        }))
+      : undefined;
 
     res.json({
       tenant_id: membership.tenantId,
@@ -840,6 +940,7 @@ app.post(
       session_token: session.token,
       expires_at: session.expiresAt.toISOString(),
       role: membership.role,
+      available_tenants: availableTenants,
     });
   }),
 );
@@ -1251,6 +1352,321 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
 
 // Dashboard API endpoints
 app.get(
+  "/v1/dashboard/tenant",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+
+    if (!auth || auth.kind !== "session") {
+      throw new HttpError(401, "unauthorized", "A tenant session is required to view tenant details.");
+    }
+
+    const tenantRecord = await prisma.tenant.findUnique({
+      where: { id: auth.tenantId },
+      select: {
+        id: true,
+        name: true,
+        apiKey: {
+          select: {
+            name: true,
+            createdAt: true,
+            expiresAt: true,
+            lastUsedAt: true,
+            isActive: true,
+          },
+        },
+      },
+    });
+
+    if (!tenantRecord) {
+      throw new HttpError(404, "tenant_not_found", "Tenant could not be found.");
+    }
+
+    const hasActiveKey = Boolean(tenantRecord.apiKey && tenantRecord.apiKey.isActive);
+
+    res.json({
+      tenant: {
+        id: tenantRecord.id,
+        name: tenantRecord.name,
+        has_api_key: hasActiveKey,
+        api_key_active: tenantRecord.apiKey?.isActive ?? false,
+        api_key_name: tenantRecord.apiKey?.name ?? null,
+        api_key_created_at: tenantRecord.apiKey?.createdAt
+          ? tenantRecord.apiKey.createdAt.toISOString()
+          : null,
+        api_key_expires_at: tenantRecord.apiKey?.expiresAt
+          ? tenantRecord.apiKey.expiresAt.toISOString()
+          : null,
+        api_key_last_used_at: tenantRecord.apiKey?.lastUsedAt
+          ? tenantRecord.apiKey.lastUsedAt.toISOString()
+          : null,
+      },
+    });
+  }),
+);
+
+app.post(
+  "/v1/dashboard/tenant/api-key",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+
+    if (!auth || auth.kind !== "session") {
+      throw new HttpError(401, "unauthorized", "A tenant session is required to manage API keys.");
+    }
+
+    if (auth.role !== MembershipRole.ADMIN) {
+      throw new HttpError(403, "insufficient_role", "Only administrators can generate tenant API keys.");
+    }
+
+    const payload = dashboardIssueTenantApiKeySchema.parse(req.body ?? {});
+    const existingKey = await prisma.tenantApiKey.findUnique({
+      where: { tenantId: auth.tenantId },
+    });
+
+    const expiresAt = payload.expires_in_days
+      ? new Date(Date.now() + payload.expires_in_days * 24 * 60 * 60 * 1000)
+      : null;
+    const label = payload.name ?? existingKey?.name ?? "Dashboard API key";
+    const auditContext = extractAuditContext(req);
+    const auditEvent = existingKey
+      ? AUDIT_EVENTS.TENANT_API_KEY_ROTATED
+      : AUDIT_EVENTS.TENANT_API_KEY_ISSUED;
+
+    const apiKey = generateApiKey();
+
+    try {
+      const keyHash = await hashApiKey(apiKey);
+      const record = await prisma.tenantApiKey.upsert({
+        where: { tenantId: auth.tenantId },
+        create: {
+          tenantId: auth.tenantId,
+          keyHash,
+          name: label,
+          expiresAt,
+          isActive: true,
+        },
+        update: {
+          keyHash,
+          name: label,
+          expiresAt,
+          isActive: true,
+          lastUsedAt: null,
+          createdAt: new Date(),
+        },
+      });
+
+      logAuditEventAsync(
+        auditEvent,
+        {
+          tenantId: auth.tenantId,
+          userId: auth.userId,
+          success: true,
+          metadata: {
+            rotated: Boolean(existingKey),
+            expiresAt: record.expiresAt ? record.expiresAt.toISOString() : null,
+            label,
+          },
+        },
+        auditContext,
+      );
+
+      res.status(existingKey ? 200 : 201).json({
+        api_key: apiKey,
+        name: record.name,
+        created_at: record.createdAt.toISOString(),
+        expires_at: record.expiresAt ? record.expiresAt.toISOString() : null,
+      });
+    } catch (error) {
+      logAuditEventAsync(
+        auditEvent,
+        {
+          tenantId: auth.tenantId,
+          userId: auth.userId,
+          success: false,
+          errorCode: error instanceof HttpError ? error.code : "unexpected_error",
+          metadata: {
+            rotated: Boolean(existingKey),
+            label,
+          },
+        },
+        auditContext,
+      );
+
+      throw error;
+    }
+  }),
+);
+
+app.get(
+  "/v1/dashboard/personal-access-tokens",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+
+    if (!auth || auth.kind !== "session") {
+      throw new HttpError(401, "unauthorized", "A tenant session is required to list personal access tokens.");
+    }
+
+    if (auth.role !== MembershipRole.ADMIN) {
+      throw new HttpError(403, "insufficient_role", "Only administrators can manage personal access tokens.");
+    }
+
+    const tokens = await prisma.portalPersonalAccessToken.findMany({
+      where: { tenantId: auth.tenantId },
+      orderBy: { createdAt: "desc" },
+    });
+
+    res.json({
+      tokens: tokens.map((token) => ({
+        id: token.id,
+        name: token.name,
+        prefix: token.tokenPrefix,
+        scopes: token.scopes,
+        created_at: token.createdAt.toISOString(),
+        expires_at: token.expiresAt.toISOString(),
+        last_used_at: token.lastUsedAt ? token.lastUsedAt.toISOString() : null,
+        revoked_at: token.revokedAt ? token.revokedAt.toISOString() : null,
+      })),
+    });
+  }),
+);
+
+app.post(
+  "/v1/dashboard/personal-access-tokens",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+
+    if (!auth || auth.kind !== "session") {
+      throw new HttpError(401, "unauthorized", "A tenant session is required to create personal access tokens.");
+    }
+
+    if (auth.role !== MembershipRole.ADMIN) {
+      throw new HttpError(403, "insufficient_role", "Only administrators can create personal access tokens.");
+    }
+
+    const payload = dashboardCreatePersonalAccessTokenSchema.parse(req.body ?? {});
+    const label = payload.label?.trim() || "CLI setup token";
+    const expiresInMinutes = payload.expires_in_minutes ?? 60;
+
+    const personalAccessToken = generateApiKey();
+    const tokenHash = await hashApiKey(personalAccessToken);
+    const tokenPrefix = personalAccessToken.slice(0, 8);
+    const expiresAt = new Date(Date.now() + expiresInMinutes * 60 * 1000);
+    const auditContext = extractAuditContext(req);
+
+    const record = await prisma.portalPersonalAccessToken.create({
+      data: {
+        tenantId: auth.tenantId,
+        userId: auth.userId,
+        role: auth.role,
+        name: label,
+        tokenHash,
+        tokenPrefix,
+        scopes: [...DEFAULT_PAT_SCOPES],
+        expiresAt,
+      },
+    });
+
+    logAuditEventAsync(
+      AUDIT_EVENTS.PORTAL_PAT_ISSUED,
+      {
+        tenantId: auth.tenantId,
+        userId: auth.userId,
+        success: true,
+        metadata: {
+          tokenId: record.id,
+          label,
+          expiresAt: record.expiresAt.toISOString(),
+        },
+      },
+      auditContext,
+    );
+
+    res.status(201).json({
+      personal_access_token: personalAccessToken,
+      prefix: tokenPrefix,
+      name: record.name,
+      scopes: record.scopes,
+      expires_at: record.expiresAt.toISOString(),
+    });
+  }),
+);
+
+app.post(
+  "/v1/dashboard/agents",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+
+    if (!auth || auth.kind !== "session") {
+      throw new HttpError(401, "unauthorized", "A tenant session is required to create agents.");
+    }
+
+    if (auth.role !== MembershipRole.ADMIN) {
+      throw new HttpError(403, "insufficient_role", "Only administrators can create agents.");
+    }
+
+    const payload = dashboardCreateAgentSchema.parse(req.body ?? {});
+    const normalizedName = payload.name?.trim();
+    const agentName = normalizedName && normalizedName.length > 0 ? normalizedName : null;
+    const agentSlug = payload.alias ?? sanitizeAgentSlug(agentName ?? null);
+    const agentId = randomUUID();
+    const auditContext = extractAuditContext(req);
+
+    try {
+      const createdAgent = await prisma.agent.create({
+        data: {
+          id: agentId,
+          tenantId: auth.tenantId,
+          name: agentName,
+          slug: agentSlug ?? null,
+        },
+      });
+
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_CREATE_SUCCESS, {
+        tenantId: auth.tenantId,
+        userId: auth.userId,
+        agentId: createdAgent.id,
+        success: true,
+      }, auditContext);
+
+      res.status(201).json({
+        agent: {
+          id: createdAgent.id,
+          name: createdAgent.name ?? createdAgent.id,
+          status: "pending_setup",
+          pendingCount: 0,
+          color: getAgentColor(createdAgent.id),
+          tenantId: createdAgent.tenantId,
+          createdAt: createdAgent.createdAt.toISOString(),
+          registeredAt: createdAgent.registeredAt ? createdAgent.registeredAt.toISOString() : null,
+          hasRegisteredKey: false,
+          alias: createdAgent.slug,
+        },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new HttpError(409, "agent_alias_conflict", "An agent with this alias already exists for your tenant.");
+      }
+
+      const errorCode = error instanceof HttpError ? error.code : "unexpected_error";
+
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_CREATE_FAILURE, {
+        tenantId: auth.tenantId,
+        userId: auth.userId,
+        agentId,
+        success: false,
+        errorCode,
+      }, auditContext);
+
+      throw error;
+    }
+  }),
+);
+
+app.get(
   "/v1/dashboard/agents",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -1258,6 +1674,16 @@ app.get(
     const agents = await prisma.agent.findMany({
       where: tenantScope ? { tenantId: tenantScope } : undefined,
       include: {
+        keys: {
+          select: {
+            id: true,
+            createdAt: true,
+          },
+          orderBy: {
+            createdAt: 'desc',
+          },
+          take: 1,
+        },
         _count: {
           select: {
             toolCalls: {
@@ -1276,11 +1702,14 @@ app.get(
     const formattedAgents = agents.map(agent => ({
       id: agent.id,
       name: agent.name || agent.id,
-      status: 'active', // You can add a status field to the Agent model if needed
+      status: agent.registeredAt ? 'registered' : 'pending_setup',
       pendingCount: agent._count.toolCalls,
-      color: getAgentColor(agent.id), // Helper function to assign colors
+      color: getAgentColor(agent.id),
       tenantId: agent.tenantId,
-      createdAt: agent.createdAt
+      createdAt: agent.createdAt.toISOString(),
+      registeredAt: agent.registeredAt ? agent.registeredAt.toISOString() : null,
+      hasRegisteredKey: agent.keys.length > 0,
+      alias: agent.slug,
     }));
 
     res.json({ agents: formattedAgents });
@@ -2587,18 +3016,30 @@ app.post(
 
     let createdKey = false;
     let createdAgent = false;
+    let registrationTimestamp: Date | null = null;
 
     try {
       await prisma.$transaction(async (tx) => {
         // Tenant must already exist (verified by API key authentication)
         if (!existingAgent) {
+          const now = new Date();
           createdAgent = true;
           await tx.agent.create({
             data: {
               id: payload.agent_id,
               tenantId: payload.tenant_id,
               name: payload.agent_id,
+              slug: sanitizeAgentSlug(payload.agent_id),
+              registeredAt: now,
             },
+          });
+          registrationTimestamp = registrationTimestamp ?? now;
+        } else if (!existingAgent.registeredAt) {
+          const now = new Date();
+          registrationTimestamp = now;
+          await tx.agent.update({
+            where: { id: payload.agent_id },
+            data: { registeredAt: now },
           });
         }
 
@@ -2617,6 +3058,15 @@ app.post(
               pubkeyB64url: payload.agent_pubkey_b64url,
             },
           });
+
+          if (!registrationTimestamp) {
+            const now = new Date();
+            registrationTimestamp = now;
+            await tx.agent.update({
+              where: { id: payload.agent_id },
+              data: { registeredAt: now },
+            });
+          }
         }
       });
 

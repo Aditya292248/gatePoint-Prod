@@ -5,6 +5,8 @@ export type AuditEventType =
   | 'agent.register.attempt'
   | 'agent.register.success'
   | 'agent.register.failure'
+  | 'agent.create.success'
+  | 'agent.create.failure'
   | 'agent.key.add'
   | 'agent.key.revoke'
   | 'rate_limit.exceeded'
@@ -12,6 +14,9 @@ export type AuditEventType =
   | 'tenant.create'
   | 'tenant.auth.success'
   | 'tenant.auth.failure'
+  | 'tenant.api_key.issued'
+  | 'tenant.api_key.rotated'
+  | 'portal.pat.issued'
   | 'policy.submit.success'
   | 'policy.submit.failure'
   | 'policy.evaluate.deny'
@@ -141,12 +146,17 @@ export const AUDIT_EVENTS = {
   AGENT_REGISTER_ATTEMPT: 'agent.register.attempt' as const,
   AGENT_REGISTER_SUCCESS: 'agent.register.success' as const,
   AGENT_REGISTER_FAILURE: 'agent.register.failure' as const,
+  AGENT_CREATE_SUCCESS: 'agent.create.success' as const,
+  AGENT_CREATE_FAILURE: 'agent.create.failure' as const,
   AGENT_KEY_ADD: 'agent.key.add' as const,
   AGENT_KEY_REVOKE: 'agent.key.revoke' as const,
   RATE_LIMIT_EXCEEDED: 'rate_limit.exceeded' as const,
   TENANT_AUTH_FAILURE: 'tenant_auth.failure' as const,
   TENANT_CREATE: 'tenant.create' as const,
   TENANT_AUTH_SUCCESS: 'tenant.auth.success' as const,
+  TENANT_API_KEY_ISSUED: 'tenant.api_key.issued' as const,
+  TENANT_API_KEY_ROTATED: 'tenant.api_key.rotated' as const,
+  PORTAL_PAT_ISSUED: 'portal.pat.issued' as const,
   POLICY_SUBMIT_SUCCESS: 'policy.submit.success' as const,
   POLICY_SUBMIT_FAILURE: 'policy.submit.failure' as const,
   POLICY_EVALUATE_DENY: 'policy.evaluate.deny' as const,

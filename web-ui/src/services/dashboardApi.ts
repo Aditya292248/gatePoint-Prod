@@ -75,10 +75,70 @@ export interface DashboardSummaryResponse {
   tenantName?: string | null;
 }
 
+export type DashboardAgent = {
+  id: string;
+  name: string;
+  status: string;
+  pendingCount: number;
+  color: string;
+  tenantId: string;
+  createdAt: string;
+  registeredAt: string | null;
+  hasRegisteredKey: boolean;
+  alias?: string | null;
+};
+
+export type TenantMetadataResponse = {
+  tenant: {
+    id: string;
+    name: string;
+    has_api_key: boolean;
+    api_key_active: boolean;
+    api_key_name: string | null;
+    api_key_created_at: string | null;
+    api_key_expires_at: string | null;
+    api_key_last_used_at: string | null;
+  };
+};
+
+export type IssueTenantApiKeyResponse = {
+  api_key: string;
+  name: string;
+  created_at: string;
+  expires_at: string | null;
+};
+
+export type PersonalAccessTokenMetadata = {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+};
+
+export type IssuePersonalAccessTokenResponse = {
+  personal_access_token: string;
+  prefix: string;
+  name: string;
+  scopes: string[];
+  expires_at: string;
+};
+
 export const dashboardApi = {
   // Fetch all agents
-  getAgents: async () => {
+  getAgents: async (): Promise<{ agents: DashboardAgent[] }> => {
     return apiRequest('/v1/dashboard/agents');
+  },
+
+  // Create a new agent in the current tenant
+  createAgent: async (payload: { name?: string } = {}): Promise<{ agent: DashboardAgent }> => {
+    return apiRequest('/v1/dashboard/agents', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   // Fetch tool calls for a specific agent
@@ -141,6 +201,32 @@ export const dashboardApi = {
       method: 'POST',
       body: JSON.stringify(payload),
       signal: config.signal,
+    });
+  },
+
+  getTenantMetadata: async (): Promise<TenantMetadataResponse> => {
+    return apiRequest('/v1/dashboard/tenant');
+  },
+
+  generateTenantApiKey: async (
+    payload: { name?: string; expires_in_days?: number } = {},
+  ): Promise<IssueTenantApiKeyResponse> => {
+    return apiRequest('/v1/dashboard/tenant/api-key', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listPersonalAccessTokens: async (): Promise<{ tokens: PersonalAccessTokenMetadata[] }> => {
+    return apiRequest('/v1/dashboard/personal-access-tokens');
+  },
+
+  createPersonalAccessToken: async (
+    payload: { label?: string; expires_in_minutes?: number } = {},
+  ): Promise<IssuePersonalAccessTokenResponse> => {
+    return apiRequest('/v1/dashboard/personal-access-tokens', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 };

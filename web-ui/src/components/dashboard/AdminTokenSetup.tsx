@@ -19,14 +19,12 @@ type AdminTokenSetupProps = {
 type AuthMode = 'login' | 'signup';
 
 type LoginFormState = {
-  tenantId: string;
   email: string;
   password: string;
 };
 
 type SignupFormState = {
   tenantName: string;
-  tenantId: string;
   email: string;
   password: string;
   name: string;
@@ -35,13 +33,11 @@ type SignupFormState = {
 const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [loginForm, setLoginForm] = useState<LoginFormState>(() => ({
-    tenantId: getLocalStorageValue('conduit.portalTenantId'),
     email: getLocalStorageValue('conduit.portalEmail'),
     password: '',
   }));
   const [signupForm, setSignupForm] = useState<SignupFormState>({
     tenantName: '',
-    tenantId: '',
     email: '',
     password: '',
     name: '',
@@ -52,11 +48,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
 
   const canSubmit = useMemo(() => {
     if (mode === 'login') {
-      return (
-        loginForm.tenantId.trim().length > 0 &&
-        loginForm.email.trim().length > 0 &&
-        loginForm.password.trim().length > 0
-      );
+      return loginForm.email.trim().length > 0 && loginForm.password.trim().length > 0;
     }
 
     return (
@@ -78,7 +70,6 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
 
     try {
       const response = await authApi.login({
-        tenantId: loginForm.tenantId.trim(),
         email: loginForm.email.trim(),
         password: loginForm.password,
       });
@@ -117,7 +108,6 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
     try {
       const response = await authApi.signup({
         tenantName: signupForm.tenantName.trim(),
-        tenantId: signupForm.tenantId.trim() || undefined,
         email: signupForm.email.trim(),
         password: signupForm.password,
         name: signupForm.name.trim() || undefined,
@@ -155,9 +145,9 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
       <div className="w-full max-w-2xl bg-gray-900 border border-gray-800 rounded-2xl shadow-2xl p-8 md:p-10">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
           <div>
-            <h2 className="text-2xl font-bold text-white">Human-in-the-loop Inbox</h2>
+            <h2 className="text-2xl font-bold text-white">Sign up or log in</h2>
             <p className="text-gray-400 mt-1">
-              Sign in with your tenant workspace or create a new one to review and approve tool calls.
+              Access your Conduit workspace to manage agents, issue API keys, and approve tool calls.
             </p>
           </div>
           <div className="flex bg-gray-800 rounded-lg p-1">
@@ -196,24 +186,6 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
 
         {mode === 'login' ? (
           <form onSubmit={handleLoginSubmit} className="space-y-5">
-            <div>
-              <label htmlFor="tenantId" className="block text-sm font-medium text-gray-300 mb-2">
-                Tenant ID
-              </label>
-              <input
-                id="tenantId"
-                name="tenantId"
-                value={loginForm.tenantId}
-                onChange={(event) =>
-                  setLoginForm((prev) => ({ ...prev, tenantId: event.target.value }))
-                }
-                placeholder="acme-support"
-                autoComplete="organization"
-                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
-                required
-              />
-            </div>
-
             <div>
               <label htmlFor="email" className="block text-sm font-medium text-gray-300 mb-2">
                 Email
@@ -257,7 +229,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
               disabled={!canSubmit || isSubmitting}
               className="w-full px-4 py-3 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-700 disabled:cursor-not-allowed rounded-lg text-white font-semibold transition-colors"
             >
-              {isSubmitting ? 'Signing in…' : 'Access inbox'}
+              {isSubmitting ? 'Signing in…' : 'Sign in'}
             </button>
           </form>
         ) : (
@@ -278,24 +250,8 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
                   className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
                   required
                 />
-              </div>
-
-              <div>
-                <label htmlFor="tenantSlug" className="block text-sm font-medium text-gray-300 mb-2">
-                  Tenant ID (optional)
-                </label>
-                <input
-                  id="tenantSlug"
-                  name="tenantSlug"
-                  value={signupForm.tenantId}
-                  onChange={(event) =>
-                    setSignupForm((prev) => ({ ...prev, tenantId: event.target.value }))
-                  }
-                  placeholder="acme-support"
-                  className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
-                />
                 <p className="mt-2 text-xs text-gray-500">
-                  Lowercase letters, numbers, dashes, or underscores. Leave blank to auto-generate from the tenant name.
+                  We'll create a unique workspace ID for you automatically.
                 </p>
               </div>
 
