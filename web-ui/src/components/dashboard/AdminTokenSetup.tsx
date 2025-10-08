@@ -88,6 +88,11 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
       if (isBrowser) {
         window.localStorage.setItem('conduit.portalTenantId', response.tenant_id);
         window.localStorage.setItem('conduit.portalEmail', response.email);
+        if (response.tenant_name) {
+          window.localStorage.setItem('conduit.portalTenantName', response.tenant_name);
+        } else {
+          window.localStorage.removeItem('conduit.portalTenantName');
+        }
       }
 
       setSuccess(`Signed in to ${response.tenant_name}`);
@@ -123,6 +128,11 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
       if (isBrowser) {
         window.localStorage.setItem('conduit.portalTenantId', response.tenant_id);
         window.localStorage.setItem('conduit.portalEmail', response.email);
+        if (response.tenant_name) {
+          window.localStorage.setItem('conduit.portalTenantName', response.tenant_name);
+        } else {
+          window.localStorage.removeItem('conduit.portalTenantName');
+        }
       }
 
       setSuccess(`Welcome to ${response.tenant_name}! Your workspace is ready.`);

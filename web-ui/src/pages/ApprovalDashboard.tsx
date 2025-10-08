@@ -15,6 +15,33 @@ import useDashboardAssistantChat, {
   SendMessageOptions,
 } from '../hooks/useDashboardAssistantChat';
 
+const isBrowser = typeof window !== 'undefined';
+
+const getStoredPortalValue = (key: string) => {
+  if (!isBrowser) {
+    return '';
+  }
+
+  return window.localStorage.getItem(key) ?? '';
+};
+
+type TenantContext = {
+  id: string;
+  name: string;
+};
+
+type DashboardSummaryState = {
+  activitySummary: string;
+  approvalSummary: string;
+  unreadCount: number;
+  pendingCount: number;
+  unreadAgents: number;
+  pendingAgents: number;
+  fetchedAt: string;
+  tenantId: string;
+  tenantName: string;
+};
+
 const ApprovalDashboard = () => {
   const initialAdminToken = typeof document !== 'undefined' ? getAdminTokenCookie() : '';
 
@@ -25,7 +52,11 @@ const ApprovalDashboard = () => {
   const [toolCalls, setToolCalls] = useState({});
   const [loading, setLoading] = useState(() => initialAdminToken.length > 0);
   const [error, setError] = useState('');
-  const [summary, setSummary] = useState({
+  const [tenantContext, setTenantContext] = useState<TenantContext>(() => ({
+    id: getStoredPortalValue('conduit.portalTenantId'),
+    name: getStoredPortalValue('conduit.portalTenantName'),
+  }));
+  const [summary, setSummary] = useState<DashboardSummaryState>(() => ({
     activitySummary: '',
     approvalSummary: '',
     unreadCount: 0,
@@ -33,7 +64,9 @@ const ApprovalDashboard = () => {
     unreadAgents: 0,
     pendingAgents: 0,
     fetchedAt: '',
-  });
+    tenantId: getStoredPortalValue('conduit.portalTenantId'),
+    tenantName: getStoredPortalValue('conduit.portalTenantName'),
+  }));
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [narratingIntentId, setNarratingIntentId] = useState('');
   const hasAdminToken = adminToken.length > 0;
@@ -128,10 +161,36 @@ const ApprovalDashboard = () => {
     try {
       setSummaryLoading(true);
       const response = await dashboardApi.getDashboardSummary();
+      const tenantId = response.tenantId ?? '';
+      const tenantName = response.tenantName ?? '';
+
       setSummary({
-        ...response,
+        activitySummary: response.activitySummary,
+        approvalSummary: response.approvalSummary,
+        unreadCount: response.unreadCount,
+        pendingCount: response.pendingCount,
+        unreadAgents: response.unreadAgents,
+        pendingAgents: response.pendingAgents,
         fetchedAt: new Date().toISOString(),
+        tenantId,
+        tenantName,
       });
+
+      if (isBrowser) {
+        if (tenantId) {
+          window.localStorage.setItem('conduit.portalTenantId', tenantId);
+        } else {
+          window.localStorage.removeItem('conduit.portalTenantId');
+        }
+
+        if (tenantName) {
+          window.localStorage.setItem('conduit.portalTenantName', tenantName);
+        } else {
+          window.localStorage.removeItem('conduit.portalTenantName');
+        }
+      }
+
+      setTenantContext({ id: tenantId, name: tenantName });
     } catch (err) {
       console.error('Error fetching dashboard summary:', err);
     } finally {
@@ -646,6 +705,14 @@ const ApprovalDashboard = () => {
     setSelectedTool('');
     setLoading(true);
     setError('');
+    const storedTenantId = getStoredPortalValue('conduit.portalTenantId');
+    const storedTenantName = getStoredPortalValue('conduit.portalTenantName');
+    setTenantContext({ id: storedTenantId, name: storedTenantName });
+    setSummary((prev) => ({
+      ...prev,
+      tenantId: storedTenantId,
+      tenantName: storedTenantName,
+    }));
   };
 
   // Show auth screen if no session token
@@ -677,7 +744,7 @@ const ApprovalDashboard = () => {
 
   return (
     <div className="min-h-screen bg-gray-950 text-white">
-      <DashboardNavbar />
+      <DashboardNavbar tenantId={tenantContext.id || undefined} tenantName={tenantContext.name || undefined} />
       
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">

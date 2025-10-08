@@ -1382,7 +1382,17 @@ app.get(
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const tenantScope = getTenantScope(req);
-    const [unreadCalls, pendingCalls] = await Promise.all([
+    const tenantDetailsPromise = tenantScope
+      ? prisma.tenant.findUnique({
+          where: { id: tenantScope },
+          select: {
+            id: true,
+            name: true,
+          },
+        })
+      : Promise.resolve(null);
+
+    const [unreadCalls, pendingCalls, tenantDetails] = await Promise.all([
       prisma.toolCall.findMany({
         where: {
           readAt: null,
@@ -1415,6 +1425,7 @@ app.get(
         },
         take: 100,
       }),
+      tenantDetailsPromise,
     ]);
 
     type UnreadStats = {
@@ -1640,6 +1651,8 @@ app.get(
       pendingCount: pendingCalls.length,
       unreadAgents: unreadStats.size,
       pendingAgents: pendingStats.size,
+      tenantId: tenantDetails?.id ?? tenantScope ?? null,
+      tenantName: tenantDetails?.name ?? tenantScope ?? null,
     });
   })
 );
