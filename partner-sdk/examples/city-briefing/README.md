@@ -26,12 +26,31 @@ workflow end-to-end without touching global repository state.
    export CONDUIT_ENV_FILE=examples/city-briefing/env/.env.dev.local
    ```
 
-## Register the agent
+## Generate an Ed25519 key pair
 
-Use the helper script to create the agent credentials and download the
-certificate:
+Before registering the agent you need an Ed25519 key pair. The repository ships
+with a helper that emits base64url-encoded keys that can be copied straight into
+your environment file. Run it from the `partner-sdk/` workspace:
 
 ```bash
+cd partner-sdk
+npm run build
+node generate-keys.mjs
+```
+
+The script prints both `AGENT_PRIVATE_KEY_B64URL` and `AGENT_PUBLIC_KEY_B64URL`.
+Only the private key needs to be stored in your `.env` file for the city
+briefing workflow; keep the public key somewhere safe in case you ever need to
+call the raw registration API manually.
+
+## Register the agent
+
+Use the helper script to finish registration and download the certificate once
+your `.env` file is populated with the values printed above (plus the tenant
+information from the portal):
+
+```bash
+cd partner-sdk
 npm run register-agent
 ```
 
@@ -66,6 +85,10 @@ values for:
 - `AGENT_ID`
 - `AGENT_PRIVATE_KEY_B64URL`
 - `OPENAI_API_KEY`
+
+> **Why is `TENANT_ID` required?** Each agent is scoped to a tenant so the
+> gateway can enforce RBAC, policies, and billing. The dashboard shows your
+> tenant identifier after signup—copy it into the example's `.env` file.
 
 Optional overrides include:
 

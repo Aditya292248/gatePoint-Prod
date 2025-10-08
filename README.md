@@ -217,6 +217,11 @@ The gateway uses **tenant API keys** for secure agent registration. Each tenant 
    npx tsx register-agent.ts
    ```
 
+   The `generate-keys.mjs` helper prints both the private and public halves of
+   the key pair. Only the private key needs to live in your environment file for
+   SDK usage—the public key is useful when you call the raw
+   `/v1/agents/register` endpoint yourself.
+
 7. **Use the tenant API key for agent registration:**
    ```bash
    curl -X POST http://localhost:3000/v1/agents/register \
