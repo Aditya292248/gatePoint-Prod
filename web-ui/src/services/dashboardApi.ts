@@ -2,7 +2,7 @@ import { getAdminTokenCookie } from '../utils/adminToken';
 
 const API_BASE_URL = 'http://localhost:3000';
 
-// Get the admin token from cookies
+// Get the admin session token from cookies
 const getAdminToken = () => {
   return getAdminTokenCookie();
 };
@@ -11,7 +11,7 @@ const apiRequest = async (endpoint: string, options: RequestInit = {}) => {
   const token = getAdminToken();
 
   if (!token) {
-    throw new Error('No admin token found. Please enter your admin token.');
+    throw new Error('You are not signed in. Please log in to continue.');
   }
 
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
@@ -25,7 +25,7 @@ const apiRequest = async (endpoint: string, options: RequestInit = {}) => {
 
   if (!response.ok) {
     if (response.status === 401) {
-      throw new Error('Invalid admin token. Please check your token and try again.');
+      throw new Error('Your session has expired. Please log in again.');
     }
     throw new Error(`API request failed: ${response.status} ${response.statusText}`);
   }
@@ -37,7 +37,7 @@ const apiStreamRequest = async (endpoint: string, options: RequestInit = {}) => 
   const token = getAdminToken();
 
   if (!token) {
-    throw new Error('No admin token found. Please enter your admin token.');
+    throw new Error('You are not signed in. Please log in to continue.');
   }
 
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
@@ -52,7 +52,7 @@ const apiStreamRequest = async (endpoint: string, options: RequestInit = {}) => 
 
   if (!response.ok) {
     if (response.status === 401) {
-      throw new Error('Invalid admin token. Please check your token and try again.');
+      throw new Error('Your session has expired. Please log in again.');
     }
     const errorBody = await response.text();
     throw new Error(

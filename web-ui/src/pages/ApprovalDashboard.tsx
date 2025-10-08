@@ -152,7 +152,7 @@ const ApprovalDashboard = () => {
     'slack': Code,
   };
 
-  // Fetch agents once an admin token is available
+  // Fetch agents once an admin session token is available
   useEffect(() => {
     if (!adminToken) {
       return;
@@ -196,11 +196,14 @@ const ApprovalDashboard = () => {
 
         console.error('Error fetching agents:', err);
 
-        if (err instanceof Error && err.message.includes('No admin token')) {
+        if (
+          err instanceof Error &&
+          (err.message.toLowerCase().includes('not signed in') || err.message.toLowerCase().includes('expired'))
+        ) {
           setAdminToken('');
           setError('');
         } else {
-          setError('Failed to load agents. Please check your admin token.');
+          setError('Failed to load agents. Please sign in again.');
         }
       } finally {
         if (isActive) {
@@ -645,7 +648,7 @@ const ApprovalDashboard = () => {
     setError('');
   };
 
-  // Show admin token setup if no token
+  // Show auth screen if no session token
   if (!hasAdminToken) {
     return <AdminTokenSetup onTokenSet={handleTokenSet} />;
   }
@@ -666,7 +669,7 @@ const ApprovalDashboard = () => {
       <div className="min-h-screen bg-gray-950 text-white flex items-center justify-center">
         <div className="text-center">
           <div className="text-red-400 mb-4">⚠️ {error}</div>
-          <p className="text-gray-400">Please check your admin token and try again.</p>
+          <p className="text-gray-400">Please sign in again to continue.</p>
         </div>
       </div>
     );
