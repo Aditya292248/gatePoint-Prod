@@ -168,11 +168,11 @@ const registerAgentSchema = z
         message: "Agent public key must be between 32 and 256 characters",
       }),
   })
+  .strict("Unknown fields are not allowed")
   .refine((value) => Boolean(value.tenant_id || value.tenant_name), {
     message: "tenant_id or tenant_name is required",
     path: ["tenant_id"],
-  })
-  .strict("Unknown fields are not allowed");
+  });
 
 const agentSetupSchema = z
   .object({
@@ -188,11 +188,11 @@ const agentSetupSchema = z
       }),
     issue_api_key: z.boolean().optional(),
   })
+  .strict("Unknown fields are not allowed")
   .refine((value) => Boolean(value.agent_id || value.agent_alias || value.agent_name), {
     message: "agent_id or agent_alias is required",
     path: ["agent_id"],
-  })
-  .strict("Unknown fields are not allowed");
+  });
 
 const challengeSchema = z.object({
   tenant_id: tenantIdValidator,
