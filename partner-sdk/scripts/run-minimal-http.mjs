@@ -1,3 +1,3 @@
-import "./load-env.mjs";
+import './load-env.mjs';
 
-await import("../dist/examples/minimal-http/run.js");
+await import('../dist/examples/with-conduit/minimal-http/run.js');

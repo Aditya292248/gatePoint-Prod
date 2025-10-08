@@ -1,3 +1,3 @@
-import "./load-env.mjs";
+import './load-env.mjs';
 
-await import("../dist/examples/city-briefing/run.js");
+await import('../dist/examples/with-conduit/city-briefing/run.js');

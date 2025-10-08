@@ -1,3 +1,3 @@
-import "./load-env.mjs";
+import './load-env.mjs';
 
-await import("../dist/examples/smart-home-extension/run.js");
+await import('../dist/examples/with-conduit/smart-home-extension/run.js');

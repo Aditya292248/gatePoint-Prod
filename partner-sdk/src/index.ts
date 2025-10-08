@@ -44,9 +44,9 @@ export {
   type CityBriefingToolData,
   type CityBriefingNarrative,
   type CityBriefingNarrativeUsage,
-} from "../examples/city-briefing/agent.js";
+} from "../examples/with-conduit/city-briefing/agent.js";
 export {
   CityBriefingAgent as ExampleGatewayAgent,
   type CityBriefingAgentOptions as ExampleGatewayAgentOptions,
   type CityBriefingRunResult as ExampleRunResult,
-} from "../examples/city-briefing/agent.js";
+} from "../examples/with-conduit/city-briefing/agent.js";

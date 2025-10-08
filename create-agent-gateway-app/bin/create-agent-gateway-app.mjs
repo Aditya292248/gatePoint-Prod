@@ -15,7 +15,7 @@ import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed255
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const SDK_EXAMPLES_DIR = path.resolve(__dirname, '../partner-sdk/examples');
+const SDK_EXAMPLES_DIR = path.resolve(__dirname, '../partner-sdk/examples/with-conduit');
 
 // Patch noble to use Node's sha512 implementation when generating keys.
 edHashes.sha512 = (message) => {
@@ -153,18 +153,18 @@ const SDK_TEMPLATE_ENV = {
 
 function rewriteExampleAgentSource(source) {
   return source
-    .replace(/(['"])\.\.\/\.\.\/src\//gu, '$1@conduit/partner-sdk/')
-    .replace(/(['"])\.\.\/\.\.\/dist\/src\//gu, '$1@conduit/partner-sdk/');
+    .replace(/(['"])(?:\.\.\/)+src\//gu, '$1@conduit/partner-sdk/')
+    .replace(/(['"])(?:\.\.\/)+dist\/src\//gu, '$1@conduit/partner-sdk/');
 }
 
 function rewriteExampleRunSource(source) {
-  let result = source.replace(/import\s+['"]\.\.\/\.\.\/load-env\.(?:ts|js)['"];?\s*/gu, '');
+  let result = source.replace(/import\s+['"](?:\.\.\/)+load-env\.(?:ts|js)['"];?\s*/gu, '');
 
   if (!/dotenv\/config/u.test(result)) {
     result = `import 'dotenv/config';\n${result}`;
   }
 
-  return result.replace(/(['"])\.\.\/\.\.\/src\//gu, '$1@conduit/partner-sdk/');
+  return result.replace(/(['"])(?:\.\.\/)+src\//gu, '$1@conduit/partner-sdk/');
 }
 
 function createSdkTemplate(template) {

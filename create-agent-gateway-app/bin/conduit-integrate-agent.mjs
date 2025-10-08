@@ -225,7 +225,7 @@ async function promptIntegrationUser() {
       type: 'text',
       name: 'scanDirs',
       message: 'Directories to scan for fetch() calls (comma separated)',
-      initial: 'src',
+      initial: 'src,.',
     },
     {
       type: 'confirm',

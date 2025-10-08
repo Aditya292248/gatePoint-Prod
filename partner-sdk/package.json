@@ -9,10 +9,10 @@
     "register-agent": "npm run build && node scripts/register-agent.mjs",
     "submit-policy": "npm run build && node scripts/submit-policy.mjs",
     "test-policy": "npm run build && node scripts/test-policy.mjs",
-    "run:city-briefing": "npm run build && CONDUIT_ENV_FILE=${CONDUIT_ENV_FILE:-examples/city-briefing/env/.env} node scripts/run-city-briefing.mjs",
+    "run:city-briefing": "npm run build && CONDUIT_ENV_FILE=${CONDUIT_ENV_FILE:-examples/with-conduit/city-briefing/env/.env} node scripts/run-city-briefing.mjs",
     "run-city-briefing": "npm run run:city-briefing",
-    "run:minimal-http": "npm run build && CONDUIT_ENV_FILE=${CONDUIT_ENV_FILE:-examples/minimal-http/env/.env.dev.local} node scripts/run-minimal-http.mjs",
-    "run:smart-home-extension": "npm run build && CONDUIT_ENV_FILE=${CONDUIT_ENV_FILE:-examples/smart-home-extension/env/.env.dev.local} node scripts/run-smart-home-extension.mjs",
+    "run:minimal-http": "npm run build && CONDUIT_ENV_FILE=${CONDUIT_ENV_FILE:-examples/with-conduit/minimal-http/env/.env.dev.local} node scripts/run-minimal-http.mjs",
+    "run:smart-home-extension": "npm run build && CONDUIT_ENV_FILE=${CONDUIT_ENV_FILE:-examples/with-conduit/smart-home-extension/env/.env.dev.local} node scripts/run-smart-home-extension.mjs",
     "run-smart-home-extension": "npm run run:smart-home-extension"
   },
   "dependencies": {
