@@ -1,6 +1,6 @@
 import express, { NextFunction, Request, Response as ExpressResponse } from "express";
 import cors from "cors";
-import { createHash, randomBytes } from "crypto";
+import { createHash, randomBytes, randomUUID } from "crypto";
 import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
 import { sign as signEd25519, verify as verifyEd25519, hashes as edHashes } from "@noble/ed25519";
@@ -103,6 +103,17 @@ type PortalAuthContext =
 
 type PortalRequest = Request & { portalAuth?: PortalAuthContext };
 
+type MembershipWithTenant = Prisma.TenantMembershipGetPayload<{
+  include: {
+    tenant: {
+      select: {
+        id: true;
+        name: true;
+      };
+    };
+  };
+}>;
+
 const tenantIdValidator = z
   .string()
   .min(3, "Tenant ID must be at least 3 characters")
@@ -159,7 +170,6 @@ const portalSignupSchema = z
       .string()
       .min(3, "Tenant name must be at least 3 characters")
       .max(128, "Tenant name must be at most 128 characters"),
-    tenant_id: tenantIdValidator.optional(),
     email: z
       .string()
       .email("A valid email address is required"),
@@ -177,7 +187,7 @@ const portalSignupSchema = z
 
 const portalLoginSchema = z
   .object({
-    tenant_id: tenantIdValidator,
+    tenant_id: tenantIdValidator.optional(),
     email: z
       .string()
       .email("A valid email address is required"),
@@ -189,40 +199,6 @@ const portalLoginSchema = z
   .strict("Unknown fields are not allowed");
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
-
-const slugifyTenantId = (value: string) => {
-  const base = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/-{2,}/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-  let candidate = base.slice(0, 128);
-
-  if (candidate.length < 3) {
-    candidate = `${candidate}-${randomBytes(2).toString("hex")}`;
-  }
-
-  candidate = candidate.replace(/^-+/, "").replace(/-+$/, "");
-
-  if (!candidate) {
-    candidate = randomBytes(6).toString("hex");
-  }
-
-  candidate = candidate.replace(/[^a-z0-9_-]/g, "");
-
-  if (candidate.length > 128) {
-    candidate = candidate.slice(0, 128);
-  }
-
-  if (candidate.length < 3) {
-    candidate = `${candidate}${randomBytes(3).toString("hex")}`;
-    candidate = candidate.slice(0, 128);
-  }
-
-  return candidate;
-};
 
 const getTenantScope = (req: Request): string | null => {
   const auth = (req as PortalRequest).portalAuth;
@@ -725,18 +701,6 @@ app.post(
   asyncHandler(async (req, res) => {
     const payload = portalSignupSchema.parse(req.body ?? {});
     const email = normalizeEmail(payload.email);
-    const tenantIdInput = payload.tenant_id?.trim();
-    const tenantId = tenantIdInput && tenantIdInput.length > 0 ? tenantIdInput : slugifyTenantId(payload.tenant_name);
-
-    const tenantIdResult = tenantIdValidator.safeParse(tenantId);
-    if (!tenantIdResult.success) {
-      throw new HttpError(400, "invalid_tenant_id", tenantIdResult.error.errors[0]?.message ?? "Invalid tenant ID provided.");
-    }
-
-    const existingTenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
-    if (existingTenant) {
-      throw new HttpError(409, "tenant_exists", "A tenant with this ID already exists. Choose a different ID or contact an administrator.");
-    }
 
     const existingUser = await prisma.portalUser.findUnique({ where: { email } });
     if (existingUser) {
@@ -746,12 +710,36 @@ app.post(
     const passwordHash = await bcrypt.hash(payload.password, 12);
 
     const { tenant, user } = await prisma.$transaction(async (tx) => {
-      const tenantRecord = await tx.tenant.create({
-        data: {
-          id: tenantId,
-          name: payload.tenant_name,
-        },
-      });
+      let tenantRecord: { id: string; name: string } | null = null;
+
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        try {
+          tenantRecord = await tx.tenant.create({
+            data: {
+              id: randomUUID(),
+              name: payload.tenant_name,
+            },
+          });
+          break;
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+            if (attempt === 4) {
+              throw new HttpError(
+                500,
+                "tenant_id_collision",
+                "We couldn't allocate a unique tenant ID. Please try signing up again.",
+              );
+            }
+            continue;
+          }
+
+          throw error;
+        }
+      }
+
+      if (!tenantRecord) {
+        throw new HttpError(500, "tenant_creation_failed", "Unable to create tenant at this time. Please try again.");
+      }
 
       const userRecord = await tx.portalUser.create({
         data: {
@@ -800,30 +788,58 @@ app.post(
       throw new HttpError(401, "invalid_credentials", "Invalid email or password.");
     }
 
-    const membership = await prisma.tenantMembership.findUnique({
-      where: {
-        tenantId_userId: {
-          tenantId: payload.tenant_id,
-          userId: user.id,
-        },
-      },
-      include: {
-        tenant: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
-    });
-
-    if (!membership) {
-      throw new HttpError(403, "no_membership", "You do not have access to this tenant.");
-    }
-
     const passwordValid = await bcrypt.compare(payload.password, user.passwordHash);
     if (!passwordValid) {
       throw new HttpError(401, "invalid_credentials", "Invalid email or password.");
+    }
+
+    let membership: MembershipWithTenant | null = null;
+    let membershipsForUser: MembershipWithTenant[] | null = null;
+
+    if (payload.tenant_id) {
+      membership = await prisma.tenantMembership.findUnique({
+        where: {
+          tenantId_userId: {
+            tenantId: payload.tenant_id,
+            userId: user.id,
+          },
+        },
+        include: {
+          tenant: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      });
+
+      if (!membership) {
+        throw new HttpError(403, "no_membership", "You do not have access to this tenant.");
+      }
+    } else {
+      membershipsForUser = await prisma.tenantMembership.findMany({
+        where: { userId: user.id },
+        include: {
+          tenant: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+        orderBy: { createdAt: "asc" },
+      });
+
+      if (!membershipsForUser || membershipsForUser.length === 0) {
+        throw new HttpError(403, "no_membership", "You do not have access to any tenants.");
+      }
+
+      [membership] = membershipsForUser;
+    }
+
+    if (!membership) {
+      throw new HttpError(500, "membership_not_found", "Unable to resolve tenant membership for this user.");
     }
 
     const session = await createPortalSession({
@@ -831,6 +847,14 @@ app.post(
       userId: user.id,
       role: membership.role,
     });
+
+    const availableTenants = !payload.tenant_id && membershipsForUser
+      ? membershipsForUser.map((record) => ({
+          tenant_id: record.tenantId,
+          tenant_name: record.tenant?.name ?? record.tenantId,
+          role: record.role,
+        }))
+      : undefined;
 
     res.json({
       tenant_id: membership.tenantId,
@@ -840,6 +864,7 @@ app.post(
       session_token: session.token,
       expires_at: session.expiresAt.toISOString(),
       role: membership.role,
+      available_tenants: availableTenants,
     });
   }),
 );

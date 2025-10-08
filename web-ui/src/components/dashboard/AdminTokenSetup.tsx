@@ -19,14 +19,12 @@ type AdminTokenSetupProps = {
 type AuthMode = 'login' | 'signup';
 
 type LoginFormState = {
-  tenantId: string;
   email: string;
   password: string;
 };
 
 type SignupFormState = {
   tenantName: string;
-  tenantId: string;
   email: string;
   password: string;
   name: string;
@@ -35,13 +33,11 @@ type SignupFormState = {
 const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [loginForm, setLoginForm] = useState<LoginFormState>(() => ({
-    tenantId: getLocalStorageValue('conduit.portalTenantId'),
     email: getLocalStorageValue('conduit.portalEmail'),
     password: '',
   }));
   const [signupForm, setSignupForm] = useState<SignupFormState>({
     tenantName: '',
-    tenantId: '',
     email: '',
     password: '',
     name: '',
@@ -52,11 +48,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
 
   const canSubmit = useMemo(() => {
     if (mode === 'login') {
-      return (
-        loginForm.tenantId.trim().length > 0 &&
-        loginForm.email.trim().length > 0 &&
-        loginForm.password.trim().length > 0
-      );
+      return loginForm.email.trim().length > 0 && loginForm.password.trim().length > 0;
     }
 
     return (
@@ -78,7 +70,6 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
 
     try {
       const response = await authApi.login({
-        tenantId: loginForm.tenantId.trim(),
         email: loginForm.email.trim(),
         password: loginForm.password,
       });
@@ -117,7 +108,6 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
     try {
       const response = await authApi.signup({
         tenantName: signupForm.tenantName.trim(),
-        tenantId: signupForm.tenantId.trim() || undefined,
         email: signupForm.email.trim(),
         password: signupForm.password,
         name: signupForm.name.trim() || undefined,
@@ -197,24 +187,6 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
         {mode === 'login' ? (
           <form onSubmit={handleLoginSubmit} className="space-y-5">
             <div>
-              <label htmlFor="tenantId" className="block text-sm font-medium text-gray-300 mb-2">
-                Tenant ID
-              </label>
-              <input
-                id="tenantId"
-                name="tenantId"
-                value={loginForm.tenantId}
-                onChange={(event) =>
-                  setLoginForm((prev) => ({ ...prev, tenantId: event.target.value }))
-                }
-                placeholder="acme-support"
-                autoComplete="organization"
-                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
-                required
-              />
-            </div>
-
-            <div>
               <label htmlFor="email" className="block text-sm font-medium text-gray-300 mb-2">
                 Email
               </label>
@@ -278,24 +250,8 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
                   className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
                   required
                 />
-              </div>
-
-              <div>
-                <label htmlFor="tenantSlug" className="block text-sm font-medium text-gray-300 mb-2">
-                  Tenant ID (optional)
-                </label>
-                <input
-                  id="tenantSlug"
-                  name="tenantSlug"
-                  value={signupForm.tenantId}
-                  onChange={(event) =>
-                    setSignupForm((prev) => ({ ...prev, tenantId: event.target.value }))
-                  }
-                  placeholder="acme-support"
-                  className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
-                />
                 <p className="mt-2 text-xs text-gray-500">
-                  Lowercase letters, numbers, dashes, or underscores. Leave blank to auto-generate from the tenant name.
+                  We'll create a unique workspace ID for you automatically.
                 </p>
               </div>
 

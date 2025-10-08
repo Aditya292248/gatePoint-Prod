@@ -25,7 +25,6 @@ const handleResponse = async (response: Response) => {
 export const authApi = {
   async signup(payload: {
     tenantName: string;
-    tenantId?: string;
     email: string;
     password: string;
     name?: string;
@@ -35,7 +34,6 @@ export const authApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         tenant_name: payload.tenantName,
-        tenant_id: payload.tenantId,
         email: payload.email,
         password: payload.password,
         name: payload.name,
@@ -44,7 +42,7 @@ export const authApi = {
 
     return handleResponse(response);
   },
-  async login(payload: { tenantId: string; email: string; password: string }) {
+  async login(payload: { tenantId?: string; email: string; password: string }) {
     const response = await fetch(`${API_BASE_URL}/v1/portal/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
