@@ -2,14 +2,33 @@
 
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 import chalk from 'chalk';
 import fs from 'fs-extra';
 import fetch from 'node-fetch';
 import ora from 'ora';
 import prompts from 'prompts';
-import { getPublicKey, utils as edUtils } from '@noble/ed25519';
+import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed25519';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Patch noble to use Node's sha512 implementation when generating keys.
+edHashes.sha512 = (message) => {
+  const hash = createHash('sha512');
+
+  if (Array.isArray(message)) {
+    for (const chunk of message) {
+      hash.update(chunk);
+    }
+  } else {
+    hash.update(message);
+  }
+
+  return new Uint8Array(hash.digest());
+};
 
 const DEFAULT_BASE_URL = process.env.CONDUIT_BASE_URL ?? 'https://api.conduit.run';
 
@@ -190,6 +209,14 @@ async function writeEnvFile(targetDir, values) {
 }
 
 async function writeProjectFiles(targetDir, projectName) {
+  const partnerSdkRoot = path.resolve(__dirname, '../partner-sdk');
+  let partnerSdkSpecifier = '^0.1.0';
+
+  if (await fs.pathExists(path.join(partnerSdkRoot, 'package.json'))) {
+    const relative = path.relative(targetDir, partnerSdkRoot).replace(/\\/g, '/');
+    partnerSdkSpecifier = `file:${relative || '.'}`;
+  }
+
   const packageJson = {
     name: sanitizeAgentId(projectName) || 'conduit-agent',
     version: '0.1.0',
@@ -199,7 +226,7 @@ async function writeProjectFiles(targetDir, projectName) {
       start: 'tsx src/index.ts',
     },
     dependencies: {
-      '@conduit/partner-sdk': '^0.1.0',
+      '@conduit/partner-sdk': partnerSdkSpecifier,
       dotenv: '^16.4.5',
     },
     devDependencies: {
