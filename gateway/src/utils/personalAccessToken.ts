@@ -1,0 +1,49 @@
+import { prisma } from "../prisma";
+import { verifyApiKey } from "./security";
+
+export async function findActivePersonalAccessToken(token: string) {
+  if (!token || token.length < 8) {
+    return null;
+  }
+
+  const prefix = token.slice(0, 8);
+  const candidates = await prisma.portalPersonalAccessToken.findMany({
+    where: {
+      tokenPrefix: prefix,
+      revokedAt: null,
+    },
+  });
+
+  for (const candidate of candidates) {
+    const matches = await verifyApiKey(token, candidate.tokenHash);
+    if (!matches) {
+      continue;
+    }
+
+    if (candidate.expiresAt.getTime() <= Date.now()) {
+      continue;
+    }
+
+    return candidate;
+  }
+
+  return null;
+}
+
+export async function touchPersonalAccessToken(tokenId: string): Promise<void> {
+  await prisma.portalPersonalAccessToken.update({
+    where: { id: tokenId },
+    data: { lastUsedAt: new Date() },
+  });
+}
+
+export async function revokePersonalAccessToken(tokenId: string): Promise<Date> {
+  const revokedAt = new Date();
+
+  await prisma.portalPersonalAccessToken.update({
+    where: { id: tokenId },
+    data: { revokedAt },
+  });
+
+  return revokedAt;
+}

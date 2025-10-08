@@ -98,6 +98,7 @@ export type TenantMetadataResponse = {
     api_key_created_at: string | null;
     api_key_expires_at: string | null;
     api_key_last_used_at: string | null;
+    api_key_revoked_at: string | null;
   };
 };
 
@@ -227,6 +228,19 @@ export const dashboardApi = {
     return apiRequest('/v1/dashboard/personal-access-tokens', {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  },
+  revokeTenantApiKey: async (): Promise<{ revoked: boolean; revoked_at?: string | null }> => {
+    return apiRequest('/v1/dashboard/tenant/api-key', {
+      method: 'DELETE',
+    });
+  },
+  revokePersonalAccessToken: async (
+    tokenId: string,
+  ): Promise<{ revoked: boolean; revoked_at?: string | null }> => {
+    return apiRequest(`/v1/dashboard/personal-access-tokens/${tokenId}/revoke`, {
+      method: 'POST',
+      body: JSON.stringify({}),
     });
   },
 };

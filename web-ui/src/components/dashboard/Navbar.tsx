@@ -1,12 +1,13 @@
 import React from 'react';
-import { Shield } from 'lucide-react';
+import { Shield, LogOut } from 'lucide-react';
 
 type DashboardNavbarProps = {
   tenantId?: string | null;
   tenantName?: string | null;
+  onLogout?: () => void;
 };
 
-const DashboardNavbar: React.FC<DashboardNavbarProps> = ({ tenantId, tenantName }) => {
+const DashboardNavbar: React.FC<DashboardNavbarProps> = ({ tenantId, tenantName, onLogout }) => {
   const resolvedTenantLabel = tenantName || tenantId || 'All tenants';
   const showTenantId = Boolean(tenantId && tenantName && tenantId !== tenantName);
 
@@ -33,6 +34,16 @@ const DashboardNavbar: React.FC<DashboardNavbarProps> = ({ tenantId, tenantName 
                 ) : null}
               </div>
             </div>
+            {onLogout ? (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="flex items-center gap-2 rounded-lg border border-gray-800 bg-gray-900 px-3 py-2 text-sm text-gray-300 hover:bg-gray-800"
+              >
+                <LogOut className="h-4 w-4" />
+                <span className="hidden sm:inline">Log out</span>
+              </button>
+            ) : null}
           </div>
         </div>
       </div>
