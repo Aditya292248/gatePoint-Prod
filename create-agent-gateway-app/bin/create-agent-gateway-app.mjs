@@ -196,6 +196,44 @@ function createSdkTemplate(template) {
   };
 }
 
+function resolveTemplateId(input, templateChoices) {
+  if (!input) {
+    return null;
+  }
+
+  const trimmed = input.trim();
+
+  if (!trimmed) {
+    return null;
+  }
+
+  const lower = trimmed.toLowerCase();
+  const normalizedCandidates = new Set([lower]);
+  const sanitized = sanitizeAgentId(lower);
+
+  if (sanitized) {
+    normalizedCandidates.add(sanitized);
+  }
+
+  for (const template of templateChoices) {
+    const templateIdLower = template.id.toLowerCase();
+
+    if (normalizedCandidates.has(templateIdLower)) {
+      return template.id;
+    }
+
+    if (template.id.startsWith('sdk:')) {
+      const slug = template.id.slice('sdk:'.length);
+      const slugLower = slug.toLowerCase();
+      if (normalizedCandidates.has(slugLower)) {
+        return template.id;
+      }
+    }
+  }
+
+  return null;
+}
+
 async function loadTemplates() {
   const sdkTemplatesMeta = await loadSdkTemplates();
   const sdkTemplates = sdkTemplatesMeta.map(createSdkTemplate);
@@ -210,11 +248,22 @@ async function loadTemplates() {
   return [baseTemplate, ...sdkTemplates];
 }
 
-async function promptUser(templateChoices) {
+async function promptUser(templateChoices, { templateId: presetTemplateId } = {}) {
+  if (presetTemplateId) {
+    prompts.override({ templateId: presetTemplateId });
+  }
+
   const onCancel = () => {
     console.log(chalk.yellow('\nSetup cancelled by user.')); // eslint-disable-line no-console
     process.exit(1);
   };
+
+  const isInteractive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const shouldPromptForTemplate = !presetTemplateId;
+
+  const templateHint = templateChoices
+    .map((template) => `${template.id} — ${template.title}`)
+    .join('\n');
 
   const questions = [
     {
@@ -315,15 +364,46 @@ async function promptUser(templateChoices) {
       validate: (value) => (value && value.trim().length > 0 ? true : 'Key path is required.'),
     },
     {
-      type: 'select',
+      type: () => {
+        if (!shouldPromptForTemplate) {
+          return null;
+        }
+
+        if (isInteractive) {
+          return 'select';
+        }
+
+        return 'text';
+      },
       name: 'templateId',
-      message: 'Starter template',
+      message: () => (isInteractive ? 'Starter template' : 'Starter template (enter template ID)'),
       choices: templateChoices.map((template) => ({
         title: template.title,
         description: template.description,
         value: template.id,
       })),
-      initial: 0,
+      initial: () => (isInteractive ? 0 : 'starter'),
+      hint: isInteractive ? undefined : templateHint,
+      validate: (value) => {
+        if (!shouldPromptForTemplate) {
+          return true;
+        }
+
+        if (isInteractive) {
+          return true;
+        }
+
+        return resolveTemplateId(value, templateChoices)
+          ? true
+          : `Unknown template. Available options:\n${templateHint}`;
+      },
+      format: (value) => {
+        if (!shouldPromptForTemplate || isInteractive) {
+          return value;
+        }
+
+        return resolveTemplateId(value, templateChoices) ?? value;
+      },
     },
   ];
 
@@ -541,10 +621,41 @@ function installDependencies(targetDir) {
   });
 }
 
+function parseCliArgs(argv) {
+  const args = { templateId: null };
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const value = argv[index];
+
+    if (value === '--template' || value === '-t') {
+      const next = argv[index + 1];
+      if (next) {
+        args.templateId = next;
+        index += 1;
+      }
+    }
+  }
+
+  return args;
+}
+
 async function main() {
+  const cliArgs = parseCliArgs(process.argv.slice(2));
   const templates = await loadTemplates();
-  const answers = await promptUser(templates);
-  const selectedTemplate = templates.find((template) => template.id === answers.templateId)
+  const resolvedCliTemplateId = resolveTemplateId(cliArgs.templateId, templates);
+
+  if (cliArgs.templateId && !resolvedCliTemplateId) {
+    console.error(chalk.red(`Unknown template: ${cliArgs.templateId}`)); // eslint-disable-line no-console
+    console.error('Available templates:'); // eslint-disable-line no-console
+    for (const template of templates) {
+      console.error(`  ${chalk.cyan(template.id)} - ${template.title}`); // eslint-disable-line no-console
+    }
+    process.exit(1);
+  }
+
+  const answers = await promptUser(templates, { templateId: resolvedCliTemplateId });
+  const chosenTemplateId = answers.templateId ?? resolvedCliTemplateId;
+  const selectedTemplate = templates.find((template) => template.id === chosenTemplateId)
     ?? templates[0];
   const agentId = sanitizeAgentId(answers.agentAlias);
 
