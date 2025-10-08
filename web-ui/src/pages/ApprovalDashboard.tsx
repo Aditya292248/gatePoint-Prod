@@ -5,7 +5,7 @@ import AgentList from '../components/dashboard/AgentList';
 import ToolList from '../components/dashboard/ToolList';
 import IntentHistory from '../components/dashboard/IntentHistory';
 import AdminTokenSetup from '../components/dashboard/AdminTokenSetup';
-import { dashboardApi } from '../services/dashboardApi';
+import { dashboardApi, type DashboardAgent } from '../services/dashboardApi';
 import { getAdminTokenCookie, refreshAdminTokenCookie } from '../utils/adminToken';
 import useVoiceDashboardAssistant from '../hooks/useVoiceDashboardAssistant';
 import DashboardAssistantChat from '../components/dashboard/DashboardAssistantChat';
@@ -48,10 +48,11 @@ const ApprovalDashboard = () => {
   const [adminToken, setAdminToken] = useState(initialAdminToken);
   const [selectedAgent, setSelectedAgent] = useState('');
   const [selectedTool, setSelectedTool] = useState('');
-  const [agents, setAgents] = useState([]);
+  const [agents, setAgents] = useState<DashboardAgent[]>([]);
   const [toolCalls, setToolCalls] = useState({});
   const [loading, setLoading] = useState(() => initialAdminToken.length > 0);
   const [error, setError] = useState('');
+  const [isCreatingAgent, setIsCreatingAgent] = useState(false);
   const [tenantContext, setTenantContext] = useState<TenantContext>(() => ({
     id: getStoredPortalValue('conduit.portalTenantId'),
     name: getStoredPortalValue('conduit.portalTenantName'),
@@ -322,6 +323,47 @@ const ApprovalDashboard = () => {
     // Only reset tool selection if selecting a different agent
     if (selectedAgent !== agentId) {
       setSelectedTool('');
+    }
+  };
+
+  const handleCreateAgent = async () => {
+    if (isCreatingAgent) {
+      return;
+    }
+
+    const agentNameInput = typeof window !== 'undefined'
+      ? window.prompt('Give your agent a friendly name (optional)')
+      : '';
+
+    if (agentNameInput === null) {
+      return;
+    }
+
+    const trimmedName = agentNameInput?.trim();
+
+    setIsCreatingAgent(true);
+    setError('');
+
+    try {
+      const response = await dashboardApi.createAgent(
+        trimmedName && trimmedName.length > 0 ? { name: trimmedName } : {},
+      );
+
+      setAgents((prev) => [response.agent, ...prev]);
+      setSelectedAgent(response.agent.id);
+      setSelectedTool('');
+      setToolCalls({});
+
+      await fetchSummary();
+    } catch (err) {
+      console.error('Error creating agent:', err);
+      if (err instanceof Error) {
+        setError(err.message || 'Failed to create agent.');
+      } else {
+        setError('Failed to create agent.');
+      }
+    } finally {
+      setIsCreatingAgent(false);
     }
   };
 
@@ -805,6 +847,8 @@ const ApprovalDashboard = () => {
           agents={agents}
           selectedAgent={selectedAgent}
           onSelect={handleAgentSelect}
+          onCreateAgent={adminToken ? handleCreateAgent : undefined}
+          isCreatingAgent={isCreatingAgent}
         />
 
         {/* Two Column Layout */}

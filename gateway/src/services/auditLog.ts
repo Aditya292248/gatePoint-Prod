@@ -5,6 +5,8 @@ export type AuditEventType =
   | 'agent.register.attempt'
   | 'agent.register.success'
   | 'agent.register.failure'
+  | 'agent.create.success'
+  | 'agent.create.failure'
   | 'agent.key.add'
   | 'agent.key.revoke'
   | 'rate_limit.exceeded'
@@ -141,6 +143,8 @@ export const AUDIT_EVENTS = {
   AGENT_REGISTER_ATTEMPT: 'agent.register.attempt' as const,
   AGENT_REGISTER_SUCCESS: 'agent.register.success' as const,
   AGENT_REGISTER_FAILURE: 'agent.register.failure' as const,
+  AGENT_CREATE_SUCCESS: 'agent.create.success' as const,
+  AGENT_CREATE_FAILURE: 'agent.create.failure' as const,
   AGENT_KEY_ADD: 'agent.key.add' as const,
   AGENT_KEY_REVOKE: 'agent.key.revoke' as const,
   RATE_LIMIT_EXCEEDED: 'rate_limit.exceeded' as const,

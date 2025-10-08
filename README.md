@@ -186,12 +186,21 @@ The gateway uses **tenant API keys** for secure agent registration. Each tenant 
      -d '{"tenant_id": "demo-tenant", "name": "Demo Tenant"}'
    ```
 
-4. **Use API key for agent registration:**
+4. **Create an agent from the portal workspace:**
+   ```bash
+   curl -X POST http://localhost:3000/v1/dashboard/agents \
+     -H "Content-Type: application/json" \
+     -H "X-Root-Admin-Token: YOUR_PORTAL_SESSION_TOKEN" \
+     -d '{"name": "Demo Agent"}'
+   ```
+   This endpoint uses your portal session to scope the agent to the active tenant and returns the generated `agent_id`.
+
+5. **Use the tenant API key for agent registration:**
    ```bash
    curl -X POST http://localhost:3000/v1/agents/register \
      -H "Content-Type: application/json" \
      -H "X-Tenant-Api-Key: YOUR_TENANT_API_KEY" \
-     -d '{"tenant_id": "demo-tenant", "agent_id": "demo-agent", "agent_pubkey_b64url": "YOUR_ED25519_KEY"}'
+     -d '{"tenant_id": "<tenant_id_from_portal>", "agent_id": "<agent_id_from_portal>", "agent_pubkey_b64url": "YOUR_ED25519_KEY"}'
    ```
 
 ### Security Features

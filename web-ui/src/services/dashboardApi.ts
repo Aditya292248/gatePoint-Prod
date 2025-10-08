@@ -75,10 +75,28 @@ export interface DashboardSummaryResponse {
   tenantName?: string | null;
 }
 
+export type DashboardAgent = {
+  id: string;
+  name: string;
+  status: string;
+  pendingCount: number;
+  color: string;
+  tenantId: string;
+  createdAt: string;
+};
+
 export const dashboardApi = {
   // Fetch all agents
-  getAgents: async () => {
+  getAgents: async (): Promise<{ agents: DashboardAgent[] }> => {
     return apiRequest('/v1/dashboard/agents');
+  },
+
+  // Create a new agent in the current tenant
+  createAgent: async (payload: { name?: string } = {}): Promise<{ agent: DashboardAgent }> => {
+    return apiRequest('/v1/dashboard/agents', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   // Fetch tool calls for a specific agent

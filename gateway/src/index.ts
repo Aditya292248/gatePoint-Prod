@@ -336,6 +336,16 @@ const dashboardAssistantChatSchema = z
   })
   .strict("Unknown fields are not allowed");
 
+const dashboardCreateAgentSchema = z
+  .object({
+    name: z
+      .string()
+      .min(1, "Agent name must be at least 1 character")
+      .max(128, "Agent name must be at most 128 characters")
+      .optional(),
+  })
+  .strict("Unknown fields are not allowed");
+
 const policySubmissionSchema = z
   .object({
     policy: policyDocumentSchema,
@@ -1275,6 +1285,69 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
 };
 
 // Dashboard API endpoints
+app.post(
+  "/v1/dashboard/agents",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+
+    if (!auth || auth.kind !== "session") {
+      throw new HttpError(401, "unauthorized", "A tenant session is required to create agents.");
+    }
+
+    if (auth.role !== MembershipRole.ADMIN) {
+      throw new HttpError(403, "insufficient_role", "Only administrators can create agents.");
+    }
+
+    const payload = dashboardCreateAgentSchema.parse(req.body ?? {});
+    const normalizedName = payload.name?.trim();
+    const agentName = normalizedName && normalizedName.length > 0 ? normalizedName : null;
+    const agentId = randomUUID();
+    const auditContext = extractAuditContext(req);
+
+    try {
+      const createdAgent = await prisma.agent.create({
+        data: {
+          id: agentId,
+          tenantId: auth.tenantId,
+          name: agentName,
+        },
+      });
+
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_CREATE_SUCCESS, {
+        tenantId: auth.tenantId,
+        userId: auth.userId,
+        agentId: createdAgent.id,
+        success: true,
+      }, auditContext);
+
+      res.status(201).json({
+        agent: {
+          id: createdAgent.id,
+          name: createdAgent.name ?? createdAgent.id,
+          status: "active",
+          pendingCount: 0,
+          color: getAgentColor(createdAgent.id),
+          tenantId: createdAgent.tenantId,
+          createdAt: createdAgent.createdAt.toISOString(),
+        },
+      });
+    } catch (error) {
+      const errorCode = error instanceof HttpError ? error.code : "unexpected_error";
+
+      logAuditEventAsync(AUDIT_EVENTS.AGENT_CREATE_FAILURE, {
+        tenantId: auth.tenantId,
+        userId: auth.userId,
+        agentId,
+        success: false,
+        errorCode,
+      }, auditContext);
+
+      throw error;
+    }
+  }),
+);
+
 app.get(
   "/v1/dashboard/agents",
   authenticateRootAdmin,
