@@ -62,13 +62,16 @@ The gateway listens on `http://localhost:3000` by default.
 Use the new `ConduitAgent` helper to reach any gateway tool in just a few lines:
 
 ```ts
+import { promises as fs } from "node:fs";
 import { ConduitAgent } from "@conduit/partner-sdk";
+
+const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, "utf8")).trim();
 
 const agent = new ConduitAgent({
   baseUrl: process.env.BASE_URL!,
   tenantId: process.env.TENANT_ID!,
   agentId: process.env.AGENT_ID!,
-  agentPrivateKey: process.env.AGENT_PRIVATE_KEY_B64URL!,
+  agentPrivateKey: privateKey,
   tenantApiKey: process.env.TENANT_API_KEY!,
 });
 
@@ -80,6 +83,26 @@ The agent automatically registers itself (handling certificates and signed
 requests) the first time you invoke a tool. If you disable auto-registration by
 passing `{ autoRegister: false }`, call `await agent.register()` before making
 any requests.
+
+### Scaffold a gateway agent project
+
+Use the interactive CLI to generate a ready-to-run agent workspace in seconds:
+
+```bash
+npx create-agent-gateway-app
+```
+
+The scaffolder will prompt for your tenant ID, tenant API key, and preferred
+agent alias before it:
+
+1. Generates a fresh Ed25519 key pair locally (private key stored on disk).
+2. Registers the agent with the Conduit gateway using the supplied API key.
+3. Writes a `.env` file with the IDs and key path, plus a `src/index.ts`
+   example wired up to the partner SDK.
+4. Installs dependencies and prints the next steps (`cd` then `npm start`).
+
+Re-run the CLI any time you need a new agent workspace or to rotate the
+underlying project boilerplate.
 
 ### Partner SDK example agent
 
