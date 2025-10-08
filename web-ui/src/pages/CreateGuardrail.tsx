@@ -5,10 +5,11 @@ import DashboardLayout from '../components/layout/DashboardLayout';
 const CreateGuardrail: React.FC = () => {
   return (
     <DashboardLayout>
-      {/* Header */}
-      <div className="bg-gray-900 border-b border-gray-800 px-6 py-8">
-        <div className="max-w-7xl mx-auto">
-          <div className="flex items-center gap-4">
+      {/* Main Content */}
+      <div className="max-w-7xl mx-auto px-6 py-8">
+        {/* Page Header */}
+        <div className="mb-8">
+          <div className="flex items-center gap-4 mb-4">
             <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
               <Shield className="w-7 h-7 text-white" />
             </div>
@@ -18,10 +19,6 @@ const CreateGuardrail: React.FC = () => {
             </div>
           </div>
         </div>
-      </div>
-
-      {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-6 py-8">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* Quick Start */}
           <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
