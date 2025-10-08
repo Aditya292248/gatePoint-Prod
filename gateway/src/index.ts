@@ -5,21 +5,23 @@ import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
 import { sign as signEd25519, verify as verifyEd25519, hashes as edHashes } from "@noble/ed25519";
 import { canonicalize } from "json-canonicalize";
+import bcrypt from "bcrypt";
 import {
   Prisma,
   ToolCallStatus,
   ApprovalKind,
   ApprovalStatus,
   DashboardAssistantMessage as DashboardAssistantMessageModel,
+  MembershipRole,
 } from "@prisma/client";
 import { z, ZodError } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 
 import { env, port } from "./env";
 import { prisma } from "./prisma";
-import { 
-  generateApiKey, 
-  hashApiKey, 
+import {
+  generateApiKey,
+  hashApiKey,
   validateRootAdminToken,
   sanitizeTenantId,
   verifyApiKey,
@@ -27,6 +29,7 @@ import {
   isApiKeyExpired
 } from "./utils/security";
 import { toBase64Url, fromBase64Url, Base64ValidationError } from "./utils/base64";
+import { createPortalSession, findActivePortalSession, touchPortalSession } from "./utils/session";
 import { policyDocumentSchema } from "./policies/types";
 import {
   loadActivePolicies,
@@ -94,21 +97,33 @@ function decodeBase64Url(value: string): Buffer {
   return Buffer.from(fromBase64Url(value));
 }
 
+type PortalAuthContext =
+  | { kind: "root" }
+  | { kind: "session"; tenantId: string; userId: string; role: MembershipRole };
+
+type PortalRequest = Request & { portalAuth?: PortalAuthContext };
+
+const tenantIdValidator = z
+  .string()
+  .min(3, "Tenant ID must be at least 3 characters")
+  .max(128, "Tenant ID must be at most 128 characters")
+  .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
+  .refine((val) => !val.includes("..") && !val.includes("\\") && !val.includes("\0"), {
+    message: "Tenant ID cannot contain path traversal patterns or null bytes",
+  });
+
+const agentIdValidator = z
+  .string()
+  .min(3, "Agent ID must be at least 3 characters")
+  .max(128, "Agent ID must be at most 128 characters")
+  .regex(/^[a-zA-Z0-9_-]+$/, "Agent ID must contain only alphanumeric characters, underscores, and hyphens")
+  .refine((val) => !val.includes("..") && !val.includes("\\") && !val.includes("\0"), {
+    message: "Agent ID cannot contain path traversal patterns or null bytes",
+  });
+
 const registerAgentSchema = z.object({
-  tenant_id: z.string()
-    .min(3, "Tenant ID must be at least 3 characters")
-    .max(128, "Tenant ID must be at most 128 characters")
-    .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
-    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
-      message: "Tenant ID cannot contain path traversal patterns or null bytes"
-    }),
-  agent_id: z.string()
-    .min(3, "Agent ID must be at least 3 characters")
-    .max(128, "Agent ID must be at most 128 characters")
-    .regex(/^[a-zA-Z0-9_-]+$/, "Agent ID must contain only alphanumeric characters, underscores, and hyphens")
-    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
-      message: "Agent ID cannot contain path traversal patterns or null bytes"
-    }),
+  tenant_id: tenantIdValidator,
+  agent_id: agentIdValidator,
   agent_pubkey_b64url: z.string()
     .min(1, "Agent public key is required")
     .regex(/^[A-Za-z0-9_-]+$/, "Agent public key must be valid base64url format (no padding)")
@@ -118,37 +133,13 @@ const registerAgentSchema = z.object({
 }).strict("Unknown fields are not allowed");
 
 const challengeSchema = z.object({
-  tenant_id: z.string()
-    .min(3, "Tenant ID must be at least 3 characters")
-    .max(128, "Tenant ID must be at most 128 characters")
-    .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
-    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
-      message: "Tenant ID cannot contain path traversal patterns or null bytes"
-    }),
-  agent_id: z.string()
-    .min(3, "Agent ID must be at least 3 characters")
-    .max(128, "Agent ID must be at most 128 characters")
-    .regex(/^[a-zA-Z0-9_-]+$/, "Agent ID must contain only alphanumeric characters, underscores, and hyphens")
-    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
-      message: "Agent ID cannot contain path traversal patterns or null bytes"
-    }),
+  tenant_id: tenantIdValidator,
+  agent_id: agentIdValidator,
 }).strict("Unknown fields are not allowed");
 
 const verifySchema = z.object({
-  tenant_id: z.string()
-    .min(3, "Tenant ID must be at least 3 characters")
-    .max(128, "Tenant ID must be at most 128 characters")
-    .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
-    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
-      message: "Tenant ID cannot contain path traversal patterns or null bytes"
-    }),
-  agent_id: z.string()
-    .min(3, "Agent ID must be at least 3 characters")
-    .max(128, "Agent ID must be at most 128 characters")
-    .regex(/^[a-zA-Z0-9_-]+$/, "Agent ID must contain only alphanumeric characters, underscores, and hyphens")
-    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
-      message: "Agent ID cannot contain path traversal patterns or null bytes"
-    }),
+  tenant_id: tenantIdValidator,
+  agent_id: agentIdValidator,
   ts: z.string()
     .min(1, "Timestamp is required")
     .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z?$/, "Timestamp must be in ISO 8601 format"),
@@ -161,6 +152,82 @@ const verifySchema = z.object({
     .max(256, "Signature must be at most 256 characters")
     .regex(/^[A-Za-z0-9_-]+$/, "Signature must be valid base64url format"),
 }).strict("Unknown fields are not allowed");
+
+const portalSignupSchema = z
+  .object({
+    tenant_name: z
+      .string()
+      .min(3, "Tenant name must be at least 3 characters")
+      .max(128, "Tenant name must be at most 128 characters"),
+    tenant_id: tenantIdValidator.optional(),
+    email: z
+      .string()
+      .email("A valid email address is required"),
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters")
+      .max(128, "Password must be at most 128 characters"),
+    name: z
+      .string()
+      .min(1, "Name must be at least 1 character")
+      .max(128, "Name must be at most 128 characters")
+      .optional(),
+  })
+  .strict("Unknown fields are not allowed");
+
+const portalLoginSchema = z
+  .object({
+    tenant_id: tenantIdValidator,
+    email: z
+      .string()
+      .email("A valid email address is required"),
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters")
+      .max(128, "Password must be at most 128 characters"),
+  })
+  .strict("Unknown fields are not allowed");
+
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+const slugifyTenantId = (value: string) => {
+  const base = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+  let candidate = base.slice(0, 128);
+
+  if (candidate.length < 3) {
+    candidate = `${candidate}-${randomBytes(2).toString("hex")}`;
+  }
+
+  candidate = candidate.replace(/^-+/, "").replace(/-+$/, "");
+
+  if (!candidate) {
+    candidate = randomBytes(6).toString("hex");
+  }
+
+  candidate = candidate.replace(/[^a-z0-9_-]/g, "");
+
+  if (candidate.length > 128) {
+    candidate = candidate.slice(0, 128);
+  }
+
+  if (candidate.length < 3) {
+    candidate = `${candidate}${randomBytes(3).toString("hex")}`;
+    candidate = candidate.slice(0, 128);
+  }
+
+  return candidate;
+};
+
+const getTenantScope = (req: Request): string | null => {
+  const auth = (req as PortalRequest).portalAuth;
+  return auth?.kind === "session" ? auth.tenantId : null;
+};
 
 const certificateRequestSchema = z.object({
   subject_pubkey_b64url: z.string()
@@ -654,9 +721,138 @@ app.get("/health", (_req: Request, res: ExpressResponse) => {
 });
 
 app.post(
+  "/v1/portal/signup",
+  asyncHandler(async (req, res) => {
+    const payload = portalSignupSchema.parse(req.body ?? {});
+    const email = normalizeEmail(payload.email);
+    const tenantIdInput = payload.tenant_id?.trim();
+    const tenantId = tenantIdInput && tenantIdInput.length > 0 ? tenantIdInput : slugifyTenantId(payload.tenant_name);
+
+    const tenantIdResult = tenantIdValidator.safeParse(tenantId);
+    if (!tenantIdResult.success) {
+      throw new HttpError(400, "invalid_tenant_id", tenantIdResult.error.errors[0]?.message ?? "Invalid tenant ID provided.");
+    }
+
+    const existingTenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+    if (existingTenant) {
+      throw new HttpError(409, "tenant_exists", "A tenant with this ID already exists. Choose a different ID or contact an administrator.");
+    }
+
+    const existingUser = await prisma.portalUser.findUnique({ where: { email } });
+    if (existingUser) {
+      throw new HttpError(409, "user_exists", "An account with this email already exists. Please sign in instead.");
+    }
+
+    const passwordHash = await bcrypt.hash(payload.password, 12);
+
+    const { tenant, user } = await prisma.$transaction(async (tx) => {
+      const tenantRecord = await tx.tenant.create({
+        data: {
+          id: tenantId,
+          name: payload.tenant_name,
+        },
+      });
+
+      const userRecord = await tx.portalUser.create({
+        data: {
+          email,
+          passwordHash,
+          displayName: payload.name ?? null,
+        },
+      });
+
+      await tx.tenantMembership.create({
+        data: {
+          tenantId: tenantRecord.id,
+          userId: userRecord.id,
+          role: MembershipRole.ADMIN,
+        },
+      });
+
+      return { tenant: tenantRecord, user: userRecord };
+    });
+
+    const session = await createPortalSession({
+      tenantId: tenant.id,
+      userId: user.id,
+      role: MembershipRole.ADMIN,
+    });
+
+    res.status(201).json({
+      tenant_id: tenant.id,
+      tenant_name: tenant.name,
+      user_id: user.id,
+      email,
+      session_token: session.token,
+      expires_at: session.expiresAt.toISOString(),
+    });
+  }),
+);
+
+app.post(
+  "/v1/portal/login",
+  asyncHandler(async (req, res) => {
+    const payload = portalLoginSchema.parse(req.body ?? {});
+    const email = normalizeEmail(payload.email);
+    const user = await prisma.portalUser.findUnique({ where: { email } });
+
+    if (!user) {
+      throw new HttpError(401, "invalid_credentials", "Invalid email or password.");
+    }
+
+    const membership = await prisma.tenantMembership.findUnique({
+      where: {
+        tenantId_userId: {
+          tenantId: payload.tenant_id,
+          userId: user.id,
+        },
+      },
+      include: {
+        tenant: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    });
+
+    if (!membership) {
+      throw new HttpError(403, "no_membership", "You do not have access to this tenant.");
+    }
+
+    const passwordValid = await bcrypt.compare(payload.password, user.passwordHash);
+    if (!passwordValid) {
+      throw new HttpError(401, "invalid_credentials", "Invalid email or password.");
+    }
+
+    const session = await createPortalSession({
+      tenantId: membership.tenantId,
+      userId: user.id,
+      role: membership.role,
+    });
+
+    res.json({
+      tenant_id: membership.tenantId,
+      tenant_name: membership.tenant?.name ?? membership.tenantId,
+      user_id: user.id,
+      email,
+      session_token: session.token,
+      expires_at: session.expiresAt.toISOString(),
+      role: membership.role,
+    });
+  }),
+);
+
+app.post(
   "/v1/tenants",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+    if (auth?.kind !== "root") {
+      throw new HttpError(403, "forbidden", "Only platform administrators can create tenants.");
+    }
+
     const payload = createTenantSchema.parse(req.body);
 
     // Check if tenant already exists
@@ -722,12 +918,33 @@ function authenticateRootAdmin(req: Request, _res: ExpressResponse, next: NextFu
     return;
   }
 
-  if (!validateRootAdminToken(adminToken)) {
-    next(new HttpError(401, "unauthorized", "Invalid root admin token."));
+  if (validateRootAdminToken(adminToken)) {
+    (req as PortalRequest).portalAuth = { kind: "root" };
+    next();
     return;
   }
 
-  next();
+  void (async () => {
+    const session = await findActivePortalSession(adminToken);
+
+    if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now()) {
+      next(new HttpError(401, "unauthorized", "Invalid or expired admin session token."));
+      return;
+    }
+
+    (req as PortalRequest).portalAuth = {
+      kind: "session",
+      tenantId: session.tenantId,
+      userId: session.userId,
+      role: session.role,
+    };
+
+    void touchPortalSession(session.id).catch((error) => {
+      console.error("Failed to record portal session activity", error);
+    });
+
+    next();
+  })().catch(next);
 }
 
 function authenticateTenantApiKey(req: Request, _res: ExpressResponse, next: NextFunction): void {
@@ -1037,7 +1254,9 @@ app.get(
   "/v1/dashboard/agents",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
+    const tenantScope = getTenantScope(req);
     const agents = await prisma.agent.findMany({
+      where: tenantScope ? { tenantId: tenantScope } : undefined,
       include: {
         _count: {
           select: {
@@ -1073,11 +1292,24 @@ app.get(
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const { agentId } = req.params;
-    
+    const tenantScope = getTenantScope(req);
+
+    if (tenantScope) {
+      const agent = await prisma.agent.findFirst({
+        where: { id: agentId, tenantId: tenantScope },
+        select: { id: true },
+      });
+
+      if (!agent) {
+        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
+      }
+    }
+
     const [recentCalls, pendingCalls] = await Promise.all([
       prisma.toolCall.findMany({
         where: {
-          agentId: agentId
+          agentId: agentId,
+          ...(tenantScope ? { tenantId: tenantScope } : {}),
         },
         orderBy: {
           createdAt: 'desc'
@@ -1088,6 +1320,7 @@ app.get(
         where: {
           agentId: agentId,
           status: ToolCallStatus.PENDING,
+          ...(tenantScope ? { tenantId: tenantScope } : {}),
         },
         orderBy: {
           createdAt: 'desc'
@@ -1148,9 +1381,23 @@ app.get(
   "/v1/dashboard/summary",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
-    const [unreadCalls, pendingCalls] = await Promise.all([
+    const tenantScope = getTenantScope(req);
+    const tenantDetailsPromise = tenantScope
+      ? prisma.tenant.findUnique({
+          where: { id: tenantScope },
+          select: {
+            id: true,
+            name: true,
+          },
+        })
+      : Promise.resolve(null);
+
+    const [unreadCalls, pendingCalls, tenantDetails] = await Promise.all([
       prisma.toolCall.findMany({
-        where: { readAt: null },
+        where: {
+          readAt: null,
+          ...(tenantScope ? { tenantId: tenantScope } : {}),
+        },
         orderBy: { createdAt: "desc" },
         include: {
           agent: {
@@ -1163,7 +1410,10 @@ app.get(
         take: 100,
       }),
       prisma.toolCall.findMany({
-        where: { status: ToolCallStatus.PENDING },
+        where: {
+          status: ToolCallStatus.PENDING,
+          ...(tenantScope ? { tenantId: tenantScope } : {}),
+        },
         orderBy: { createdAt: "desc" },
         include: {
           agent: {
@@ -1175,6 +1425,7 @@ app.get(
         },
         take: 100,
       }),
+      tenantDetailsPromise,
     ]);
 
     type UnreadStats = {
@@ -1400,6 +1651,8 @@ app.get(
       pendingCount: pendingCalls.length,
       unreadAgents: unreadStats.size,
       pendingAgents: pendingStats.size,
+      tenantId: tenantDetails?.id ?? tenantScope ?? null,
+      tenantName: tenantDetails?.name ?? tenantScope ?? null,
     });
   })
 );
@@ -1480,6 +1733,7 @@ app.post(
         (res as unknown as { flush?: () => void }).flush?.();
       };
 
+      const tenantScope = getTenantScope(req);
       const sendChunk = (chunk: Record<string, unknown>) => {
         res.write(`${JSON.stringify(chunk)}\n`);
         flush();
@@ -1533,11 +1787,13 @@ app.post(
               orderBy: { createdAt: "asc" },
             }),
             prisma.toolCall.findMany({
+              where: tenantScope ? { tenantId: tenantScope } : undefined,
               orderBy: { createdAt: "desc" },
               take: 25,
               include: { agent: true },
             }),
             prisma.approval.findMany({
+              where: tenantScope ? { tenantId: tenantScope } : undefined,
               orderBy: { createdAt: "desc" },
               take: 25,
               include: { agent: true },
@@ -1663,11 +1919,24 @@ app.post(
   asyncHandler(async (req, res) => {
     const { agentId } = req.params;
     const payload = bulkIntentReadStatusSchema.parse(req.body);
+    const tenantScope = getTenantScope(req);
+
+    if (tenantScope) {
+      const agent = await prisma.agent.findFirst({
+        where: { id: agentId, tenantId: tenantScope },
+        select: { id: true },
+      });
+
+      if (!agent) {
+        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
+      }
+    }
 
     const result = await prisma.toolCall.updateMany({
       where: {
         agentId,
         ...(payload.tool_id ? { toolId: payload.tool_id } : {}),
+        ...(tenantScope ? { tenantId: tenantScope } : {}),
       },
       data: payload.read ? { readAt: new Date() } : { readAt: null },
     });
@@ -1682,6 +1951,18 @@ app.post(
   asyncHandler(async (req, res) => {
     const { callId } = req.params;
     const payload = updateIntentReadStatusSchema.parse(req.body);
+    const tenantScope = getTenantScope(req);
+
+    const existing = await prisma.toolCall.findFirst({
+      where: {
+        id: callId,
+        ...(tenantScope ? { tenantId: tenantScope } : {}),
+      },
+    });
+
+    if (!existing) {
+      throw new HttpError(404, "tool_call_not_found", "Tool call not found for this tenant.");
+    }
 
     const toolCall = await prisma.toolCall.update({
       where: { id: callId },
@@ -1697,8 +1978,15 @@ app.post(
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const { callId } = req.params;
-    
+    const tenantScope = getTenantScope(req);
+
     const toolCall = await prisma.$transaction(async (tx) => {
+      const existing = await tx.toolCall.findUnique({ where: { id: callId } });
+
+      if (!existing || (tenantScope && existing.tenantId !== tenantScope)) {
+        throw new HttpError(404, "tool_call_not_found", "Tool call not found for this tenant.");
+      }
+
       const updated = await tx.toolCall.update({
         where: { id: callId },
         data: {
@@ -1714,6 +2002,7 @@ app.post(
         where: {
           toolCallId: callId,
           status: ApprovalStatus.PENDING,
+          ...(tenantScope ? { tenantId: tenantScope } : {}),
         },
         data: {
           status: ApprovalStatus.APPROVED,
@@ -1732,8 +2021,15 @@ app.post(
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const { callId } = req.params;
-    
+    const tenantScope = getTenantScope(req);
+
     const toolCall = await prisma.$transaction(async (tx) => {
+      const existing = await tx.toolCall.findUnique({ where: { id: callId } });
+
+      if (!existing || (tenantScope && existing.tenantId !== tenantScope)) {
+        throw new HttpError(404, "tool_call_not_found", "Tool call not found for this tenant.");
+      }
+
       const updated = await tx.toolCall.update({
         where: { id: callId },
         data: {
@@ -1749,6 +2045,7 @@ app.post(
         where: {
           toolCallId: callId,
           status: ApprovalStatus.PENDING,
+          ...(tenantScope ? { tenantId: tenantScope } : {}),
         },
         data: {
           status: ApprovalStatus.DENIED,
@@ -1769,8 +2066,13 @@ app.post(
     const { callId } = req.params;
     const payload = narrateIntentSchema.parse(req.body ?? {});
 
-    const toolCall = await prisma.toolCall.findUnique({
-      where: { id: callId },
+    const tenantScope = getTenantScope(req);
+
+    const toolCall = await prisma.toolCall.findFirst({
+      where: {
+        id: callId,
+        ...(tenantScope ? { tenantId: tenantScope } : {}),
+      },
       include: {
         agent: {
           select: {

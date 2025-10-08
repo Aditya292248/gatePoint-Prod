@@ -1,7 +1,15 @@
 import React from 'react';
 import { Shield } from 'lucide-react';
 
-const DashboardNavbar = ({ tenantId = 'conduit-tenant' }) => {
+type DashboardNavbarProps = {
+  tenantId?: string | null;
+  tenantName?: string | null;
+};
+
+const DashboardNavbar: React.FC<DashboardNavbarProps> = ({ tenantId, tenantName }) => {
+  const resolvedTenantLabel = tenantName || tenantId || 'All tenants';
+  const showTenantId = Boolean(tenantId && tenantName && tenantId !== tenantName);
+
   return (
     <div className="w-full bg-gray-950 border-b border-gray-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -18,7 +26,12 @@ const DashboardNavbar = ({ tenantId = 'conduit-tenant' }) => {
           <div className="flex items-center gap-4">
             <div className="px-4 py-2 bg-gray-900 rounded-lg border border-gray-800">
               <span className="text-sm text-gray-400">Tenant:</span>
-              <span className="text-sm text-white ml-2 font-semibold">{tenantId}</span>
+              <div className="ml-2 text-right">
+                <div className="text-sm text-white font-semibold leading-tight">{resolvedTenantLabel}</div>
+                {showTenantId ? (
+                  <div className="text-xs text-gray-500 leading-tight">ID: {tenantId}</div>
+                ) : null}
+              </div>
             </div>
           </div>
         </div>

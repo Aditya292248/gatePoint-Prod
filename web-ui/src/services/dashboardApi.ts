@@ -2,16 +2,16 @@ import { getAdminTokenCookie } from '../utils/adminToken';
 
 const API_BASE_URL = 'http://localhost:3000';
 
-// Get the admin token from cookies
+// Get the admin session token from cookies
 const getAdminToken = () => {
   return getAdminTokenCookie();
 };
 
-const apiRequest = async (endpoint: string, options: RequestInit = {}) => {
+const apiRequest = async <T = any>(endpoint: string, options: RequestInit = {}): Promise<T> => {
   const token = getAdminToken();
 
   if (!token) {
-    throw new Error('No admin token found. Please enter your admin token.');
+    throw new Error('You are not signed in. Please log in to continue.');
   }
 
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
@@ -25,19 +25,20 @@ const apiRequest = async (endpoint: string, options: RequestInit = {}) => {
 
   if (!response.ok) {
     if (response.status === 401) {
-      throw new Error('Invalid admin token. Please check your token and try again.');
+      throw new Error('Your session has expired. Please log in again.');
     }
     throw new Error(`API request failed: ${response.status} ${response.statusText}`);
   }
 
-  return response.json();
+  const data = await response.json();
+  return data as T;
 };
 
 const apiStreamRequest = async (endpoint: string, options: RequestInit = {}) => {
   const token = getAdminToken();
 
   if (!token) {
-    throw new Error('No admin token found. Please enter your admin token.');
+    throw new Error('You are not signed in. Please log in to continue.');
   }
 
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
@@ -52,7 +53,7 @@ const apiStreamRequest = async (endpoint: string, options: RequestInit = {}) => 
 
   if (!response.ok) {
     if (response.status === 401) {
-      throw new Error('Invalid admin token. Please check your token and try again.');
+      throw new Error('Your session has expired. Please log in again.');
     }
     const errorBody = await response.text();
     throw new Error(
@@ -62,6 +63,17 @@ const apiStreamRequest = async (endpoint: string, options: RequestInit = {}) => 
 
   return response;
 };
+
+export interface DashboardSummaryResponse {
+  activitySummary: string;
+  approvalSummary: string;
+  unreadCount: number;
+  pendingCount: number;
+  unreadAgents: number;
+  pendingAgents: number;
+  tenantId?: string | null;
+  tenantName?: string | null;
+}
 
 export const dashboardApi = {
   // Fetch all agents
@@ -110,8 +122,8 @@ export const dashboardApi = {
   },
 
   // Fetch dashboard summary
-  getDashboardSummary: async () => {
-    return apiRequest('/v1/dashboard/summary');
+  getDashboardSummary: async (): Promise<DashboardSummaryResponse> => {
+    return apiRequest<DashboardSummaryResponse>('/v1/dashboard/summary');
   },
 
   narrateIntent: async (callId: string) => {

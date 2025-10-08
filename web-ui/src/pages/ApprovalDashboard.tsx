@@ -15,6 +15,33 @@ import useDashboardAssistantChat, {
   SendMessageOptions,
 } from '../hooks/useDashboardAssistantChat';
 
+const isBrowser = typeof window !== 'undefined';
+
+const getStoredPortalValue = (key: string) => {
+  if (!isBrowser) {
+    return '';
+  }
+
+  return window.localStorage.getItem(key) ?? '';
+};
+
+type TenantContext = {
+  id: string;
+  name: string;
+};
+
+type DashboardSummaryState = {
+  activitySummary: string;
+  approvalSummary: string;
+  unreadCount: number;
+  pendingCount: number;
+  unreadAgents: number;
+  pendingAgents: number;
+  fetchedAt: string;
+  tenantId: string;
+  tenantName: string;
+};
+
 const ApprovalDashboard = () => {
   const initialAdminToken = typeof document !== 'undefined' ? getAdminTokenCookie() : '';
 
@@ -25,7 +52,11 @@ const ApprovalDashboard = () => {
   const [toolCalls, setToolCalls] = useState({});
   const [loading, setLoading] = useState(() => initialAdminToken.length > 0);
   const [error, setError] = useState('');
-  const [summary, setSummary] = useState({
+  const [tenantContext, setTenantContext] = useState<TenantContext>(() => ({
+    id: getStoredPortalValue('conduit.portalTenantId'),
+    name: getStoredPortalValue('conduit.portalTenantName'),
+  }));
+  const [summary, setSummary] = useState<DashboardSummaryState>(() => ({
     activitySummary: '',
     approvalSummary: '',
     unreadCount: 0,
@@ -33,7 +64,9 @@ const ApprovalDashboard = () => {
     unreadAgents: 0,
     pendingAgents: 0,
     fetchedAt: '',
-  });
+    tenantId: getStoredPortalValue('conduit.portalTenantId'),
+    tenantName: getStoredPortalValue('conduit.portalTenantName'),
+  }));
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [narratingIntentId, setNarratingIntentId] = useState('');
   const hasAdminToken = adminToken.length > 0;
@@ -128,10 +161,36 @@ const ApprovalDashboard = () => {
     try {
       setSummaryLoading(true);
       const response = await dashboardApi.getDashboardSummary();
+      const tenantId = response.tenantId ?? '';
+      const tenantName = response.tenantName ?? '';
+
       setSummary({
-        ...response,
+        activitySummary: response.activitySummary,
+        approvalSummary: response.approvalSummary,
+        unreadCount: response.unreadCount,
+        pendingCount: response.pendingCount,
+        unreadAgents: response.unreadAgents,
+        pendingAgents: response.pendingAgents,
         fetchedAt: new Date().toISOString(),
+        tenantId,
+        tenantName,
       });
+
+      if (isBrowser) {
+        if (tenantId) {
+          window.localStorage.setItem('conduit.portalTenantId', tenantId);
+        } else {
+          window.localStorage.removeItem('conduit.portalTenantId');
+        }
+
+        if (tenantName) {
+          window.localStorage.setItem('conduit.portalTenantName', tenantName);
+        } else {
+          window.localStorage.removeItem('conduit.portalTenantName');
+        }
+      }
+
+      setTenantContext({ id: tenantId, name: tenantName });
     } catch (err) {
       console.error('Error fetching dashboard summary:', err);
     } finally {
@@ -152,7 +211,7 @@ const ApprovalDashboard = () => {
     'slack': Code,
   };
 
-  // Fetch agents once an admin token is available
+  // Fetch agents once an admin session token is available
   useEffect(() => {
     if (!adminToken) {
       return;
@@ -196,11 +255,14 @@ const ApprovalDashboard = () => {
 
         console.error('Error fetching agents:', err);
 
-        if (err instanceof Error && err.message.includes('No admin token')) {
+        if (
+          err instanceof Error &&
+          (err.message.toLowerCase().includes('not signed in') || err.message.toLowerCase().includes('expired'))
+        ) {
           setAdminToken('');
           setError('');
         } else {
-          setError('Failed to load agents. Please check your admin token.');
+          setError('Failed to load agents. Please sign in again.');
         }
       } finally {
         if (isActive) {
@@ -643,9 +705,17 @@ const ApprovalDashboard = () => {
     setSelectedTool('');
     setLoading(true);
     setError('');
+    const storedTenantId = getStoredPortalValue('conduit.portalTenantId');
+    const storedTenantName = getStoredPortalValue('conduit.portalTenantName');
+    setTenantContext({ id: storedTenantId, name: storedTenantName });
+    setSummary((prev) => ({
+      ...prev,
+      tenantId: storedTenantId,
+      tenantName: storedTenantName,
+    }));
   };
 
-  // Show admin token setup if no token
+  // Show auth screen if no session token
   if (!hasAdminToken) {
     return <AdminTokenSetup onTokenSet={handleTokenSet} />;
   }
@@ -666,14 +736,16 @@ const ApprovalDashboard = () => {
       <div className="min-h-screen bg-gray-950 text-white flex items-center justify-center">
         <div className="text-center">
           <div className="text-red-400 mb-4">⚠️ {error}</div>
-          <p className="text-gray-400">Please check your admin token and try again.</p>
+          <p className="text-gray-400">Please sign in again to continue.</p>
         </div>
       </div>
     );
   }
 
   return (
-    <DashboardLayout>
+    <div className="min-h-screen bg-gray-950 text-white">
+      <DashboardNavbar tenantId={tenantContext.id || undefined} tenantName={tenantContext.name || undefined} />
+      
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Summary Row */}
