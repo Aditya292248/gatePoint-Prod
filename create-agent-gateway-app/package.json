@@ -4,7 +4,8 @@
   "description": "Interactive scaffolder for Conduit agent gateway projects",
   "type": "module",
   "bin": {
-    "create-agent-gateway-app": "./bin/create-agent-gateway-app.mjs"
+    "create-agent-gateway-app": "./bin/create-agent-gateway-app.mjs",
+    "conduit-integrate-agent": "./bin/conduit-integrate-agent.mjs"
   },
   "dependencies": {
     "@noble/ed25519": "^3.0.0",

@@ -15,6 +15,8 @@ import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed255
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const SDK_EXAMPLES_DIR = path.resolve(__dirname, '../partner-sdk/examples');
+
 // Patch noble to use Node's sha512 implementation when generating keys.
 edHashes.sha512 = (message) => {
   const hash = createHash('sha512');
@@ -40,7 +42,175 @@ function sanitizeAgentId(value) {
   return value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
-async function promptUser() {
+function toTitleCase(slug) {
+  return slug
+    .split(/[-_]+/u)
+    .filter(Boolean)
+    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+    .join(' ');
+}
+
+async function readExampleDescription(exampleDir) {
+  const readmePath = path.join(exampleDir, 'README.md');
+
+  if (!(await fs.pathExists(readmePath))) {
+    return null;
+  }
+
+  const contents = await fs.readFile(readmePath, 'utf8');
+  const lines = contents.split(/\r?\n/u).map((line) => line.trim());
+  for (const line of lines) {
+    if (!line) {
+      continue;
+    }
+
+    if (line.startsWith('#')) {
+      const title = line.replace(/^#+\s*/u, '').trim();
+      if (title) {
+        return title;
+      }
+    } else {
+      return line;
+    }
+  }
+
+  return null;
+}
+
+async function loadSdkTemplates() {
+  if (!(await fs.pathExists(SDK_EXAMPLES_DIR))) {
+    return [];
+  }
+
+  const entries = await fs.readdir(SDK_EXAMPLES_DIR, { withFileTypes: true });
+  const templates = [];
+
+  for (const entry of entries) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+
+    const exampleDir = path.join(SDK_EXAMPLES_DIR, entry.name);
+    const agentPath = path.join(exampleDir, 'agent.ts');
+    const runPath = path.join(exampleDir, 'run.ts');
+
+    if (!(await fs.pathExists(agentPath)) || !(await fs.pathExists(runPath))) {
+      continue;
+    }
+
+    const description = (await readExampleDescription(exampleDir))
+      ?? `SDK example: ${toTitleCase(entry.name)}`;
+
+    templates.push({
+      id: `sdk:${entry.name}`,
+      title: `SDK Example – ${toTitleCase(entry.name)}`,
+      description,
+      kind: 'sdk-example',
+      exampleDir,
+      agentPath,
+      runPath,
+    });
+  }
+
+  return templates.sort((a, b) => a.title.localeCompare(b.title));
+}
+
+const SDK_TEMPLATE_DEPENDENCIES = {
+  'city-briefing': { '@noble/ed25519': '^3.0.0', openai: '^4.56.0' },
+  ecommerce: { '@noble/ed25519': '^3.0.0' },
+  'minimal-http': { '@noble/ed25519': '^3.0.0' },
+  'smart-home-extension': { '@noble/ed25519': '^3.0.0' },
+};
+
+const SDK_TEMPLATE_ENV = {
+  'city-briefing': [
+    ['OPENAI_API_KEY', ''],
+    ['OPENAI_MODEL', 'gpt-4o-mini'],
+    ['DEFAULT_COUNTRY', ''],
+    ['DEFAULT_WEBHOOK_URL', ''],
+    ['WEBHOOK_URL', ''],
+    ['COUNTRY', ''],
+    ['TOOL_ID', ''],
+  ],
+  ecommerce: [
+    ['STRIPE_API_KEY', ''],
+    ['SENDGRID_API_KEY', ''],
+    ['INSIGHTS_WEBHOOK_URL', ''],
+    ['DEFAULT_CURRENCY', 'usd'],
+    ['PRODUCT_API_BASE', 'http://localhost:4000'],
+    ['PRODUCT_ID', 'sku-001'],
+    ['BUYER_EMAIL', 'buyer@example.com'],
+    ['TOOL_ID', ''],
+  ],
+  'minimal-http': [],
+  'smart-home-extension': [
+    ['SMART_HOME_API_BASE_URL', 'https://mock.conduit.house'],
+    ['SMART_HOME_CURRENCY', 'USD'],
+    ['SMART_HOME_DRY_RUN', 'true'],
+    ['SMART_HOME_PLAN_FILE', ''],
+  ],
+};
+
+function rewriteExampleAgentSource(source) {
+  return source
+    .replace(/(['"])\.\.\/\.\.\/src\//gu, '$1@conduit/partner-sdk/')
+    .replace(/(['"])\.\.\/\.\.\/dist\/src\//gu, '$1@conduit/partner-sdk/');
+}
+
+function rewriteExampleRunSource(source) {
+  let result = source.replace(/import\s+['"]\.\.\/\.\.\/load-env\.(?:ts|js)['"];?\s*/gu, '');
+
+  if (!/dotenv\/config/u.test(result)) {
+    result = `import 'dotenv/config';\n${result}`;
+  }
+
+  return result.replace(/(['"])\.\.\/\.\.\/src\//gu, '$1@conduit/partner-sdk/');
+}
+
+function createSdkTemplate(template) {
+  const exampleName = template.id.replace(/^sdk:/u, '');
+  const dependencies = {
+    ...(SDK_TEMPLATE_DEPENDENCIES[exampleName] ?? {}),
+  };
+
+  const additionalEnv = SDK_TEMPLATE_ENV[exampleName] ?? [];
+
+  return {
+    ...template,
+    dependencies,
+    getAdditionalEnvEntries: () => additionalEnv,
+    async writeSourceFiles(targetDir) {
+      const agentSource = rewriteExampleAgentSource(await fs.readFile(template.agentPath, 'utf8'));
+      const runSource = rewriteExampleRunSource(await fs.readFile(template.runPath, 'utf8'));
+
+      await fs.outputFile(path.join(targetDir, 'src/agent.ts'), agentSource);
+      await fs.outputFile(path.join(targetDir, 'src/index.ts'), runSource);
+
+      const readmePath = path.join(template.exampleDir, 'README.md');
+      const targetReadme = path.join(targetDir, 'README.md');
+
+      if ((await fs.pathExists(readmePath)) && !(await fs.pathExists(targetReadme))) {
+        await fs.copy(readmePath, targetReadme);
+      }
+    },
+  };
+}
+
+async function loadTemplates() {
+  const sdkTemplatesMeta = await loadSdkTemplates();
+  const sdkTemplates = sdkTemplatesMeta.map(createSdkTemplate);
+
+  const baseTemplate = {
+    id: 'starter',
+    title: 'Starter project',
+    description: 'Basic Conduit agent that makes a single HTTP request.',
+    kind: 'starter',
+  };
+
+  return [baseTemplate, ...sdkTemplates];
+}
+
+async function promptUser(templateChoices) {
   const onCancel = () => {
     console.log(chalk.yellow('\nSetup cancelled by user.')); // eslint-disable-line no-console
     process.exit(1);
@@ -143,6 +313,17 @@ async function promptUser() {
       message: 'Key file location',
       initial: './agent.ed25519',
       validate: (value) => (value && value.trim().length > 0 ? true : 'Key path is required.'),
+    },
+    {
+      type: 'select',
+      name: 'templateId',
+      message: 'Starter template',
+      choices: templateChoices.map((template) => ({
+        title: template.title,
+        description: template.description,
+        value: template.id,
+      })),
+      initial: 0,
     },
   ];
 
@@ -248,23 +429,33 @@ async function writePrivateKey(filePath, privateKeyB64Url) {
   await fs.outputFile(filePath, `${privateKeyB64Url}\n`, { mode: 0o600 });
 }
 
-async function writeEnvFile(targetDir, values) {
+async function writeEnvFile(targetDir, template, values) {
   const envLines = [
     `BASE_URL=${values.baseUrl}`,
     `TENANT_ID=${values.tenantId}`,
     `TENANT_API_KEY=${values.tenantApiKey}`,
     `AGENT_ID=${values.agentId}`,
     `AGENT_PRIVATE_KEY_PATH=${values.keyPath}`,
+    `AGENT_PRIVATE_KEY_B64URL=${values.privateKeyB64Url}`,
   ];
 
   if (values.tenantName) {
     envLines.splice(2, 0, `TENANT_NAME=${values.tenantName}`);
   }
 
+  const additionalEntries =
+    typeof template.getAdditionalEnvEntries === 'function'
+      ? template.getAdditionalEnvEntries(values)
+      : [];
+
+  for (const [key, value] of additionalEntries) {
+    envLines.push(`${key}=${value}`);
+  }
+
   await fs.writeFile(path.join(targetDir, '.env'), `${envLines.join('\n')}\n`);
 }
 
-async function writeProjectFiles(targetDir, projectName) {
+async function writeProjectFiles(targetDir, projectName, template) {
   const partnerSdkRoot = path.resolve(__dirname, '../partner-sdk');
   let partnerSdkSpecifier = '^0.1.0';
 
@@ -286,6 +477,7 @@ async function writeProjectFiles(targetDir, projectName) {
       dotenv: '^16.4.5',
     },
     devDependencies: {
+      '@types/node': '^20.12.7',
       tsx: '^4.20.0',
       typescript: '^5.4.0',
     },
@@ -305,11 +497,30 @@ async function writeProjectFiles(targetDir, projectName) {
     include: ['src'],
   };
 
-  const exampleSource = `import 'dotenv/config';\nimport { promises as fs } from 'node:fs';\nimport { ConduitAgent } from '@conduit/partner-sdk';\n\nasync function main() {\n  const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, 'utf8')).trim();\n\n  const agent = new ConduitAgent({\n    baseUrl: process.env.BASE_URL!,\n    tenantId: process.env.TENANT_ID!,\n    agentId: process.env.AGENT_ID!,\n    agentPrivateKey: privateKey,\n    tenantApiKey: process.env.TENANT_API_KEY!,\n  });\n\n  await agent.ready();\n\n  const result = await agent.http('https://example.org');\n  console.log('HTTP status:', result.data.response.status);\n}\n\nmain().catch((error) => {\n  console.error(error);\n  process.exit(1);\n});\n`;
+  if (typeof template.modifyPackageJson === 'function') {
+    await template.modifyPackageJson(packageJson);
+  }
+
+  if (typeof template.modifyTsconfig === 'function') {
+    await template.modifyTsconfig(tsconfig);
+  }
+
+  const dependenciesOverride = template.dependencies ?? {};
+  const devDependenciesOverride = template.devDependencies ?? {};
+
+  packageJson.dependencies = { ...packageJson.dependencies, ...dependenciesOverride };
+  packageJson.devDependencies = { ...packageJson.devDependencies, ...devDependenciesOverride };
 
   await fs.writeJson(path.join(targetDir, 'package.json'), packageJson, { spaces: 2 });
   await fs.writeJson(path.join(targetDir, 'tsconfig.json'), tsconfig, { spaces: 2 });
-  await fs.outputFile(path.join(targetDir, 'src/index.ts'), exampleSource);
+
+  if (typeof template.writeSourceFiles === 'function') {
+    await template.writeSourceFiles(targetDir);
+  } else {
+    const exampleSource = `import 'dotenv/config';\nimport { promises as fs } from 'node:fs';\nimport { ConduitAgent } from '@conduit/partner-sdk';\n\nasync function main() {\n  const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, 'utf8')).trim();\n\n  const agent = new ConduitAgent({\n    baseUrl: process.env.BASE_URL!,\n    tenantId: process.env.TENANT_ID!,\n    agentId: process.env.AGENT_ID!,\n    agentPrivateKey: privateKey,\n    tenantApiKey: process.env.TENANT_API_KEY!,\n  });\n\n  await agent.ready();\n\n  const result = await agent.http('https://example.org');\n  console.log('HTTP status:', result.data.response.status);\n}\n\nmain().catch((error) => {\n  console.error(error);\n  process.exit(1);\n});\n`;
+
+    await fs.outputFile(path.join(targetDir, 'src/index.ts'), exampleSource);
+  }
 }
 
 function installDependencies(targetDir) {
@@ -331,7 +542,10 @@ function installDependencies(targetDir) {
 }
 
 async function main() {
-  const answers = await promptUser();
+  const templates = await loadTemplates();
+  const answers = await promptUser(templates);
+  const selectedTemplate = templates.find((template) => template.id === answers.templateId)
+    ?? templates[0];
   const agentId = sanitizeAgentId(answers.agentAlias);
 
   const targetDir = await ensureTargetDirectory(answers.targetDir);
@@ -395,16 +609,17 @@ async function main() {
 
     spinner.text = 'Scaffolding project files';
     await fs.mkdirp(path.join(targetDir, 'src'));
-    await writeProjectFiles(targetDir, answers.projectName);
+    await writeProjectFiles(targetDir, answers.projectName, selectedTemplate);
 
     spinner.text = 'Writing environment file';
-    await writeEnvFile(targetDir, {
+    await writeEnvFile(targetDir, selectedTemplate, {
       baseUrl: answers.baseUrl,
       tenantId,
       tenantName,
       tenantApiKey,
       agentId: resolvedAgentId,
       keyPath: path.relative(targetDir, keyPath) || './agent.ed25519',
+      privateKeyB64Url: keyPair.privateKeyB64Url,
     });
 
     spinner.text = 'Installing dependencies';
@@ -416,6 +631,7 @@ async function main() {
     console.log(`  ${chalk.cyan(`cd ${path.relative(process.cwd(), targetDir) || '.'}`)}`);
     console.log(`  ${chalk.cyan('npm start')}`);
     console.log('\nConfiguration saved to .env. Your private key is stored at:', chalk.green(keyPath));
+    console.log('Template selected:', chalk.cyan(selectedTemplate.title));
     if (answers.authMethod === 'pat') {
       console.log('A fresh tenant API key was issued for this project. Store it securely.');
     }
