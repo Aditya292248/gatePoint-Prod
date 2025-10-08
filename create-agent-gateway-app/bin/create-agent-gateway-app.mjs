@@ -81,16 +81,32 @@ async function promptUser() {
       },
     },
     {
-      type: 'text',
-      name: 'tenantId',
-      message: 'Tenant ID',
-      validate: (value) => (value && value.trim().length >= 3 ? true : 'Tenant ID is required.'),
+      type: 'select',
+      name: 'authMethod',
+      message: 'How would you like to authenticate?',
+      choices: [
+        { title: 'Personal access token', value: 'pat' },
+        { title: 'Tenant API key', value: 'api-key' },
+      ],
+      initial: 0,
     },
     {
-      type: 'password',
+      type: (prev, values) => (values.authMethod === 'api-key' ? 'text' : null),
+      name: 'tenantName',
+      message: 'Tenant name',
+      validate: (value) => (value && value.trim().length > 0 ? true : 'Tenant name is required.'),
+    },
+    {
+      type: (prev, values) => (values.authMethod === 'api-key' ? 'password' : null),
       name: 'tenantApiKey',
       message: 'Tenant API key (kept local)',
       validate: (value) => (value && value.trim().length > 0 ? true : 'Tenant API key is required.'),
+    },
+    {
+      type: (prev, values) => (values.authMethod === 'pat' ? 'password' : null),
+      name: 'personalAccessToken',
+      message: 'Personal access token',
+      validate: (value) => (value && value.trim().length > 0 ? true : 'Personal access token is required.'),
     },
     {
       type: 'text',
@@ -167,19 +183,28 @@ async function generateKeyPair() {
   };
 }
 
-async function registerAgent({ baseUrl, tenantId, tenantApiKey, agentId, publicKeyB64Url }) {
+async function registerAgent({ baseUrl, tenantId, tenantName, tenantApiKey, agentId, publicKeyB64Url }) {
   const url = new URL('/v1/agents/register', baseUrl);
+  const payload = {
+    agent_id: agentId,
+    agent_pubkey_b64url: publicKeyB64Url,
+  };
+
+  if (tenantId) {
+    payload.tenant_id = tenantId;
+  }
+
+  if (tenantName) {
+    payload.tenant_name = tenantName;
+  }
+
   const response = await fetch(url, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       'x-tenant-api-key': tenantApiKey,
     },
-    body: JSON.stringify({
-      tenant_id: tenantId,
-      agent_id: agentId,
-      agent_pubkey_b64url: publicKeyB64Url,
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (response.ok) {
@@ -189,6 +214,33 @@ async function registerAgent({ baseUrl, tenantId, tenantApiKey, agentId, publicK
   const text = await response.text();
   throw new Error(
     `Failed to register agent (status ${response.status} ${response.statusText})${text ? ` - ${text}` : ''}`,
+  );
+}
+
+async function registerAgentWithPat({ baseUrl, personalAccessToken, agentId, agentAlias, publicKeyB64Url }) {
+  const url = new URL('/v1/dashboard/agent-setup', baseUrl);
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-root-admin-token': personalAccessToken,
+    },
+    body: JSON.stringify({
+      agent_id: agentId,
+      agent_alias: agentAlias,
+      agent_name: agentAlias,
+      agent_pubkey_b64url: publicKeyB64Url,
+      issue_api_key: true,
+    }),
+  });
+
+  if (response.ok) {
+    return response.json();
+  }
+
+  const text = await response.text();
+  throw new Error(
+    `Failed to set up agent with personal access token (status ${response.status} ${response.statusText})${text ? ` - ${text}` : ''}`,
   );
 }
 
@@ -204,6 +256,10 @@ async function writeEnvFile(targetDir, values) {
     `AGENT_ID=${values.agentId}`,
     `AGENT_PRIVATE_KEY_PATH=${values.keyPath}`,
   ];
+
+  if (values.tenantName) {
+    envLines.splice(2, 0, `TENANT_NAME=${values.tenantName}`);
+  }
 
   await fs.writeFile(path.join(targetDir, '.env'), `${envLines.join('\n')}\n`);
 }
@@ -291,13 +347,47 @@ async function main() {
 
     spinner.text = 'Registering agent with Conduit';
 
-    await registerAgent({
-      baseUrl: answers.baseUrl,
-      tenantId: answers.tenantId,
-      tenantApiKey: answers.tenantApiKey,
-      agentId,
-      publicKeyB64Url: keyPair.publicKeyB64Url,
-    });
+    let tenantId = '';
+    let tenantName = answers.tenantName ? answers.tenantName.trim() : '';
+    let tenantApiKey = answers.tenantApiKey ? answers.tenantApiKey.trim() : '';
+    let resolvedAgentId = agentId;
+
+    if (answers.authMethod === 'pat') {
+      const setupResult = await registerAgentWithPat({
+        baseUrl: answers.baseUrl,
+        personalAccessToken: answers.personalAccessToken,
+        agentId,
+        agentAlias: answers.agentAlias,
+        publicKeyB64Url: keyPair.publicKeyB64Url,
+      });
+
+      tenantId = setupResult?.tenant?.id ?? '';
+      tenantName = setupResult?.tenant?.name ?? tenantName;
+      resolvedAgentId = setupResult?.agent?.id ?? resolvedAgentId;
+      tenantApiKey = setupResult?.tenant_api_key?.api_key ?? tenantApiKey;
+
+      if (!tenantApiKey) {
+        throw new Error(
+          'Agent setup completed but no tenant API key was issued. Generate one in the dashboard and update your .env file.',
+        );
+      }
+    } else {
+      const response = await registerAgent({
+        baseUrl: answers.baseUrl,
+        tenantName: answers.tenantName,
+        tenantApiKey,
+        agentId,
+        publicKeyB64Url: keyPair.publicKeyB64Url,
+      });
+
+      tenantId = response.tenant_id ?? tenantId;
+      tenantName = response.tenant_name ?? tenantName;
+      resolvedAgentId = response.agent_id ?? resolvedAgentId;
+    }
+
+    if (!tenantId) {
+      throw new Error('Unable to determine tenant ID from the registration response.');
+    }
 
     const keyPath = path.resolve(targetDir, answers.keyPath);
     spinner.text = 'Writing private key to disk';
@@ -310,9 +400,10 @@ async function main() {
     spinner.text = 'Writing environment file';
     await writeEnvFile(targetDir, {
       baseUrl: answers.baseUrl,
-      tenantId: answers.tenantId,
-      tenantApiKey: answers.tenantApiKey,
-      agentId,
+      tenantId,
+      tenantName,
+      tenantApiKey,
+      agentId: resolvedAgentId,
       keyPath: path.relative(targetDir, keyPath) || './agent.ed25519',
     });
 
@@ -325,6 +416,9 @@ async function main() {
     console.log(`  ${chalk.cyan(`cd ${path.relative(process.cwd(), targetDir) || '.'}`)}`);
     console.log(`  ${chalk.cyan('npm start')}`);
     console.log('\nConfiguration saved to .env. Your private key is stored at:', chalk.green(keyPath));
+    if (answers.authMethod === 'pat') {
+      console.log('A fresh tenant API key was issued for this project. Store it securely.');
+    }
   } catch (error) {
     spinner.fail('Setup failed');
     console.error(chalk.red(error instanceof Error ? error.message : String(error))); // eslint-disable-line no-console

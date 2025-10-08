@@ -32,7 +32,7 @@ enum MembershipRole {
 
 model Tenant {
   id         String     @id
-  name       String
+  name       String     @unique
   createdAt  DateTime   @default(now())
   agents     Agent[]
   policies   Policy[]
@@ -161,6 +161,7 @@ model TenantApiKey {
   expiresAt   DateTime? // Optional expiration date
   lastUsedAt  DateTime? // Track last usage
   isActive    Boolean   @default(true) // Allow soft disabling
+  revokedAt   DateTime? // Track revocation timestamp
 
   @@index([keyHash])
 }

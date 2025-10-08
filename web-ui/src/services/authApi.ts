@@ -55,4 +55,19 @@ export const authApi = {
 
     return handleResponse(response);
   },
+  async logout(token: string) {
+    const response = await fetch(`${API_BASE_URL}/v1/portal/logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Root-Admin-Token': token,
+      },
+      body: JSON.stringify({}),
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(text || 'Failed to log out');
+    }
+  },
 };

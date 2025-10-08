@@ -58,3 +58,10 @@ export const touchPortalSession = async (sessionId: string) => {
     data: { lastUsedAt: new Date() },
   });
 };
+
+export const revokePortalSession = async (sessionId: string) => {
+  await prisma.portalSession.update({
+    where: { id: sessionId },
+    data: { revokedAt: new Date() },
+  });
+};

@@ -129,11 +129,17 @@ type AgentIntegrationCardProps = {
   generatingApiKey?: boolean;
   apiKeyError?: string;
   onGenerateApiKey?: () => void;
+  onRevokeApiKey?: () => void;
+  revokingApiKey?: boolean;
+  revokeApiKeyError?: string;
   personalAccessTokens?: PersonalAccessTokenSummary[];
   issuedPersonalAccessToken?: IssuedPersonalAccessToken | null;
   issuingPersonalAccessToken?: boolean;
   personalAccessTokenError?: string;
   onGeneratePersonalAccessToken?: () => void;
+  onRevokePersonalAccessToken?: (tokenId: string) => void;
+  revokingPersonalAccessTokenId?: string;
+  revokePersonalAccessTokenError?: string;
 };
 
 const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
@@ -151,11 +157,17 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
   generatingApiKey,
   apiKeyError,
   onGenerateApiKey,
+  onRevokeApiKey,
+  revokingApiKey,
+  revokeApiKeyError,
   personalAccessTokens = [],
   issuedPersonalAccessToken = null,
   issuingPersonalAccessToken = false,
   personalAccessTokenError,
   onGeneratePersonalAccessToken,
+  onRevokePersonalAccessToken,
+  revokingPersonalAccessTokenId,
+  revokePersonalAccessTokenError,
 }) => {
   const [copiedLabel, setCopiedLabel] = useState('');
 
@@ -303,6 +315,20 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
                     <Sparkles className="h-4 w-4" />
                     {generatingApiKey ? 'Issuing key…' : hasApiKey ? 'Rotate API key' : 'Generate API key'}
                   </button>
+                  {hasApiKey && onRevokeApiKey ? (
+                    <button
+                      type="button"
+                      onClick={onRevokeApiKey}
+                      disabled={revokingApiKey}
+                      className={`flex items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors ${
+                        revokingApiKey
+                          ? 'bg-gray-800 text-gray-400 cursor-wait'
+                          : 'border border-red-500/60 text-red-200 hover:bg-red-500/10'
+                      }`}
+                    >
+                      {revokingApiKey ? 'Revoking…' : 'Revoke API key'}
+                    </button>
+                  ) : null}
                   {formattedCreatedAt && (
                     <span className="text-xs text-gray-400">
                       Last issued {formattedCreatedAt}
@@ -312,6 +338,9 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
                 </div>
                 {apiKeyError && (
                   <p className="mt-2 text-xs text-red-300">{apiKeyError}</p>
+                )}
+                {revokeApiKeyError && (
+                  <p className="mt-2 text-xs text-red-300">{revokeApiKeyError}</p>
                 )}
               </div>
             </div>
@@ -382,10 +411,31 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
                       <span className="rounded bg-gray-800 px-2 py-0.5 font-mono text-[11px] text-gray-300">
                         {token.prefix}••••
                       </span>
-                      <span className="text-gray-500">Expires {formatDateTime(token.expires_at)}</span>
+                      <span className="text-gray-500">
+                        {token.revoked_at
+                          ? `Revoked ${formatDateTime(token.revoked_at)}`
+                          : `Expires ${formatDateTime(token.expires_at)}`}
+                      </span>
+                      {!token.revoked_at ? (
+                        <button
+                          type="button"
+                          onClick={() => onRevokePersonalAccessToken?.(token.id)}
+                          disabled={!onRevokePersonalAccessToken || revokingPersonalAccessTokenId === token.id}
+                          className={`rounded border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                            revokingPersonalAccessTokenId === token.id
+                              ? 'border-gray-700 text-gray-500 cursor-wait'
+                              : 'border-red-500/60 text-red-200 hover:bg-red-500/10'
+                          }`}
+                        >
+                          {revokingPersonalAccessTokenId === token.id ? 'Revoking…' : 'Revoke'}
+                        </button>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
+                {revokePersonalAccessTokenError && (
+                  <p className="mt-2 text-xs text-red-300">{revokePersonalAccessTokenError}</p>
+                )}
               </div>
             )}
           </div>

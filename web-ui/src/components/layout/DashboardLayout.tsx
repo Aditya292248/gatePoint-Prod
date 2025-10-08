@@ -5,9 +5,12 @@ import DashboardNavbar from '../dashboard/Navbar';
 
 interface DashboardLayoutProps {
   children: any;
+  tenantId?: string | null;
+  tenantName?: string | null;
+  onLogout?: () => void;
 }
 
-const DashboardLayout = ({ children }: DashboardLayoutProps) => {
+const DashboardLayout = ({ children, tenantId, tenantName, onLogout }: DashboardLayoutProps) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   const handleToggleSidebar = () => {
@@ -32,8 +35,8 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
       {/* Main content area - always offset for expanded sidebar */}
       <div className="lg:ml-64">
         {/* Navbar */}
-        <DashboardNavbar />
-        
+        <DashboardNavbar tenantId={tenantId} tenantName={tenantName} onLogout={onLogout} />
+
         {/* Page content */}
         <div className="min-h-screen">
           {children}

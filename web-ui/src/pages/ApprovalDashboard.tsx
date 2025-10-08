@@ -12,7 +12,8 @@ import {
   type IssuePersonalAccessTokenResponse,
   type PersonalAccessTokenMetadata,
 } from '../services/dashboardApi';
-import { getAdminTokenCookie, refreshAdminTokenCookie } from '../utils/adminToken';
+import { authApi } from '../services/authApi';
+import { getAdminTokenCookie, refreshAdminTokenCookie, clearAdminTokenCookie } from '../utils/adminToken';
 import useVoiceDashboardAssistant from '../hooks/useVoiceDashboardAssistant';
 import DashboardAssistantChat from '../components/dashboard/DashboardAssistantChat';
 import useDashboardAssistantChat, {
@@ -55,6 +56,7 @@ type TenantMetadataState = {
   apiKeyActive: boolean;
   apiKeyCreatedAt: string;
   apiKeyExpiresAt: string;
+  apiKeyRevokedAt: string;
 };
 
 const ApprovalDashboard = () => {
@@ -92,15 +94,20 @@ const ApprovalDashboard = () => {
     apiKeyActive: false,
     apiKeyCreatedAt: '',
     apiKeyExpiresAt: '',
+    apiKeyRevokedAt: '',
   }));
   const [issuedTenantApiKey, setIssuedTenantApiKey] = useState('');
   const [issuingTenantApiKey, setIssuingTenantApiKey] = useState(false);
   const [tenantApiKeyError, setTenantApiKeyError] = useState('');
+  const [revokingTenantApiKey, setRevokingTenantApiKey] = useState(false);
+  const [revokeTenantApiKeyError, setRevokeTenantApiKeyError] = useState('');
   const [personalAccessTokens, setPersonalAccessTokens] = useState<PersonalAccessTokenMetadata[]>([]);
   const [issuingPersonalAccessToken, setIssuingPersonalAccessToken] = useState(false);
   const [issuedPersonalAccessToken, setIssuedPersonalAccessToken] =
     useState<IssuePersonalAccessTokenResponse | null>(null);
   const [personalAccessTokenError, setPersonalAccessTokenError] = useState('');
+  const [revokingPersonalAccessTokenId, setRevokingPersonalAccessTokenId] = useState('');
+  const [revokePersonalAccessTokenError, setRevokePersonalAccessTokenError] = useState('');
   const hasAdminToken = adminToken.length > 0;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playbackResolverRef = useRef<(() => void) | null>(null);
@@ -243,6 +250,39 @@ const ApprovalDashboard = () => {
     }
   }, [adminToken]);
 
+  const refreshTenantMetadata = useCallback(async () => {
+    if (!adminToken) {
+      return;
+    }
+
+    try {
+      const response = await dashboardApi.getTenantMetadata();
+
+      setTenantMetadata({
+        id: response.tenant.id,
+        name: response.tenant.name,
+        hasApiKey: response.tenant.has_api_key,
+        apiKeyActive: response.tenant.api_key_active,
+        apiKeyCreatedAt: response.tenant.api_key_created_at ?? '',
+        apiKeyExpiresAt: response.tenant.api_key_expires_at ?? '',
+        apiKeyRevokedAt: response.tenant.api_key_revoked_at ?? '',
+      });
+
+      setTenantContext({
+        id: response.tenant.id,
+        name: response.tenant.name,
+      });
+
+      setSummary((prev) => ({
+        ...prev,
+        tenantId: response.tenant.id,
+        tenantName: response.tenant.name,
+      }));
+    } catch (err) {
+      console.error('Error refreshing tenant metadata:', err);
+    }
+  }, [adminToken, setSummary]);
+
   // Tool icon mapping
   const toolIconMap = {
     'gmail': Mail,
@@ -345,12 +385,17 @@ const ApprovalDashboard = () => {
         apiKeyActive: false,
         apiKeyCreatedAt: '',
         apiKeyExpiresAt: '',
+        apiKeyRevokedAt: '',
       });
       setIssuedTenantApiKey('');
       setTenantApiKeyError('');
+      setRevokeTenantApiKeyError('');
+      setRevokingTenantApiKey(false);
       setPersonalAccessTokens([]);
       setIssuedPersonalAccessToken(null);
       setPersonalAccessTokenError('');
+      setRevokePersonalAccessTokenError('');
+      setRevokingPersonalAccessTokenId('');
     }
   }, [adminToken]);
 
@@ -363,31 +408,7 @@ const ApprovalDashboard = () => {
 
     const fetchTenantDetails = async () => {
       try {
-        const response = await dashboardApi.getTenantMetadata();
-
-        if (!isActive) {
-          return;
-        }
-
-        setTenantMetadata({
-          id: response.tenant.id,
-          name: response.tenant.name,
-          hasApiKey: response.tenant.has_api_key,
-          apiKeyActive: response.tenant.api_key_active,
-          apiKeyCreatedAt: response.tenant.api_key_created_at ?? '',
-          apiKeyExpiresAt: response.tenant.api_key_expires_at ?? '',
-        });
-
-        setTenantContext({
-          id: response.tenant.id,
-          name: response.tenant.name,
-        });
-
-        setSummary((prev) => ({
-          ...prev,
-          tenantId: response.tenant.id,
-          tenantName: response.tenant.name,
-        }));
+        await refreshTenantMetadata();
       } catch (err) {
         if (!isActive) {
           return;
@@ -402,7 +423,7 @@ const ApprovalDashboard = () => {
     return () => {
       isActive = false;
     };
-  }, [adminToken]);
+  }, [adminToken, refreshTenantMetadata]);
 
   // Fetch tool calls when agent changes
   useEffect(() => {
@@ -474,6 +495,104 @@ const ApprovalDashboard = () => {
       setIsCreatingAgent(false);
     }
   };
+
+  const handleRevokeTenantApiKey = useCallback(async () => {
+    if (!adminToken) {
+      setRevokeTenantApiKeyError('You must be signed in to revoke the tenant API key.');
+      return;
+    }
+
+    try {
+      setRevokeTenantApiKeyError('');
+      setRevokingTenantApiKey(true);
+      await dashboardApi.revokeTenantApiKey();
+      await refreshTenantMetadata();
+      setIssuedTenantApiKey('');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setRevokeTenantApiKeyError(message);
+    } finally {
+      setRevokingTenantApiKey(false);
+    }
+  }, [adminToken, refreshTenantMetadata]);
+
+  const handleRevokePersonalAccessToken = useCallback(
+    async (tokenId: string) => {
+      if (!adminToken) {
+        setRevokePersonalAccessTokenError('You must be signed in to revoke a personal access token.');
+        return;
+      }
+
+      try {
+        setRevokePersonalAccessTokenError('');
+        setRevokingPersonalAccessTokenId(tokenId);
+        await dashboardApi.revokePersonalAccessToken(tokenId);
+        await fetchPersonalAccessTokens();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        setRevokePersonalAccessTokenError(message);
+      } finally {
+        setRevokingPersonalAccessTokenId('');
+      }
+    },
+    [adminToken, fetchPersonalAccessTokens],
+  );
+
+  const handleLogout = useCallback(async () => {
+    try {
+      if (adminToken) {
+        await authApi.logout(adminToken);
+      }
+    } catch (err) {
+      console.error('Error logging out:', err);
+    } finally {
+      clearAdminTokenCookie();
+      setAdminToken('');
+      setAgents([]);
+      setToolCalls({});
+      setSelectedAgent('');
+      setSelectedTool('');
+      setError('');
+      setLoading(false);
+      setSummary((prev) => ({
+        ...prev,
+        activitySummary: '',
+        approvalSummary: '',
+        unreadCount: 0,
+        pendingCount: 0,
+        unreadAgents: 0,
+        pendingAgents: 0,
+        fetchedAt: '',
+        tenantId: '',
+        tenantName: '',
+      }));
+      setTenantMetadata({
+        id: '',
+        name: '',
+        hasApiKey: false,
+        apiKeyActive: false,
+        apiKeyCreatedAt: '',
+        apiKeyExpiresAt: '',
+        apiKeyRevokedAt: '',
+      });
+      setTenantContext({ id: '', name: '' });
+      setIssuedTenantApiKey('');
+      setTenantApiKeyError('');
+      setRevokeTenantApiKeyError('');
+      setRevokingTenantApiKey(false);
+      setPersonalAccessTokens([]);
+      setIssuedPersonalAccessToken(null);
+      setPersonalAccessTokenError('');
+      setRevokePersonalAccessTokenError('');
+      setRevokingPersonalAccessTokenId('');
+      setSummaryLoading(false);
+      stopAudioPlayback();
+      if (isBrowser) {
+        window.localStorage.removeItem('conduit.portalTenantId');
+        window.localStorage.removeItem('conduit.portalTenantName');
+      }
+    }
+  }, [adminToken, stopAudioPlayback]);
 
   const handleToolSelect = (toolId) => {
     setSelectedTool(toolId);
@@ -856,6 +975,7 @@ const ApprovalDashboard = () => {
 
     setIssuingTenantApiKey(true);
     setTenantApiKeyError('');
+    setRevokeTenantApiKeyError('');
 
     try {
       const response = await dashboardApi.generateTenantApiKey();
@@ -866,6 +986,7 @@ const ApprovalDashboard = () => {
         apiKeyActive: true,
         apiKeyCreatedAt: response.created_at,
         apiKeyExpiresAt: response.expires_at ?? '',
+        apiKeyRevokedAt: '',
       }));
     } catch (err) {
       console.error('Error generating tenant API key:', err);
@@ -901,6 +1022,7 @@ const ApprovalDashboard = () => {
     setIssuingPersonalAccessToken(true);
     setPersonalAccessTokenError('');
     setIssuedPersonalAccessToken(null);
+    setRevokePersonalAccessTokenError('');
 
     try {
       const response = await dashboardApi.createPersonalAccessToken({ label: trimmedLabel });
@@ -973,7 +1095,7 @@ const ApprovalDashboard = () => {
 
   return (
     <div className="min-h-screen bg-gray-950 text-white">
-      <DashboardLayout>
+      <DashboardLayout tenantId={summary.tenantId} tenantName={summary.tenantName} onLogout={handleLogout}>
       
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -1046,18 +1168,24 @@ const ApprovalDashboard = () => {
           agentAlias={selectedAgentDetails?.alias || ''}
           agentRegistered={selectedAgentDetails?.hasRegisteredKey ?? false}
           agentRegisteredAt={selectedAgentDetails?.registeredAt}
-          hasApiKey={tenantMetadata.hasApiKey}
+          hasApiKey={tenantMetadata.apiKeyActive}
           apiKeyCreatedAt={tenantMetadata.apiKeyCreatedAt}
           apiKeyExpiresAt={tenantMetadata.apiKeyExpiresAt}
           issuedApiKey={issuedTenantApiKey}
           generatingApiKey={issuingTenantApiKey}
           apiKeyError={tenantApiKeyError}
           onGenerateApiKey={handleGenerateTenantApiKey}
+          onRevokeApiKey={tenantMetadata.apiKeyActive ? handleRevokeTenantApiKey : undefined}
+          revokingApiKey={revokingTenantApiKey}
+          revokeApiKeyError={revokeTenantApiKeyError}
           personalAccessTokens={personalAccessTokens}
           issuedPersonalAccessToken={issuedPersonalAccessToken}
           issuingPersonalAccessToken={issuingPersonalAccessToken}
           personalAccessTokenError={personalAccessTokenError}
           onGeneratePersonalAccessToken={handleGeneratePersonalAccessToken}
+          onRevokePersonalAccessToken={handleRevokePersonalAccessToken}
+          revokingPersonalAccessTokenId={revokingPersonalAccessTokenId}
+          revokePersonalAccessTokenError={revokePersonalAccessTokenError}
         />
 
         {/* Two Column Layout */}
