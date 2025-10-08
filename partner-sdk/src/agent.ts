@@ -184,6 +184,59 @@ export class ConduitAgent {
     return response.result;
   }
 
+  async httpJson<
+    TBody = unknown,
+    TData extends HttpToolCallData = HttpToolCallData,
+  >(
+    requestOrUrl: GatewayHttpRequest | string,
+    options?: HttpCallOptions | HttpRequestOptions,
+  ): Promise<{ call: ToolCallResult<TData>; data: TBody }> {
+    const call = typeof requestOrUrl === 'string'
+      ? await this.http<TData>(requestOrUrl, options as HttpRequestOptions | undefined)
+      : await this.http<TData>(requestOrUrl, options as HttpCallOptions | undefined);
+
+    if (call.status !== "succeeded") {
+      const upstreamStatus = call.data?.response?.status;
+      const stage = (() => {
+        if (!options || typeof options !== "object") {
+          return undefined;
+        }
+
+        const meta = 'meta' in options ? options.meta : undefined;
+        return meta && typeof meta === "object" && typeof meta.stage === "string"
+          ? meta.stage
+          : undefined;
+      })();
+
+      const stageSuffix = stage ? ` for stage "${stage}"` : '';
+      const upstreamSuffix = typeof upstreamStatus === "number"
+        ? ` (upstream ${upstreamStatus})`
+        : '';
+
+      throw new Error(`Gateway HTTP call failed${upstreamSuffix}${stageSuffix}.`);
+    }
+
+    const encoding = call.data.response.body_encoding;
+
+    if (encoding !== "json") {
+      const stage = (() => {
+        if (!options || typeof options !== "object") {
+          return undefined;
+        }
+
+        const meta = 'meta' in options ? options.meta : undefined;
+        return meta && typeof meta === "object" && typeof meta.stage === "string"
+          ? meta.stage
+          : undefined;
+      })();
+
+      const stageSuffix = stage ? ` for stage "${stage}"` : '';
+      throw new Error(`Gateway response body${stageSuffix} is not JSON (received ${encoding}).`);
+    }
+
+    return { call, data: call.data.response.body as TBody };
+  }
+
   async get<TData extends HttpToolCallData = HttpToolCallData>(
     url: string,
     options?: HttpAliasOptions,
