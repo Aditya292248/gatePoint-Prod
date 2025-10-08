@@ -9,6 +9,10 @@ import CTASection from './components/sections/CTASection';
 import Footer from './components/layout/Footer';
 import ApprovalDashboard from './pages/ApprovalDashboard';
 import DocsPage from './pages/DocsPage';
+import CreateGuardrail from './pages/CreateGuardrail';
+import EvaluateGuardrail from './pages/EvaluateGuardrail';
+import MonitorApplication from './pages/MonitorApplication';
+import CreateTest from './pages/CreateTest';
 
 function LandingPage() {
   const visibleSections = useScrollAnimation();
@@ -33,6 +37,10 @@ function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/dashboard" element={<ApprovalDashboard />} />
         <Route path="/docs" element={<DocsPage />} />
+        <Route path="/create-guardrail" element={<CreateGuardrail />} />
+        <Route path="/evaluate-guardrail" element={<EvaluateGuardrail />} />
+        <Route path="/monitor" element={<MonitorApplication />} />
+        <Route path="/create-test" element={<CreateTest />} />
       </Routes>
     </Router>
   );

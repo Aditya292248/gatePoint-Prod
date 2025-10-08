@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Mail, Database, Search, Code, FileText } from 'lucide-react';
-import DashboardNavbar from '../components/dashboard/Navbar';
+import DashboardLayout from '../components/layout/DashboardLayout';
 import AgentList from '../components/dashboard/AgentList';
 import ToolList from '../components/dashboard/ToolList';
 import IntentHistory from '../components/dashboard/IntentHistory';
@@ -848,7 +848,7 @@ const ApprovalDashboard = () => {
           </div>
         </div>
       </div>
-    </div>
+    </DashboardLayout>
   );
 };
 
