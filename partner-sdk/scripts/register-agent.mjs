@@ -31,27 +31,26 @@ const requireEnv = (key) => {
   return value;
 };
 
-// Support both AGENT_PRIVATE_KEY_B64URL (direct key) and AGENT_PRIVATE_KEY_PATH (file path)
-let agentPrivateKey = process.env.AGENT_PRIVATE_KEY_B64URL;
+// Read private key from AGENT_PRIVATE_KEY_PATH
+const keyPathEnv = process.env.AGENT_PRIVATE_KEY_PATH;
 
-if (!agentPrivateKey && process.env.AGENT_PRIVATE_KEY_PATH) {
-  try {
-    let keyPath = process.env.AGENT_PRIVATE_KEY_PATH;
-    
-    // If the path is relative and CONDUIT_ENV_FILE is set, resolve relative to the .env file directory
-    if (!isAbsolute(keyPath) && process.env.CONDUIT_ENV_FILE) {
-      const envFileDir = dirname(resolve(process.cwd(), process.env.CONDUIT_ENV_FILE));
-      keyPath = resolve(envFileDir, keyPath);
-    }
-    
-    agentPrivateKey = readFileSync(keyPath, "utf8").trim();
-  } catch (error) {
-    throw new Error(`Failed to read private key from ${process.env.AGENT_PRIVATE_KEY_PATH}: ${error.message}`);
-  }
+if (!keyPathEnv) {
+  throw new Error("Missing AGENT_PRIVATE_KEY_PATH");
 }
 
-if (!agentPrivateKey) {
-  throw new Error("Missing AGENT_PRIVATE_KEY_B64URL or AGENT_PRIVATE_KEY_PATH");
+let agentPrivateKey;
+try {
+  let keyPath = keyPathEnv;
+  
+  // If the path is relative and CONDUIT_ENV_FILE is set, resolve relative to the .env file directory
+  if (!isAbsolute(keyPath) && process.env.CONDUIT_ENV_FILE) {
+    const envFileDir = dirname(resolve(process.cwd(), process.env.CONDUIT_ENV_FILE));
+    keyPath = resolve(envFileDir, keyPath);
+  }
+  
+  agentPrivateKey = readFileSync(keyPath, "utf8").trim();
+} catch (error) {
+  throw new Error(`Failed to read private key from ${keyPathEnv}: ${error.message}`);
 }
 
 const agent = createConduitAgent({
