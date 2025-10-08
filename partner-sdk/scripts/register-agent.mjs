@@ -1,6 +1,8 @@
 import "./load-env.mjs";
 
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, resolve, isAbsolute } from "node:path";
 import { hashes as edHashes } from "@noble/ed25519";
 
 import { createConduitAgent } from "../dist/src/index.js";
@@ -29,11 +31,33 @@ const requireEnv = (key) => {
   return value;
 };
 
+// Read private key from AGENT_PRIVATE_KEY_PATH
+const keyPathEnv = process.env.AGENT_PRIVATE_KEY_PATH;
+
+if (!keyPathEnv) {
+  throw new Error("Missing AGENT_PRIVATE_KEY_PATH");
+}
+
+let agentPrivateKey;
+try {
+  let keyPath = keyPathEnv;
+  
+  // If the path is relative and CONDUIT_ENV_FILE is set, resolve relative to the .env file directory
+  if (!isAbsolute(keyPath) && process.env.CONDUIT_ENV_FILE) {
+    const envFileDir = dirname(resolve(process.cwd(), process.env.CONDUIT_ENV_FILE));
+    keyPath = resolve(envFileDir, keyPath);
+  }
+  
+  agentPrivateKey = readFileSync(keyPath, "utf8").trim();
+} catch (error) {
+  throw new Error(`Failed to read private key from ${keyPathEnv}: ${error.message}`);
+}
+
 const agent = createConduitAgent({
   baseUrl: requireEnv("BASE_URL"),
   tenantId: requireEnv("TENANT_ID"),
   agentId: requireEnv("AGENT_ID"),
-  agentPrivateKey: requireEnv("AGENT_PRIVATE_KEY_B64URL"),
+  agentPrivateKey: agentPrivateKey,
   tenantApiKey: requireEnv("TENANT_API_KEY"),
 });
 
