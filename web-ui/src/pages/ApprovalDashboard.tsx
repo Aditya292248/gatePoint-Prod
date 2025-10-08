@@ -744,7 +744,7 @@ const ApprovalDashboard = () => {
 
   return (
     <div className="min-h-screen bg-gray-950 text-white">
-      <DashboardNavbar tenantId={tenantContext.id || undefined} tenantName={tenantContext.name || undefined} />
+      <DashboardLayout>
       
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -849,6 +849,7 @@ const ApprovalDashboard = () => {
         </div>
       </div>
     </DashboardLayout>
+    </div>
   );
 };
 
