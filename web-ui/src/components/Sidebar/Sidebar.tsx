@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { 
   Home, 
@@ -58,20 +58,23 @@ interface SidebarProps {
 const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const [isExpanded, setIsExpanded] = useState(() => {
-    return localStorage.getItem('sidebarExpanded') === 'true';
-  });
+  const [isExpanded, setIsExpanded] = useState(true); // Always expanded by default
   const [isHovered, setIsHovered] = useState(false);
   const [isMobile, setIsMobile] = useState(() => {
     return window.innerWidth < 768;
   });
+  const isTransitioningRef = useRef(false);
 
-  // Dispatch hover events to parent layout
+  // Dispatch hover events to parent layout (debounced to prevent flickering)
   useEffect(() => {
-    const event = new CustomEvent('sidebar-hover', {
-      detail: { isHovered }
-    });
-    window.dispatchEvent(event);
+    const timeoutId = setTimeout(() => {
+      const event = new CustomEvent('sidebar-hover', {
+        detail: { isHovered }
+      });
+      window.dispatchEvent(event);
+    }, 50); // Small delay to prevent rapid state changes
+
+    return () => clearTimeout(timeoutId);
   }, [isHovered]);
 
   // Handle resize events
@@ -90,17 +93,22 @@ const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
     return () => window.removeEventListener('resize', handleResize);
   }, [isOpen, onToggle]);
 
-  // Persist expanded state
-  useEffect(() => {
-    localStorage.setItem('sidebarExpanded', isExpanded.toString());
-  }, [isExpanded]);
+  // No need to persist expanded state since it's always expanded
 
   const handleToggleExpanded = () => {
+    if (isTransitioningRef.current) return; // Prevent rapid toggling
+    
+    isTransitioningRef.current = true;
     setIsExpanded(!isExpanded);
+    
+    // Reset transition flag after animation completes
+    setTimeout(() => {
+      isTransitioningRef.current = false;
+    }, 300); // Match CSS transition duration
   };
 
-  // Determine if sidebar should show expanded content (either permanently expanded or hovered)
-  const shouldShowExpanded = isExpanded || isHovered;
+  // Always show expanded content since sidebar is always expanded
+  const shouldShowExpanded = true;
 
   const sidebarItems = [
     {
@@ -133,27 +141,11 @@ const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
   const sidebarContent = (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-gray-800">
-        {shouldShowExpanded && (
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
-              <Shield className="w-5 h-5 text-white" />
-            </div>
-            <span className="text-lg font-bold text-white">Conduit</span>
-          </div>
-        )}
-        
-        <button
-          onClick={handleToggleExpanded}
-          className="p-2 rounded-lg hover:bg-gray-800 transition-colors"
-          title={isExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
-        >
-          {isExpanded ? (
-            <ChevronLeft className="w-4 h-4 text-gray-400" />
-          ) : (
-            <ChevronRight className="w-4 h-4 text-gray-400" />
-          )}
-        </button>
+      <div className="flex items-center gap-3 p-4 border-b border-gray-800">
+        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
+          <Shield className="w-5 h-5 text-white" />
+        </div>
+        <span className="text-lg font-bold text-white">Conduit</span>
       </div>
 
       {/* Navigation Items */}
@@ -238,17 +230,9 @@ const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
     );
   }
 
-  // Desktop sidebar
+  // Desktop sidebar - always expanded like home page
   return (
-    <div 
-      className={`
-        fixed top-0 left-0 h-full bg-gray-900 border-r border-gray-800 z-30
-        transition-all duration-300 ease-in-out
-        ${shouldShowExpanded ? 'w-64' : 'w-16'}
-      `}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-    >
+    <div className="fixed top-0 left-0 h-full w-64 bg-gray-900 border-r border-gray-800 z-30">
       {sidebarContent}
     </div>
   );

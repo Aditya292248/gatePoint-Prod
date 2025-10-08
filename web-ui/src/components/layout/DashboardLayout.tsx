@@ -9,30 +9,6 @@ interface DashboardLayoutProps {
 
 const DashboardLayout = ({ children }: DashboardLayoutProps) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [sidebarExpanded, setSidebarExpanded] = useState(() => {
-    return localStorage.getItem('sidebarExpanded') === 'true';
-  });
-  const [sidebarHovered, setSidebarHovered] = useState(false);
-
-  // Listen for sidebar expansion changes
-  useEffect(() => {
-    const handleStorageChange = () => {
-      setSidebarExpanded(localStorage.getItem('sidebarExpanded') === 'true');
-    };
-
-    // Listen for custom hover events from sidebar
-    const handleSidebarHover = (e: CustomEvent) => {
-      setSidebarHovered(e.detail.isHovered);
-    };
-
-    window.addEventListener('storage', handleStorageChange);
-    window.addEventListener('sidebar-hover', handleSidebarHover as EventListener);
-    
-    return () => {
-      window.removeEventListener('storage', handleStorageChange);
-      window.removeEventListener('sidebar-hover', handleSidebarHover as EventListener);
-    };
-  }, []);
 
   const handleToggleSidebar = () => {
     setIsSidebarOpen(!isSidebarOpen);
@@ -53,8 +29,8 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
       {/* Sidebar */}
       <Sidebar isOpen={isSidebarOpen} onToggle={handleToggleSidebar} />
 
-      {/* Main content area */}
-      <div className={`transition-all duration-300 ${(sidebarExpanded || sidebarHovered) ? 'lg:ml-64' : 'lg:ml-16'}`}>
+      {/* Main content area - always offset for expanded sidebar */}
+      <div className="lg:ml-64">
         {/* Navbar */}
         <DashboardNavbar />
         
