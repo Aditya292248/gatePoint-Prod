@@ -1,6 +1,19 @@
-import { randomBytes } from "crypto";
+import { createHash, randomBytes } from "crypto";
 
-import { getPublicKey, utils as edUtils } from "@noble/ed25519";
+import { getPublicKey, utils as edUtils, hashes as edHashes } from "@noble/ed25519";
+
+// Set up SHA-512 for @noble/ed25519
+edHashes.sha512 = (message: Uint8Array | Uint8Array[]) => {
+  const hash = createHash('sha512');
+  if (Array.isArray(message)) {
+    for (const chunk of message) {
+      hash.update(chunk);
+    }
+  } else {
+    hash.update(message);
+  }
+  return new Uint8Array(hash.digest());
+};
 
 import { fromBase64Url, toBase64Url } from "./utils/base64.js";
 
