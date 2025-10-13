@@ -75,6 +75,74 @@ export interface DashboardSummaryResponse {
   tenantName?: string | null;
 }
 
+export interface PolicyScope {
+  tenant_id: string;
+  agent_id?: string;
+  tool_id?: string;
+}
+
+export interface PolicyRuleMatchCondition {
+  jsonpath: string;
+  operator: string;
+  value?: any;
+  values?: any[];
+}
+
+export interface PolicyRuleRedaction {
+  jsonpath: string;
+  replacement?: any;
+}
+
+export interface PolicyRule {
+  id: string;
+  description?: string;
+  phase: 'request' | 'response' | 'both';
+  match: PolicyRuleMatchCondition[];
+  effect: 'allow' | 'deny' | 'require_approval' | 'redact';
+  reason?: string;
+  redactions?: PolicyRuleRedaction[];
+}
+
+export interface PolicyDocument {
+  policy_id: string;
+  schema_version: string;
+  name: string;
+  description?: string;
+  scope: PolicyScope;
+  default_effect: 'allow' | 'deny' | 'require_approval';
+  rules: PolicyRule[];
+  metadata?: Record<string, unknown>;
+}
+
+export interface GeneratePolicyRequest {
+  description: string;
+  scope: PolicyScope;
+}
+
+export interface GeneratePolicyResponse {
+  success: boolean;
+  policy: PolicyDocument;
+}
+
+export interface PolicyRecord {
+  record_id: string;
+  policy_id: string;
+  version: number;
+  is_enabled: boolean;
+  name: string;
+  description?: string;
+  schema_version: string;
+  policy_hash: string;
+  scope: PolicyScope;
+  created_at: string;
+  updated_at: string;
+  policy: PolicyDocument;
+}
+
+export interface ListPoliciesResponse {
+  policies: PolicyRecord[];
+}
+
 export type DashboardAgent = {
   id: string;
   name: string;
@@ -241,6 +309,23 @@ export const dashboardApi = {
     return apiRequest(`/v1/dashboard/personal-access-tokens/${tokenId}/revoke`, {
       method: 'POST',
       body: JSON.stringify({}),
+    });
+  },
+
+  // Policy management
+  listPolicies: async (agentId?: string): Promise<ListPoliciesResponse> => {
+    const params = new URLSearchParams();
+    if (agentId) {
+      params.append('agent_id', agentId);
+    }
+    const query = params.toString();
+    return apiRequest(`/v1/dashboard/policies${query ? `?${query}` : ''}`);
+  },
+
+  generatePolicy: async (request: GeneratePolicyRequest): Promise<GeneratePolicyResponse> => {
+    return apiRequest('/v1/dashboard/policies/generate', {
+      method: 'POST',
+      body: JSON.stringify(request),
     });
   },
 };
