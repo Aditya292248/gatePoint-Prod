@@ -1,0 +1,30 @@
+{
+  "name": "ecommerce-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "server": "tsx src/server.ts",
+    "db:generate": "prisma generate --schema=prisma/schema.prisma",
+    "db:push": "prisma db push --schema=prisma/schema.prisma",
+    "db:studio": "prisma studio --schema=prisma/schema.prisma",
+    "db:migrate": "prisma migrate dev --schema=prisma/schema.prisma",
+    "db:seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@conduit/partner-sdk": "file:../partner-sdk",
+    "@prisma/client": "^5.20.0",
+    "dotenv": "^16.4.5",
+    "@noble/ed25519": "^3.0.0",
+    "express": "^4.18.2",
+    "cors": "^2.8.5",
+    "@slack/web-api": "^7.0.0",
+    "openai": "^4.77.3"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.0",
+    "typescript": "^5.4.0",
+    "prisma": "^5.20.0"
+  }
+}

@@ -1408,10 +1408,10 @@ const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onB
                     intent.status === 'succeeded' ? 'text-green-400' : 'text-red-400'
                   }`}>
                     {intent.status === 'succeeded' ? '✓ Succeeded' : '✗ Failed'}
-                    </div>
-                    <span className="text-xs text-gray-500">{intent.timestamp}</span>
                   </div>
-                )}
+                    <span className="text-xs text-gray-500">{intent.timestamp}</span>
+                </div>
+              )}
               </div>
             </div>
           ))

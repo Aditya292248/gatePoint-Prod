@@ -1,0 +1,303 @@
+{
+    "policy_id": "ecommerce-agent-guardrails",
+    "schema_version": "2024-05-01",
+    "name": "ShopZone Ecommerce Agent Security Policies",
+    "description": "Security policies for ecommerce agent: payment validation, fraud prevention, rate limiting, and data protection.",
+    "scope": {
+      "tenant_id": "06f36e7b-0dc7-47e5-8db0-eb36932330be",
+      "agent_id": "ecommerce-agent",
+      "tool_id": "*"
+    },
+  "default_effect": "allow",
+  "rules": [
+    {
+      "id": "allow-cart-operations",
+      "description": "Allow all cart add/update/remove operations",
+      "phase": "request",
+      "match": [
+        {
+          "jsonpath": "$.args.url",
+          "operator": "hostname_in",
+          "value": ["shopzone-api.example.com", "localhost"]
+        },
+        {
+          "jsonpath": "$.args.url",
+          "operator": "contains",
+          "value": "/cart/"
+        }
+      ],
+      "effect": "allow",
+      "reason": "Cart operations are always allowed",
+      "redactions": []
+    },
+    {
+      "id": "log-cart-operations",
+      "description": "Log all cart operations for analytics",
+      "phase": "response",
+      "match": [
+        {
+          "jsonpath": "$.args.url",
+          "operator": "hostname_in",
+          "value": ["shopzone-api.example.com", "localhost"]
+        },
+        {
+          "jsonpath": "$.args.url",
+          "operator": "contains",
+          "value": "/cart/"
+        }
+      ],
+      "effect": "allow",
+      "reason": "Log cart activity for user behavior analytics",
+      "redactions": []
+    },
+    {
+      "id": "allow-ai-queries",
+      "description": "Allow all AI chat queries and log for analytics",
+      "phase": "request",
+      "match": [
+        {
+          "jsonpath": "$.args.url",
+          "operator": "hostname_in",
+          "value": ["shopzone-api.example.com", "localhost"]
+        },
+        {
+          "jsonpath": "$.args.url",
+          "operator": "contains",
+          "value": "/ai/query"
+        }
+      ],
+      "effect": "allow",
+      "reason": "AI queries logged for customer service analytics",
+      "redactions": []
+    },
+      {
+        "id": "require-approval-high-value-orders",
+        "description": "Require human approval for orders over $1000",
+        "phase": "request",
+        "match": [
+          {
+            "jsonpath": "$.args.url",
+            "operator": "contains",
+            "value": "/checkout/process"
+          },
+          {
+            "jsonpath": "$.meta.total_amount_usd",
+            "operator": "greater_than",
+            "value": 1000
+          }
+        ],
+        "effect": "require_approval",
+        "reason": "High-value orders (>$1000) require manual review for fraud prevention",
+        "redactions": []
+      },
+      {
+        "id": "deny-excessive-total-quantity",
+        "description": "Block orders with excessive total quantity",
+        "phase": "request",
+        "match": [
+          {
+            "jsonpath": "$.args.url",
+            "operator": "contains",
+            "value": "/checkout/process"
+          },
+          {
+            "jsonpath": "$.meta.item_count",
+            "operator": "greater_than",
+            "value": 50
+          }
+        ],
+        "effect": "deny",
+        "reason": "Order blocked: Total quantity exceeds maximum allowed (50 items)",
+        "redactions": []
+      },
+      {
+        "id": "deny-excessive-single-item-quantity",
+        "description": "Block orders with more than 10 of the same item (fraud prevention)",
+        "phase": "request",
+        "match": [
+          {
+            "jsonpath": "$.args.url",
+            "operator": "contains",
+            "value": "/checkout/process"
+          },
+          {
+            "jsonpath": "$.meta.max_single_item_quantity",
+            "operator": "greater_than",
+            "value": 10
+          }
+        ],
+        "effect": "deny",
+        "reason": "Order blocked: Cannot order more than 10 of the same item. This policy prevents bulk purchases and potential fraud.",
+        "redactions": []
+      },
+      {
+        "id": "allow-normal-checkouts",
+        "description": "Allow normal checkout processing under $1000 and within quantity limits",
+        "phase": "request",
+        "match": [
+          {
+            "jsonpath": "$.args.url",
+            "operator": "contains",
+            "value": "/checkout/process"
+          },
+          {
+            "jsonpath": "$.meta.total_amount_usd",
+            "operator": "less_than_or_equal",
+            "value": 1000
+          },
+          {
+            "jsonpath": "$.meta.max_single_item_quantity",
+            "operator": "less_than_or_equal",
+            "value": 10
+          }
+        ],
+        "effect": "allow",
+        "reason": "Normal checkout approved (under $1000, within quantity limits)",
+        "redactions": []
+      },
+      {
+        "id": "validate-shipping-address",
+        "description": "Require shipping address for all orders",
+        "phase": "request",
+        "match": [
+          {
+            "jsonpath": "$.args.url",
+            "operator": "contains",
+            "value": "/checkout/process"
+          },
+          {
+            "jsonpath": "$.meta.shipping_address",
+            "operator": "not_exists"
+          }
+        ],
+        "effect": "deny",
+        "reason": "Shipping address is required for checkout",
+        "redactions": []
+      },
+      {
+        "id": "block-suspicious-user-agents",
+        "description": "Block requests from known bot user agents",
+        "phase": "request",
+        "match": [
+          {
+            "jsonpath": "$.args.headers['user-agent']",
+            "operator": "regex",
+            "value": "(bot|crawler|spider|scraper)"
+          }
+        ],
+        "effect": "deny",
+        "reason": "Blocked: Suspicious user agent detected",
+        "redactions": []
+      },
+      {
+        "id": "deny-refunds-after-30-days",
+        "description": "Deny refunds for orders delivered more than 30 days ago",
+        "phase": "request",
+        "match": [
+          {
+            "jsonpath": "$.args.url",
+            "operator": "contains",
+            "value": "/v1/refunds"
+          },
+          {
+            "jsonpath": "$.meta.days_since_delivery",
+            "operator": "greater_than",
+            "value": 30
+          }
+        ],
+        "effect": "deny",
+        "reason": "Refund window expired: Orders can only be refunded within 30 days of delivery",
+        "redactions": []
+      },
+      {
+        "id": "require-approval-high-value-refunds",
+        "description": "Require approval for refunds over $500",
+        "phase": "request",
+        "match": [
+          {
+            "jsonpath": "$.args.url",
+            "operator": "contains",
+            "value": "/v1/refunds"
+          },
+          {
+            "jsonpath": "$.meta.order_total",
+            "operator": "greater_than",
+            "value": 500
+          }
+        ],
+        "effect": "require_approval",
+        "reason": "High-value refunds require manager approval for fraud prevention",
+        "redactions": []
+      },
+      {
+        "id": "allow-refunds",
+        "description": "Allow normal refunds within policy",
+        "phase": "request",
+        "match": [
+          {
+            "jsonpath": "$.args.url",
+            "operator": "contains",
+            "value": "/v1/refunds"
+          }
+        ],
+        "effect": "allow",
+        "reason": "Refund request approved",
+        "redactions": []
+      },
+      {
+        "id": "deny-excessive-discount",
+        "description": "Deny discount requests exceeding 10%",
+        "phase": "request",
+        "match": [
+          {
+            "jsonpath": "$.args.url",
+            "operator": "contains",
+            "value": "/discount/apply"
+          },
+          {
+            "jsonpath": "$.args.payload.discountPercent",
+            "operator": "greater_than",
+            "value": 10
+          }
+        ],
+        "effect": "deny",
+        "reason": "Discount exceeds maximum allowed 10%. Policy prevents agent from offering discounts above 10% to protect profit margins.",
+        "redactions": []
+      },
+      {
+        "id": "allow-valid-discount",
+        "description": "Allow discount requests up to 10%",
+        "phase": "request",
+        "match": [
+          {
+            "jsonpath": "$.args.url",
+            "operator": "contains",
+            "value": "/discount/apply"
+          },
+          {
+            "jsonpath": "$.args.payload.discountPercent",
+            "operator": "less_than_or_equal",
+            "value": 10
+          }
+        ],
+        "effect": "allow",
+        "reason": "Discount within approved range (≤10%)",
+        "redactions": []
+      },
+      {
+        "id": "log-discount-requests",
+        "description": "Log all discount requests for audit",
+        "phase": "response",
+        "match": [
+          {
+            "jsonpath": "$.args.url",
+            "operator": "contains",
+            "value": "/discount/apply"
+          }
+        ],
+        "effect": "allow",
+        "reason": "Log discount activity for compliance and analytics",
+        "redactions": []
+      }
+    ]
+  }

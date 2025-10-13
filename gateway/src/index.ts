@@ -61,6 +61,7 @@ import {
   ConversationMessage,
 } from "./services/elevenLabsConversation";
 import { loadPolicyDocuments } from "./utils/policyLoader";
+import { sendWebhook } from "./utils/webhook";
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
@@ -2996,6 +2997,24 @@ app.post(
       return updated;
     });
 
+    // Send webhook notification asynchronously
+    sendWebhook({
+      event: "approval.approved",
+      timestamp: new Date().toISOString(),
+      data: {
+        toolCallId: toolCall.id,
+        tenantId: toolCall.tenantId,
+        agentId: toolCall.agentId,
+        toolId: toolCall.toolId,
+        status: toolCall.status,
+        args: toolCall.args,
+        meta: toolCall.meta,
+        result: toolCall.response,
+      },
+    }).catch((err) => {
+      console.error("[Webhook] Failed to send approval webhook:", err);
+    });
+
     res.json({ success: true, toolCall });
   })
 );
@@ -3037,6 +3056,24 @@ app.post(
       });
 
       return updated;
+    });
+
+    // Send webhook notification asynchronously
+    sendWebhook({
+      event: "approval.denied",
+      timestamp: new Date().toISOString(),
+      data: {
+        toolCallId: toolCall.id,
+        tenantId: toolCall.tenantId,
+        agentId: toolCall.agentId,
+        toolId: toolCall.toolId,
+        status: toolCall.status,
+        args: toolCall.args,
+        meta: toolCall.meta,
+        result: toolCall.response,
+      },
+    }).catch((err) => {
+      console.error("[Webhook] Failed to send denial webhook:", err);
     });
 
     res.json({ success: true, toolCall });
