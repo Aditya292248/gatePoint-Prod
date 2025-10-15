@@ -3390,6 +3390,274 @@ Return ONLY valid JSON. Do not include markdown code blocks or explanations.`;
   })
 );
 
+/**
+ * POST /v1/dashboard/policies
+ * Create a new policy (when no policy exists for this agent)
+ */
+app.post(
+  '/v1/dashboard/policies',
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+    
+    if (!auth || auth.kind === 'root') {
+      throw new HttpError(400, 'bad_request', 'Tenant session required');
+    }
+
+    const { policy, is_enabled = true } = req.body;
+
+    // Validate policy structure using existing schema
+    const validatedPolicy = policyDocumentSchema.parse(policy);
+
+    // Verify tenant matches
+    if (validatedPolicy.scope.tenant_id !== auth.tenantId) {
+      throw new HttpError(403, 'forbidden', 'Cannot create policy for different tenant');
+    }
+
+    // Check if policy already exists for this agent
+    const existingPolicy = await prisma.policy.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        agentId: validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id,
+        isEnabled: true,
+      },
+    });
+
+    if (existingPolicy) {
+      throw new HttpError(409, 'conflict', 'Policy already exists for this agent. Use update endpoint instead.');
+    }
+
+    // Verify tenant exists
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: auth.tenantId },
+    });
+
+    if (!tenant) {
+      throw new HttpError(404, 'not_found', 'Tenant not found');
+    }
+
+    // If agent_id specified, verify it exists
+    if (validatedPolicy.scope.agent_id && validatedPolicy.scope.agent_id !== '*') {
+      const agent = await prisma.agent.findFirst({
+        where: {
+          id: validatedPolicy.scope.agent_id,
+          tenantId: auth.tenantId,
+        },
+      });
+
+      if (!agent) {
+        throw new HttpError(404, 'not_found', `Agent ${validatedPolicy.scope.agent_id} not found`);
+      }
+    }
+
+    // Get the latest version for this policy identifier to increment it
+    const latestVersion = await prisma.policy.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        policyIdentifier: validatedPolicy.policy_id,
+      },
+      orderBy: { version: 'desc' },
+      select: { version: true },
+    });
+
+    // Create new policy
+    const newPolicy = await prisma.policy.create({
+      data: {
+        policyIdentifier: validatedPolicy.policy_id,
+        version: (latestVersion?.version ?? 0) + 1,
+        tenantId: auth.tenantId,
+        agentId: validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id,
+        toolId: validatedPolicy.scope.tool_id === '*' ? null : validatedPolicy.scope.tool_id,
+        name: validatedPolicy.name,
+        description: validatedPolicy.description,
+        schemaVersion: validatedPolicy.schema_version,
+        policyJson: validatedPolicy as any, // Store full policy
+        isEnabled: is_enabled,
+      },
+    });
+
+    // Log audit event
+    await prisma.auditLog.create({
+      data: {
+        tenantId: auth.tenantId,
+        agentId: validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id,
+        eventType: 'POLICY_CREATED',
+        success: true,
+        metadata: {
+          policy_id: validatedPolicy.policy_id,
+          version: newPolicy.version,
+          message: `Policy ${validatedPolicy.policy_id} created via dashboard`,
+        },
+      },
+    });
+
+    res.json({
+      success: true,
+      policy: {
+        id: newPolicy.id,
+        policy_id: newPolicy.policyIdentifier,
+        version: newPolicy.version,
+        is_enabled: newPolicy.isEnabled,
+        created_at: newPolicy.createdAt,
+      },
+      message: 'Policy created successfully',
+    });
+  })
+);
+
+/**
+ * GET /v1/dashboard/policies/:agentId
+ * Get the active policy for a specific agent
+ */
+app.get(
+  '/v1/dashboard/policies/:agentId',
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+    
+    if (!auth || auth.kind === 'root') {
+      throw new HttpError(400, 'bad_request', 'Tenant session required');
+    }
+
+    const { agentId } = req.params;
+
+    // Find the active policy for this agent
+    const policy = await prisma.policy.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        agentId: agentId === '*' ? null : agentId,
+        isEnabled: true,
+      },
+      orderBy: {
+        version: 'desc', // Get latest version
+      },
+    });
+
+    if (!policy) {
+      res.json({
+        success: true,
+        policy: null,
+        message: 'No policy found for this agent',
+      });
+      return;
+    }
+
+    res.json({
+      success: true,
+      policy: {
+        id: policy.id,
+        policy_id: policy.policyIdentifier,
+        version: policy.version,
+        tenant_id: policy.tenantId,
+        agent_id: policy.agentId || '*',
+        name: policy.name,
+        description: policy.description,
+        policy_data: policy.policyJson, // Full PolicyDocument
+        is_enabled: policy.isEnabled,
+        created_at: policy.createdAt,
+      },
+    });
+  })
+);
+
+/**
+ * PUT /v1/dashboard/policies/:policyId
+ * Update an existing policy (overwrites with new version)
+ */
+app.put(
+  '/v1/dashboard/policies/:policyId',
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+    
+    if (!auth || auth.kind === 'root') {
+      throw new HttpError(400, 'bad_request', 'Tenant session required');
+    }
+
+    const { policyId } = req.params;
+    const { policy } = req.body;
+
+    // Validate policy structure
+    const validatedPolicy = policyDocumentSchema.parse(policy);
+
+    // Verify tenant matches
+    if (validatedPolicy.scope.tenant_id !== auth.tenantId) {
+      throw new HttpError(403, 'forbidden', 'Cannot update policy for different tenant');
+    }
+
+    // Verify policy_id matches
+    if (validatedPolicy.policy_id !== policyId) {
+      throw new HttpError(400, 'bad_request', 'Policy ID mismatch');
+    }
+
+    // Find existing policy for this agent
+    const existingPolicy = await prisma.policy.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        agentId: validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id,
+        isEnabled: true,
+      },
+      orderBy: {
+        version: 'desc', // Get latest version
+      },
+    });
+
+    if (!existingPolicy) {
+      throw new HttpError(404, 'not_found', 'Policy not found for this agent. Use create endpoint for new policies.');
+    }
+
+    // Disable old version
+    await prisma.policy.update({
+      where: { id: existingPolicy.id },
+      data: { isEnabled: false },
+    });
+
+    // Create new version
+    const updatedPolicy = await prisma.policy.create({
+      data: {
+        policyIdentifier: validatedPolicy.policy_id,
+        version: existingPolicy.version + 1, // Increment version
+        tenantId: auth.tenantId,
+        agentId: validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id,
+        toolId: validatedPolicy.scope.tool_id === '*' ? null : validatedPolicy.scope.tool_id,
+        name: validatedPolicy.name,
+        description: validatedPolicy.description,
+        schemaVersion: validatedPolicy.schema_version,
+        policyJson: validatedPolicy as any,
+        isEnabled: true,
+      },
+    });
+
+    // Log audit event
+    await prisma.auditLog.create({
+      data: {
+        tenantId: auth.tenantId,
+        agentId: validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id,
+        eventType: 'POLICY_UPDATED',
+        success: true,
+        metadata: {
+          policy_id: validatedPolicy.policy_id,
+          old_version: existingPolicy.version,
+          new_version: updatedPolicy.version,
+          message: `Policy ${validatedPolicy.policy_id} updated via dashboard`,
+        },
+      },
+    });
+
+    res.json({
+      success: true,
+      policy: {
+        id: updatedPolicy.id,
+        policy_id: updatedPolicy.policyIdentifier,
+        version: updatedPolicy.version,
+        is_enabled: updatedPolicy.isEnabled,
+        updated_at: updatedPolicy.createdAt,
+      },
+      message: 'Policy updated successfully',
+    });
+  })
+);
+
 // Helper functions
 function getAgentColor(agentId: string): string {
   const colors = [

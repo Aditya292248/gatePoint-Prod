@@ -328,4 +328,35 @@ export const dashboardApi = {
       body: JSON.stringify(request),
     });
   },
+
+  /**
+   * Get policy for a specific agent
+   */
+  getPolicy: async (tenantId: string, agentId: string): Promise<PolicyDocument | null> => {
+    const response = await apiRequest(`/v1/dashboard/policies/${agentId}`);
+    return response.policy?.policy_data || null; // Return the PolicyDocument or null
+  },
+
+  /**
+   * Create a new policy (first time save)
+   */
+  createPolicy: async (policy: PolicyDocument): Promise<any> => {
+    return apiRequest('/v1/dashboard/policies', {
+      method: 'POST',
+      body: JSON.stringify({
+        policy,
+        is_enabled: true,
+      }),
+    });
+  },
+
+  /**
+   * Update an existing policy (overwrite)
+   */
+  updatePolicy: async (policyId: string, policy: PolicyDocument): Promise<any> => {
+    return apiRequest(`/v1/dashboard/policies/${policyId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ policy }),
+    });
+  },
 };

@@ -9,7 +9,10 @@ import {
   Code, 
   List, 
   RotateCcw,
-  Loader2 
+  Loader2,
+  Save,
+  Database,
+  AlertCircle
 } from 'lucide-react';
 import Editor from '@monaco-editor/react';
 import DashboardLayout from '../components/layout/DashboardLayout';
@@ -19,6 +22,41 @@ import {
   type PolicyRule,
   type GeneratePolicyRequest 
 } from '../services/dashboardApi';
+import { getAdminTokenCookie } from '../utils/adminToken';
+
+const API_BASE_URL = 'http://localhost:3000';
+
+// Get the admin session token from cookies
+const getAdminToken = () => {
+  return getAdminTokenCookie();
+};
+
+const apiRequest = async <T = any>(endpoint: string, options: RequestInit = {}): Promise<T> => {
+  const token = getAdminToken();
+
+  if (!token) {
+    throw new Error('You are not signed in. Please log in to continue.');
+  }
+
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Root-Admin-Token': token,
+      ...options.headers,
+    },
+  });
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('Your session has expired. Please log in again.');
+    }
+    throw new Error(`API request failed: ${response.status} ${response.statusText}`);
+  }
+
+  const data = await response.json();
+  return data as T;
+};
 
 const EXAMPLE_ECOMMERCE = `Create a policy for an ecommerce agent that:
 • Requires approval for orders over $1000
@@ -53,6 +91,10 @@ const CreateGuardrail: React.FC = () => {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isModifying, setIsModifying] = useState(false);
   const [error, setError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState('');
+  const [policyExists, setPolicyExists] = useState(false);
+  const [currentPolicyId, setCurrentPolicyId] = useState<string>('');
 
   // Load tenant ID and agents on mount
   useEffect(() => {
@@ -92,20 +134,31 @@ const CreateGuardrail: React.FC = () => {
         setLoadingPolicy(true);
         setError('');
         
-        const response = await dashboardApi.listPolicies(selectedAgentId);
+        const response = await apiRequest(`/v1/dashboard/policies/${selectedAgentId}`);
+        const policy = response.policy?.policy_data || null;
         
-        if (response.policies.length > 0) {
-          // Use the first (most recent) policy
-          const policy = response.policies[0].policy;
+        if (policy) {
+          // Policy exists for this agent
+          console.log('🔍 Backend response:', response);
+          console.log('🔍 Policy ID from backend:', response.policy.policy_id);
+          console.log('🔍 Policy ID from policy document:', policy.policy_id);
           setExistingPolicy(policy);
           setGeneratedPolicy(policy);
           setPolicyJson(normalizePolicy(policy));
+          setPolicyExists(true);
+          // Use the policy_id from the policy document itself (more reliable)
+          // Handle case where policy_id might be corrupted with version (e.g., "refund-agent-guardrails:1")
+          const cleanPolicyId = policy.policy_id.split(':')[0];
+          console.log('🔍 Cleaned Policy ID:', cleanPolicyId);
+          setCurrentPolicyId(cleanPolicyId);
           setShowEditor(false);
         } else {
           // No policy exists for this agent
           setExistingPolicy(null);
           setGeneratedPolicy(null);
           setPolicyJson('');
+          setPolicyExists(false);
+          setCurrentPolicyId('');
         }
         
         setLoadingPolicy(false);
@@ -151,6 +204,7 @@ const CreateGuardrail: React.FC = () => {
       const response = await dashboardApi.generatePolicy(request);
       setGeneratedPolicy(response.policy);
       setPolicyJson(normalizePolicy(response.policy));
+      setPolicyExists(false); // Generated policy doesn't exist in DB yet
       setShowEditor(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to generate policy');
@@ -208,6 +262,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
       const response = await dashboardApi.generatePolicy(request);
       setGeneratedPolicy(response.policy);
       setPolicyJson(normalizePolicy(response.policy));
+      setPolicyExists(false); // Modified policy doesn't exist in DB yet
       setShowEditor(false);
       setDescription('');
     } catch (err) {
@@ -224,6 +279,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
       setPolicyJson(normalizePolicy(existingPolicy));
     } else {
       setPolicyJson('');
+      setCurrentPolicyId('');
     }
     setDescription('');
     setShowEditor(false);
@@ -234,6 +290,62 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
     setDescription(example);
     setError('');
   };
+
+  // Save policy handler
+  const handleSave = async () => {
+    if (!generatedPolicy) {
+      setError('No policy to save');
+      return;
+    }
+
+    // Validate JSON
+    try {
+      JSON.parse(policyJson);
+    } catch {
+      setError('Invalid JSON. Please fix syntax errors before saving.');
+      return;
+    }
+
+    setIsSaving(true);
+    setError('');
+    setSaveSuccess('');
+
+    try {
+      if (policyExists) {
+        // UPDATE existing policy
+        console.log('💾 Updating existing policy...');
+        console.log('🔍 Current Policy ID:', currentPolicyId);
+        console.log('🔍 Generated Policy ID:', generatedPolicy.policy_id);
+        // Ensure we use a clean policy ID (remove any version suffix)
+        const cleanPolicyId = currentPolicyId.split(':')[0];
+        console.log('🔍 Final Policy ID for update:', cleanPolicyId);
+        await dashboardApi.updatePolicy(cleanPolicyId, generatedPolicy);
+        setSaveSuccess('Policy updated successfully!');
+        // Update existingPolicy to current (for future diffs)
+        setExistingPolicy({ ...generatedPolicy });
+      } else {
+        // CREATE new policy
+        console.log('💾 Creating new policy...');
+        await dashboardApi.createPolicy(generatedPolicy);
+        setSaveSuccess('Policy created successfully!');
+        // Mark as existing now
+        setPolicyExists(true);
+        setCurrentPolicyId(generatedPolicy.policy_id);
+        setExistingPolicy({ ...generatedPolicy });
+      }
+
+      // Clear success message after 3 seconds
+      setTimeout(() => setSaveSuccess(''), 3000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save policy');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Check if there are unsaved changes
+  const hasUnsavedChanges = existingPolicy && generatedPolicy && 
+    JSON.stringify(existingPolicy) !== JSON.stringify(generatedPolicy);
 
   // Normalize policy JSON to maintain consistent field order
   const normalizePolicy = (policy: PolicyDocument): string => {
@@ -285,30 +397,32 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
   };
 
   const renderRuleSummary = (rule: PolicyRule, index: number) => (
-    <div key={rule.id} className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-      <div className="flex items-start gap-3">
-        <div className={`p-2 rounded-lg ${getEffectColor(rule.effect)}`}>
+    <div key={rule.id} className="bg-gray-800/50 border border-gray-700/50 rounded-xl p-6">
+      <div className="flex items-start gap-4">
+        <div className={`p-3 rounded-xl ${getEffectColor(rule.effect)}`}>
           {getEffectIcon(rule.effect)}
         </div>
         <div className="flex-1">
-          <div className="flex items-center gap-2 mb-2">
+          <div className="flex items-center gap-3 mb-3">
             <span className="text-sm font-mono text-gray-400">#{index + 1}</span>
-            <span className={`px-2 py-1 text-xs font-semibold rounded border ${getEffectColor(rule.effect)}`}>
+            <span className={`inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold rounded-full border ${getEffectColor(rule.effect)}`}>
+              <span className={`w-2 h-2 rounded-full ${rule.effect === 'allow' ? 'bg-green-400' : rule.effect === 'deny' ? 'bg-red-400' : rule.effect === 'require_approval' ? 'bg-yellow-400' : 'bg-blue-400'}`}></span>
               {rule.effect.toUpperCase()}
             </span>
-            <span className="px-2 py-1 text-xs font-semibold rounded border border-gray-600 text-gray-300 bg-gray-700/50">
+            <span className="inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold rounded-full border border-gray-600/50 text-gray-300 bg-gray-700/30">
+              <span className="w-2 h-2 rounded-full bg-gray-400"></span>
               {rule.phase}
             </span>
           </div>
           
           {rule.description && (
-            <p className="text-white font-medium mb-2">{rule.description}</p>
+            <p className="text-white font-medium mb-4 text-lg">{rule.description}</p>
           )}
           
-          <div className="space-y-1 mb-2">
-            <p className="text-xs text-gray-400 font-semibold mb-1">Match Conditions:</p>
+          <div className="space-y-3 mb-4">
+            <p className="text-sm text-gray-400 font-semibold">Match Conditions:</p>
             {rule.match.map((condition, idx) => (
-              <div key={idx} className="text-sm font-mono text-gray-300 bg-gray-900 px-3 py-1 rounded">
+              <div key={idx} className="text-sm font-mono text-gray-300 bg-gray-900/50 px-4 py-2 rounded-lg border border-gray-700/30">
                 <span className="text-purple-400">{condition.jsonpath}</span>
                 {' '}
                 <span className="text-gray-500">{condition.operator}</span>
@@ -324,16 +438,16 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
           </div>
           
           {rule.reason && (
-            <p className="text-sm text-gray-400 italic">
+            <p className="text-sm text-gray-400 italic mb-3">
               <span className="font-semibold">Reason:</span> {rule.reason}
             </p>
           )}
           
           {rule.redactions && rule.redactions.length > 0 && (
-            <div className="mt-2">
-              <p className="text-xs text-gray-400 font-semibold mb-1">Redactions:</p>
+            <div className="space-y-3">
+              <p className="text-sm text-gray-400 font-semibold">Redactions:</p>
               {rule.redactions.map((redaction, idx) => (
-                <div key={idx} className="text-sm font-mono text-gray-300 bg-gray-900 px-3 py-1 rounded">
+                <div key={idx} className="text-sm font-mono text-gray-300 bg-gray-900/50 px-4 py-2 rounded-lg border border-gray-700/30">
                   {redaction.jsonpath} → {JSON.stringify(redaction.replacement || '[filtered]')}
                 </div>
               ))}
@@ -348,146 +462,204 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
     <DashboardLayout children={
       <div className="max-w-6xl mx-auto px-4 py-8">
         {/* Page Header */}
-        <div className="mb-8">
-          <div className="flex items-center gap-4 mb-4">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
-              <Shield className="w-7 h-7 text-white" />
+        <div className="mb-12">
+          <div className="flex items-start gap-6">
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-purple-600 via-purple-700 to-blue-600 flex items-center justify-center shadow-lg shadow-purple-500/25">
+              <Shield className="w-8 h-8 text-white" />
             </div>
-            <div>
-              <h1 className="text-3xl font-bold text-white">Create Guardrail Policy</h1>
-              <p className="text-gray-400 mt-1">Use AI to generate policy documents from natural language</p>
+            <div className="flex-1">
+              <h1 className="text-4xl font-bold text-white mb-3 tracking-tight">Create Guardrail Policy</h1>
+              <p className="text-lg text-gray-300 leading-relaxed max-w-2xl">
+                Generate AI policies from natural language
+              </p>
             </div>
           </div>
         </div>
 
         {/* Agent Selector */}
-        <div className="mb-6 bg-gray-900 border border-gray-800 rounded-lg p-6">
-          <h2 className="text-lg font-semibold text-white mb-3">Select Target Agent</h2>
-          <p className="text-sm text-gray-400 mb-4">
-            Choose which agent this policy will apply to.
-          </p>
+        <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+          <div className="mb-6">
+            <h2 className="text-2xl font-semibold text-white mb-2">Select Agent</h2>
+            <p className="text-gray-300">
+              Choose which agent this policy will apply to
+            </p>
+          </div>
           
           {loadingAgents ? (
-            <div className="flex items-center gap-2 text-gray-400">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Loading agents...</span>
+            <div className="flex items-center justify-center py-12">
+              <div className="flex items-center gap-3 text-gray-400">
+                <Loader2 className="w-5 h-5 animate-spin" />
+                <span className="text-lg">Loading agents...</span>
+              </div>
             </div>
           ) : agents.length === 0 ? (
-            <div className="text-gray-500 text-sm">
-              No agents found in this tenant. Please create an agent first.
+            <div className="text-center py-12">
+              <div className="w-16 h-16 rounded-full bg-gray-800 flex items-center justify-center mx-auto mb-4">
+                <Shield className="w-8 h-8 text-gray-500" />
+              </div>
+              <h3 className="text-lg font-medium text-white mb-2">No agents found</h3>
+              <p className="text-gray-400">
+                Create an agent first
+              </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {agents.map((agent) => (
                 <button
                   key={agent.id}
                   onClick={() => setSelectedAgentId(agent.id)}
-                  className={`text-left p-4 rounded-lg border-2 transition-colors ${
+                  className={`group text-left p-6 rounded-xl border transition-all duration-200 hover:scale-[1.02] ${
                     selectedAgentId === agent.id
-                      ? 'border-purple-500 bg-purple-500/10'
-                      : 'border-gray-700 hover:border-gray-600 bg-gray-800'
+                      ? 'border-purple-500 bg-purple-500/10 shadow-lg shadow-purple-500/20'
+                      : 'border-gray-700/50 hover:border-gray-600 bg-gray-800/30 hover:bg-gray-800/50'
                   }`}
                 >
-                  <div className="font-semibold text-white mb-1 truncate">
-                    {agent.alias || agent.name}
+                  <div className="flex items-start gap-3">
+                    <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
+                      selectedAgentId === agent.id
+                        ? 'bg-purple-500/20'
+                        : 'bg-gray-700/50 group-hover:bg-gray-700'
+                    }`}>
+                      <Shield className={`w-5 h-5 ${
+                        selectedAgentId === agent.id ? 'text-purple-400' : 'text-gray-400'
+                      }`} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="font-semibold text-white mb-1 truncate text-lg">
+                        {agent.alias || agent.name}
+                      </div>
+                      <p className="text-sm text-gray-400 font-mono truncate">{agent.id}</p>
+                    </div>
                   </div>
-                  <p className="text-xs text-gray-400 font-mono truncate">{agent.id}</p>
                 </button>
               ))}
             </div>
           )}
           
           {selectedAgentId && agents.length > 0 && (
-            <div className="mt-4 px-4 py-2 bg-blue-500/10 border border-blue-500 rounded-lg">
-              <p className="text-sm text-blue-400">
-                ✓ Policy will be scoped to: <span className="font-semibold">
-                  {agents.find(a => a.id === selectedAgentId)?.alias || 
-                   agents.find(a => a.id === selectedAgentId)?.name || 
-                   selectedAgentId}
-                </span>
-              </p>
+            <div className="mt-6 p-4 bg-blue-500/10 border border-blue-500/30 rounded-xl">
+              <div className="flex items-center gap-3">
+                <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></div>
+                <p className="text-blue-300 font-medium">
+                  Policy will be scoped to: <span className="text-blue-200 font-semibold">
+                    {agents.find(a => a.id === selectedAgentId)?.alias || 
+                     agents.find(a => a.id === selectedAgentId)?.name || 
+                     selectedAgentId}
+                  </span>
+                </p>
+              </div>
             </div>
           )}
         </div>
 
         {/* Error Display */}
         {error && (
-          <div className="mb-6 bg-red-500/10 border border-red-500 text-red-400 px-4 py-3 rounded-lg">
-            ⚠️ {error}
+          <div className="mb-8 bg-red-500/10 border border-red-500/30 text-red-400 px-6 py-4 rounded-xl">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className="w-5 h-5 flex-shrink-0" />
+              <span className="font-medium">{error}</span>
+            </div>
           </div>
         )}
 
         {/* Loading Policy State */}
         {loadingPolicy && (
-          <div className="bg-gray-900 border border-gray-800 rounded-lg p-8 flex flex-col items-center">
-            <Loader2 className="w-12 h-12 animate-spin text-purple-500 mb-4" />
-            <p className="text-gray-400">Loading policy for selected agent...</p>
+          <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-12 flex flex-col items-center">
+            <div className="w-16 h-16 rounded-full bg-purple-500/10 flex items-center justify-center mb-6">
+              <Loader2 className="w-8 h-8 animate-spin text-purple-500" />
+            </div>
+            <h3 className="text-lg font-medium text-white mb-2">Loading Policy</h3>
+            <p className="text-gray-400 text-center">
+              Loading policy for selected agent...
+            </p>
           </div>
         )}
 
         {/* Generation/Modification Form */}
         {!loadingPolicy && !generatedPolicy && (
-          <div className="space-y-6">
-            <div className="bg-gray-900 border border-gray-800 rounded-lg p-6">
-              <h2 className="text-xl font-semibold text-white mb-4">
-                {existingPolicy ? 'Modify Existing Policy' : 'Describe Your Policy'}
-              </h2>
-              <p className="text-gray-400 mb-4">
-                {existingPolicy 
-                  ? 'Describe the changes you want to make to the existing policy. The AI will modify it based on your instructions.'
-                  : 'Describe what you want your policy to do in plain English. Be specific about conditions, limits, and actions.'}
-              </p>
+          <div className="space-y-8">
+            <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+              <div className="mb-6">
+                <h2 className="text-2xl font-semibold text-white mb-3">
+                  {existingPolicy ? 'Modify Policy' : 'Describe Policy'}
+                </h2>
+                <p className="text-gray-300">
+                  {existingPolicy 
+                    ? 'Describe the changes you want to make'
+                    : 'Describe what you want your policy to do'}
+                </p>
+              </div>
               
-              <textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Example: Create a policy that requires approval for payments over $1000, blocks orders with more than 50 items, and only allows requests to api.example.com"
-                className="w-full bg-gray-800 border border-gray-700 text-white p-4 rounded-lg focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/20 font-mono text-sm"
-                rows={10}
-                disabled={isGenerating}
-              />
-              
-              <button
-                onClick={existingPolicy ? handleModifyWithAI : handleGenerate}
-                disabled={isGenerating || isModifying || !description.trim() || !tenantId || !selectedAgentId}
-                className="mt-4 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 disabled:from-gray-700 disabled:to-gray-700 disabled:cursor-not-allowed text-white px-6 py-3 rounded-lg font-semibold flex items-center gap-2 transition-colors"
-              >
-                {(isGenerating || isModifying) ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    {existingPolicy ? 'Modifying Policy...' : 'Generating Policy...'}
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-5 h-5" />
-                    {existingPolicy ? 'Modify with AI' : 'Generate Policy'}
-                  </>
-                )}
-              </button>
+              <div className="space-y-4">
+                <textarea
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder={existingPolicy 
+                    ? "Add approval for orders over $500, change default to deny..."
+                    : "Require approval for payments over $1000, block large orders..."}
+                  className="w-full bg-gray-800/50 border border-gray-700/50 text-white p-6 rounded-xl focus:border-purple-500/50 focus:outline-none focus:ring-2 focus:ring-purple-500/20 text-base leading-relaxed resize-none transition-all duration-200"
+                  rows={8}
+                  disabled={isGenerating || isModifying}
+                />
+                
+                <button
+                  onClick={existingPolicy ? handleModifyWithAI : handleGenerate}
+                  disabled={isGenerating || isModifying || !description.trim() || !tenantId || !selectedAgentId}
+                  className="w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 disabled:from-gray-700 disabled:to-gray-700 disabled:cursor-not-allowed text-white px-8 py-4 rounded-xl font-semibold text-lg flex items-center justify-center gap-3 transition-all duration-200 hover:shadow-lg hover:shadow-purple-500/25"
+                >
+                  {(isGenerating || isModifying) ? (
+                    <>
+                      <Loader2 className="w-6 h-6 animate-spin" />
+                      {existingPolicy ? 'Modifying Policy...' : 'Generating Policy...'}
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-6 h-6" />
+                      {existingPolicy ? 'Modify with AI' : 'Generate Policy'}
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
 
             {/* Example Templates */}
-            <div className="bg-gray-900 border border-gray-800 rounded-lg p-6">
-              <h2 className="text-xl font-semibold text-white mb-4">Example Templates</h2>
-              <p className="text-gray-400 mb-4">Click to use an example as a starting point:</p>
+            <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+              <div className="mb-6">
+                <h2 className="text-2xl font-semibold text-white mb-3">Examples</h2>
+                <p className="text-gray-300">Click to use as a starting point:</p>
+              </div>
               
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <button
                   onClick={() => handleUseExample(EXAMPLE_ECOMMERCE)}
-                  className="text-left border border-gray-700 hover:bg-gray-800 hover:border-purple-500 text-gray-300 p-4 rounded-lg transition-colors"
-                  disabled={isGenerating}
+                  className="group text-left bg-gray-800/30 border border-gray-700/50 hover:bg-gray-800/50 hover:border-purple-500/50 text-gray-300 p-6 rounded-xl transition-all duration-200 hover:scale-[1.02] hover:shadow-lg"
+                  disabled={isGenerating || isModifying}
                 >
-                  <h3 className="text-sm font-semibold text-white mb-2">🛍️ Ecommerce Agent</h3>
-                  <p className="text-xs text-gray-400">Payment limits, order validation, fraud prevention</p>
+                  <div className="flex items-start gap-4">
+                    <div className="w-12 h-12 rounded-xl bg-green-500/10 flex items-center justify-center">
+                      <span className="text-2xl">🛍️</span>
+                    </div>
+                    <div className="flex-1">
+                      <h3 className="text-lg font-semibold text-white mb-2 group-hover:text-green-400 transition-colors">Ecommerce</h3>
+                      <p className="text-gray-400 text-sm">Payment limits, order validation, fraud prevention</p>
+                    </div>
+                  </div>
                 </button>
                 
                 <button
                   onClick={() => handleUseExample(EXAMPLE_CITY_BRIEFING)}
-                  className="text-left border border-gray-700 hover:bg-gray-800 hover:border-purple-500 text-gray-300 p-4 rounded-lg transition-colors"
-                  disabled={isGenerating}
+                  className="group text-left bg-gray-800/30 border border-gray-700/50 hover:bg-gray-800/50 hover:border-purple-500/50 text-gray-300 p-6 rounded-xl transition-all duration-200 hover:scale-[1.02] hover:shadow-lg"
+                  disabled={isGenerating || isModifying}
                 >
-                  <h3 className="text-sm font-semibold text-white mb-2">🌆 City Briefing Agent</h3>
-                  <p className="text-xs text-gray-400">Whitelist approach with API restrictions and redactions</p>
+                  <div className="flex items-start gap-4">
+                    <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center">
+                      <span className="text-2xl">🌆</span>
+                    </div>
+                    <div className="flex-1">
+                      <h3 className="text-lg font-semibold text-white mb-2 group-hover:text-blue-400 transition-colors">City Briefing</h3>
+                      <p className="text-gray-400 text-sm">API restrictions, data redactions, approval workflows</p>
+                    </div>
+                  </div>
                 </button>
               </div>
             </div>
@@ -496,34 +668,41 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
 
         {/* Policy Display (existing or generated) */}
         {!loadingPolicy && generatedPolicy && (
-          <div className="space-y-6">
+          <div className="space-y-8">
             {/* Policy Header Card */}
-            <div className="bg-gray-900 border border-gray-800 rounded-lg p-6">
+            <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
               {existingPolicy && (
-                <div className="mb-4 px-4 py-2 bg-green-500/10 border border-green-500 rounded-lg">
-                  <p className="text-sm text-green-400">
-                    ✓ Editing existing policy for this agent
-                  </p>
+                <div className="mb-6 p-4 bg-green-500/10 border border-green-500/30 rounded-xl">
+                  <div className="flex items-center gap-3">
+                    <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                    <p className="text-green-300 font-medium">
+                      Editing existing policy for this agent
+                    </p>
+                  </div>
                 </div>
               )}
-              <div className="flex items-start justify-between mb-4">
+              <div className="flex items-start justify-between mb-6">
                 <div className="flex-1">
-                  <h2 className="text-2xl font-bold text-white mb-2">{generatedPolicy.name}</h2>
+                  <h2 className="text-3xl font-bold text-white mb-3">{generatedPolicy.name}</h2>
                   {generatedPolicy.description && (
-                    <p className="text-gray-400 mb-4">{generatedPolicy.description}</p>
+                    <p className="text-gray-300 text-lg mb-6 leading-relaxed">{generatedPolicy.description}</p>
                   )}
                   
-                  <div className="flex flex-wrap gap-2">
-                    <span className="px-3 py-1 text-xs font-mono rounded border border-gray-700 text-gray-300 bg-gray-800">
+                  <div className="flex flex-wrap gap-3">
+                    <span className="inline-flex items-center gap-2 px-4 py-2 text-sm font-mono rounded-xl border border-gray-700/50 text-gray-300 bg-gray-800/50">
+                      <span className="w-2 h-2 rounded-full bg-gray-400"></span>
                       ID: {generatedPolicy.policy_id}
                     </span>
-                    <span className={`px-3 py-1 text-xs font-semibold rounded border ${getEffectColor(generatedPolicy.default_effect)}`}>
+                    <span className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl border ${getEffectColor(generatedPolicy.default_effect)}`}>
+                      <span className={`w-2 h-2 rounded-full ${generatedPolicy.default_effect === 'allow' ? 'bg-green-400' : generatedPolicy.default_effect === 'deny' ? 'bg-red-400' : 'bg-yellow-400'}`}></span>
                       Default: {generatedPolicy.default_effect.toUpperCase()}
                     </span>
-                    <span className="px-3 py-1 text-xs font-semibold rounded border border-blue-500 text-blue-400 bg-blue-500/10">
+                    <span className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl border border-blue-500/30 text-blue-400 bg-blue-500/10">
+                      <span className="w-2 h-2 rounded-full bg-blue-400"></span>
                       {generatedPolicy.rules.length} {generatedPolicy.rules.length === 1 ? 'Rule' : 'Rules'}
                     </span>
-                    <span className="px-3 py-1 text-xs font-semibold rounded border border-purple-500 text-purple-400 bg-purple-500/10">
+                    <span className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl border border-purple-500/30 text-purple-400 bg-purple-500/10">
+                      <span className="w-2 h-2 rounded-full bg-purple-400"></span>
                       Agent: {agents.find(a => a.id === generatedPolicy.scope.agent_id)?.alias ||
                         agents.find(a => a.id === generatedPolicy.scope.agent_id)?.name ||
                         generatedPolicy.scope.agent_id}
@@ -532,36 +711,36 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                 </div>
               </div>
               
-              <div className="flex gap-3">
+              <div className="flex gap-4">
                 <button
                   onClick={() => setShowEditor(false)}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold transition-colors ${
+                  className={`flex items-center gap-3 px-6 py-3 rounded-xl font-semibold transition-all duration-200 ${
                     !showEditor
-                      ? 'bg-purple-600 text-white'
-                      : 'border border-gray-700 hover:bg-gray-800 text-gray-300'
+                      ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/25'
+                      : 'bg-gray-800/50 hover:bg-gray-800 text-gray-300 border border-gray-700/50'
                   }`}
                 >
-                  <List className="w-4 h-4" />
+                  <List className="w-5 h-5" />
                   View Summary
                 </button>
                 
                 <button
                   onClick={() => setShowEditor(true)}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold transition-colors ${
+                  className={`flex items-center gap-3 px-6 py-3 rounded-xl font-semibold transition-all duration-200 ${
                     showEditor
-                      ? 'bg-purple-600 text-white'
-                      : 'border border-gray-700 hover:bg-gray-800 text-gray-300'
+                      ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/25'
+                      : 'bg-gray-800/50 hover:bg-gray-800 text-gray-300 border border-gray-700/50'
                   }`}
                 >
-                  <Code className="w-4 h-4" />
+                  <Code className="w-5 h-5" />
                   Edit JSON
                 </button>
                 
                 <button
                   onClick={handleStartOver}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-700 hover:bg-gray-800 text-gray-300 font-semibold transition-colors ml-auto"
+                  className="flex items-center gap-3 px-6 py-3 rounded-xl bg-gray-800/50 hover:bg-gray-800 text-gray-300 font-semibold border border-gray-700/50 transition-all duration-200 ml-auto"
                 >
-                  <RotateCcw className="w-4 h-4" />
+                  <RotateCcw className="w-5 h-5" />
                   Start Over
                 </button>
               </div>
@@ -569,31 +748,111 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
 
             {/* Summary View */}
             {!showEditor && (
-              <div className="bg-gray-900 border border-gray-800 rounded-lg p-6">
-                <h3 className="text-xl font-semibold text-white mb-4">Policy Rules</h3>
-                <p className="text-sm text-gray-400 mb-6">
-                  Rules are evaluated in order. The first matching rule determines the action.
-                </p>
+              <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+                <div className="mb-6">
+                  <h3 className="text-2xl font-semibold text-white mb-3">Policy Rules</h3>
+                  <p className="text-gray-300">
+                    Rules are evaluated in order
+                  </p>
+                </div>
                 
-                <div className="space-y-4">
+                <div className="space-y-6">
                   {generatedPolicy.rules.map((rule, index) => renderRuleSummary(rule, index))}
                 </div>
                 
                 {generatedPolicy.rules.length === 0 && (
-                  <p className="text-center text-gray-500 py-8">No rules defined - default effect will apply to all requests</p>
+                  <div className="text-center py-12">
+                    <div className="w-16 h-16 rounded-full bg-gray-800 flex items-center justify-center mx-auto mb-4">
+                      <Shield className="w-8 h-8 text-gray-500" />
+                    </div>
+                    <h3 className="text-lg font-medium text-white mb-2">No rules defined</h3>
+                    <p className="text-gray-400">
+                      Default effect will apply to all requests
+                    </p>
+                  </div>
+                )}
+
+                {/* Save Button Section */}
+                <div className="flex items-center justify-between pt-6 border-t border-gray-800/50">
+                  <div className="flex items-center gap-4">
+                    {/* Save Button */}
+                    <button
+                      onClick={handleSave}
+                      disabled={isSaving || !generatedPolicy}
+                      className={`flex items-center gap-3 px-6 py-3 rounded-xl font-semibold transition-all duration-200 ${
+                        isSaving || !generatedPolicy
+                          ? 'bg-gray-700 text-gray-500 cursor-not-allowed'
+                          : hasUnsavedChanges
+                          ? 'bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white hover:shadow-lg hover:shadow-purple-500/25'
+                          : 'bg-gray-700 text-gray-400'
+                      }`}
+                    >
+                      {isSaving ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          Saving...
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-4 h-4" />
+                          {policyExists ? 'Update Policy' : 'Save Policy'}
+                        </>
+                      )}
+                    </button>
+
+                    {/* Status Indicators */}
+                    {hasUnsavedChanges && !isSaving && (
+                      <span className="text-sm text-yellow-400 flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4" />
+                        Unsaved changes
+                      </span>
+                    )}
+
+                    {!hasUnsavedChanges && policyExists && !isSaving && (
+                      <span className="text-sm text-green-400 flex items-center gap-2">
+                        <CheckCircle className="w-4 h-4" />
+                        All changes saved
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Policy Status */}
+                  <div className="text-sm text-gray-400">
+                    {policyExists ? (
+                      <span className="flex items-center gap-2">
+                        <Database className="w-4 h-4" />
+                        Policy exists in database
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4" />
+                        New policy (not saved yet)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Success Message */}
+                {saveSuccess && (
+                  <div className="mt-4 bg-green-500/10 border border-green-500 text-green-400 px-4 py-3 rounded-lg flex items-center gap-2">
+                    <CheckCircle className="w-5 h-5" />
+                    {saveSuccess}
+                  </div>
                 )}
               </div>
             )}
 
             {/* JSON Editor View */}
             {showEditor && (
-              <div className="bg-gray-900 border border-gray-800 rounded-lg p-6">
-                <h3 className="text-xl font-semibold text-white mb-4">Edit Policy JSON</h3>
-                <p className="text-sm text-gray-400 mb-4">
-                  Make changes to the JSON below. Changes will update the summary view.
-                </p>
+              <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+                <div className="mb-6">
+                  <h3 className="text-2xl font-semibold text-white mb-3">Edit JSON</h3>
+                  <p className="text-gray-300">
+                    Make changes to the JSON below
+                  </p>
+                </div>
                 
-                <div className="border border-gray-700 rounded-lg overflow-hidden">
+                <div className="border border-gray-700/50 rounded-xl overflow-hidden">
                   <Editor
                     height="600px"
                     defaultLanguage="json"
@@ -610,6 +869,74 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                     }}
                   />
                 </div>
+
+                {/* Save Button Section */}
+                <div className="flex items-center justify-between pt-6 border-t border-gray-800/50">
+                  <div className="flex items-center gap-4">
+                    {/* Save Button */}
+                    <button
+                      onClick={handleSave}
+                      disabled={isSaving || !generatedPolicy}
+                      className={`flex items-center gap-3 px-6 py-3 rounded-xl font-semibold transition-all duration-200 ${
+                        isSaving || !generatedPolicy
+                          ? 'bg-gray-700 text-gray-500 cursor-not-allowed'
+                          : hasUnsavedChanges
+                          ? 'bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white hover:shadow-lg hover:shadow-purple-500/25'
+                          : 'bg-gray-700 text-gray-400'
+                      }`}
+                    >
+                      {isSaving ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          Saving...
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-4 h-4" />
+                          {policyExists ? 'Update Policy' : 'Save Policy'}
+                        </>
+                      )}
+                    </button>
+
+                    {/* Status Indicators */}
+                    {hasUnsavedChanges && !isSaving && (
+                      <span className="text-sm text-yellow-400 flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4" />
+                        Unsaved changes
+                      </span>
+                    )}
+
+                    {!hasUnsavedChanges && policyExists && !isSaving && (
+                      <span className="text-sm text-green-400 flex items-center gap-2">
+                        <CheckCircle className="w-4 h-4" />
+                        All changes saved
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Policy Status */}
+                  <div className="text-sm text-gray-400">
+                    {policyExists ? (
+                      <span className="flex items-center gap-2">
+                        <Database className="w-4 h-4" />
+                        Policy exists in database
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4" />
+                        New policy (not saved yet)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Success Message */}
+                {saveSuccess && (
+                  <div className="mt-4 bg-green-500/10 border border-green-500 text-green-400 px-4 py-3 rounded-lg flex items-center gap-2">
+                    <CheckCircle className="w-5 h-5" />
+                    {saveSuccess}
+                  </div>
+                )}
               </div>
             )}
           </div>
