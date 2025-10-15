@@ -143,6 +143,36 @@ export interface ListPoliciesResponse {
   policies: PolicyRecord[];
 }
 
+export interface TestScenario {
+  id?: string;
+  name: string;
+  description: string;
+  phase: 'request' | 'response';
+  mock_data: {
+    args?: any;
+    meta?: any;
+    http_response?: any;
+  };
+  expected_effect: 'allow' | 'deny' | 'require_approval' | 'redact';
+  expected_reason?: string;
+  created_at?: string;
+}
+
+export interface GenerateTestsRequest {
+  agent_id: string;
+  description: string;
+  num_tests?: number; // 1-10, defaults to 5
+}
+
+export interface GenerateTestsResponse {
+  success: boolean;
+  tests: TestScenario[];
+  policy_id: string;
+  agent_id: string;
+  requested_count: number;
+  generated_count: number;
+}
+
 export type DashboardAgent = {
   id: string;
   name: string;
@@ -357,6 +387,34 @@ export const dashboardApi = {
     return apiRequest(`/v1/dashboard/policies/${policyId}`, {
       method: 'PUT',
       body: JSON.stringify({ policy }),
+    });
+  },
+
+  // Test scenario management
+  generateTests: async (request: GenerateTestsRequest): Promise<GenerateTestsResponse> => {
+    return apiRequest('/v1/dashboard/tests/generate', {
+      method: 'POST',
+      body: JSON.stringify(request),
+    });
+  },
+
+  saveTest: async (agentId: string, test: TestScenario): Promise<any> => {
+    return apiRequest('/v1/dashboard/tests', {
+      method: 'POST',
+      body: JSON.stringify({
+        agent_id: agentId,
+        test_scenario: test,
+      }),
+    });
+  },
+
+  getTests: async (agentId: string): Promise<{ success: boolean; tests: TestScenario[]; count: number }> => {
+    return apiRequest(`/v1/dashboard/tests?agent_id=${agentId}`);
+  },
+
+  deleteTest: async (testId: string): Promise<any> => {
+    return apiRequest(`/v1/dashboard/tests/${testId}`, {
+      method: 'DELETE',
     });
   },
 };
