@@ -3915,6 +3915,228 @@ app.delete(
   })
 );
 
+/**
+ * POST /v1/dashboard/tests/evaluate
+ * Evaluate test scenarios against agent's policy
+ */
+app.post(
+  '/v1/dashboard/tests/evaluate',
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+    
+    if (!auth || auth.kind === 'root') {
+      throw new HttpError(400, 'bad_request', 'Tenant session required');
+    }
+
+    const { agent_id, test_ids } = req.body;
+
+    if (!agent_id) {
+      throw new HttpError(400, 'bad_request', 'agent_id is required');
+    }
+
+    // Load the agent's active policy
+    const policyRecord = await prisma.policy.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        agentId: agent_id,
+        isEnabled: true,
+      },
+      orderBy: { version: 'desc' },
+    });
+
+    if (!policyRecord) {
+      throw new HttpError(404, 'not_found', 'No policy found for this agent');
+    }
+
+    const policy = policyRecord.policyJson as any;
+
+    // Load tests to evaluate
+    let testsToEvaluate;
+    if (test_ids && test_ids.length > 0) {
+      // Evaluate specific tests
+      testsToEvaluate = await prisma.testScenario.findMany({
+        where: {
+          id: { in: test_ids },
+          tenantId: auth.tenantId,
+          agentId: agent_id,
+        },
+      });
+    } else {
+      // Evaluate all tests for this agent
+      testsToEvaluate = await prisma.testScenario.findMany({
+        where: {
+          tenantId: auth.tenantId,
+          agentId: agent_id,
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+    }
+
+    if (testsToEvaluate.length === 0) {
+      throw new HttpError(404, 'not_found', 'No tests found for this agent');
+    }
+
+    // Import policy evaluation engine
+    const { evaluatePolicies } = await import('./policies/engine');
+
+    // Evaluate each test
+    const results = await Promise.all(
+      testsToEvaluate.map(async (test) => {
+        try {
+          // Create evaluation context
+          const context = {
+            tenantId: auth.tenantId,
+            agentId: agent_id,
+            toolId: 'test-tool',
+            phase: test.phase as 'request' | 'response',
+            payload: test.mockData,
+          };
+
+          // Load active policies for evaluation
+          const activePolicies = await import('./policies/engine').then(m => 
+            m.loadActivePolicies(auth.tenantId, agent_id, 'test-tool')
+          );
+
+          // Evaluate policy
+          const evaluation = evaluatePolicies(activePolicies, context);
+
+          // Determine if test passed
+          const passed = evaluation.decision.effect === test.expectedEffect;
+
+          return {
+            test_id: test.id,
+            test_name: test.name,
+            test_description: test.description,
+            expected_effect: test.expectedEffect,
+            expected_reason: test.expectedReason,
+            actual_effect: evaluation.decision.effect,
+            actual_reason: evaluation.decision.reason,
+            matched_rule: evaluation.decision.rule,
+            passed: passed,
+            phase: test.phase,
+            mock_data: test.mockData,
+            evaluated_at: new Date().toISOString(),
+          };
+        } catch (error) {
+          return {
+            test_id: test.id,
+            test_name: test.name,
+            test_description: test.description,
+            expected_effect: test.expectedEffect,
+            expected_reason: test.expectedReason,
+            actual_effect: 'error',
+            actual_reason: error instanceof Error ? error.message : 'Evaluation failed',
+            matched_rule: null,
+            passed: false,
+            phase: test.phase,
+            mock_data: test.mockData,
+            evaluated_at: new Date().toISOString(),
+            error: true,
+          };
+        }
+      })
+    );
+
+    // Calculate summary statistics
+    const totalTests = results.length;
+    const passedTests = results.filter(r => r.passed).length;
+    const failedTests = results.filter(r => !r.passed && !r.error).length;
+    const errorTests = results.filter(r => r.error).length;
+
+    res.json({
+      success: true,
+      agent_id: agent_id,
+      policy_id: policy.policy_id,
+      policy_name: policy.name,
+      summary: {
+        total: totalTests,
+        passed: passedTests,
+        failed: failedTests,
+        errors: errorTests,
+        pass_rate: totalTests > 0 ? ((passedTests / totalTests) * 100).toFixed(1) : '0',
+      },
+      results: results,
+      evaluated_at: new Date().toISOString(),
+    });
+  })
+);
+
+/**
+ * POST /v1/dashboard/tests/evaluate-single
+ * Evaluate a single test scenario or custom data
+ */
+app.post(
+  '/v1/dashboard/tests/evaluate-single',
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+    
+    if (!auth || auth.kind === 'root') {
+      throw new HttpError(400, 'bad_request', 'Tenant session required');
+    }
+
+    const { agent_id, test_data } = req.body;
+
+    if (!agent_id || !test_data) {
+      throw new HttpError(400, 'bad_request', 'agent_id and test_data are required');
+    }
+
+    // Load the agent's active policy
+    const policyRecord = await prisma.policy.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        agentId: agent_id,
+        isEnabled: true,
+      },
+      orderBy: { version: 'desc' },
+    });
+
+    if (!policyRecord) {
+      throw new HttpError(404, 'not_found', 'No policy found for this agent');
+    }
+
+    const policy = policyRecord.policyJson as any;
+
+    // Import policy evaluation engine
+    const { evaluatePolicies, loadActivePolicies } = await import('./policies/engine');
+
+    try {
+      // Create evaluation context
+      const context = {
+        tenantId: auth.tenantId,
+        agentId: agent_id,
+        toolId: test_data.tool_id || 'test-tool',
+        phase: test_data.phase || 'request',
+        payload: test_data.payload,
+      };
+
+      // Load active policies for evaluation
+      const activePolicies = await loadActivePolicies(auth.tenantId, agent_id, test_data.tool_id || 'test-tool');
+
+      // Evaluate policy
+      const evaluation = evaluatePolicies(activePolicies, context);
+
+      res.json({
+        success: true,
+        agent_id: agent_id,
+        policy_id: policy.policy_id,
+        evaluation: {
+          effect: evaluation.decision.effect,
+          reason: evaluation.decision.reason,
+          matched_rule: evaluation.decision.rule,
+          evaluated_rules: evaluation.decision.policy?.ruleSet || [],
+        },
+        evaluated_at: new Date().toISOString(),
+      });
+    } catch (error) {
+      throw new HttpError(500, 'evaluation_failed', 
+        error instanceof Error ? error.message : 'Evaluation failed'
+      );
+    }
+  })
+);
+
 // Helper functions
 function getAgentColor(agentId: string): string {
   const colors = [

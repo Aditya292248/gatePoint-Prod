@@ -173,6 +173,54 @@ export interface GenerateTestsResponse {
   generated_count: number;
 }
 
+export interface TestEvaluationResult {
+  test_id: string;
+  test_name: string;
+  test_description: string;
+  expected_effect: string;
+  expected_reason?: string;
+  actual_effect: string;
+  actual_reason?: string;
+  matched_rule?: any;
+  passed: boolean;
+  phase: string;
+  mock_data: any;
+  evaluated_at: string;
+  error?: boolean;
+}
+
+export interface EvaluationSummary {
+  total: number;
+  passed: number;
+  failed: number;
+  errors: number;
+  pass_rate: string;
+}
+
+export interface EvaluateTestsRequest {
+  agent_id: string;
+  test_ids?: string[]; // Optional: if not provided, runs all tests
+}
+
+export interface EvaluateTestsResponse {
+  success: boolean;
+  agent_id: string;
+  policy_id: string;
+  policy_name: string;
+  summary: EvaluationSummary;
+  results: TestEvaluationResult[];
+  evaluated_at: string;
+}
+
+export interface EvaluateSingleTestRequest {
+  agent_id: string;
+  test_data: {
+    phase: 'request' | 'response';
+    payload: any;
+    tool_id?: string;
+  };
+}
+
 export type DashboardAgent = {
   id: string;
   name: string;
@@ -415,6 +463,20 @@ export const dashboardApi = {
   deleteTest: async (testId: string): Promise<any> => {
     return apiRequest(`/v1/dashboard/tests/${testId}`, {
       method: 'DELETE',
+    });
+  },
+
+  evaluateTests: async (request: EvaluateTestsRequest): Promise<EvaluateTestsResponse> => {
+    return apiRequest('/v1/dashboard/tests/evaluate', {
+      method: 'POST',
+      body: JSON.stringify(request),
+    });
+  },
+
+  evaluateSingleTest: async (request: EvaluateSingleTestRequest): Promise<any> => {
+    return apiRequest('/v1/dashboard/tests/evaluate-single', {
+      method: 'POST',
+      body: JSON.stringify(request),
     });
   },
 };

@@ -8,7 +8,8 @@ import {
   FileText, 
   ChevronLeft, 
   ChevronRight,
-  X
+  X,
+  Play
 } from 'lucide-react';
 
 interface SidebarItemProps {
@@ -128,9 +129,9 @@ const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
       route: '/create-guardrail'
     },
     {
-      icon: ClipboardCheck,
-      label: 'Evaluate Guardrail',
-      route: '/evaluate-guardrail'
+      icon: Play,
+      label: 'Evaluate Guardrails',
+      route: '/evaluate-guardrails'
     },
     {
       icon: Activity,
