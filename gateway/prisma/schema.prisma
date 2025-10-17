@@ -44,6 +44,7 @@ model Tenant {
   memberships TenantMembership[]
   sessions   PortalSession[]
   personalAccessTokens PortalPersonalAccessToken[]
+  testScenarios TestScenario[]
 }
 
 model Agent {
@@ -61,6 +62,7 @@ model Agent {
   nonces     Nonce[]
   requestNonces RequestNonce[]
   toolCalls  ToolCall[]
+  testScenarios TestScenario[]
 
   @@index([tenantId])
   @@unique([tenantId, slug])
@@ -292,4 +294,24 @@ model DashboardAssistantMessage {
   createdAt       DateTime                     @default(now())
 
   @@index([conversationId, createdAt])
+}
+
+model TestScenario {
+  id              String   @id @default(cuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agentId         String
+  agent           Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  name            String
+  description     String
+  phase           String   // "request" or "response"
+  mockData        Json     // The test payload
+  expectedEffect  String   // "allow", "deny", "require_approval", "redact"
+  expectedReason  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([tenantId])
+  @@index([agentId])
+  @@index([tenantId, agentId])
 }

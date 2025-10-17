@@ -1,0 +1,532 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Play,
+  CheckCircle,
+  XCircle,
+  AlertTriangle,
+  Loader2,
+  Shield,
+  Eye,
+  Download,
+  RefreshCw,
+  ChevronDown,
+  ChevronUp,
+  FileText,
+} from 'lucide-react';
+import DashboardLayout from '../components/layout/DashboardLayout';
+import {
+  dashboardApi,
+  type TestScenario,
+  type TestEvaluationResult,
+  type EvaluationSummary,
+} from '../services/dashboardApi';
+
+const EvaluateGuardrails: React.FC = () => {
+  const [tenantId, setTenantId] = useState('');
+  const [agents, setAgents] = useState<Array<{ id: string; name: string; alias?: string | null }>>([]);
+  const [selectedAgentId, setSelectedAgentId] = useState('');
+  const [loadingAgents, setLoadingAgents] = useState(true);
+  
+  // Policy state
+  const [policy, setPolicy] = useState<any>(null);
+  const [loadingPolicy, setLoadingPolicy] = useState(false);
+  
+  // Tests state
+  const [tests, setTests] = useState<TestScenario[]>([]);
+  const [loadingTests, setLoadingTests] = useState(false);
+  
+  // Evaluation state
+  const [isEvaluating, setIsEvaluating] = useState(false);
+  const [evaluationResults, setEvaluationResults] = useState<TestEvaluationResult[]>([]);
+  const [evaluationSummary, setSummary] = useState<EvaluationSummary | null>(null);
+  const [expandedResults, setExpandedResults] = useState<Set<string>>(new Set());
+  
+  // UI state
+  const [error, setError] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
+
+  // Load tenant and agents on mount
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        setLoadingAgents(true);
+        const metadata = await dashboardApi.getTenantMetadata();
+        setTenantId(metadata.tenant.id);
+        
+        const agentsResponse = await dashboardApi.getAgents();
+        setAgents(agentsResponse.agents);
+        
+        setLoadingAgents(false);
+      } catch (err) {
+        setError('Failed to load agents');
+        setLoadingAgents(false);
+      }
+    };
+    loadData();
+  }, []);
+
+  // Load policy and tests when agent is selected
+  useEffect(() => {
+    const loadAgentData = async () => {
+      if (!selectedAgentId || !tenantId) {
+        setPolicy(null);
+        setTests([]);
+        setEvaluationResults([]);
+        setSummary(null);
+        return;
+      }
+
+      setLoadingPolicy(true);
+      setLoadingTests(true);
+      setError('');
+
+      try {
+        // Load policy
+        const policyData = await dashboardApi.getPolicy(tenantId, selectedAgentId);
+        
+        if (policyData) {
+          setPolicy(policyData);
+        } else {
+          setError('No policy found for this agent. Create a policy first.');
+          setPolicy(null);
+        }
+
+        // Load tests
+        const testsResponse = await dashboardApi.getTests(selectedAgentId);
+        setTests(testsResponse.tests || []);
+
+        if (testsResponse.tests.length === 0) {
+          setError('No test scenarios found for this agent. Create tests first.');
+        }
+      } catch (err) {
+        setError('Failed to load agent data');
+        setPolicy(null);
+        setTests([]);
+      } finally {
+        setLoadingPolicy(false);
+        setLoadingTests(false);
+      }
+    };
+
+    loadAgentData();
+  }, [selectedAgentId, tenantId]);
+
+  const handleRunAllTests = async () => {
+    if (!selectedAgentId || tests.length === 0) {
+      setError('No tests available to run');
+      return;
+    }
+
+    setIsEvaluating(true);
+    setError('');
+    setSuccessMessage('');
+    setEvaluationResults([]);
+    setSummary(null);
+
+    try {
+      const response = await dashboardApi.evaluateTests({
+        agent_id: selectedAgentId,
+        // Don't pass test_ids to run all tests
+      });
+
+      setEvaluationResults(response.results);
+      setSummary(response.summary);
+      setSuccessMessage(`Evaluated ${response.summary.total} tests. ${response.summary.passed} passed, ${response.summary.failed} failed.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to evaluate tests');
+    } finally {
+      setIsEvaluating(false);
+    }
+  };
+
+  const toggleResultExpanded = (testId: string) => {
+    setExpandedResults(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(testId)) {
+        newSet.delete(testId);
+      } else {
+        newSet.add(testId);
+      }
+      return newSet;
+    });
+  };
+
+  const getEffectIcon = (effect: string) => {
+    switch (effect) {
+      case 'allow':
+        return <CheckCircle className="w-4 h-4 text-green-400" />;
+      case 'deny':
+        return <XCircle className="w-4 h-4 text-red-400" />;
+      case 'require_approval':
+        return <AlertTriangle className="w-4 h-4 text-yellow-400" />;
+      case 'redact':
+        return <Eye className="w-4 h-4 text-blue-400" />;
+      default:
+        return <Shield className="w-4 h-4 text-gray-400" />;
+    }
+  };
+
+  const getEffectColor = (effect: string) => {
+    switch (effect) {
+      case 'allow':
+        return 'bg-green-500/10 text-green-400 border-green-500/30';
+      case 'deny':
+        return 'bg-red-500/10 text-red-400 border-red-500/30';
+      case 'require_approval':
+        return 'bg-yellow-500/10 text-yellow-400 border-yellow-500/30';
+      case 'redact':
+        return 'bg-blue-500/10 text-blue-400 border-blue-500/30';
+      case 'error':
+        return 'bg-gray-500/10 text-gray-400 border-gray-500/30';
+      default:
+        return 'bg-gray-500/10 text-gray-400 border-gray-500/30';
+    }
+  };
+
+  const handleExportResults = () => {
+    if (evaluationResults.length === 0) return;
+
+    const exportData = {
+      agent_id: selectedAgentId,
+      policy_name: policy?.name || 'Unknown Policy',
+      evaluated_at: new Date().toISOString(),
+      summary: evaluationSummary,
+      results: evaluationResults,
+    };
+
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `evaluation-results-${selectedAgentId}-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <DashboardLayout>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        {/* Page Header */}
+        <div className="mb-12">
+          <h1 className="text-4xl font-bold tracking-tight text-white mb-2">
+            Evaluate Guardrails
+          </h1>
+          <p className="text-gray-400">
+            Run test scenarios against your agent policies and see detailed results
+          </p>
+        </div>
+
+        {/* Agent Selection */}
+        <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-6 shadow-2xl">
+          <h2 className="text-2xl font-semibold text-white mb-4">Select Agent</h2>
+          
+          {loadingAgents ? (
+            <div className="flex items-center gap-2 text-gray-400">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Loading agents...</span>
+            </div>
+          ) : agents.length === 0 ? (
+            <div className="text-center py-8 text-gray-500">
+              No agents found. Create an agent first.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {agents.map((agent) => (
+                <button
+                  key={agent.id}
+                  onClick={() => setSelectedAgentId(agent.id)}
+                  className={`text-left p-4 rounded-xl border transition-all duration-200 ${
+                    selectedAgentId === agent.id
+                      ? 'border-purple-500 bg-purple-500/10 shadow-lg shadow-purple-500/20'
+                      : 'border-gray-700 bg-gray-800/50 hover:border-gray-600 hover:shadow-lg'
+                  }`}
+                >
+                  <div className="font-medium text-white">
+                    {agent.alias || agent.name}
+                  </div>
+                  <p className="text-sm text-gray-400 font-mono truncate">{agent.id}</p>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Error/Success Messages */}
+        {error && (
+          <div className="mb-8 bg-red-500/10 border border-red-500/20 text-red-400 px-4 py-3 rounded-xl">
+            {error}
+          </div>
+        )}
+
+        {successMessage && (
+          <div className="mb-8 bg-green-500/10 border border-green-500/20 text-green-400 px-4 py-3 rounded-xl flex items-center gap-2">
+            <CheckCircle className="w-5 h-5" />
+            {successMessage}
+          </div>
+        )}
+
+        {/* Policy and Tests Summary */}
+        {selectedAgentId && policy && tests.length > 0 && !loadingPolicy && !loadingTests && (
+          <div className="mb-8 space-y-4">
+            {/* Policy Summary */}
+            <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-6 shadow-2xl">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-2xl font-semibold text-white">Active Policy</h2>
+                <Shield className="w-6 h-6 text-purple-400" />
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div>
+                  <span className="text-sm text-gray-400">Policy Name</span>
+                  <p className="text-white font-medium">{policy.name}</p>
+                </div>
+                <div>
+                  <span className="text-sm text-gray-400">Policy ID</span>
+                  <p className="text-white font-mono text-sm">{policy.policy_id}</p>
+                </div>
+                <div>
+                  <span className="text-sm text-gray-400">Rules</span>
+                  <p className="text-white font-medium">{policy.rules?.length || 0}</p>
+                </div>
+                <div>
+                  <span className="text-sm text-gray-400">Default Effect</span>
+                  <p className="text-white font-medium capitalize">{policy.default_effect}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Tests Summary */}
+            <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-6 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-2xl font-semibold text-white mb-1">Test Scenarios</h2>
+                  <p className="text-gray-400">{tests.length} test{tests.length !== 1 ? 's' : ''} ready to run</p>
+                </div>
+                <button
+                  onClick={handleRunAllTests}
+                  disabled={isEvaluating || tests.length === 0}
+                  className="bg-purple-600 hover:bg-purple-700 disabled:bg-gray-700 disabled:cursor-not-allowed text-white font-medium px-6 py-3 rounded-xl flex items-center gap-2 transition-all duration-200 shadow-lg hover:shadow-purple-500/20"
+                >
+                  {isEvaluating ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      Running Tests...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-5 h-5" />
+                      Run All Tests
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Evaluation Summary */}
+        {evaluationSummary && (
+          <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-6 shadow-2xl">
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="text-2xl font-semibold text-white">Test Results</h2>
+              <button
+                onClick={handleExportResults}
+                className="text-gray-400 hover:text-white flex items-center gap-2 text-sm"
+              >
+                <Download className="w-4 h-4" />
+                Export Results
+              </button>
+            </div>
+
+            {/* Summary Cards */}
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+              <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700">
+                <div className="text-2xl font-bold text-white mb-1">{evaluationSummary.total}</div>
+                <div className="text-sm text-gray-400">Total Tests</div>
+              </div>
+              <div className="bg-green-500/10 rounded-xl p-4 border border-green-500/30">
+                <div className="text-2xl font-bold text-green-400 mb-1">{evaluationSummary.passed}</div>
+                <div className="text-sm text-green-400">Passed</div>
+              </div>
+              <div className="bg-red-500/10 rounded-xl p-4 border border-red-500/30">
+                <div className="text-2xl font-bold text-red-400 mb-1">{evaluationSummary.failed}</div>
+                <div className="text-sm text-red-400">Failed</div>
+              </div>
+              <div className="bg-gray-500/10 rounded-xl p-4 border border-gray-500/30">
+                <div className="text-2xl font-bold text-gray-400 mb-1">{evaluationSummary.errors}</div>
+                <div className="text-sm text-gray-400">Errors</div>
+              </div>
+              <div className="bg-purple-500/10 rounded-xl p-4 border border-purple-500/30">
+                <div className="text-2xl font-bold text-purple-400 mb-1">{evaluationSummary.pass_rate}%</div>
+                <div className="text-sm text-purple-400">Pass Rate</div>
+              </div>
+            </div>
+
+            {/* Individual Test Results */}
+            <div className="space-y-3">
+              {evaluationResults.map((result) => {
+                const isExpanded = expandedResults.has(result.test_id);
+                return (
+                  <div
+                    key={result.test_id}
+                    className={`bg-gray-800/50 border rounded-xl overflow-hidden transition-all duration-200 ${
+                      result.passed
+                        ? 'border-green-500/30'
+                        : result.error
+                        ? 'border-gray-500/30'
+                        : 'border-red-500/30'
+                    }`}
+                  >
+                    {/* Test Header */}
+                    <button
+                      onClick={() => toggleResultExpanded(result.test_id)}
+                      className="w-full p-4 flex items-center justify-between hover:bg-gray-700/30 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 flex-1 text-left">
+                        {result.passed ? (
+                          <CheckCircle className="w-5 h-5 text-green-400 flex-shrink-0" />
+                        ) : result.error ? (
+                          <AlertTriangle className="w-5 h-5 text-gray-400 flex-shrink-0" />
+                        ) : (
+                          <XCircle className="w-5 h-5 text-red-400 flex-shrink-0" />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-medium text-white truncate">{result.test_name}</h3>
+                          <p className="text-sm text-gray-400 truncate">{result.test_description}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className={`text-xs px-2 py-1 rounded border ${getEffectColor(result.phase)}`}>
+                            {result.phase}
+                          </span>
+                          <span className={`text-xs px-2 py-1 rounded border flex items-center gap-1 ${getEffectColor(result.actual_effect)}`}>
+                            {getEffectIcon(result.actual_effect)}
+                            {result.actual_effect}
+                          </span>
+                        </div>
+                      </div>
+                      {isExpanded ? (
+                        <ChevronUp className="w-5 h-5 text-gray-400 ml-4" />
+                      ) : (
+                        <ChevronDown className="w-5 h-5 text-gray-400 ml-4" />
+                      )}
+                    </button>
+
+                    {/* Test Details (Expanded) */}
+                    {isExpanded && (
+                      <div className="border-t border-gray-700 p-4 space-y-4 bg-gray-900/50">
+                        {/* Expected vs Actual */}
+                        <div className="grid md:grid-cols-2 gap-4">
+                          <div>
+                            <h4 className="text-sm font-medium text-gray-400 mb-2">Expected</h4>
+                            <div className={`p-3 rounded-lg border ${getEffectColor(result.expected_effect)}`}>
+                              <div className="flex items-center gap-2 mb-1">
+                                {getEffectIcon(result.expected_effect)}
+                                <span className="font-medium">{result.expected_effect}</span>
+                              </div>
+                              {result.expected_reason && (
+                                <p className="text-sm mt-2">{result.expected_reason}</p>
+                              )}
+                            </div>
+                          </div>
+                          <div>
+                            <h4 className="text-sm font-medium text-gray-400 mb-2">Actual</h4>
+                            <div className={`p-3 rounded-lg border ${getEffectColor(result.actual_effect)}`}>
+                              <div className="flex items-center gap-2 mb-1">
+                                {getEffectIcon(result.actual_effect)}
+                                <span className="font-medium">{result.actual_effect}</span>
+                              </div>
+                              {result.actual_reason && (
+                                <p className="text-sm mt-2">{result.actual_reason}</p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Matched Rule */}
+                        {result.matched_rule && (
+                          <div>
+                            <h4 className="text-sm font-medium text-gray-400 mb-2">Matched Rule</h4>
+                            <div className="bg-gray-800 rounded-lg p-3 border border-gray-700">
+                              <p className="text-white font-mono text-sm">
+                                Rule ID: {result.matched_rule.id || 'N/A'}
+                              </p>
+                              {result.matched_rule.reason && (
+                                <p className="text-gray-400 text-sm mt-1">{result.matched_rule.reason}</p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Mock Data */}
+                        <div>
+                          <h4 className="text-sm font-medium text-gray-400 mb-2">Test Data</h4>
+                          <pre className="bg-gray-950 rounded-lg p-3 overflow-x-auto text-xs text-gray-300 font-mono border border-gray-700">
+                            {JSON.stringify(result.mock_data, null, 2)}
+                          </pre>
+                        </div>
+
+                        {/* Error Details */}
+                        {result.error && (
+                          <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-3">
+                            <h4 className="text-sm font-medium text-red-400 mb-1">Error</h4>
+                            <p className="text-sm text-red-300">{result.actual_reason}</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Empty State - No Agent Selected */}
+        {!selectedAgentId && !loadingAgents && (
+          <div className="text-center py-16 bg-gray-900/30 rounded-2xl border border-gray-800/50">
+            <Shield className="w-16 h-16 text-gray-600 mx-auto mb-4" />
+            <h3 className="text-xl font-medium text-gray-400 mb-2">
+              Select an agent to get started
+            </h3>
+            <p className="text-gray-500">
+              Choose an agent to view its policy and run test scenarios
+            </p>
+          </div>
+        )}
+
+        {/* Empty State - No Tests */}
+        {selectedAgentId && policy && tests.length === 0 && !loadingTests && (
+          <div className="text-center py-16 bg-gray-900/30 rounded-2xl border border-gray-800/50">
+            <FileText className="w-16 h-16 text-gray-600 mx-auto mb-4" />
+            <h3 className="text-xl font-medium text-gray-400 mb-2">
+              No test scenarios found
+            </h3>
+            <p className="text-gray-500 mb-4">
+              Create test scenarios first to evaluate this agent's policy
+            </p>
+            <a
+              href="/create-test"
+              className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white font-medium px-6 py-3 rounded-xl transition-all"
+            >
+              <Play className="w-5 h-5" />
+              Create Tests
+            </a>
+          </div>
+        )}
+
+        {/* Loading State */}
+        {(loadingPolicy || loadingTests) && selectedAgentId && (
+          <div className="text-center py-16">
+            <Loader2 className="w-12 h-12 text-purple-500 mx-auto mb-4 animate-spin" />
+            <p className="text-gray-400">Loading agent data...</p>
+          </div>
+        )}
+      </div>
+    </DashboardLayout>
+  );
+};
+
+export default EvaluateGuardrails;

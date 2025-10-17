@@ -8,7 +8,8 @@ import {
   FileText, 
   ChevronLeft, 
   ChevronRight,
-  X
+  X,
+  Play
 } from 'lucide-react';
 
 interface SidebarItemProps {
@@ -32,15 +33,21 @@ const SidebarItem = ({
     <button
       onClick={onClick}
       className={`
-        w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-300
+        w-full flex items-center gap-4 px-6 py-4 rounded-xl transition-all duration-300 group
         ${isActive 
-          ? 'bg-purple-500/20 border-l-4 border-purple-500 text-white' 
-          : 'text-gray-400 hover:bg-gray-800 hover:text-white'
+          ? 'bg-purple-500/15 border-l-4 border-purple-500 text-white shadow-lg shadow-purple-500/10' 
+          : 'text-gray-400 hover:bg-gray-800/50 hover:text-white hover:shadow-lg hover:shadow-gray-900/20'
         }
       `}
       title={!isExpanded ? label : undefined}
     >
-      <Icon className={`w-5 h-5 flex-shrink-0 ${isActive ? 'text-purple-400' : ''}`} />
+      <div className={`p-2 rounded-lg transition-all duration-200 ${
+        isActive 
+          ? 'bg-purple-500/20 text-purple-400' 
+          : 'bg-gray-800/50 text-gray-500 group-hover:bg-gray-700/50 group-hover:text-gray-300'
+      }`}>
+        <Icon className="w-5 h-5" />
+      </div>
       {isExpanded && (
         <span className="text-sm font-medium whitespace-nowrap">
           {label}
@@ -122,9 +129,9 @@ const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
       route: '/create-guardrail'
     },
     {
-      icon: ClipboardCheck,
-      label: 'Evaluate Guardrail',
-      route: '/evaluate-guardrail'
+      icon: Play,
+      label: 'Evaluate Guardrails',
+      route: '/evaluate-guardrails'
     },
     {
       icon: Activity,
@@ -141,15 +148,15 @@ const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
   const sidebarContent = (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="flex items-center gap-3 p-4 border-b border-gray-800">
-        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
-          <Shield className="w-5 h-5 text-white" />
+      <div className="flex items-center gap-4 p-6 border-b border-gray-800/50">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center shadow-lg shadow-purple-500/25">
+          <Shield className="w-6 h-6 text-white" />
         </div>
-        <span className="text-lg font-bold text-white">Conduit</span>
+        <span className="text-xl font-bold text-white">Conduit</span>
       </div>
 
       {/* Navigation Items */}
-      <nav className="flex-1 p-4 space-y-2">
+      <nav className="flex-1 p-6 space-y-3">
         {sidebarItems.map((item) => (
           <SidebarItem
             key={item.route}
@@ -192,12 +199,12 @@ const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
         `}>
           <div className="w-64 h-full flex flex-col">
             {/* Mobile header with close button */}
-            <div className="flex items-center justify-between p-4 border-b border-gray-800">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
-                  <Shield className="w-5 h-5 text-white" />
+            <div className="flex items-center justify-between p-6 border-b border-gray-800/50">
+              <div className="flex items-center gap-4">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center shadow-lg shadow-purple-500/25">
+                  <Shield className="w-6 h-6 text-white" />
                 </div>
-                <span className="text-lg font-bold text-white">Conduit</span>
+                <span className="text-xl font-bold text-white">Conduit</span>
               </div>
               <button
                 onClick={onToggle}
@@ -208,7 +215,7 @@ const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
             </div>
             
             {/* Navigation Items */}
-            <nav className="flex-1 p-4 space-y-2">
+            <nav className="flex-1 p-6 space-y-3">
               {sidebarItems.map((item) => (
                 <SidebarItem
                   key={item.route}
@@ -232,7 +239,7 @@ const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
 
   // Desktop sidebar - always expanded like home page
   return (
-    <div className="fixed top-0 left-0 h-full w-64 bg-gray-900 border-r border-gray-800 z-30">
+    <div className="fixed top-0 left-0 h-full w-64 bg-gray-900/95 backdrop-blur-sm border-r border-gray-800/50 z-30 shadow-2xl shadow-black/20">
       {sidebarContent}
     </div>
   );
