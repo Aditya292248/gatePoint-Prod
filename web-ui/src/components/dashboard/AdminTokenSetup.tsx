@@ -155,7 +155,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
               type="button"
               onClick={() => toggleMode('login')}
               className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${
-                mode === 'login' ? 'bg-purple-600 text-white' : 'text-gray-300 hover:text-white'
+                mode === 'login' ? 'bg-gray-600 text-white' : 'text-gray-300 hover:text-white'
               }`}
             >
               Sign in
@@ -164,7 +164,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
               type="button"
               onClick={() => toggleMode('signup')}
               className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${
-                mode === 'signup' ? 'bg-purple-600 text-white' : 'text-gray-300 hover:text-white'
+                mode === 'signup' ? 'bg-gray-600 text-white' : 'text-gray-300 hover:text-white'
               }`}
             >
               Create tenant
@@ -200,7 +200,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
                 }
                 placeholder="you@example.com"
                 autoComplete="email"
-                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
                 required
               />
             </div>
@@ -219,7 +219,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
                 }
                 placeholder="Enter your password"
                 autoComplete="current-password"
-                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
                 required
               />
             </div>
@@ -227,7 +227,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
             <button
               type="submit"
               disabled={!canSubmit || isSubmitting}
-              className="w-full px-4 py-3 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-700 disabled:cursor-not-allowed rounded-lg text-white font-semibold transition-colors"
+              className="w-full px-4 py-3 bg-gray-600 hover:bg-gray-700 disabled:bg-gray-700 disabled:cursor-not-allowed rounded-lg text-white font-semibold transition-colors"
             >
               {isSubmitting ? 'Signing in…' : 'Sign in'}
             </button>
@@ -247,7 +247,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
                     setSignupForm((prev) => ({ ...prev, tenantName: event.target.value }))
                   }
                   placeholder="Acme Support"
-                  className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                  className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
                   required
                 />
                 <p className="mt-2 text-xs text-gray-500">
@@ -267,7 +267,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
                     setSignupForm((prev) => ({ ...prev, name: event.target.value }))
                   }
                   placeholder="Ada Lovelace"
-                  className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                  className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
                 />
               </div>
             </div>
@@ -286,7 +286,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
                 }
                 placeholder="founder@acme.com"
                 autoComplete="email"
-                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
                 required
               />
             </div>
@@ -305,7 +305,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
                 }
                 placeholder="Create a password (min. 8 characters)"
                 autoComplete="new-password"
-                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
                 required
               />
             </div>
@@ -313,7 +313,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
             <button
               type="submit"
               disabled={!canSubmit || isSubmitting}
-              className="w-full px-4 py-3 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-700 disabled:cursor-not-allowed rounded-lg text-white font-semibold transition-colors"
+              className="w-full px-4 py-3 bg-gray-600 hover:bg-gray-700 disabled:bg-gray-700 disabled:cursor-not-allowed rounded-lg text-white font-semibold transition-colors"
             >
               {isSubmitting ? 'Creating tenant…' : 'Create workspace'}
             </button>

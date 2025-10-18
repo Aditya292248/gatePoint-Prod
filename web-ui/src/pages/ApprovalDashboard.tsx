@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Mail, Database, Search, Code, FileText } from 'lucide-react';
+import { Mail, Database, Search, Code, FileText, Activity, Clock } from 'lucide-react';
 import DashboardLayout from '../components/layout/DashboardLayout';
 import AgentList from '../components/dashboard/AgentList';
 import ToolList from '../components/dashboard/ToolList';
@@ -9,8 +9,6 @@ import AgentIntegrationCard from '../components/dashboard/AgentIntegrationCard';
 import {
   dashboardApi,
   type DashboardAgent,
-  type IssuePersonalAccessTokenResponse,
-  type PersonalAccessTokenMetadata,
 } from '../services/dashboardApi';
 import { authApi } from '../services/authApi';
 import { getAdminTokenCookie, refreshAdminTokenCookie, clearAdminTokenCookie } from '../utils/adminToken';
@@ -59,6 +57,23 @@ type TenantMetadataState = {
   apiKeyRevokedAt: string;
 };
 
+type ToolCall = {
+  id: string;
+  intent?: string;
+  toolId?: string;
+  status: string;
+  read: boolean;
+};
+
+type ToolGroup = {
+  calls: ToolCall[];
+  totalCount: number;
+  pendingCount: number;
+  unreadCount: number;
+};
+
+type ToolCalls = Record<string, ToolGroup>;
+
 const ApprovalDashboard = () => {
   const initialAdminToken = typeof document !== 'undefined' ? getAdminTokenCookie() : '';
 
@@ -66,7 +81,7 @@ const ApprovalDashboard = () => {
   const [selectedAgent, setSelectedAgent] = useState('');
   const [selectedTool, setSelectedTool] = useState('');
   const [agents, setAgents] = useState<DashboardAgent[]>([]);
-  const [toolCalls, setToolCalls] = useState({});
+  const [toolCalls, setToolCalls] = useState<ToolCalls>({});
   const [loading, setLoading] = useState(() => initialAdminToken.length > 0);
   const [error, setError] = useState('');
   const [isCreatingAgent, setIsCreatingAgent] = useState(false);
@@ -97,17 +112,14 @@ const ApprovalDashboard = () => {
     apiKeyRevokedAt: '',
   }));
   const [issuedTenantApiKey, setIssuedTenantApiKey] = useState('');
-  const [issuingTenantApiKey, setIssuingTenantApiKey] = useState(false);
   const [tenantApiKeyError, setTenantApiKeyError] = useState('');
-  const [revokingTenantApiKey, setRevokingTenantApiKey] = useState(false);
   const [revokeTenantApiKeyError, setRevokeTenantApiKeyError] = useState('');
-  const [personalAccessTokens, setPersonalAccessTokens] = useState<PersonalAccessTokenMetadata[]>([]);
-  const [issuingPersonalAccessToken, setIssuingPersonalAccessToken] = useState(false);
-  const [issuedPersonalAccessToken, setIssuedPersonalAccessToken] =
-    useState<IssuePersonalAccessTokenResponse | null>(null);
+  const [revokingTenantApiKey, setRevokingTenantApiKey] = useState(false);
+  const [personalAccessTokens, setPersonalAccessTokens] = useState([]);
+  const [issuedPersonalAccessToken, setIssuedPersonalAccessToken] = useState(null);
   const [personalAccessTokenError, setPersonalAccessTokenError] = useState('');
-  const [revokingPersonalAccessTokenId, setRevokingPersonalAccessTokenId] = useState('');
   const [revokePersonalAccessTokenError, setRevokePersonalAccessTokenError] = useState('');
+  const [revokingPersonalAccessTokenId, setRevokingPersonalAccessTokenId] = useState('');
   const hasAdminToken = adminToken.length > 0;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playbackResolverRef = useRef<(() => void) | null>(null);
@@ -237,18 +249,6 @@ const ApprovalDashboard = () => {
     }
   }, []);
 
-  const fetchPersonalAccessTokens = useCallback(async () => {
-    if (!adminToken) {
-      return;
-    }
-
-    try {
-      const response = await dashboardApi.listPersonalAccessTokens();
-      setPersonalAccessTokens(response.tokens);
-    } catch (err) {
-      console.error('Error fetching personal access tokens:', err);
-    }
-  }, [adminToken]);
 
   const refreshTenantMetadata = useCallback(async () => {
     if (!adminToken) {
@@ -263,9 +263,9 @@ const ApprovalDashboard = () => {
         name: response.tenant.name,
         hasApiKey: response.tenant.has_api_key,
         apiKeyActive: response.tenant.api_key_active,
-        apiKeyCreatedAt: response.tenant.api_key_created_at ?? '',
-        apiKeyExpiresAt: response.tenant.api_key_expires_at ?? '',
-        apiKeyRevokedAt: response.tenant.api_key_revoked_at ?? '',
+        apiKeyCreatedAt: response.tenant.api_key_created_at || '',
+        apiKeyExpiresAt: response.tenant.api_key_expires_at || '',
+        apiKeyRevokedAt: response.tenant.api_key_revoked_at || '',
       });
 
       setTenantContext({
@@ -281,7 +281,7 @@ const ApprovalDashboard = () => {
     } catch (err) {
       console.error('Error refreshing tenant metadata:', err);
     }
-  }, [adminToken, setSummary]);
+  }, [adminToken]);
 
   // Tool icon mapping
   const toolIconMap = {
@@ -366,9 +366,8 @@ const ApprovalDashboard = () => {
   useEffect(() => {
     if (adminToken) {
       fetchSummary();
-      fetchPersonalAccessTokens();
     }
-  }, [adminToken, fetchSummary, fetchPersonalAccessTokens]);
+  }, [adminToken, fetchSummary]);
 
   useEffect(() => {
     if (!adminToken) {
@@ -496,47 +495,6 @@ const ApprovalDashboard = () => {
     }
   };
 
-  const handleRevokeTenantApiKey = useCallback(async () => {
-    if (!adminToken) {
-      setRevokeTenantApiKeyError('You must be signed in to revoke the tenant API key.');
-      return;
-    }
-
-    try {
-      setRevokeTenantApiKeyError('');
-      setRevokingTenantApiKey(true);
-      await dashboardApi.revokeTenantApiKey();
-      await refreshTenantMetadata();
-      setIssuedTenantApiKey('');
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setRevokeTenantApiKeyError(message);
-    } finally {
-      setRevokingTenantApiKey(false);
-    }
-  }, [adminToken, refreshTenantMetadata]);
-
-  const handleRevokePersonalAccessToken = useCallback(
-    async (tokenId: string) => {
-      if (!adminToken) {
-        setRevokePersonalAccessTokenError('You must be signed in to revoke a personal access token.');
-        return;
-      }
-
-      try {
-        setRevokePersonalAccessTokenError('');
-        setRevokingPersonalAccessTokenId(tokenId);
-        await dashboardApi.revokePersonalAccessToken(tokenId);
-        await fetchPersonalAccessTokens();
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        setRevokePersonalAccessTokenError(message);
-      } finally {
-        setRevokingPersonalAccessTokenId('');
-      }
-    },
-    [adminToken, fetchPersonalAccessTokens],
-  );
 
   const handleLogout = useCallback(async () => {
     try {
@@ -675,16 +633,17 @@ const ApprovalDashboard = () => {
       await dashboardApi.setAgentIntentReadStatus(selectedAgent, shouldMarkRead);
 
       setToolCalls(prev => {
-        const nextState = {};
+        const nextState: ToolCalls = {};
 
         Object.entries(prev).forEach(([toolId, current]) => {
-          const updatedCalls = current.calls.map(call => ({
+          const toolGroup = current as ToolGroup;
+          const updatedCalls = toolGroup.calls.map(call => ({
             ...call,
             read: shouldMarkRead,
           }));
 
           nextState[toolId] = {
-            ...current,
+            ...toolGroup,
             calls: updatedCalls,
             unreadCount: shouldMarkRead ? 0 : updatedCalls.length,
           };
@@ -907,9 +866,9 @@ const ApprovalDashboard = () => {
     id: toolId,
     name: formatToolLabel(toolId),
     icon: toolIconMap[toolId] || Code,
-    count: data.totalCount,
-    pending: data.pendingCount,
-    unread: data.unreadCount ?? data.calls.filter(call => !call.read).length,
+    count: (data as ToolGroup).totalCount,
+    pending: (data as ToolGroup).pendingCount,
+    unread: (data as ToolGroup).unreadCount ?? (data as ToolGroup).calls.filter(call => !call.read).length,
   }));
 
   // Format intents for IntentHistory component
@@ -968,75 +927,6 @@ const ApprovalDashboard = () => {
   const resolvedTenantId = tenantMetadata.id || summary.tenantId || tenantContext.id;
   const resolvedTenantName = tenantMetadata.name || summary.tenantName || tenantContext.name;
 
-  const handleGenerateTenantApiKey = async () => {
-    if (issuingTenantApiKey) {
-      return;
-    }
-
-    setIssuingTenantApiKey(true);
-    setTenantApiKeyError('');
-    setRevokeTenantApiKeyError('');
-
-    try {
-      const response = await dashboardApi.generateTenantApiKey();
-      setIssuedTenantApiKey(response.api_key);
-      setTenantMetadata((prev) => ({
-        ...prev,
-        hasApiKey: true,
-        apiKeyActive: true,
-        apiKeyCreatedAt: response.created_at,
-        apiKeyExpiresAt: response.expires_at ?? '',
-        apiKeyRevokedAt: '',
-      }));
-    } catch (err) {
-      console.error('Error generating tenant API key:', err);
-      setTenantApiKeyError(
-        err instanceof Error ? err.message : 'Failed to generate tenant API key.',
-      );
-    } finally {
-      setIssuingTenantApiKey(false);
-    }
-  };
-
-  const handleGeneratePersonalAccessToken = async () => {
-    if (issuingPersonalAccessToken) {
-      return;
-    }
-
-    const defaultLabel = tenantContext.name ? `${tenantContext.name} CLI token` : 'CLI setup token';
-    const requestedLabel = typeof window !== 'undefined'
-      ? window.prompt('Name this personal access token', defaultLabel)
-      : defaultLabel;
-
-    if (requestedLabel === null) {
-      return;
-    }
-
-    const trimmedLabel = requestedLabel.trim();
-
-    if (trimmedLabel.length === 0) {
-      setPersonalAccessTokenError('Token name cannot be empty.');
-      return;
-    }
-
-    setIssuingPersonalAccessToken(true);
-    setPersonalAccessTokenError('');
-    setIssuedPersonalAccessToken(null);
-    setRevokePersonalAccessTokenError('');
-
-    try {
-      const response = await dashboardApi.createPersonalAccessToken({ label: trimmedLabel });
-      setIssuedPersonalAccessToken(response);
-      await fetchPersonalAccessTokens();
-    } catch (err) {
-      console.error('Error creating personal access token:', err);
-      setPersonalAccessTokenError(
-        err instanceof Error ? err.message : 'Failed to create personal access token. Please try again.',
-      );
-    } finally {
-      setIssuingPersonalAccessToken(false);
-    }
-  };
 
   const handleTokenSet = (token: string) => {
     setAdminToken(token);
@@ -1061,6 +951,7 @@ const ApprovalDashboard = () => {
       apiKeyActive: false,
       apiKeyCreatedAt: '',
       apiKeyExpiresAt: '',
+      apiKeyRevokedAt: '',
     });
     setIssuedTenantApiKey('');
     setTenantApiKeyError('');
@@ -1075,7 +966,7 @@ const ApprovalDashboard = () => {
     return (
       <div className="min-h-screen bg-gray-950 text-white flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-500 mx-auto mb-4"></div>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-400 mx-auto mb-4"></div>
           <p className="text-gray-400">Loading dashboard...</p>
         </div>
       </div>
@@ -1094,58 +985,87 @@ const ApprovalDashboard = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white">
-      <DashboardLayout tenantId={summary.tenantId} tenantName={summary.tenantName} onLogout={handleLogout}>
-      
+    <DashboardLayout tenantId={summary.tenantId} tenantName={summary.tenantName} onLogout={handleLogout}>
       {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-12 py-12">
         {/* Summary Row */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-purple-300 uppercase tracking-wider">While you were away</h3>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-12">
+          <div className="bg-gradient-to-br from-gray-900/95 to-gray-800/95 backdrop-blur-sm border border-gray-700/50 rounded-2xl p-8 shadow-xl shadow-black/20 hover:shadow-2xl hover:shadow-black/30 transition-all duration-300">
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gray-700 to-gray-600 flex items-center justify-center shadow-lg">
+                  <Activity className="w-5 h-5 text-white" />
+                </div>
+                <h3 className="text-lg font-bold text-white tracking-wide">Activity Summary</h3>
+              </div>
               {!summaryLoading && summary.fetchedAt && (
-                <span className="text-xs text-gray-500">{new Date(summary.fetchedAt).toLocaleTimeString()}</span>
+                <div className="text-xs text-gray-400 bg-gray-800/50 px-3 py-1.5 rounded-lg border border-gray-700/50">
+                  {new Date(summary.fetchedAt).toLocaleTimeString()}
+                </div>
               )}
             </div>
-            <p className="mt-3 text-sm text-gray-200 leading-6">
-              {summaryLoading ? 'Generating summary...' : activitySummaryText}
+            <p className="text-gray-200 leading-relaxed mb-6 text-base">
+              {summaryLoading ? (
+                <span className="flex items-center gap-2">
+                  <div className="w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin"></div>
+                  Generating summary...
+                </span>
+              ) : (
+                activitySummaryText
+              )}
             </p>
             {!summaryLoading && (
-              <div className="mt-4 text-xs text-gray-500">
-                <span>{summary.unreadCount} unread {summary.unreadCount === 1 ? 'intent' : 'intents'} across {summary.unreadAgents} {summary.unreadAgents === 1 ? 'agent' : 'agents'}.</span>
-              </div>
-            )}
-            {!summaryLoading && selectedAgent && (
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button
-                  onClick={() => handleAgentWideReadChange(true)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/80 text-white hover:bg-purple-600 transition-colors"
-                >
-                  Mark {selectedAgentDisplayName || 'agent'} read
-                </button>
-                <button
-                  onClick={() => handleAgentWideReadChange(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 text-gray-300 hover:bg-gray-700 transition-colors"
-                >
-                  Mark {selectedAgentDisplayName || 'agent'} unread
-                </button>
+              <div className="flex items-center justify-between">
+                <div className="text-sm text-gray-400">
+                  <span className="font-medium text-white">{summary.unreadCount}</span> unread {summary.unreadCount === 1 ? 'intent' : 'intents'} across{' '}
+                  <span className="font-medium text-white">{summary.unreadAgents}</span> {summary.unreadAgents === 1 ? 'agent' : 'agents'}
+                </div>
+                {selectedAgent && (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => handleAgentWideReadChange(true)}
+                      className="px-4 py-2 rounded-lg text-sm font-medium bg-gray-700/80 text-white hover:bg-gray-600 transition-all duration-200 border border-gray-600/50 hover:border-gray-500"
+                    >
+                      Mark Read
+                    </button>
+                    <button
+                      onClick={() => handleAgentWideReadChange(false)}
+                      className="px-4 py-2 rounded-lg text-sm font-medium bg-gray-800/80 text-gray-300 hover:bg-gray-700 transition-all duration-200 border border-gray-700/50 hover:border-gray-600"
+                    >
+                      Mark Unread
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-blue-300 uppercase tracking-wider">Needs your approval</h3>
+          <div className="bg-gradient-to-br from-gray-900/95 to-gray-800/95 backdrop-blur-sm border border-gray-700/50 rounded-2xl p-8 shadow-xl shadow-black/20 hover:shadow-2xl hover:shadow-black/30 transition-all duration-300">
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-600/20 to-orange-500/20 flex items-center justify-center shadow-lg border border-orange-500/30">
+                  <Clock className="w-5 h-5 text-orange-400" />
+                </div>
+                <h3 className="text-lg font-bold text-white tracking-wide">Pending Approvals</h3>
+              </div>
               {!summaryLoading && (
-                <span className="text-xs text-gray-500">{summary.pendingCount} pending</span>
+                <div className="text-xs text-orange-400 bg-orange-500/10 px-3 py-1.5 rounded-lg border border-orange-500/30 font-medium">
+                  {summary.pendingCount} pending
+                </div>
               )}
             </div>
-            <p className="mt-3 text-sm text-gray-200 leading-6">
-              {summaryLoading ? 'Checking pending actions...' : approvalSummaryText}
+            <p className="text-gray-200 leading-relaxed mb-6 text-base">
+              {summaryLoading ? (
+                <span className="flex items-center gap-2">
+                  <div className="w-4 h-4 border-2 border-orange-400 border-t-transparent rounded-full animate-spin"></div>
+                  Checking pending actions...
+                </span>
+              ) : (
+                approvalSummaryText
+              )}
             </p>
             {!summaryLoading && (
-              <div className="mt-4 text-xs text-gray-500">
-                <span>{summary.pendingAgents} {summary.pendingAgents === 1 ? 'agent' : 'agents'} affected.</span>
+              <div className="text-sm text-gray-400">
+                <span className="font-medium text-white">{summary.pendingAgents}</span> {summary.pendingAgents === 1 ? 'agent' : 'agents'} affected
               </div>
             )}
           </div>
@@ -1168,34 +1088,18 @@ const ApprovalDashboard = () => {
           agentAlias={selectedAgentDetails?.alias || ''}
           agentRegistered={selectedAgentDetails?.hasRegisteredKey ?? false}
           agentRegisteredAt={selectedAgentDetails?.registeredAt}
-          hasApiKey={tenantMetadata.apiKeyActive}
-          apiKeyCreatedAt={tenantMetadata.apiKeyCreatedAt}
-          apiKeyExpiresAt={tenantMetadata.apiKeyExpiresAt}
-          issuedApiKey={issuedTenantApiKey}
-          generatingApiKey={issuingTenantApiKey}
-          apiKeyError={tenantApiKeyError}
-          onGenerateApiKey={handleGenerateTenantApiKey}
-          onRevokeApiKey={tenantMetadata.apiKeyActive ? handleRevokeTenantApiKey : undefined}
-          revokingApiKey={revokingTenantApiKey}
-          revokeApiKeyError={revokeTenantApiKeyError}
-          personalAccessTokens={personalAccessTokens}
-          issuedPersonalAccessToken={issuedPersonalAccessToken}
-          issuingPersonalAccessToken={issuingPersonalAccessToken}
-          personalAccessTokenError={personalAccessTokenError}
-          onGeneratePersonalAccessToken={handleGeneratePersonalAccessToken}
-          onRevokePersonalAccessToken={handleRevokePersonalAccessToken}
-          revokingPersonalAccessTokenId={revokingPersonalAccessTokenId}
-          revokePersonalAccessTokenError={revokePersonalAccessTokenError}
         />
 
         {/* Two Column Layout */}
-        <div className="grid grid-cols-12 gap-6">
+        <div className="grid grid-cols-12 gap-8">
           <div className="col-span-12 lg:col-span-3">
-            <ToolList
-              tools={currentTools}
-              selectedTool={selectedTool}
-              onSelect={handleToolSelect}
-            />
+            <div className="sticky top-8">
+              <ToolList
+                tools={currentTools}
+                selectedTool={selectedTool}
+                onSelect={handleToolSelect}
+              />
+            </div>
           </div>
 
           <div className="col-span-12 lg:col-span-5 xl:col-span-6">
@@ -1207,30 +1111,29 @@ const ApprovalDashboard = () => {
               onDeny={handleDeny}
               onBulkReadChange={handleMarkAllRead}
               onToggleRead={handleToggleIntentRead}
-              onNarrateIntent={handleNarrateIntent}
-              narratingIntentId={narratingIntentId}
             />
           </div>
 
           <div className="col-span-12 lg:col-span-4 xl:col-span-3">
-            <DashboardAssistantChat
-              messages={assistantMessagesWithWelcome}
-              quickActions={quickActions}
-              onSendMessage={handleSendAssistantMessage}
-              onQuickAction={handleAssistantQuickAction}
-              onResetConversation={resetAssistantConversation}
-              onStopAudio={stopAudioPlayback}
-              onStartListening={startVoiceAssistantListening}
-              onStopListening={stopVoiceAssistantListening}
-              isListening={voiceAssistantListening}
-              isStreaming={assistantStreaming}
-              conversationId={conversationId}
-            />
+            <div className="sticky top-8">
+              <DashboardAssistantChat
+                messages={assistantMessagesWithWelcome}
+                quickActions={quickActions}
+                onSendMessage={handleSendAssistantMessage}
+                onQuickAction={handleAssistantQuickAction}
+                onResetConversation={resetAssistantConversation}
+                onStopAudio={stopAudioPlayback}
+                onStartListening={startVoiceAssistantListening}
+                onStopListening={stopVoiceAssistantListening}
+                isListening={voiceAssistantListening}
+                isStreaming={assistantStreaming}
+                conversationId={conversationId}
+              />
+            </div>
           </div>
         </div>
       </div>
     </DashboardLayout>
-    </div>
   );
 };
 

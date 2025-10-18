@@ -9,7 +9,8 @@ import {
   ChevronLeft, 
   ChevronRight,
   X,
-  Play
+  Play,
+  Code
 } from 'lucide-react';
 
 interface SidebarItemProps {
@@ -33,23 +34,23 @@ const SidebarItem = ({
     <button
       onClick={onClick}
       className={`
-        w-full flex items-center gap-4 px-6 py-4 rounded-xl transition-all duration-300 group
+        w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-300 group text-left
         ${isActive 
-          ? 'bg-purple-500/15 border-l-4 border-purple-500 text-white shadow-lg shadow-purple-500/10' 
+          ? 'bg-gray-500/15 border-l-4 border-gray-500 text-white shadow-lg shadow-gray-500/10' 
           : 'text-gray-400 hover:bg-gray-800/50 hover:text-white hover:shadow-lg hover:shadow-gray-900/20'
         }
       `}
       title={!isExpanded ? label : undefined}
     >
-      <div className={`p-2 rounded-lg transition-all duration-200 ${
+      <div className={`p-2 rounded-lg transition-all duration-200 flex-shrink-0 ${
         isActive 
-          ? 'bg-purple-500/20 text-purple-400' 
+          ? 'bg-gray-500/20 text-gray-400' 
           : 'bg-gray-800/50 text-gray-500 group-hover:bg-gray-700/50 group-hover:text-gray-300'
       }`}>
         <Icon className="w-5 h-5" />
       </div>
       {isExpanded && (
-        <span className="text-sm font-medium whitespace-nowrap">
+        <span className="text-sm font-medium whitespace-nowrap truncate flex-1">
           {label}
         </span>
       )}
@@ -135,13 +136,18 @@ const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
     },
     {
       icon: Activity,
-      label: 'Monitor Application',
+      label: 'Monitor',
       route: '/monitor'
     },
     {
       icon: FileText,
       label: 'Create Test',
       route: '/create-test'
+    },
+    {
+      icon: Code,
+      label: 'API',
+      route: '/api'
     }
   ];
 
@@ -149,7 +155,7 @@ const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
     <div className="flex flex-col h-full">
       {/* Header */}
       <div className="flex items-center gap-4 p-6 border-b border-gray-800/50">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center shadow-lg shadow-purple-500/25">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gray-700 to-gray-600 flex items-center justify-center shadow-lg shadow-gray-500/25">
           <Shield className="w-6 h-6 text-white" />
         </div>
         <span className="text-xl font-bold text-white">Conduit</span>
@@ -201,7 +207,7 @@ const Sidebar = ({ isOpen, onToggle }: SidebarProps) => {
             {/* Mobile header with close button */}
             <div className="flex items-center justify-between p-6 border-b border-gray-800/50">
               <div className="flex items-center gap-4">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center shadow-lg shadow-purple-500/25">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gray-700 to-gray-600 flex items-center justify-center shadow-lg shadow-gray-500/25">
                   <Shield className="w-6 h-6 text-white" />
                 </div>
                 <span className="text-xl font-bold text-white">Conduit</span>

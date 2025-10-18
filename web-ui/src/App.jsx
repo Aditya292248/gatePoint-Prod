@@ -13,6 +13,7 @@ import CreateGuardrail from './pages/CreateGuardrail';
 import EvaluateGuardrails from './pages/EvaluateGuardrails';
 import MonitorApplication from './pages/MonitorApplication';
 import CreateTest from './pages/CreateTest';
+import ApiPage from './pages/ApiPage';
 
 function LandingPage() {
   const visibleSections = useScrollAnimation();
@@ -41,6 +42,7 @@ function App() {
         <Route path="/evaluate-guardrails" element={<EvaluateGuardrails />} />
         <Route path="/monitor" element={<MonitorApplication />} />
         <Route path="/create-test" element={<CreateTest />} />
+        <Route path="/api" element={<ApiPage />} />
       </Routes>
     </Router>
   );
