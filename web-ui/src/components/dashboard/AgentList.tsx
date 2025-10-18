@@ -38,7 +38,7 @@ const AgentList: React.FC<AgentListProps> = ({ agents, selectedAgent, onSelect, 
       {/* Modern Header */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center shadow-lg shadow-purple-500/25">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gray-700 to-gray-600 flex items-center justify-center shadow-lg shadow-gray-500/25">
             <Users className="w-5 h-5 text-white" />
           </div>
           <div>
@@ -54,7 +54,7 @@ const AgentList: React.FC<AgentListProps> = ({ agents, selectedAgent, onSelect, 
             className={`group flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 shadow-lg ${
               isCreatingAgent
                 ? 'bg-gray-800 text-gray-400 cursor-not-allowed'
-                : 'bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white hover:shadow-purple-500/25 transform hover:scale-105'
+                : 'bg-gradient-to-r from-gray-600 to-gray-700 hover:from-gray-700 hover:to-gray-800 text-white hover:shadow-gray-500/25 transform hover:scale-105'
             }`}
           >
             <Plus className="w-4 h-4 group-hover:rotate-90 transition-transform duration-200" />
@@ -67,7 +67,7 @@ const AgentList: React.FC<AgentListProps> = ({ agents, selectedAgent, onSelect, 
       <div className="relative" ref={dropdownRef}>
         <button
           onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-          className="w-full group flex items-center justify-between p-5 bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl hover:border-white/20 hover:bg-white/10 transition-all duration-300 shadow-lg hover:shadow-2xl hover:shadow-purple-500/10"
+          className="w-full group flex items-center justify-between p-5 bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl hover:border-white/20 hover:bg-white/10 transition-all duration-300 shadow-lg hover:shadow-2xl hover:shadow-gray-500/10"
         >
           <div className="flex items-center gap-4">
             {selectedAgentData ? (
@@ -115,7 +115,7 @@ const AgentList: React.FC<AgentListProps> = ({ agents, selectedAgent, onSelect, 
                 {agents.length} total
               </div>
             )}
-            <ChevronDown className={`w-5 h-5 text-gray-400 transition-all duration-300 ${isDropdownOpen ? 'rotate-180 text-purple-400' : 'group-hover:text-white'}`} />
+            <ChevronDown className={`w-5 h-5 text-gray-400 transition-all duration-300 ${isDropdownOpen ? 'rotate-180 text-gray-300' : 'group-hover:text-white'}`} />
           </div>
         </button>
 
@@ -132,7 +132,7 @@ const AgentList: React.FC<AgentListProps> = ({ agents, selectedAgent, onSelect, 
                 {onCreateAgent && (
                   <button
                     onClick={onCreateAgent}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-purple-600 to-purple-700 hover:from-purple-700 hover:to-purple-800 text-white rounded-xl text-sm font-semibold transition-all duration-200 shadow-lg hover:shadow-purple-500/25 transform hover:scale-105"
+                    className="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-gray-600 to-gray-700 hover:from-gray-700 hover:to-gray-800 text-white rounded-xl text-sm font-semibold transition-all duration-200 shadow-lg hover:shadow-gray-500/25 transform hover:scale-105"
                   >
                     <Plus className="w-4 h-4" />
                     Create Your First Agent
@@ -148,7 +148,7 @@ const AgentList: React.FC<AgentListProps> = ({ agents, selectedAgent, onSelect, 
                       onClick={() => handleAgentSelect(agent.id)}
                       className={`w-full group flex items-center gap-4 p-4 rounded-xl hover:bg-white/10 transition-all duration-200 ${
                         selectedAgent === agent.id 
-                          ? 'bg-purple-500/20 border border-purple-500/30 shadow-lg shadow-purple-500/10' 
+                          ? 'bg-gray-600/20 border border-gray-500/30 shadow-lg shadow-gray-500/10' 
                           : 'hover:border-white/10'
                       }`}
                       style={{ animationDelay: `${index * 50}ms` }}
@@ -177,7 +177,7 @@ const AgentList: React.FC<AgentListProps> = ({ agents, selectedAgent, onSelect, 
                           </span>
                         )}
                         {selectedAgent === agent.id && (
-                          <div className="w-6 h-6 rounded-full bg-purple-500 flex items-center justify-center">
+                          <div className="w-6 h-6 rounded-full bg-gray-600 flex items-center justify-center">
                             <Check className="w-4 h-4 text-white" />
                           </div>
                         )}

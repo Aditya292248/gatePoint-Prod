@@ -496,7 +496,7 @@ Please analyze the actual data and provide specific insights about what happened
         {hasMore && (
           <button
             onClick={() => toggleShowMore(section)}
-            className="text-blue-400 hover:text-blue-300 text-xs font-medium"
+            className="text-gray-400 hover:text-gray-300 text-xs font-medium"
           >
             {showMore[section] ? 'Show less' : `Show ${entries.length - maxItems} more`}
           </button>
@@ -506,21 +506,21 @@ Please analyze the actual data and provide specific insights about what happened
   };
 
   return (
-    <div className="bg-blue-50/5 border border-blue-200/20 rounded-lg p-4 space-y-4">
+    <div className="bg-gray-50/5 border border-gray-200/20 rounded-lg p-4 space-y-4">
       {/* Narration Summary - Same info as Explain Intent */}
-      <div className="bg-blue-900/20 border border-blue-500/30 rounded-lg p-4">
+      <div className="bg-gray-900/20 border border-gray-500/30 rounded-lg p-4">
         <div className="flex items-center gap-2 mb-3">
-          <Volume2 className="w-4 h-4 text-blue-400" />
-          <h4 className="text-sm font-semibold text-blue-300">
+          <Volume2 className="w-4 h-4 text-gray-400" />
+          <h4 className="text-sm font-semibold text-gray-300">
             {narrationData && narrationData.startsWith('🤖') ? 'AI Business Summary' : 'Intent Summary'}
           </h4>
-          <span className="text-xs text-blue-400/70">
+          <span className="text-xs text-gray-400/70">
             {narrationData && narrationData.startsWith('🤖') ? '(Powered by GPT-4o-mini)' : '(Template-based)'}
           </span>
           {loading && (
             <div className="flex items-center gap-1">
-              <div className="w-3 h-3 border border-blue-400 border-t-transparent rounded-full animate-spin"></div>
-              <span className="text-xs text-blue-400/70">Generating...</span>
+              <div className="w-3 h-3 border border-gray-400 border-t-transparent rounded-full animate-spin"></div>
+              <span className="text-xs text-gray-400/70">Generating...</span>
             </div>
           )}
         </div>
@@ -692,12 +692,12 @@ const TechnicalDetailsView = ({ intent }) => {
   };
 
   return (
-    <div className="bg-purple-50/5 border border-purple-200/20 rounded-lg p-4 space-y-4">
+    <div className="bg-gray-50/5 border border-gray-200/20 rounded-lg p-4 space-y-4">
       {/* Header */}
       <div className="border-b border-gray-700 pb-3">
         <div className="flex items-center gap-2 mb-2">
-          <Settings className="w-4 h-4 text-purple-400" />
-          <h4 className="text-sm font-semibold text-purple-300">Technical Details</h4>
+          <Settings className="w-4 h-4 text-gray-400" />
+          <h4 className="text-sm font-semibold text-gray-300">Technical Details</h4>
         </div>
         <p className="text-xs text-gray-400">Raw data for debugging and technical analysis</p>
       </div>
@@ -707,7 +707,7 @@ const TechnicalDetailsView = ({ intent }) => {
         'Request Arguments',
         intent.args,
         'args',
-        <Globe className="w-4 h-4 text-blue-400" />
+        <Globe className="w-4 h-4 text-gray-400" />
       )}
 
       {/* Response Data */}
@@ -784,7 +784,7 @@ const TechnicalDetailsModal = ({ intent, isOpen, onClose }) => {
         {/* Modal Header */}
         <div className="flex items-center justify-between p-4 border-b border-gray-700">
           <div className="flex items-center gap-2">
-            <Settings className="w-5 h-5 text-purple-400" />
+            <Settings className="w-5 h-5 text-gray-400" />
             <h3 className="text-lg font-semibold text-white">Technical Details</h3>
             <span className="text-sm text-gray-400">({intent.intent || intent.toolId})</span>
           </div>
@@ -807,7 +807,7 @@ const TechnicalDetailsModal = ({ intent, isOpen, onClose }) => {
                   className="w-full flex items-center justify-between p-3 hover:bg-gray-800/50 transition-colors"
                 >
                   <div className="flex items-center gap-2">
-                    <Mail className="w-4 h-4 text-blue-400" />
+                    <Mail className="w-4 h-4 text-gray-400" />
                     <span className="text-sm font-semibold text-gray-200">Request Details</span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1138,7 +1138,7 @@ Please analyze the actual data and provide specific insights about what happened
             {typeof value === 'string' && value.length > 100 && (
               <button
                 onClick={() => toggleShowMore(section)}
-                className="text-xs text-blue-400 hover:text-blue-300 self-start"
+                className="text-xs text-gray-400 hover:text-gray-300 self-start"
               >
                 {showMore[section] ? 'Show less' : 'Show more'}
               </button>
@@ -1162,11 +1162,11 @@ Please analyze the actual data and provide specific insights about what happened
         {/* Modal Header */}
         <div className="flex items-center justify-between p-4 border-b border-gray-700">
           <div className="flex items-center gap-2">
-            <Eye className="w-5 h-5 text-blue-400" />
+            <Eye className="w-5 h-5 text-gray-400" />
             <h3 className="text-lg font-semibold text-white">Business View</h3>
             <span className="text-sm text-gray-400">({intent.intent || intent.toolId})</span>
             {narrationData && narrationData.startsWith('🤖') && (
-              <span className="text-xs text-blue-400/70">(Powered by GPT-4o-mini)</span>
+              <span className="text-xs text-gray-400/70">(Powered by GPT-4o-mini)</span>
             )}
           </div>
           <button
@@ -1180,16 +1180,16 @@ Please analyze the actual data and provide specific insights about what happened
         {/* Modal Content */}
         <div className="p-4 overflow-y-auto max-h-[calc(90vh-80px)] space-y-4">
           {/* AI/Narration Summary */}
-          <div className="bg-blue-900/20 border border-blue-500/30 rounded-lg p-4">
+          <div className="bg-gray-900/20 border border-gray-500/30 rounded-lg p-4">
             <div className="flex items-center gap-2 mb-3">
-              <Volume2 className="w-4 h-4 text-blue-400" />
-              <h4 className="text-sm font-semibold text-blue-300">
+              <Volume2 className="w-4 h-4 text-gray-400" />
+              <h4 className="text-sm font-semibold text-gray-300">
                 {narrationData && narrationData.startsWith('🤖') ? 'AI Business Summary' : 'Intent Summary'}
               </h4>
               {loading && (
                 <div className="flex items-center gap-1">
-                  <div className="w-3 h-3 border border-blue-400 border-t-transparent rounded-full animate-spin"></div>
-                  <span className="text-xs text-blue-400/70">Generating...</span>
+                  <div className="w-3 h-3 border border-gray-400 border-t-transparent rounded-full animate-spin"></div>
+                  <span className="text-xs text-gray-400/70">Generating...</span>
                 </div>
               )}
             </div>
@@ -1316,7 +1316,7 @@ const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onB
             <div className="flex items-center gap-2">
               <button
                 onClick={() => onBulkReadChange(true)}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/80 text-white hover:bg-purple-600 transition-colors"
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-600/80 text-white hover:bg-gray-500 transition-colors"
               >
                 Mark all read
               </button>
@@ -1348,12 +1348,12 @@ const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onB
                     : intent.status === 'succeeded'
                     ? 'bg-green-500/10 border-green-500/30'
                     : 'bg-red-500/10 border-red-500/30'
-                } ${intent.read ? '' : 'border-purple-500/50 shadow-[0_0_12px_rgba(168,85,247,0.35)]'}`}
+                } ${intent.read ? '' : 'border-gray-500/50 shadow-[0_0_12px_rgba(168,85,247,0.35)]'}`}
               >
                 <div className="flex items-start justify-between gap-4 mb-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className={`h-2 w-2 rounded-full ${intent.read ? 'bg-gray-600' : 'bg-purple-400 animate-pulse'}`}></span>
+                      <span className={`h-2 w-2 rounded-full ${intent.read ? 'bg-gray-600' : 'bg-gray-400 animate-pulse'}`}></span>
                       <p className="text-sm text-gray-200 font-medium">{intent.intent}</p>
                     </div>
                   </div>
@@ -1377,7 +1377,7 @@ const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onB
                       className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                         intent.read
                           ? 'bg-gray-800 text-gray-300 hover:bg-gray-700'
-                          : 'bg-purple-600/80 text-white hover:bg-purple-600'
+                          : 'bg-gray-600/80 text-white hover:bg-gray-500'
                       }`}
                     >
                       {intent.read ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}

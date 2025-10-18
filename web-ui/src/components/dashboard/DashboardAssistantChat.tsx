@@ -24,7 +24,7 @@ type DashboardAssistantChatProps = {
 const messageContainerClasses = (role: ChatMessage['role']) => {
   switch (role) {
     case 'user':
-      return 'self-end bg-purple-600/20 border border-purple-500/40 text-purple-100';
+      return 'self-end bg-gray-600/20 border border-gray-500/40 text-gray-100';
     case 'assistant':
       return 'self-start bg-gray-800/80 border border-gray-700 text-gray-100';
     default:
@@ -155,7 +155,7 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
       <div className="flex flex-col gap-4 border-b border-gray-800/80 bg-gray-950/60 px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="min-w-0 sm:flex-1">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Bot className="w-4 h-4 text-purple-400" />
+            <Bot className="w-4 h-4 text-gray-400" />
             <span>Conduit Assistant</span>
           </div>
         </div>
@@ -192,7 +192,7 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
       <div ref={listRef} className="flex flex-1 flex-col gap-3 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">
         {renderMessages()}
         {isStreaming && (
-          <div className="flex items-center gap-2 text-xs text-blue-300">
+          <div className="flex items-center gap-2 text-xs text-gray-300">
             <Loader2 className="w-4 h-4 animate-spin" />
             <span>Conduit is thinking…</span>
           </div>
@@ -219,7 +219,7 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
         )}
         <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <textarea
-            className="min-h-[72px] flex-1 resize-none rounded-xl border border-gray-800 bg-gray-900/60 px-3 py-2 text-sm text-gray-100 placeholder:text-gray-500 transition focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 sm:min-h-[52px]"
+            className="min-h-[72px] flex-1 resize-none rounded-xl border border-gray-800 bg-gray-900/60 px-3 py-2 text-sm text-gray-100 placeholder:text-gray-500 transition focus:border-gray-500 focus:outline-none focus:ring-1 focus:ring-gray-500 sm:min-h-[52px]"
             rows={3}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -244,7 +244,7 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
           />
           <button
             type="submit"
-            className="inline-flex h-[44px] w-full items-center justify-center rounded-xl bg-purple-600 text-sm font-semibold text-white transition hover:bg-purple-500 disabled:opacity-50 sm:h-[48px] sm:w-[48px]"
+            className="inline-flex h-[44px] w-full items-center justify-center rounded-xl bg-gray-600 text-sm font-semibold text-white transition hover:bg-gray-500 disabled:opacity-50 sm:h-[48px] sm:w-[48px]"
             disabled={isStreaming || draft.trim().length === 0}
           >
             {isStreaming ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
