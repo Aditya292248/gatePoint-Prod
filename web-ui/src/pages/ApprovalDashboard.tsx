@@ -4,7 +4,7 @@ import DashboardLayout from '../components/layout/DashboardLayout';
 import AgentList from '../components/dashboard/AgentList';
 import ToolList from '../components/dashboard/ToolList';
 import IntentHistory from '../components/dashboard/IntentHistory';
-import AdminTokenSetup from '../components/dashboard/AdminTokenSetup';
+import AdminTokenSetup, { type AdminAuthSession } from '../components/dashboard/AdminTokenSetup';
 import AgentIntegrationCard from '../components/dashboard/AgentIntegrationCard';
 import {
   dashboardApi,
@@ -928,25 +928,27 @@ const ApprovalDashboard = () => {
   const resolvedTenantName = tenantMetadata.name || summary.tenantName || tenantContext.name;
 
 
-  const handleTokenSet = (token: string) => {
-    setAdminToken(token);
+  const handleAuthSuccess = (session: AdminAuthSession) => {
+    setAdminToken(session.sessionToken);
     setAgents([]);
     setToolCalls({});
     setSelectedAgent('');
     setSelectedTool('');
     setLoading(true);
     setError('');
-    const storedTenantId = getStoredPortalValue('conduit.portalTenantId');
-    const storedTenantName = getStoredPortalValue('conduit.portalTenantName');
-    setTenantContext({ id: storedTenantId, name: storedTenantName });
+
+    const tenantId = session.tenantId;
+    const tenantName = session.tenantName ?? '';
+
+    setTenantContext({ id: tenantId, name: tenantName });
     setSummary((prev) => ({
       ...prev,
-      tenantId: storedTenantId,
-      tenantName: storedTenantName,
+      tenantId,
+      tenantName,
     }));
     setTenantMetadata({
-      id: storedTenantId,
-      name: storedTenantName,
+      id: tenantId,
+      name: tenantName,
       hasApiKey: false,
       apiKeyActive: false,
       apiKeyCreatedAt: '',
@@ -959,7 +961,7 @@ const ApprovalDashboard = () => {
 
   // Show auth screen if no session token
   if (!hasAdminToken) {
-    return <AdminTokenSetup onTokenSet={handleTokenSet} />;
+    return <AdminTokenSetup onAuthSuccess={handleAuthSuccess} />;
   }
 
   if (loading) {

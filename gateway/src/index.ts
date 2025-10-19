@@ -1988,6 +1988,64 @@ app.post(
   }),
 );
 
+app.delete(
+  "/v1/dashboard/agents/:agentId",
+  authenticateRootAdmin,
+  asyncHandler(async (req, res) => {
+    const auth = (req as PortalRequest).portalAuth;
+
+    if (!auth || auth.kind !== "session") {
+      throw new HttpError(401, "unauthorized", "A tenant session is required to delete agents.");
+    }
+
+    if (auth.role !== MembershipRole.ADMIN) {
+      throw new HttpError(403, "insufficient_role", "Only administrators can delete agents.");
+    }
+
+    const agentId = req.params.agentId;
+    const auditContext = extractAuditContext(req);
+
+    const agentRecord = await prisma.agent.findUnique({ where: { id: agentId } });
+
+    if (!agentRecord || agentRecord.tenantId !== auth.tenantId) {
+      throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
+    }
+
+    try {
+      await prisma.agent.delete({ where: { id: agentRecord.id } });
+
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_DELETE_SUCCESS,
+        {
+          tenantId: auth.tenantId,
+          userId: auth.userId,
+          agentId: agentRecord.id,
+          success: true,
+        },
+        auditContext,
+      );
+
+      res.json({ deleted: true, deleted_at: new Date().toISOString() });
+    } catch (error) {
+      const errorCode = error instanceof HttpError ? error.code : "unexpected_error";
+
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_DELETE_FAILURE,
+        {
+          tenantId: auth.tenantId,
+          userId: auth.userId,
+          agentId: agentRecord.id,
+          success: false,
+          errorCode,
+        },
+        auditContext,
+      );
+
+      throw error;
+    }
+  }),
+);
+
 app.post(
   "/v1/dashboard/agent-setup",
   authenticateRootAdmin,
