@@ -288,6 +288,12 @@ export const dashboardApi = {
     });
   },
 
+  deleteAgent: async (agentId: string): Promise<{ deleted: boolean; deleted_at?: string }> => {
+    return apiRequest(`/v1/dashboard/agents/${agentId}`, {
+      method: 'DELETE',
+    });
+  },
+
   // Fetch tool calls for a specific agent
   getAgentToolCalls: async (agentId: string) => {
     return apiRequest(`/v1/dashboard/agents/${agentId}/tool-calls`);

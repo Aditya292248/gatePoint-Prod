@@ -85,6 +85,7 @@ const SettingsPage: React.FC = () => {
     setError('');
     try {
       await dashboardApi.revokePersonalAccessToken(tokenId);
+      setTokens((prev) => prev.filter((token) => token.id !== tokenId));
       await loadTokens();
     } catch (err) {
       console.error('Failed to revoke token', err);

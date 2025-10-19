@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   Play,
@@ -42,10 +42,29 @@ const EvaluateGuardrails: React.FC = () => {
   const [evaluationResults, setEvaluationResults] = useState<TestEvaluationResult[]>([]);
   const [evaluationSummary, setSummary] = useState<EvaluationSummary | null>(null);
   const [expandedResults, setExpandedResults] = useState<Set<string>>(new Set());
-  
+
   // UI state
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+
+  const formatDateTime = (value: string | null | undefined) => {
+    if (!value) {
+      return 'Unknown';
+    }
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+      return 'Unknown';
+    }
+
+    return date.toLocaleString();
+  };
+
+  const selectedAgent = useMemo(
+    () => agents.find((agent) => agent.id === selectedAgentId) ?? null,
+    [agents, selectedAgentId],
+  );
 
   // Sync selected agent from route
   useEffect(() => {
@@ -229,37 +248,37 @@ const EvaluateGuardrails: React.FC = () => {
           </p>
         </div>
 
-        {/* Agent Selection */}
+        {/* Agent Context */}
         <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-6 shadow-2xl">
-          <h2 className="text-2xl font-semibold text-white mb-4">Select Agent</h2>
-          
+          <h2 className="text-2xl font-semibold text-white mb-3">Agent context</h2>
+          <p className="text-sm text-gray-400">
+            Evaluations run against the agent referenced in this workspace.
+          </p>
+
           {loadingAgents ? (
-            <div className="flex items-center gap-2 text-gray-400">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Loading agents...</span>
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-gray-800 bg-gray-900/70 px-4 py-3 text-sm text-gray-400">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading agent details…
             </div>
-          ) : agents.length === 0 ? (
-            <div className="text-center py-8 text-gray-500">
-              No agents found. Create an agent first.
+          ) : !selectedAgentId ? (
+            <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+              Select an agent from the dashboard to evaluate guardrails.
+            </div>
+          ) : !selectedAgent ? (
+            <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+              Agent details are unavailable. Refresh the page or return to the agents overview.
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {agents.map((agent) => (
-                <button
-                  key={agent.id}
-                  onClick={() => setSelectedAgentId(agent.id)}
-                  className={`text-left p-4 rounded-xl border transition-all duration-200 ${
-                    selectedAgentId === agent.id
-                      ? 'border-purple-500 bg-purple-500/10 shadow-lg shadow-purple-500/20'
-                      : 'border-gray-700 bg-gray-800/50 hover:border-gray-600 hover:shadow-lg'
-                  }`}
-                >
-                  <div className="font-medium text-white">
-                    {agent.alias || agent.name}
-                  </div>
-                  <p className="text-sm text-gray-400 font-mono truncate">{agent.id}</p>
-                </button>
-              ))}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900/70 px-5 py-4">
+              <div>
+                <p className="text-xs uppercase tracking-wide text-gray-500">Agent</p>
+                <h3 className="mt-1 text-lg font-semibold text-white">{selectedAgent.alias || selectedAgent.name}</h3>
+                <p className="mt-1 font-mono text-xs text-gray-500">{selectedAgent.id}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-xs uppercase tracking-wide text-gray-500">Status</p>
+                <p className="mt-1 text-sm font-semibold text-white">{selectedAgent.status}</p>
+                <p className="mt-1 text-xs text-gray-500">Created {formatDateTime(selectedAgent.createdAt)}</p>
+              </div>
             </div>
           )}
         </div>

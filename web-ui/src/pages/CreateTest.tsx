@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   TestTube,
@@ -39,8 +39,27 @@ const CreateTest: React.FC = () => {
   const [loadingSavedTests, setLoadingSavedTests] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  
+
   const [showPolicyModal, setShowPolicyModal] = useState(false);
+
+  const selectedAgent = useMemo(
+    () => agents.find((agent) => agent.id === selectedAgentId) ?? null,
+    [agents, selectedAgentId],
+  );
+
+  const formatDateTime = (value: string | null | undefined) => {
+    if (!value) {
+      return 'Unknown';
+    }
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+      return 'Unknown';
+    }
+
+    return date.toLocaleString();
+  };
 
   // Prefill selected agent from route
   useEffect(() => {
@@ -211,67 +230,41 @@ const CreateTest: React.FC = () => {
           </div>
         </div>
 
-        {/* Agent Selection */}
+        {/* Agent Context */}
         <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
           <div className="mb-6">
-            <h2 className="text-2xl font-semibold text-white mb-2">Select Agent</h2>
-            <p className="text-gray-300">
-              Choose which agent's policy to test
-            </p>
+            <h2 className="text-2xl font-semibold text-white mb-2">Agent context</h2>
+            <p className="text-gray-300">Generated scenarios will be scoped to the agent currently selected in your workspace.</p>
           </div>
-          
+
           {loadingAgents ? (
-            <div className="flex items-center justify-center py-12">
-              <div className="flex items-center gap-3 text-gray-400">
-                <Loader2 className="w-5 h-5 animate-spin" />
-                <span className="text-lg">Loading agents...</span>
-              </div>
+            <div className="flex items-center justify-center rounded-xl border border-gray-800 bg-gray-900/70 px-4 py-3 text-sm text-gray-400">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading agent details…
             </div>
-          ) : agents.length === 0 ? (
-            <div className="text-center py-12">
-              <div className="w-16 h-16 rounded-full bg-gray-800 flex items-center justify-center mx-auto mb-4">
-                <TestTube className="w-8 h-8 text-gray-500" />
-              </div>
-              <h3 className="text-lg font-medium text-white mb-2">No agents found</h3>
-              <p className="text-gray-400">
-                Create an agent first
-              </p>
+          ) : !selectedAgentId ? (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+              Select an agent from the dashboard to create and manage test scenarios.
+            </div>
+          ) : !selectedAgent ? (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+              We couldn’t load details for this agent. Refresh or return to the agents overview.
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {agents.map((agent) => (
-                <button
-                  key={agent.id}
-                  onClick={() => setSelectedAgentId(agent.id)}
-                  className={`group text-left p-6 rounded-xl border transition-all duration-200 hover:scale-[1.02] ${
-                    selectedAgentId === agent.id
-                      ? 'border-blue-500 bg-blue-500/10'
-                      : 'border-gray-700/50 hover:border-gray-600 bg-gray-800/30'
-                  }`}
-                >
-                  <div className="flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center">
-                      <TestTube className="w-6 h-6 text-blue-400" />
-                    </div>
-                    <div className="flex-1">
-                      <h3 className="text-lg font-semibold text-white mb-1 group-hover:text-blue-400 transition-colors">
-                        {agent.alias || agent.name}
-                      </h3>
-                      <p className="text-gray-400 text-sm font-mono truncate">{agent.id}</p>
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {selectedAgentId && agents.length > 0 && (
-            <div className="mt-6 p-4 bg-blue-500/10 border border-blue-500/30 rounded-xl">
-              <div className="flex items-center gap-3">
-                <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
-                <span className="text-blue-300 font-medium">
-                  Selected: {agents.find(a => a.id === selectedAgentId)?.alias || agents.find(a => a.id === selectedAgentId)?.name}
-                </span>
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900/70 p-6">
+              <div className="flex items-start gap-4">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/15">
+                  <TestTube className="h-6 w-6 text-blue-400" />
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-gray-500">Agent</p>
+                  <h3 className="mt-1 text-xl font-semibold text-white">{selectedAgent.alias || selectedAgent.name}</h3>
+                  <p className="mt-1 font-mono text-xs text-gray-500">{selectedAgent.id}</p>
+                </div>
+              </div>
+              <div className="text-right">
+                <p className="text-xs uppercase tracking-wide text-gray-500">Status</p>
+                <p className="mt-1 text-sm font-semibold text-white">{selectedAgent.status}</p>
+                <p className="mt-1 text-xs text-gray-500">Created {formatDateTime(selectedAgent.createdAt)}</p>
               </div>
             </div>
           )}

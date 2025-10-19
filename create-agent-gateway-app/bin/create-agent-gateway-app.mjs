@@ -516,7 +516,6 @@ async function writeEnvFile(targetDir, template, values) {
     `TENANT_API_KEY=${values.tenantApiKey}`,
     `AGENT_ID=${values.agentId}`,
     `AGENT_PRIVATE_KEY_PATH=${values.keyPath}`,
-    `AGENT_PRIVATE_KEY_B64URL=${values.privateKeyB64Url}`,
   ];
 
   if (values.tenantName) {

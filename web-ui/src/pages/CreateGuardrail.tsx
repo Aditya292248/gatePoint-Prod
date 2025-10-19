@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import { 
   Shield, 
@@ -30,6 +30,20 @@ const API_BASE_URL = 'http://localhost:3000';
 // Get the admin session token from cookies
 const getAdminToken = () => {
   return getAdminTokenCookie();
+};
+
+const formatDateTime = (value: string | null | undefined) => {
+  if (!value) {
+    return 'Unknown';
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return 'Unknown';
+  }
+
+  return date.toLocaleString();
 };
 
 const apiRequest = async <T = any>(endpoint: string, options: RequestInit = {}): Promise<T> => {
@@ -97,6 +111,11 @@ const CreateGuardrail: React.FC = () => {
   const [saveSuccess, setSaveSuccess] = useState('');
   const [policyExists, setPolicyExists] = useState(false);
   const [currentPolicyId, setCurrentPolicyId] = useState<string>('');
+
+  const selectedAgent = useMemo(
+    () => agents.find((agent) => agent.id === selectedAgentId) ?? null,
+    [agents, selectedAgentId],
+  );
 
   // Load tenant ID and agents on mount
   useEffect(() => {
@@ -485,77 +504,37 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
           </div>
         </div>
 
-        {/* Agent Selector */}
+        {/* Agent Context */}
         <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
           <div className="mb-6">
-            <h2 className="text-2xl font-semibold text-white mb-2">Select Agent</h2>
-            <p className="text-gray-300">
-              Choose which agent this policy will apply to
-            </p>
+            <h2 className="text-2xl font-semibold text-white mb-2">Agent context</h2>
+            <p className="text-gray-300">Policies created on this page are automatically scoped to the agent in your URL.</p>
           </div>
-          
+
           {loadingAgents ? (
-            <div className="flex items-center justify-center py-12">
-              <div className="flex items-center gap-3 text-gray-400">
-                <Loader2 className="w-5 h-5 animate-spin" />
-                <span className="text-lg">Loading agents...</span>
-              </div>
+            <div className="flex items-center justify-center py-8 text-gray-400">
+              <Loader2 className="w-5 h-5 animate-spin" />
+              <span className="ml-2 text-sm">Loading agent details…</span>
             </div>
-          ) : agents.length === 0 ? (
-            <div className="text-center py-12">
-              <div className="w-16 h-16 rounded-full bg-gray-800 flex items-center justify-center mx-auto mb-4">
-                <Shield className="w-8 h-8 text-gray-500" />
-              </div>
-              <h3 className="text-lg font-medium text-white mb-2">No agents found</h3>
-              <p className="text-gray-400">
-                Create an agent first
-              </p>
+          ) : !selectedAgentId ? (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
+              Choose an agent from the dashboard to create a policy.
+            </div>
+          ) : !selectedAgent ? (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
+              We couldn’t load details for this agent. Refresh your agents list or return to the overview.
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {agents.map((agent) => (
-                <button
-                  key={agent.id}
-                  onClick={() => setSelectedAgentId(agent.id)}
-                  className={`group text-left p-6 rounded-xl border transition-all duration-200 hover:scale-[1.02] ${
-                    selectedAgentId === agent.id
-                      ? 'border-purple-500 bg-purple-500/10 shadow-lg shadow-purple-500/20'
-                      : 'border-gray-700/50 hover:border-gray-600 bg-gray-800/30 hover:bg-gray-800/50'
-                  }`}
-                >
-                  <div className="flex items-start gap-3">
-                    <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                      selectedAgentId === agent.id
-                        ? 'bg-purple-500/20'
-                        : 'bg-gray-700/50 group-hover:bg-gray-700'
-                    }`}>
-                      <Shield className={`w-5 h-5 ${
-                        selectedAgentId === agent.id ? 'text-purple-400' : 'text-gray-400'
-                      }`} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="font-semibold text-white mb-1 truncate text-lg">
-                        {agent.alias || agent.name}
-                      </div>
-                      <p className="text-sm text-gray-400 font-mono truncate">{agent.id}</p>
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-          
-          {selectedAgentId && agents.length > 0 && (
-            <div className="mt-6 p-4 bg-blue-500/10 border border-blue-500/30 rounded-xl">
-              <div className="flex items-center gap-3">
-                <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></div>
-                <p className="text-blue-300 font-medium">
-                  Policy will be scoped to: <span className="text-blue-200 font-semibold">
-                    {agents.find(a => a.id === selectedAgentId)?.alias || 
-                     agents.find(a => a.id === selectedAgentId)?.name || 
-                     selectedAgentId}
-                  </span>
-                </p>
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900/70 p-6">
+              <div>
+                <p className="text-sm text-gray-400">Policy target</p>
+                <h3 className="mt-1 text-xl font-semibold text-white">{selectedAgent.alias || selectedAgent.name}</h3>
+                <p className="mt-2 font-mono text-xs text-gray-500">{selectedAgent.id}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-xs uppercase tracking-wide text-gray-500">Status</p>
+                <p className="mt-1 text-sm font-semibold text-white">{selectedAgent.status}</p>
+                <p className="mt-2 text-xs text-gray-500">Created {formatDateTime(selectedAgent.createdAt)}</p>
               </div>
             </div>
           )}

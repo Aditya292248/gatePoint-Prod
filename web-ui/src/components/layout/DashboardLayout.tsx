@@ -15,7 +15,7 @@ const pageLabels: Record<string, string> = {
   '/guardrails/evaluate': 'Evaluate Guardrails',
   '/monitor': 'Monitor',
   '/tests/create': 'Create Test',
-  '/api': 'API',
+  '/settings': 'Agent Settings',
 };
 
 const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
@@ -26,6 +26,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
   const [isAgentMenuOpen, setIsAgentMenuOpen] = useState(false);
   const { agents, currentAgentId, setCurrentAgentId, isLoading } = useAgentsContext();
   const { user } = useAuth();
+  const tenantName = user?.tenantName || 'Tenant';
 
   useEffect(() => {
     if (agentId && agentId !== currentAgentId) {
@@ -94,6 +95,8 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
         <header className="border-b border-gray-800/60 bg-gray-950/90 backdrop-blur">
           <div className="flex items-center justify-between px-6 py-5">
             <div className="flex flex-wrap items-center gap-2 text-sm text-gray-300">
+              <span className="font-medium text-white">{tenantName}</span>
+              <ChevronRight className="h-4 w-4 text-gray-600" />
               <button
                 type="button"
                 onClick={() => navigate('/dashboard')}

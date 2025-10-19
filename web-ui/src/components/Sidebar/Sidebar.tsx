@@ -6,7 +6,7 @@ import {
   ClipboardCheck,
   Activity,
   FileText,
-  Code,
+  Settings,
   X,
 } from 'lucide-react';
 
@@ -68,7 +68,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
     { icon: ClipboardCheck, label: 'Evaluate Guardrails', route: `${basePath}/guardrails/evaluate` },
     { icon: Activity, label: 'Monitor', route: `${basePath}/monitor` },
     { icon: FileText, label: 'Create Test', route: `${basePath}/tests/create` },
-    { icon: Code, label: 'API', route: `${basePath}/api` },
+    { icon: Settings, label: 'Agent Settings', route: `${basePath}/settings` },
   ];
 
   const handleNavigation = (route: string) => {

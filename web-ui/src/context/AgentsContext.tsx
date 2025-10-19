@@ -8,6 +8,7 @@ type AgentsContextValue = {
   setCurrentAgentId: (agentId: string) => void;
   refreshAgents: () => Promise<DashboardAgent[]>;
   createAgent: (payload?: { name?: string }) => Promise<DashboardAgent>;
+  deleteAgent: (agentId: string) => Promise<void>;
   isLoading: boolean;
   error: string;
 };
@@ -100,6 +101,18 @@ export const AgentsProvider: React.FC<AgentsProviderProps> = ({ children }) => {
     [isAuthenticated],
   );
 
+  const deleteAgent = useCallback(
+    async (agentId: string) => {
+      if (!isAuthenticated) {
+        throw new Error('You must be signed in to delete an agent.');
+      }
+
+      await dashboardApi.deleteAgent(agentId);
+      await refreshAgents();
+    },
+    [isAuthenticated, refreshAgents],
+  );
+
   const value = useMemo(
     () => ({
       agents,
@@ -107,10 +120,11 @@ export const AgentsProvider: React.FC<AgentsProviderProps> = ({ children }) => {
       setCurrentAgentId,
       refreshAgents,
       createAgent,
+      deleteAgent,
       isLoading,
       error,
     }),
-    [agents, currentAgentId, setCurrentAgentId, refreshAgents, createAgent, isLoading, error],
+    [agents, currentAgentId, setCurrentAgentId, refreshAgents, createAgent, deleteAgent, isLoading, error],
   );
 
   return <AgentsContext.Provider value={value}>{children}</AgentsContext.Provider>;

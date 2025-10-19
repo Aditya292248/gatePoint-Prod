@@ -546,14 +546,10 @@ const requireEnv = (key) => {
 };
 
 const readPrivateKey = async () => {
-  if (process.env.AGENT_PRIVATE_KEY_B64URL) {
-    return process.env.AGENT_PRIVATE_KEY_B64URL.trim();
-  }
-
   const keyPath = process.env.AGENT_PRIVATE_KEY_PATH;
 
   if (!keyPath) {
-    throw new Error('Set AGENT_PRIVATE_KEY_B64URL or AGENT_PRIVATE_KEY_PATH in your environment.');
+    throw new Error('Set AGENT_PRIVATE_KEY_PATH in your environment.');
   }
 
   const absolute = path.resolve(process.cwd(), keyPath);
@@ -862,7 +858,6 @@ async function main() {
     ['TENANT_ID', tenantId],
     ['TENANT_API_KEY', tenantApiKey],
     ['AGENT_ID', resolvedAgentId],
-    ['AGENT_PRIVATE_KEY_B64URL', keyPair.privateKeyB64Url],
   ];
 
   if (tenantName) {

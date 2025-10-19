@@ -13,7 +13,7 @@ import CreateGuardrail from './pages/CreateGuardrail';
 import EvaluateGuardrails from './pages/EvaluateGuardrails';
 import MonitorApplication from './pages/MonitorApplication';
 import CreateTest from './pages/CreateTest';
-import ApiPage from './pages/ApiPage';
+import AgentSettingsPage from './pages/AgentSettingsPage';
 import DocsPage from './pages/DocsPage';
 import DashboardPage from './pages/DashboardPage';
 import RequireAuth from './components/auth/RequireAuth';
@@ -90,10 +90,10 @@ function App() {
           )}
         />
         <Route
-          path="/agents/:agentId/api"
+          path="/agents/:agentId/settings"
           element={(
             <RequireAuth>
-              <ApiPage />
+              <AgentSettingsPage />
             </RequireAuth>
           )}
         />
