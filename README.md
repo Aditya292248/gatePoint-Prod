@@ -76,7 +76,8 @@ const agent = new ConduitAgent({
 });
 
 const result = await agent.http("https://example.org");
-console.log(result.data.response.status);
+const status = result.data.response ? result.data.response.status : "unavailable";
+console.log(status);
 ```
 
 The agent automatically registers itself (handling certificates and signed
