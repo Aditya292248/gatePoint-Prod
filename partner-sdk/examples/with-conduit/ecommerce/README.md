@@ -60,9 +60,12 @@ Visit `http://localhost:4000` to see the fake storefront with:
 
 ### 4. Test the Agent
 
-Click "Buy" on any product and enter an email address. The agent will:
-1. Fetch product details via the gateway
-2. Create a Stripe PaymentIntent
+Click "Buy" on any product and enter an email address. With the
+`@conduit/partner-sdk/fetch-auto` decorator imported, every `fetch` call in the
+agent is transparently routed through Conduit:
+
+1. The agent submits the intent to Conduit for approval
+2. When approved, the original fetch executes locally
 3. Send confirmation email (if SendGrid configured)
 4. Post analytics webhook (if URL provided)
 

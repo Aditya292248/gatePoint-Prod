@@ -21,7 +21,7 @@ impacting other agents.
    npm run run:minimal-http
    ```
 
-After Conduit approves the request, the agent executes it locally and prints the
-status code returned by `https://example.org`. If a policy blocks execution or
-the upstream call fails before a response is available, the script reports that
-no response was returned.
+Importing `@conduit/partner-sdk/fetch-auto` is the only change needed in the
+agent. The decorator overrides the global `fetch` implementation, submits the
+request to Conduit for approval, and then executes the HTTP call locally when
+approved. The script prints the status code returned by `https://example.org`.

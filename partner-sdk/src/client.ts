@@ -368,6 +368,38 @@ export class ConduitClient {
     }
 
     if (typeof payload === "object") {
+      if (payload instanceof Uint8Array) {
+        if (!this.hasHeader(headers, "content-type")) {
+          headers["content-type"] = "application/octet-stream";
+        }
+
+        return Buffer.from(payload);
+      }
+
+      if (Buffer.isBuffer(payload)) {
+        if (!this.hasHeader(headers, "content-type")) {
+          headers["content-type"] = "application/octet-stream";
+        }
+
+        return payload;
+      }
+
+      if (payload instanceof ArrayBuffer) {
+        if (!this.hasHeader(headers, "content-type")) {
+          headers["content-type"] = "application/octet-stream";
+        }
+
+        return Buffer.from(payload);
+      }
+
+      if (ArrayBuffer.isView(payload)) {
+        if (!this.hasHeader(headers, "content-type")) {
+          headers["content-type"] = "application/octet-stream";
+        }
+
+        return Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength);
+      }
+
       if (!this.hasHeader(headers, "content-type")) {
         headers["content-type"] = "application/json";
       }

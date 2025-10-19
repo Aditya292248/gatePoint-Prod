@@ -1,0 +1,417 @@
+import { ConduitAgent, type ConduitAgentOptions } from "../agent.js";
+import {
+  deriveToolIdFromUrl,
+  type GatewayHttpRequest,
+  type HttpToolCallData,
+  type ToolCallResult,
+} from "../client.js";
+
+const DEFAULT_INTENT = "http_request";
+
+export interface ConduitFetchMetadata {
+  readonly bypass?: boolean;
+  readonly toolId?: string;
+  readonly intent?: string;
+  readonly meta?: Record<string, unknown>;
+  readonly timeoutMs?: number;
+}
+
+export type ConduitFetchInit = RequestInit & { conduit?: ConduitFetchMetadata };
+
+export interface ConduitFetchDecision {
+  readonly call: ToolCallResult<HttpToolCallData>;
+}
+
+export type ConduitFetchResponse = Response & {
+  readonly conduit: ConduitFetchDecision;
+};
+
+export class ConduitFetchError extends Error {
+  constructor(message: string, public readonly call?: ToolCallResult<HttpToolCallData>) {
+    super(message);
+    this.name = "ConduitFetchError";
+  }
+}
+
+export interface DecorateFetchOptions {
+  readonly agent?: ConduitAgent;
+  readonly agentOptions?: ConduitAgentOptions;
+  readonly defaultIntent?: string;
+  readonly defaultMeta?: Record<string, unknown>;
+  readonly shouldBypass?: (input: RequestInfo | URL, init?: ConduitFetchInit) => boolean;
+}
+
+interface DecoratorState {
+  originalFetch: typeof fetch;
+  agentPromise: Promise<ConduitAgent>;
+  defaultIntent: string;
+  defaultMeta: Record<string, unknown>;
+  shouldBypass?: (input: RequestInfo | URL, init?: ConduitFetchInit) => boolean;
+}
+
+const globalStateSymbol = Symbol.for("conduit.fetch.decorator");
+
+type ToolCallResponseBody = NonNullable<HttpToolCallData["response"]>;
+
+const responseBodyFromToolCall = (response: ToolCallResponseBody): BodyInit | null => {
+  const body = response.body;
+
+  switch (response.body_encoding) {
+    case "json":
+      return body == null ? "null" : JSON.stringify(body);
+    case "text":
+      return typeof body === "string" ? body : body == null ? "" : String(body);
+    case "base64":
+      if (typeof body !== "string") {
+        return Buffer.alloc(0);
+      }
+      return Buffer.from(body, "base64");
+    default:
+      return body == null ? null : String(body);
+  }
+};
+
+const headersToRecord = (headers: HeadersInit | undefined): Record<string, string> => {
+  if (!headers) {
+    return {};
+  }
+
+  if (headers instanceof Headers) {
+    const result: Record<string, string> = {};
+    headers.forEach((value, key) => {
+      result[key] = value;
+    });
+    return result;
+  }
+
+  if (Array.isArray(headers)) {
+    return headers.reduce<Record<string, string>>((acc, [key, value]) => {
+      acc[key] = String(value);
+      return acc;
+    }, {});
+  }
+
+  return Object.entries(headers).reduce<Record<string, string>>((acc, [key, value]) => {
+    if (typeof value === "undefined") {
+      return acc;
+    }
+    acc[key] = Array.isArray(value) ? value.join(", ") : String(value);
+    return acc;
+  }, {});
+};
+
+const mergeHeaders = (base: Record<string, string>, overrides: Record<string, string>): Record<string, string> => {
+  const result: Record<string, string> = { ...base };
+
+  for (const [key, value] of Object.entries(overrides)) {
+    result[key] = value;
+  }
+
+  return result;
+};
+
+const getHeaderValue = (headers: Record<string, string>, name: string): string | undefined => {
+  const target = name.toLowerCase();
+
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === target) {
+      return value;
+    }
+  }
+
+  return undefined;
+};
+
+const coerceFormValue = (value: string): string | number => {
+  const trimmed = value.trim();
+
+  if (!trimmed) {
+    return value;
+  }
+
+  const numeric = Number(trimmed);
+  return Number.isFinite(numeric) ? numeric : value;
+};
+
+const buildAutoMetadata = (
+  headers: Record<string, string>,
+  body: unknown,
+  method: string,
+): Record<string, unknown> => {
+  const meta: Record<string, unknown> = { http_method: method };
+  const contentType = getHeaderValue(headers, "content-type");
+
+  if (typeof body === "string" && contentType?.includes("application/x-www-form-urlencoded")) {
+    const params = new URLSearchParams(body);
+    const parsed: Record<string, string | number> = {};
+
+    for (const [key, value] of params.entries()) {
+      parsed[key] = coerceFormValue(value);
+    }
+
+    if (Object.keys(parsed).length > 0) {
+      meta.form_payload = parsed;
+    }
+  }
+
+  return meta;
+};
+
+const isRequestObject = (input: RequestInfo | URL): input is Request =>
+  typeof Request !== "undefined" && input instanceof Request;
+
+const normalizeUrl = (input: RequestInfo | URL): string => {
+  if (typeof input === "string") {
+    return input;
+  }
+
+  if (input instanceof URL) {
+    return input.toString();
+  }
+
+  if (isRequestObject(input)) {
+    return input.url;
+  }
+
+  return String(input);
+};
+
+const cloneRequestBody = async (
+  request: Request,
+  init?: ConduitFetchInit,
+): Promise<BodyInit | undefined> => {
+  if (init?.body !== undefined) {
+    return init.body as BodyInit;
+  }
+
+  if (!request.bodyUsed) {
+    try {
+      const clone = request.clone();
+      const arrayBuffer = await clone.arrayBuffer();
+      return Buffer.from(arrayBuffer);
+    } catch {
+      return undefined;
+    }
+  }
+
+  return undefined;
+};
+
+const serializePayload = async (body: BodyInit | undefined): Promise<unknown> => {
+  if (body === undefined || body === null) {
+    return undefined;
+  }
+
+  if (typeof body === "string") {
+    return body;
+  }
+
+  if (body instanceof URLSearchParams) {
+    return body.toString();
+  }
+
+  if (typeof Blob !== "undefined" && body instanceof Blob) {
+    const buffer = Buffer.from(await body.arrayBuffer());
+    return buffer;
+  }
+
+  if (Buffer.isBuffer(body)) {
+    return body;
+  }
+
+  if (body instanceof ArrayBuffer) {
+    return Buffer.from(body);
+  }
+
+  if (ArrayBuffer.isView(body)) {
+    return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  }
+
+  return body;
+};
+
+const buildGatewayRequest = async (
+  input: RequestInfo | URL,
+  init?: ConduitFetchInit,
+): Promise<GatewayHttpRequest & { meta?: Record<string, unknown> }> => {
+  const url = normalizeUrl(input);
+  let method = init?.method ?? "GET";
+  let headers: Record<string, string> = {};
+  let body: unknown | undefined;
+
+  if (isRequestObject(input)) {
+    method = input.method || method;
+    headers = mergeHeaders(headers, headersToRecord(input.headers));
+    body = await serializePayload(await cloneRequestBody(input, init));
+  }
+
+  const initHeaders = headersToRecord(init?.headers);
+  headers = mergeHeaders(headers, initHeaders);
+
+  if (init?.body !== undefined) {
+    body = await serializePayload(init.body as BodyInit);
+  }
+
+  const normalizedMethod = (method || "GET").toUpperCase();
+  const metadata = init?.conduit?.meta;
+  const timeoutMs = init?.conduit?.timeoutMs;
+  const autoMeta = buildAutoMetadata(headers, body, normalizedMethod);
+  const combinedMeta = metadata ? { ...autoMeta, ...metadata } : autoMeta;
+
+  return {
+    url,
+    method: normalizedMethod as GatewayHttpRequest["method"],
+    headers,
+    payload: body,
+    ...(typeof timeoutMs === "number" ? { timeoutMs } : {}),
+    ...(Object.keys(combinedMeta).length > 0 ? { meta: combinedMeta } : {}),
+  };
+};
+
+const buildResponse = (call: ToolCallResult<HttpToolCallData>): ConduitFetchResponse => {
+  const response = call.data?.response;
+
+  if (!response) {
+    throw new ConduitFetchError("Gateway did not return an HTTP response.", call);
+  }
+
+  const body = responseBodyFromToolCall(response);
+  const headers = new Headers(response.headers);
+
+  const conduitResponse = new Response(body, {
+    status: response.status || 0,
+    statusText: response.status_text || "",
+    headers,
+  }) as ConduitFetchResponse;
+
+  Object.defineProperty(conduitResponse, "conduit", {
+    value: { call },
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  });
+
+  return conduitResponse;
+};
+
+const getState = (): DecoratorState | undefined =>
+  (globalThis as unknown as Record<string | symbol, unknown>)[globalStateSymbol] as
+    | DecoratorState
+    | undefined;
+
+const setState = (state: DecoratorState | undefined): void => {
+  (globalThis as unknown as Record<string | symbol, unknown>)[globalStateSymbol] = state;
+};
+
+const resolveAgent = async (
+  state: DecoratorState,
+  options: DecorateFetchOptions,
+): Promise<ConduitAgent> => {
+  if (options.agent) {
+    return options.agent;
+  }
+
+  return state.agentPromise;
+};
+
+export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
+  if (typeof fetch !== "function") {
+    throw new Error("Global fetch is not available in this environment.");
+  }
+
+  const existingState = getState();
+
+  if (existingState) {
+    return;
+  }
+
+  const originalFetch = fetch.bind(globalThis);
+  const defaultIntent = options.defaultIntent ?? DEFAULT_INTENT;
+  const defaultMeta = options.defaultMeta ?? {};
+
+  const agentPromise = (async () => {
+    if (options.agent) {
+      return options.agent;
+    }
+
+    if (!options.agentOptions) {
+      throw new Error(
+        "decorateGlobalFetch requires agentOptions or a preconstructed agent when invoked directly.",
+      );
+    }
+
+    return new ConduitAgent({
+      ...options.agentOptions,
+    });
+  })();
+
+  const state: DecoratorState = {
+    originalFetch,
+    agentPromise,
+    defaultIntent,
+    defaultMeta,
+    shouldBypass: options.shouldBypass,
+  };
+
+  setState(state);
+
+  const decorated: typeof fetch = async (input: RequestInfo | URL, init?: ConduitFetchInit) => {
+    const signal = init?.signal ?? (isRequestObject(input) ? input.signal : undefined);
+
+    if (signal?.aborted) {
+      throw new DOMException(signal.reason ?? "The operation was aborted.", "AbortError");
+    }
+
+    const conduitMeta = init?.conduit;
+
+    if (conduitMeta?.bypass || state.shouldBypass?.(input, init)) {
+      return state.originalFetch(input as RequestInfo, init);
+    }
+
+    const agent = await resolveAgent(state, options);
+
+    const request = await buildGatewayRequest(input, init);
+    const toolId = conduitMeta?.toolId ?? deriveToolIdFromUrl(request.url);
+    const intent = conduitMeta?.intent ?? state.defaultIntent;
+    const meta = { ...state.defaultMeta, ...(request.meta ?? {}) };
+
+    const call = await agent.http<HttpToolCallData>(
+      { url: request.url, method: request.method as GatewayHttpRequest["method"], headers: request.headers, payload: request.payload, timeoutMs: request.timeoutMs },
+      {
+        toolId,
+        intent,
+        meta,
+      },
+    );
+
+    if (call.status !== "succeeded") {
+      throw new ConduitFetchError(`Tool call did not succeed (status: ${call.status}).`, call);
+    }
+
+    return buildResponse(call);
+  };
+
+  Object.defineProperty(globalThis, "fetch", {
+    value: decorated,
+    configurable: true,
+    writable: true,
+  });
+};
+
+export const getOriginalFetch = (): typeof fetch | undefined => getState()?.originalFetch;
+
+export const resetConduitFetch = (): void => {
+  const state = getState();
+
+  if (!state) {
+    return;
+  }
+
+  Object.defineProperty(globalThis, "fetch", {
+    value: state.originalFetch,
+    configurable: true,
+    writable: true,
+  });
+
+  setState(undefined);
+};

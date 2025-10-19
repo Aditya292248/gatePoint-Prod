@@ -31,6 +31,15 @@ export {
   type HttpRequestConfig,
 } from "./agent.js";
 export {
+  decorateGlobalFetch,
+  getOriginalFetch,
+  resetConduitFetch,
+  ConduitFetchError,
+  type ConduitFetchInit,
+  type ConduitFetchMetadata,
+  type ConduitFetchResponse,
+} from "./fetch/decorator.js";
+export {
   generateEd25519KeyPair,
   decodePrivateKey,
   decodePublicKey,
