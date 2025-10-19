@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useParams } from 'react-router-dom';
 import { 
   Shield, 
   Sparkles, 
@@ -78,6 +79,7 @@ const EXAMPLE_CITY_BRIEFING = `Create a policy for a city briefing agent with de
 • Uses meta.stage field to identify request type`;
 
 const CreateGuardrail: React.FC = () => {
+  const { agentId } = useParams<{ agentId: string }>();
   const [description, setDescription] = useState('');
   const [tenantId, setTenantId] = useState('');
   const [agents, setAgents] = useState<Array<{ id: string; name: string; alias?: string | null }>>([]);
@@ -119,6 +121,13 @@ const CreateGuardrail: React.FC = () => {
     };
     loadData();
   }, []);
+
+  // Prefill selected agent from route
+  useEffect(() => {
+    if (agentId) {
+      setSelectedAgentId(agentId);
+    }
+  }, [agentId]);
 
   // Load policy when agent is selected
   useEffect(() => {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useParams } from 'react-router-dom';
 import {
   TestTube,
   Sparkles,
@@ -23,6 +24,7 @@ import {
 } from '../services/dashboardApi';
 
 const CreateTest: React.FC = () => {
+  const { agentId } = useParams<{ agentId: string }>();
   const [agents, setAgents] = useState<Array<{ id: string; name: string; alias?: string | null }>>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<string>('');
   const [loadingAgents, setLoadingAgents] = useState(true);
@@ -39,6 +41,13 @@ const CreateTest: React.FC = () => {
   const [success, setSuccess] = useState('');
   
   const [showPolicyModal, setShowPolicyModal] = useState(false);
+
+  // Prefill selected agent from route
+  useEffect(() => {
+    if (agentId) {
+      setSelectedAgentId(agentId);
+    }
+  }, [agentId]);
 
   // Load agents on mount
   useEffect(() => {

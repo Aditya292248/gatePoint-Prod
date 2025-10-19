@@ -7,13 +7,15 @@ import DemoSection from './components/sections/DemoSection';
 import FeaturesSection from './components/sections/FeaturesSection';
 import CTASection from './components/sections/CTASection';
 import Footer from './components/layout/Footer';
-import ApprovalDashboard from './pages/ApprovalDashboard';
-import DocsPage from './pages/DocsPage';
+import AgentsOverview from './pages/AgentsOverview';
+import SettingsPage from './pages/SettingsPage';
+import AgentHome from './pages/AgentHome';
 import CreateGuardrail from './pages/CreateGuardrail';
 import EvaluateGuardrails from './pages/EvaluateGuardrails';
 import MonitorApplication from './pages/MonitorApplication';
 import CreateTest from './pages/CreateTest';
 import ApiPage from './pages/ApiPage';
+import DocsPage from './pages/DocsPage';
 
 function LandingPage() {
   const visibleSections = useScrollAnimation();
@@ -36,16 +38,19 @@ function App() {
     <Router>
       <Routes>
         <Route path="/" element={<LandingPage />} />
-        <Route path="/dashboard" element={<ApprovalDashboard />} />
         <Route path="/docs" element={<DocsPage />} />
-        <Route path="/create-guardrail" element={<CreateGuardrail />} />
-        <Route path="/evaluate-guardrails" element={<EvaluateGuardrails />} />
-        <Route path="/monitor" element={<MonitorApplication />} />
-        <Route path="/create-test" element={<CreateTest />} />
-        <Route path="/api" element={<ApiPage />} />
+        <Route path="/dashboard" element={<AgentsOverview />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/agents/:agentId" element={<AgentHome />} />
+        <Route path="/agents/:agentId/guardrails/create" element={<CreateGuardrail />} />
+        <Route path="/agents/:agentId/guardrails/evaluate" element={<EvaluateGuardrails />} />
+        <Route path="/agents/:agentId/monitor" element={<MonitorApplication />} />
+        <Route path="/agents/:agentId/tests/create" element={<CreateTest />} />
+        <Route path="/agents/:agentId/api" element={<ApiPage />} />
       </Routes>
     </Router>
   );
 }
 
 export default App;
+

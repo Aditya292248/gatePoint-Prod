@@ -1,0 +1,52 @@
+import React from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { User } from 'lucide-react';
+import { useAgentsContext } from '../../context/AgentsContext';
+
+const SimpleTopNav: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { user } = useAgentsContext();
+  const initial = user.firstName.charAt(0).toUpperCase();
+
+  const goToDashboard = () => {
+    if (location.pathname !== '/dashboard') {
+      navigate('/dashboard');
+    }
+  };
+
+  const goToSettings = () => {
+    if (location.pathname !== '/settings') {
+      navigate('/settings');
+    }
+  };
+
+  return (
+    <header className="w-full border-b border-gray-800/60 bg-gray-950/80 backdrop-blur">
+      <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+        <button
+          type="button"
+          onClick={goToDashboard}
+          className="flex items-center gap-2 text-left text-white transition hover:text-gray-300"
+        >
+          <span className="text-lg font-semibold">Conduit</span>
+          <span className="rounded-full bg-gray-800 px-2 py-0.5 text-xs font-medium text-gray-300">Dashboard</span>
+        </button>
+        <button
+          type="button"
+          onClick={goToSettings}
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-800 text-sm font-semibold text-white shadow-lg"
+          aria-label="Open settings"
+        >
+          <span className="flex items-center justify-center gap-2">
+            {initial}
+            <User className="hidden h-4 w-4" />
+          </span>
+        </button>
+      </div>
+    </header>
+  );
+};
+
+export default SimpleTopNav;
+

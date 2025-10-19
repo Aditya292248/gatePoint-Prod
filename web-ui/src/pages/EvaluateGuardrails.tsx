@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useParams } from 'react-router-dom';
 import {
   Play,
   CheckCircle,
@@ -22,6 +23,7 @@ import {
 } from '../services/dashboardApi';
 
 const EvaluateGuardrails: React.FC = () => {
+  const { agentId } = useParams<{ agentId: string }>();
   const [tenantId, setTenantId] = useState('');
   const [agents, setAgents] = useState<Array<{ id: string; name: string; alias?: string | null }>>([]);
   const [selectedAgentId, setSelectedAgentId] = useState('');
@@ -44,6 +46,13 @@ const EvaluateGuardrails: React.FC = () => {
   // UI state
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+
+  // Sync selected agent from route
+  useEffect(() => {
+    if (agentId) {
+      setSelectedAgentId(agentId);
+    }
+  }, [agentId]);
 
   // Load tenant and agents on mount
   useEffect(() => {
