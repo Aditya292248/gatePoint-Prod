@@ -12,8 +12,16 @@ const getLocalStorageValue = (key: string) => {
   return window.localStorage.getItem(key) ?? '';
 };
 
+export type AdminAuthSession = {
+  sessionToken: string;
+  tenantId: string;
+  tenantName?: string | null;
+  email: string;
+  name?: string | null;
+};
+
 type AdminTokenSetupProps = {
-  onTokenSet: (token: string) => void;
+  onAuthSuccess: (session: AdminAuthSession) => void;
 };
 
 type AuthMode = 'login' | 'signup';
@@ -30,7 +38,7 @@ type SignupFormState = {
   name: string;
 };
 
-const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
+const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [loginForm, setLoginForm] = useState<LoginFormState>(() => ({
     email: getLocalStorageValue('conduit.portalEmail'),
@@ -84,10 +92,21 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
         } else {
           window.localStorage.removeItem('conduit.portalTenantName');
         }
+        if (response.name) {
+          window.localStorage.setItem('conduit.portalUserName', response.name);
+        } else {
+          window.localStorage.removeItem('conduit.portalUserName');
+        }
       }
 
       setSuccess(`Signed in to ${response.tenant_name}`);
-      onTokenSet(response.session_token);
+      onAuthSuccess({
+        sessionToken: response.session_token,
+        tenantId: response.tenant_id,
+        tenantName: response.tenant_name,
+        email: response.email,
+        name: response.name,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in. Please try again.');
     } finally {
@@ -123,10 +142,21 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onTokenSet }) => {
         } else {
           window.localStorage.removeItem('conduit.portalTenantName');
         }
+        if (response.name) {
+          window.localStorage.setItem('conduit.portalUserName', response.name);
+        } else {
+          window.localStorage.removeItem('conduit.portalUserName');
+        }
       }
 
       setSuccess(`Welcome to ${response.tenant_name}! Your workspace is ready.`);
-      onTokenSet(response.session_token);
+      onAuthSuccess({
+        sessionToken: response.session_token,
+        tenantId: response.tenant_id,
+        tenantName: response.tenant_name,
+        email: response.email,
+        name: response.name,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create your workspace.');
     } finally {

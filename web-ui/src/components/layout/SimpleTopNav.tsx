@@ -1,13 +1,13 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { User } from 'lucide-react';
-import { useAgentsContext } from '../../context/AgentsContext';
+import { useAuth } from '../../context/AuthContext';
 
 const SimpleTopNav: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user } = useAgentsContext();
-  const initial = user.firstName.charAt(0).toUpperCase();
+  const { user } = useAuth();
+  const initial = user?.displayName?.charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'A';
 
   const goToDashboard = () => {
     if (location.pathname !== '/dashboard') {

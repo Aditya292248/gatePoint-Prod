@@ -7,7 +7,6 @@ import DemoSection from './components/sections/DemoSection';
 import FeaturesSection from './components/sections/FeaturesSection';
 import CTASection from './components/sections/CTASection';
 import Footer from './components/layout/Footer';
-import AgentsOverview from './pages/AgentsOverview';
 import SettingsPage from './pages/SettingsPage';
 import AgentHome from './pages/AgentHome';
 import CreateGuardrail from './pages/CreateGuardrail';
@@ -16,6 +15,8 @@ import MonitorApplication from './pages/MonitorApplication';
 import CreateTest from './pages/CreateTest';
 import ApiPage from './pages/ApiPage';
 import DocsPage from './pages/DocsPage';
+import DashboardPage from './pages/DashboardPage';
+import RequireAuth from './components/auth/RequireAuth';
 
 function LandingPage() {
   const visibleSections = useScrollAnimation();
@@ -39,14 +40,63 @@ function App() {
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/docs" element={<DocsPage />} />
-        <Route path="/dashboard" element={<AgentsOverview />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/agents/:agentId" element={<AgentHome />} />
-        <Route path="/agents/:agentId/guardrails/create" element={<CreateGuardrail />} />
-        <Route path="/agents/:agentId/guardrails/evaluate" element={<EvaluateGuardrails />} />
-        <Route path="/agents/:agentId/monitor" element={<MonitorApplication />} />
-        <Route path="/agents/:agentId/tests/create" element={<CreateTest />} />
-        <Route path="/agents/:agentId/api" element={<ApiPage />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route
+          path="/settings"
+          element={(
+            <RequireAuth>
+              <SettingsPage />
+            </RequireAuth>
+          )}
+        />
+        <Route
+          path="/agents/:agentId"
+          element={(
+            <RequireAuth>
+              <AgentHome />
+            </RequireAuth>
+          )}
+        />
+        <Route
+          path="/agents/:agentId/guardrails/create"
+          element={(
+            <RequireAuth>
+              <CreateGuardrail />
+            </RequireAuth>
+          )}
+        />
+        <Route
+          path="/agents/:agentId/guardrails/evaluate"
+          element={(
+            <RequireAuth>
+              <EvaluateGuardrails />
+            </RequireAuth>
+          )}
+        />
+        <Route
+          path="/agents/:agentId/monitor"
+          element={(
+            <RequireAuth>
+              <MonitorApplication />
+            </RequireAuth>
+          )}
+        />
+        <Route
+          path="/agents/:agentId/tests/create"
+          element={(
+            <RequireAuth>
+              <CreateTest />
+            </RequireAuth>
+          )}
+        />
+        <Route
+          path="/agents/:agentId/api"
+          element={(
+            <RequireAuth>
+              <ApiPage />
+            </RequireAuth>
+          )}
+        />
       </Routes>
     </Router>
   );

@@ -1,47 +1,16 @@
-import React, { createContext, useContext, useMemo, useState } from 'react';
-
-export type AgentSummary = {
-  id: string;
-  name: string;
-  description: string;
-  region: string;
-  status: 'Active' | 'Paused';
-};
-
-type UserProfile = {
-  firstName: string;
-};
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { dashboardApi, type DashboardAgent } from '../services/dashboardApi';
+import { useAuth } from './AuthContext';
 
 type AgentsContextValue = {
-  agents: AgentSummary[];
+  agents: DashboardAgent[];
   currentAgentId: string;
   setCurrentAgentId: (agentId: string) => void;
-  user: UserProfile;
+  refreshAgents: () => Promise<DashboardAgent[]>;
+  createAgent: (payload?: { name?: string }) => Promise<DashboardAgent>;
+  isLoading: boolean;
+  error: string;
 };
-
-const DEFAULT_AGENTS: AgentSummary[] = [
-  {
-    id: 'retail-assistant',
-    name: 'Retail Assistant',
-    description: 'Handles order approvals and discount recommendations.',
-    region: 'us-east-1',
-    status: 'Active',
-  },
-  {
-    id: 'support-concierge',
-    name: 'Support Concierge',
-    description: 'Resolves support requests using the knowledge base.',
-    region: 'us-west-2',
-    status: 'Active',
-  },
-  {
-    id: 'marketing-analyst',
-    name: 'Marketing Analyst',
-    description: 'Creates campaign briefings and monitors performance.',
-    region: 'eu-central-1',
-    status: 'Paused',
-  },
-];
 
 const AgentsContext = createContext<AgentsContextValue | undefined>(undefined);
 
@@ -50,16 +19,99 @@ type AgentsProviderProps = {
 };
 
 export const AgentsProvider: React.FC<AgentsProviderProps> = ({ children }) => {
-  const [currentAgentId, setCurrentAgentId] = useState<string>(DEFAULT_AGENTS[0]?.id ?? '');
+  const { isAuthenticated } = useAuth();
+  const [agents, setAgents] = useState<DashboardAgent[]>([]);
+  const [currentAgentId, setCurrentAgentIdState] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const value = useMemo<AgentsContextValue>(() => ({
-    agents: DEFAULT_AGENTS,
-    currentAgentId,
-    setCurrentAgentId,
-    user: {
-      firstName: 'Nandini',
+  const refreshAgents = useCallback(async () => {
+    if (!isAuthenticated) {
+      setAgents([]);
+      setCurrentAgentIdState('');
+      setError('');
+      return [];
+    }
+
+    setIsLoading(true);
+
+    try {
+      const response = await dashboardApi.getAgents();
+      setAgents(response.agents);
+      setCurrentAgentIdState((prev) => {
+        if (response.agents.length === 0) {
+          return '';
+        }
+
+        if (prev && response.agents.some((agent) => agent.id === prev)) {
+          return prev;
+        }
+
+        return response.agents[0].id;
+      });
+      setError('');
+      return response.agents;
+    } catch (err) {
+      console.error('Failed to load agents', err);
+      setAgents([]);
+      setCurrentAgentIdState('');
+      const message = err instanceof Error ? err.message : 'Failed to load agents';
+      setError(message);
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  }, [isAuthenticated]);
+
+  React.useEffect(() => {
+    if (isAuthenticated) {
+      void refreshAgents();
+    } else {
+      setAgents([]);
+      setCurrentAgentIdState('');
+      setError('');
+    }
+  }, [isAuthenticated, refreshAgents]);
+
+  const setCurrentAgentId = useCallback(
+    (agentId: string) => {
+      setCurrentAgentIdState((prev) => {
+        if (prev === agentId) {
+          return prev;
+        }
+
+        return agents.some((agent) => agent.id === agentId) ? agentId : prev;
+      });
     },
-  }), [currentAgentId]);
+    [agents],
+  );
+
+  const createAgent = useCallback(
+    async (payload: { name?: string } = {}) => {
+      if (!isAuthenticated) {
+        throw new Error('You must be signed in to create an agent.');
+      }
+
+      const response = await dashboardApi.createAgent(payload);
+      setAgents((prev) => [response.agent, ...prev]);
+      setCurrentAgentIdState(response.agent.id);
+      return response.agent;
+    },
+    [isAuthenticated],
+  );
+
+  const value = useMemo(
+    () => ({
+      agents,
+      currentAgentId,
+      setCurrentAgentId,
+      refreshAgents,
+      createAgent,
+      isLoading,
+      error,
+    }),
+    [agents, currentAgentId, setCurrentAgentId, refreshAgents, createAgent, isLoading, error],
+  );
 
   return <AgentsContext.Provider value={value}>{children}</AgentsContext.Provider>;
 };
@@ -73,4 +125,3 @@ export const useAgentsContext = () => {
 
   return context;
 };
-
