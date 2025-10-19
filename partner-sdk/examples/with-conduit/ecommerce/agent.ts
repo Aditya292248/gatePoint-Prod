@@ -8,6 +8,20 @@ import {
 } from "../../../src/client.js";
 import { ConduitAgent, type ConduitAgentOptions } from "../../../src/agent.js";
 
+const missingResponseError = (stage: string): Error =>
+  new Error(`Gateway did not return an upstream response @ ${stage}.`);
+
+const requireResponse = (
+  call: ToolCallResult<HttpToolCallData>,
+  stage: string,
+): NonNullable<HttpToolCallData["response"]> => {
+  if (!call.data.response) {
+    throw missingResponseError(stage);
+  }
+
+  return call.data.response;
+};
+
 export interface EcommerceAgentOptions extends ConduitAgentOptions {
   readonly toolId?: string;
   readonly defaultCurrency?: string;
@@ -70,15 +84,16 @@ export class EcommerceAgent {
       meta,
     });
 
+    const stage = typeof meta.stage === "string" ? meta.stage : "unknown_stage";
+    const response = requireResponse(result, stage);
+
     if (result.status !== "succeeded") {
-      throw new Error(
-        `Gateway call failed (upstream ${result.data.response.status}) @ ${meta["stage"]}`
-      );
+      throw new Error(`Gateway call failed (upstream ${response.status}) @ ${stage}`);
     }
-    if (result.data.response.body_encoding !== "json") {
-      throw new Error(`Expected JSON body @ ${meta["stage"]}`);
+    if (response.body_encoding !== "json") {
+      throw new Error(`Expected JSON body @ ${stage}`);
     }
-    return { call: result, data: result.data.response.body as T };
+    return { call: result, data: response.body as T };
   }
 
   /**
@@ -146,11 +161,14 @@ export class EcommerceAgent {
       meta: { ...baseMeta, stage: "create_payment" },
     });
 
+    const stripeStage = "create_payment";
+    const stripeResponse = requireResponse(stripeCall, stripeStage);
+
     if (stripeCall.status !== "succeeded") {
       console.error("Stripe call failed:", {
         status: stripeCall.status,
-        httpStatus: stripeCall.data.response.status,
-        response: stripeCall.data.response.body,
+        httpStatus: stripeResponse.status,
+        response: stripeResponse.body,
         request: {
           url: stripeReq.url,
           headers: { ...stripeReq.headers, authorization: "[REDACTED]" },
@@ -158,13 +176,13 @@ export class EcommerceAgent {
         }
       });
       throw new Error(
-        `Stripe call failed (upstream ${stripeCall.data.response.status}): ${JSON.stringify(stripeCall.data.response.body)}`
+        `Stripe call failed (upstream ${stripeResponse.status}): ${JSON.stringify(stripeResponse.body)}`
       );
     }
-    if (stripeCall.data.response.body_encoding !== "json") {
+    if (stripeResponse.body_encoding !== "json") {
       throw new Error("Stripe response not JSON.");
     }
-    const stripeBody = stripeCall.data.response.body as any;
+    const stripeBody = stripeResponse.body as any;
     const succeeded = stripeBody?.status === "succeeded";
 
     // 3) Optional: send email via SendGrid when succeeded

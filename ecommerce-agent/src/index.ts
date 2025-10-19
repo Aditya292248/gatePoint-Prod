@@ -16,8 +16,13 @@ async function main() {
   await agent.ready();
 
   const result = await agent.http('https://example.org');
-  const status = result.data.response ? result.data.response.status : 'unavailable';
-  console.log('HTTP status:', status);
+  const response = result.data.response;
+
+  if (!response) {
+    console.log(`HTTP response unavailable (call status: ${result.status})`);
+  } else {
+    console.log('HTTP status:', response.status);
+  }
 }
 
 main().catch((error) => {

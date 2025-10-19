@@ -21,4 +21,7 @@ impacting other agents.
    npm run run:minimal-http
    ```
 
-The script prints the status code returned by `https://example.org`.
+After Conduit approves the request, the agent executes it locally and prints the
+status code returned by `https://example.org`. If a policy blocks execution or
+the upstream call fails before a response is available, the script reports that
+no response was returned.

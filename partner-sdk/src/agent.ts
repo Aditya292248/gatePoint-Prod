@@ -216,7 +216,26 @@ export class ConduitAgent {
       throw new Error(`Gateway HTTP call failed${upstreamSuffix}${stageSuffix}.`);
     }
 
-    const encoding = call.data.response.body_encoding;
+    const response = call.data.response;
+
+    if (!response) {
+      const stage = (() => {
+        if (!options || typeof options !== "object") {
+          return undefined;
+        }
+
+        const meta = "meta" in options ? options.meta : undefined;
+        return meta && typeof meta === "object" && typeof meta.stage === "string"
+          ? meta.stage
+          : undefined;
+      })();
+
+      const stageSuffix = stage ? ` for stage "${stage}"` : "";
+
+      throw new Error(`Gateway response${stageSuffix} is unavailable.`);
+    }
+
+    const encoding = response.body_encoding;
 
     if (encoding !== "json") {
       const stage = (() => {
@@ -234,7 +253,7 @@ export class ConduitAgent {
       throw new Error(`Gateway response body${stageSuffix} is not JSON (received ${encoding}).`);
     }
 
-    return { call, data: call.data.response.body as TBody };
+    return { call, data: response.body as TBody };
   }
 
   async get<TData extends HttpToolCallData = HttpToolCallData>(

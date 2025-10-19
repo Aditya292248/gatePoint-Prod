@@ -10,6 +10,12 @@ export const runMinimalHttpAgent = async (
   const agent = new ConduitAgent(options);
 
   const result = await agent.http("https://example.org");
+  const response = result.data.response;
 
-  console.log("Status", result.data.response.status);
+  if (!response) {
+    console.log(`No upstream response returned (status: ${result.status})`);
+    return;
+  }
+
+  console.log("Status", response.status);
 };

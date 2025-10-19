@@ -47,7 +47,11 @@ const allowed = await agent.invokeHttp(
   },
   { meta: { stage: "weather" }, toolId: "https://api.open-meteo.com" },
 );
-console.log(" -> status", allowed.data.response.status);
+if (allowed.data.response) {
+  console.log(" -> status", allowed.data.response.status);
+} else {
+  console.log(` -> completed without upstream response (status: ${allowed.status})`);
+}
 
 console.log("2) Blocked call: example.org (should fail)");
 try {

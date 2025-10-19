@@ -76,8 +76,13 @@ const agent = new ConduitAgent({
 });
 
 const result = await agent.http("https://example.org");
-const status = result.data.response ? result.data.response.status : "unavailable";
-console.log(status);
+const response = result.data.response;
+
+if (!response) {
+  console.log(`Call completed without an upstream response (status: ${result.status})`);
+} else {
+  console.log(response.status);
+}
 ```
 
 The agent automatically registers itself (handling certificates and signed
