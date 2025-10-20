@@ -1,22 +1,14 @@
 import 'dotenv/config';
 import { promises as fs } from 'node:fs';
-import { ConduitAgent } from '@conduit/partner-sdk';
 
 async function main() {
   const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, 'utf8')).trim();
 
-  const agent = new ConduitAgent({
-    baseUrl: process.env.BASE_URL!,
-    tenantId: process.env.TENANT_ID!,
-    agentId: process.env.AGENT_ID!,
-    agentPrivateKey: privateKey,
-    tenantApiKey: process.env.TENANT_API_KEY!,
-  });
+  process.env.AGENT_PRIVATE_KEY_B64URL = privateKey;
+  await import('@conduit/partner-sdk/fetch-auto');
 
-  await agent.ready();
-
-  const result = await agent.http('https://example.org');
-  console.log('HTTP status:', result.data.response.status);
+  const response = await fetch('https://example.org');
+  console.log('HTTP status:', response.status);
 }
 
 main().catch((error) => {

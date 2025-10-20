@@ -4,6 +4,20 @@
   "type": "module",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/src/index.js",
+      "types": "./dist/src/index.d.ts"
+    },
+    "./fetch-auto": {
+      "import": "./dist/src/fetch-auto.js",
+      "types": "./dist/src/fetch-auto.d.ts"
+    },
+    "./fetch/decorator": {
+      "import": "./dist/src/fetch/decorator.js",
+      "types": "./dist/src/fetch/decorator.d.ts"
+    }
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "register-agent": "npm run build && node scripts/register-agent.mjs",

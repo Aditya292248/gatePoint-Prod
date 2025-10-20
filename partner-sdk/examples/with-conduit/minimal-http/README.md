@@ -21,4 +21,7 @@ impacting other agents.
    npm run run:minimal-http
    ```
 
-The script prints the status code returned by `https://example.org`.
+Importing `@conduit/partner-sdk/fetch-auto` is the only change needed in the
+agent. The decorator overrides the global `fetch` implementation, submits the
+request to Conduit for approval, and then executes the HTTP call locally when
+approved. The script prints the status code returned by `https://example.org`.

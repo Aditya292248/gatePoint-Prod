@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import { TextEncoder } from "util";
 
-import fetch, { type RequestInit, type Response } from "node-fetch";
+import fetch, { type BodyInit, type RequestInit, type Response } from "node-fetch";
 import { canonicalize } from "json-canonicalize";
 import { sign } from "@noble/ed25519";
 
@@ -13,6 +13,8 @@ const textEncoder = new TextEncoder();
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 const defaultFetch: FetchLike = (url, init) => fetch(url, init);
+
+const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
 
 export class ConduitHttpError extends Error {
   constructor(
@@ -70,6 +72,53 @@ interface CertificateResponse {
 
 export interface ToolCallResponse<T = unknown> {
   result: ToolCallResult<T>;
+}
+
+export interface ToolCallDecisionHttp {
+  status: "approved";
+  tool_call_id: string;
+  tool_id: string;
+  intent: string | null;
+  execution: {
+    kind: "http";
+    request: {
+      url: string;
+      method: string;
+      headers: Record<string, string>;
+      payload: unknown;
+      timeout_ms: number;
+    };
+  };
+  data: {
+    request: {
+      url: string;
+      method: string;
+      headers: Record<string, string>;
+      payload: unknown;
+      timeout_ms: number;
+    };
+  };
+  metadata: Record<string, unknown> | null;
+}
+
+export type ToolCallDecision = ToolCallDecisionHttp;
+
+export type ToolCallSubmissionResponse<T = unknown> =
+  | { result: ToolCallResult<T> }
+  | { decision: ToolCallDecision };
+
+interface ToolCallCompletionPayload {
+  status: "succeeded" | "failed";
+  http_response?: {
+    status: number;
+    status_text: string;
+    headers: Record<string, string>;
+    body: unknown;
+    body_encoding: "json" | "text" | "base64";
+    duration_ms: number | null;
+  };
+  error_code?: string | null;
+  error_message?: string | null;
 }
 
 export interface ToolCallRequest {
@@ -290,6 +339,115 @@ export class ConduitClient {
 
   private buildUrl(path: string): string {
     return new URL(path, this.options.baseUrl).toString();
+  }
+
+  private hasHeader(headers: Record<string, string>, name: string): boolean {
+    const target = name.toLowerCase();
+    return Object.keys(headers).some((key) => key.toLowerCase() === target);
+  }
+
+  private prepareHttpRequestBody(payload: unknown, headers: Record<string, string>): BodyInit | undefined {
+    if (payload === undefined) {
+      return undefined;
+    }
+
+    if (payload === null) {
+      if (!this.hasHeader(headers, "content-type")) {
+        headers["content-type"] = "application/json";
+      }
+
+      return "null";
+    }
+
+    if (typeof payload === "string") {
+      return payload;
+    }
+
+    if (typeof payload === "number" || typeof payload === "boolean") {
+      return String(payload);
+    }
+
+    if (typeof payload === "object") {
+      if (payload instanceof Uint8Array) {
+        if (!this.hasHeader(headers, "content-type")) {
+          headers["content-type"] = "application/octet-stream";
+        }
+
+        return Buffer.from(payload);
+      }
+
+      if (Buffer.isBuffer(payload)) {
+        if (!this.hasHeader(headers, "content-type")) {
+          headers["content-type"] = "application/octet-stream";
+        }
+
+        return payload;
+      }
+
+      if (payload instanceof ArrayBuffer) {
+        if (!this.hasHeader(headers, "content-type")) {
+          headers["content-type"] = "application/octet-stream";
+        }
+
+        return Buffer.from(payload);
+      }
+
+      if (ArrayBuffer.isView(payload)) {
+        if (!this.hasHeader(headers, "content-type")) {
+          headers["content-type"] = "application/octet-stream";
+        }
+
+        return Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength);
+      }
+
+      if (!this.hasHeader(headers, "content-type")) {
+        headers["content-type"] = "application/json";
+      }
+
+      try {
+        return JSON.stringify(payload);
+      } catch {
+        throw new Error("Payload must be JSON-serializable.");
+      }
+    }
+
+    throw new Error("Unsupported payload type provided.");
+  }
+
+  private serializeResponseHeaders(headers: Response["headers"]): Record<string, string> {
+    const record: Record<string, string> = {};
+    headers.forEach((value, key) => {
+      record[key] = value;
+    });
+
+    return record;
+  }
+
+  private async readHttpResponse(
+    response: Response,
+  ): Promise<{ body: unknown; encoding: "json" | "text" | "base64" }> {
+    const contentType = response.headers.get("content-type") ?? "";
+    const buffer = Buffer.from(await response.arrayBuffer());
+
+    if (buffer.length === 0) {
+      return { body: null, encoding: contentType.includes("json") ? "json" : "text" };
+    }
+
+    const text = buffer.toString("utf-8");
+
+    if (contentType.includes("json")) {
+      try {
+        return { body: JSON.parse(text), encoding: "json" };
+      } catch {
+        return { body: text, encoding: "text" };
+      }
+    }
+
+    if (contentType.startsWith("text/") || contentType.includes("charset")) {
+      return { body: text, encoding: "text" };
+    }
+
+    return { body: buffer.toString("base64"), encoding: "base64" };
   }
 
   private async derivePublicKey(): Promise<string> {
@@ -540,6 +698,131 @@ export class ConduitClient {
     return response;
   }
 
+  private async completeToolCall<T>(
+    toolCallId: string,
+    certificateState: AgentCertificateState,
+    result: ToolCallCompletionPayload,
+  ): Promise<ToolCallResponse<T>> {
+    let attempt = 0;
+    let currentCertificate = certificateState;
+
+    while (attempt < 2) {
+      const resultPayload: Record<string, unknown> = { status: result.status };
+
+      if (result.http_response) {
+        resultPayload.http_response = result.http_response;
+      }
+
+      if (result.error_code !== undefined) {
+        resultPayload.error_code = result.error_code;
+      }
+
+      if (result.error_message !== undefined) {
+        resultPayload.error_message = result.error_message;
+      }
+
+      const body: Record<string, unknown> = {
+        tenant_id: this.options.tenantId,
+        agent_id: this.options.agentId,
+        tool_call_id: toolCallId,
+        certificate: currentCertificate.certificate,
+        certificate_signature_b64url: currentCertificate.signature,
+        result: resultPayload,
+      };
+
+      try {
+        return await this.signedJsonRequest<ToolCallResponse<T>>("/v1/call/complete", body);
+      } catch (error) {
+        if (error instanceof ConduitHttpError && this.shouldRefreshCertificate(error) && attempt === 0) {
+          currentCertificate = await this.getAgentCertificate(true);
+          attempt += 1;
+          continue;
+        }
+
+        throw error;
+      }
+    }
+
+    throw new Error("Failed to submit tool call completion after refreshing certificate.");
+  }
+
+  private async executeHttpDecision<T>(
+    decision: ToolCallDecisionHttp,
+    certificateState: AgentCertificateState,
+  ): Promise<ToolCallResponse<T>> {
+    const request = decision.execution.request;
+    const headers = { ...request.headers };
+    const method = request.method || "GET";
+    const timeoutMs = typeof request.timeout_ms === "number" ? request.timeout_ms : DEFAULT_HTTP_TIMEOUT_MS;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const startedAt = Date.now();
+
+    try {
+      const body = this.prepareHttpRequestBody(request.payload, headers);
+      const response = await this.fetchImpl(request.url, {
+        method,
+        headers,
+        body,
+        signal: controller.signal,
+      });
+
+      const durationMs = Date.now() - startedAt;
+      const responseHeaders = this.serializeResponseHeaders(response.headers);
+      const responseBody = await this.readHttpResponse(response);
+
+      return this.completeToolCall<T>(decision.tool_call_id, certificateState, {
+        status: response.ok ? "succeeded" : "failed",
+        http_response: {
+          status: response.status,
+          status_text: response.statusText,
+          headers: responseHeaders,
+          body: responseBody.body ?? null,
+          body_encoding: responseBody.encoding,
+          duration_ms: durationMs,
+        },
+        error_code: response.ok ? undefined : `http_status_${response.status}`,
+        error_message: response.ok ? undefined : response.statusText,
+      });
+    } catch (error) {
+      let errorCode = "upstream_error";
+      let errorMessage = error instanceof Error ? error.message : String(error);
+
+      if (error instanceof Error && error.name === "AbortError") {
+        errorCode = "upstream_timeout";
+        errorMessage = `Request to ${request.url} timed out after ${timeoutMs}ms.`;
+      }
+
+      return this.completeToolCall<T>(decision.tool_call_id, certificateState, {
+        status: "failed",
+        error_code: errorCode,
+        error_message: errorMessage,
+        http_response: {
+          status: 0,
+          status_text: errorMessage,
+          headers: {},
+          body: null,
+          body_encoding: "text",
+          duration_ms: Date.now() - startedAt,
+        },
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  private async executeDecision<T>(
+    decision: ToolCallDecision,
+    certificateState: AgentCertificateState,
+  ): Promise<ToolCallResponse<T>> {
+    switch (decision.execution.kind) {
+      case "http":
+        return this.executeHttpDecision<T>(decision, certificateState);
+      default:
+        throw new Error(`Unsupported execution kind: ${decision.execution.kind}`);
+    }
+  }
+
   async callTool<T = unknown>(request: ToolCallRequest): Promise<ToolCallResponse<T>> {
     let attempt = 0;
 
@@ -564,7 +847,13 @@ export class ConduitClient {
       }
 
       try {
-        return await this.signedJsonRequest<ToolCallResponse<T>>("/v1/call", body);
+        const response = await this.signedJsonRequest<ToolCallSubmissionResponse<T>>("/v1/call", body);
+
+        if ("result" in response) {
+          return response;
+        }
+
+        return await this.executeDecision<T>(response.decision, certificate);
       } catch (error) {
         if (error instanceof ConduitHttpError && this.shouldRefreshCertificate(error) && attempt === 0) {
           this.agentCertificate = undefined;

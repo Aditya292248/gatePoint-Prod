@@ -29,17 +29,16 @@ const requireEnv = (key: string): string => {
   return value;
 };
 
-const toolId = process.env.TOOL_ID ?? process.env.HTTP_TOOL_ID;
+// Ensure required gateway configuration for the fetch decorator.
+requireEnv("BASE_URL");
+requireEnv("TENANT_ID");
+requireEnv("AGENT_ID");
+requireEnv("TENANT_API_KEY");
+requireEnv("AGENT_PRIVATE_KEY_B64URL");
 
 const agent = new CityBriefingAgent({
-  baseUrl: requireEnv("BASE_URL"),
-  tenantId: requireEnv("TENANT_ID"),
-  agentId: requireEnv("AGENT_ID"),
-  agentPrivateKey: requireEnv("AGENT_PRIVATE_KEY_B64URL"),
-  tenantApiKey: requireEnv("TENANT_API_KEY"),
   openAIApiKey: requireEnv("OPENAI_API_KEY"),
   openAIModel: process.env.OPENAI_MODEL,
-  ...(toolId ? { toolId } : {}),
   defaultCountry: process.env.DEFAULT_COUNTRY,
   defaultWebhookUrl: process.env.DEFAULT_WEBHOOK_URL,
 });

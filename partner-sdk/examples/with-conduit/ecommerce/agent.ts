@@ -1,15 +1,7 @@
-// partner-sdk/examples/with-conduit/ecommerce/agent.ts
+import "@conduit/partner-sdk/fetch-auto";
 import { randomUUID } from "crypto";
-import {
-  deriveToolIdFromUrl,
-  type GatewayHttpRequest,
-  type HttpToolCallData,
-  type ToolCallResult,
-} from "../../../src/client.js";
-import { ConduitAgent, type ConduitAgentOptions } from "../../../src/agent.js";
 
-export interface EcommerceAgentOptions extends ConduitAgentOptions {
-  readonly toolId?: string;
+export interface EcommerceAgentOptions {
   readonly defaultCurrency?: string;
   readonly defaultWebhookUrl?: string;
   readonly stripeApiKey: string;        // Stripe test secret: sk_test_...
@@ -32,53 +24,39 @@ export interface PurchaseResult {
   readonly amount_cents: number;
   readonly currency: string;
   readonly stripePaymentIntent: unknown;
-  readonly emailSendResult?: ToolCallResult<HttpToolCallData> | null;
-  readonly insightsWebhookCall?: ToolCallResult<HttpToolCallData> | null;
+  readonly emailSendResponse?: Response | null;
+  readonly insightsWebhookResponse?: Response | null;
+}
+
+async function requireJson<T>(response: Response, stage: string): Promise<T> {
+  if (!response.ok) {
+    const text = await response.text().catch(() => "<unable to read body>");
+    throw new Error(`HTTP ${response.status} @ ${stage}: ${text}`);
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("json")) {
+    const text = await response.text().catch(() => "<unable to read body>");
+    throw new Error(`Expected JSON @ ${stage} (received ${contentType || "unknown"}): ${text}`);
+  }
+
+  return response.json() as Promise<T>;
 }
 
 export class EcommerceAgent {
-  private readonly agent: ConduitAgent;
   private readonly stripeApiKey: string;
+
   private readonly sendgridApiKey?: string;
+
   private readonly defaultCurrency: string;
+
   private readonly defaultInsightsUrl?: string;
 
   constructor(private readonly opts: EcommerceAgentOptions) {
-    this.agent = new ConduitAgent(opts);
     this.stripeApiKey = opts.stripeApiKey;
     this.sendgridApiKey = opts.sendgridApiKey;
     this.defaultCurrency = opts.defaultCurrency ?? "usd";
     this.defaultInsightsUrl = opts.insightsWebhookUrl ?? opts.defaultWebhookUrl;
-  }
-
-  private resolveToolId(url: string): string {
-    if (this.opts.toolId) {
-      return this.opts.toolId;
-    }
-
-    return deriveToolIdFromUrl(url);
-  }
-
-  private async performJsonRequest<T>(
-    request: GatewayHttpRequest,
-    intent: string,
-    meta: Record<string, unknown>
-  ): Promise<{ call: ToolCallResult<HttpToolCallData>; data: T }> {
-    const result = await this.agent.invokeHttp<HttpToolCallData>(request, {
-      toolId: this.resolveToolId(request.url),
-      intent,
-      meta,
-    });
-
-    if (result.status !== "succeeded") {
-      throw new Error(
-        `Gateway call failed (upstream ${result.data.response.status}) @ ${meta["stage"]}`
-      );
-    }
-    if (result.data.response.body_encoding !== "json") {
-      throw new Error(`Expected JSON body @ ${meta["stage"]}`);
-    }
-    return { call: result, data: result.data.response.body as T };
   }
 
   /**
@@ -90,10 +68,8 @@ export class EcommerceAgent {
     productId: string,
     buyerEmail: string,
     productApiBase = "http://localhost:4000",
-    insightsWebhookUrl?: string
+    insightsWebhookUrl?: string,
   ): Promise<PurchaseResult> {
-    await this.agent.ready();
-
     const intent = "ecommerce_purchase";
     const correlationId = randomUUID();
     const baseMeta = {
@@ -103,17 +79,13 @@ export class EcommerceAgent {
       buyer_email: buyerEmail,
     } as const;
 
-    // 1) Lookup product from fake catalog (must be allowed by policy)
-    const catalogUrl = `${productApiBase.replace(/\/+$/, "")}/api/products/${encodeURIComponent(
-      productId
-    )}`;
-    const productResp = await this.performJsonRequest<Product>(
-      { url: catalogUrl, headers: { accept: "application/json" } },
-      intent,
-      { ...baseMeta, stage: "lookup_product" }
-    );
+    // 1) Lookup product from fake catalog
+    const catalogUrl = `${productApiBase.replace(/\/+$/, "")}/api/products/${encodeURIComponent(productId)}`;
+    const productResponse = await fetch(catalogUrl, {
+      headers: { accept: "application/json" },
+    });
+    const product = await requireJson<Product>(productResponse, "lookup_product");
 
-    const product = productResp.data;
     const amount_cents = product.price_cents;
     const currency = product.currency || this.defaultCurrency;
 
@@ -128,56 +100,30 @@ export class EcommerceAgent {
       "metadata[correlation_id]": correlationId,
       "automatic_payment_methods[enabled]": "true",
       "automatic_payment_methods[allow_redirects]": "never",
-    }).toString();
+    });
 
-    const stripeReq: GatewayHttpRequest = {
-      url: "https://api.stripe.com/v1/payment_intents",
+    const stripeResponse = await fetch("https://api.stripe.com/v1/payment_intents", {
       method: "POST",
       headers: {
         "content-type": "application/x-www-form-urlencoded",
-        authorization: `Basic ${Buffer.from(this.stripeApiKey + ":").toString("base64")}`,
+        authorization: `Basic ${Buffer.from(`${this.stripeApiKey}:`).toString("base64")}`,
       },
-      payload: form,
-    };
-
-    const stripeCall = await this.agent.invokeHttp<HttpToolCallData>(stripeReq, {
-      toolId: this.resolveToolId(stripeReq.url),
-      intent,
-      meta: { ...baseMeta, stage: "create_payment" },
+      body: form.toString(),
     });
 
-    if (stripeCall.status !== "succeeded") {
-      console.error("Stripe call failed:", {
-        status: stripeCall.status,
-        httpStatus: stripeCall.data.response.status,
-        response: stripeCall.data.response.body,
-        request: {
-          url: stripeReq.url,
-          headers: { ...stripeReq.headers, authorization: "[REDACTED]" },
-          payload: stripeReq.payload
-        }
-      });
-      throw new Error(
-        `Stripe call failed (upstream ${stripeCall.data.response.status}): ${JSON.stringify(stripeCall.data.response.body)}`
-      );
-    }
-    if (stripeCall.data.response.body_encoding !== "json") {
-      throw new Error("Stripe response not JSON.");
-    }
-    const stripeBody = stripeCall.data.response.body as any;
+    const stripeBody = await requireJson<any>(stripeResponse, "create_payment");
     const succeeded = stripeBody?.status === "succeeded";
 
     // 3) Optional: send email via SendGrid when succeeded
-    let emailSendResult: ToolCallResult<HttpToolCallData> | null = null;
+    let emailSendResponse: Response | null = null;
     if (succeeded && this.sendgridApiKey) {
-      const emailReq: GatewayHttpRequest = {
-        url: "https://api.sendgrid.com/v3/mail/send",
+      emailSendResponse = await fetch("https://api.sendgrid.com/v3/mail/send", {
         method: "POST",
         headers: {
           "content-type": "application/json",
           authorization: `Bearer ${this.sendgridApiKey}`,
         },
-        payload: {
+        body: JSON.stringify({
           personalizations: [{ to: [{ email: buyerEmail }] }],
           from: { email: "sales@fake-store.local", name: "Fake Store" },
           subject: `Order confirmed — ${product.name}`,
@@ -187,43 +133,31 @@ export class EcommerceAgent {
               value:
                 `Thanks for your purchase!\n\n` +
                 `Product: ${product.name}\n` +
-                `Amount: ${(amount_cents / 100).toFixed(2).toString()} ${currency.toUpperCase()}\n` +
+                `Amount: ${(amount_cents / 100).toFixed(2)} ${currency.toUpperCase()}\n` +
                 `Order ID: ${correlationId}\n`,
             },
           ],
-        },
-      };
-      emailSendResult = await this.agent.invokeHttp<HttpToolCallData>(emailReq, {
-        toolId: this.resolveToolId(emailReq.url),
-        intent,
-        meta: { ...baseMeta, stage: "send_email" },
+        }),
       });
     }
 
-    // 4) Insights webhook (optional)
-    const insightsUrl = insightsWebhookUrl || this.defaultInsightsUrl;
-    let insightsWebhookCall: ToolCallResult<HttpToolCallData> | null = null;
-    if (insightsUrl) {
-      insightsWebhookCall = await this.agent.invokeHttp<HttpToolCallData>(
-        {
-          url: insightsUrl,
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          payload: {
-            correlation_id: correlationId,
-            product,
-            amount_cents,
-            currency,
-            stripe: { id: stripeBody?.id, status: stripeBody?.status },
-            email_sent: !!emailSendResult,
-          },
-        },
-        {
-          toolId: this.resolveToolId(insightsUrl),
+    // 4) Optional: post webhook for analytics or downstream workflows
+    let webhookResponse: Response | null = null;
+    const targetWebhook = insightsWebhookUrl ?? this.defaultInsightsUrl;
+    if (targetWebhook) {
+      webhookResponse = await fetch(targetWebhook, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
           intent,
-          meta: { ...baseMeta, stage: "insights_webhook" },
-        }
-      );
+          correlationId,
+          product,
+          amount_cents,
+          currency,
+          succeeded,
+          meta: baseMeta,
+        }),
+      });
     }
 
     return {
@@ -233,8 +167,8 @@ export class EcommerceAgent {
       amount_cents,
       currency,
       stripePaymentIntent: stripeBody,
-      emailSendResult,
-      insightsWebhookCall,
+      emailSendResponse,
+      insightsWebhookResponse: webhookResponse,
     };
   }
 }

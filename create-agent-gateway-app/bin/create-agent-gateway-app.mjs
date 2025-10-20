@@ -510,10 +510,14 @@ async function writePrivateKey(filePath, privateKeyB64Url) {
 }
 
 async function writeEnvFile(targetDir, template, values) {
+  const tenantApiKeyLine = values.tenantApiKey && values.tenantApiKey.trim().length > 0
+    ? `TENANT_API_KEY=${values.tenantApiKey.trim()}`
+    : 'TENANT_API_KEY=<generate-in-settings>';
+
   const envLines = [
     `BASE_URL=${values.baseUrl}`,
     `TENANT_ID=${values.tenantId}`,
-    `TENANT_API_KEY=${values.tenantApiKey}`,
+    tenantApiKeyLine,
     `AGENT_ID=${values.agentId}`,
     `AGENT_PRIVATE_KEY_PATH=${values.keyPath}`,
   ];
@@ -532,6 +536,139 @@ async function writeEnvFile(targetDir, template, values) {
   }
 
   await fs.writeFile(path.join(targetDir, '.env'), `${envLines.join('\n')}\n`);
+}
+
+async function maybeGeneratePolicy({
+  baseUrl,
+  authMethod,
+  personalAccessToken,
+  tenantId,
+  agentId,
+  targetDir,
+}) {
+  if (authMethod !== 'pat') {
+    console.log(chalk.yellow('\nPolicy generation requires a personal access token. You can create guardrails later from the dashboard.'));
+    return;
+  }
+
+  if (!personalAccessToken) {
+    console.log(chalk.yellow('Skipping policy generation because no personal access token was provided.'));
+    return;
+  }
+
+  const { shouldGenerate } = await prompts({
+    type: 'confirm',
+    name: 'shouldGenerate',
+    message: 'Would you like to generate a starter guardrail policy now?',
+    initial: true,
+  });
+
+  if (!shouldGenerate) {
+    return;
+  }
+
+  const defaultPolicyFile = path.join('policies', `${agentId || 'agent'}-policy.json`);
+  const { policyPath } = await prompts({
+    type: 'text',
+    name: 'policyPath',
+    message: 'Where should we save the generated policy?',
+    initial: defaultPolicyFile,
+    validate: (value) => (value && value.trim().length > 0 ? true : 'Please provide a file path.'),
+  });
+
+  const trimmedPolicyPath = policyPath?.trim();
+  if (!trimmedPolicyPath) {
+    console.log(chalk.yellow('Skipping policy generation — no policy path provided.'));
+    return;
+  }
+
+  const { policyPrompt } = await prompts({
+    type: 'text',
+    name: 'policyPrompt',
+    message: 'Enter policy prompt',
+    validate: (value) => (value && value.trim().length > 0 ? true : 'Please provide a short description.'),
+  });
+
+  const description = policyPrompt?.trim();
+  if (!description) {
+    console.log(chalk.yellow('Skipping policy generation — no description provided.'));
+    return;
+  }
+
+  const spinner = ora('Generating policy with Conduit').start();
+  const scope = { tenant_id: tenantId, agent_id: agentId };
+  const headers = {
+    'content-type': 'application/json',
+    'x-root-admin-token': personalAccessToken,
+  };
+
+  try {
+    spinner.text = 'Requesting policy from Conduit';
+    const generateResponse = await fetch(new URL('/v1/dashboard/policies/generate', baseUrl), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ description, scope }),
+    });
+
+    if (!generateResponse.ok) {
+      const errorBody = await generateResponse.text();
+      throw new Error(
+        `Policy generation failed: ${generateResponse.status} ${generateResponse.statusText}${errorBody ? ` - ${errorBody}` : ''}`,
+      );
+    }
+
+    const generateResult = await generateResponse.json();
+    const policy = generateResult?.policy;
+
+    if (!policy || typeof policy !== 'object') {
+      throw new Error('Conduit returned an unexpected policy payload.');
+    }
+
+    spinner.text = 'Saving policy locally';
+    const resolvedPolicyPath = path.resolve(targetDir, trimmedPolicyPath);
+    await fs.mkdirp(path.dirname(resolvedPolicyPath));
+    const policyIdentifier = typeof policy.policy_id === 'string' && policy.policy_id.trim().length > 0
+      ? policy.policy_id.trim()
+      : `${agentId}-policy`;
+    await fs.writeFile(resolvedPolicyPath, `${JSON.stringify(policy, null, 2)}\n`);
+
+    spinner.text = 'Registering policy with Conduit';
+    const createResponse = await fetch(new URL('/v1/dashboard/policies', baseUrl), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ policy, is_enabled: true }),
+    });
+
+    if (!createResponse.ok) {
+      if (createResponse.status === 409) {
+        const updateResponse = await fetch(new URL(`/v1/dashboard/policies/${encodeURIComponent(policyIdentifier)}`, baseUrl), {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({ policy }),
+        });
+
+        if (!updateResponse.ok) {
+          const updateBody = await updateResponse.text();
+          throw new Error(
+            `Failed to update existing policy: ${updateResponse.status} ${updateResponse.statusText}${updateBody ? ` - ${updateBody}` : ''}`,
+          );
+        }
+      } else {
+        const createBody = await createResponse.text();
+        throw new Error(
+          `Failed to save policy: ${createResponse.status} ${createResponse.statusText}${createBody ? ` - ${createBody}` : ''}`,
+        );
+      }
+    }
+
+    spinner.succeed('Policy generated and saved');
+    console.log(
+      `Policy written to ${chalk.cyan(path.relative(process.cwd(), resolvedPolicyPath) || resolvedPolicyPath)}`,
+    );
+  } catch (error) {
+    spinner.fail('Policy generation failed');
+    console.error(chalk.yellow(error instanceof Error ? error.message : String(error)));
+  }
 }
 
 async function writeProjectFiles(targetDir, projectName, template) {
@@ -596,7 +733,7 @@ async function writeProjectFiles(targetDir, projectName, template) {
   if (typeof template.writeSourceFiles === 'function') {
     await template.writeSourceFiles(targetDir);
   } else {
-    const exampleSource = `import 'dotenv/config';\nimport { promises as fs } from 'node:fs';\nimport { ConduitAgent } from '@conduit/partner-sdk';\n\nasync function main() {\n  const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, 'utf8')).trim();\n\n  const agent = new ConduitAgent({\n    baseUrl: process.env.BASE_URL!,\n    tenantId: process.env.TENANT_ID!,\n    agentId: process.env.AGENT_ID!,\n    agentPrivateKey: privateKey,\n    tenantApiKey: process.env.TENANT_API_KEY!,\n  });\n\n  await agent.ready();\n\n  const result = await agent.http('https://example.org');\n  console.log('HTTP status:', result.data.response.status);\n}\n\nmain().catch((error) => {\n  console.error(error);\n  process.exit(1);\n});\n`;
+    const exampleSource = `import 'dotenv/config';\nimport { promises as fs } from 'node:fs';\nimport { ConduitAgent } from '@conduit/partner-sdk';\n\nasync function main() {\n  const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, 'utf8')).trim();\n\n  const agent = new ConduitAgent({\n    baseUrl: process.env.BASE_URL!,\n    tenantId: process.env.TENANT_ID!,\n    agentId: process.env.AGENT_ID!,\n    agentPrivateKey: privateKey,\n    tenantApiKey: process.env.TENANT_API_KEY!,\n  });\n\n  await agent.ready();\n\n  const result = await agent.http('https://example.org');\n  const status = result.data.response ? result.data.response.status : 'unavailable';\n  console.log('HTTP status:', status);\n}\n\nmain().catch((error) => {\n  console.error(error);\n  process.exit(1);\n});\n`;
 
     await fs.outputFile(path.join(targetDir, 'src/index.ts'), exampleSource);
   }
@@ -689,12 +826,6 @@ async function main() {
       tenantName = setupResult?.tenant?.name ?? tenantName;
       resolvedAgentId = setupResult?.agent?.id ?? resolvedAgentId;
       tenantApiKey = setupResult?.tenant_api_key?.api_key ?? tenantApiKey;
-
-      if (!tenantApiKey) {
-        throw new Error(
-          'Agent setup completed but no tenant API key was issued. Generate one in the dashboard and update your .env file.',
-        );
-      }
     } else {
       const response = await registerAgent({
         baseUrl: answers.baseUrl,
@@ -742,9 +873,26 @@ async function main() {
     console.log(`  ${chalk.cyan('npm start')}`);
     console.log('\nConfiguration saved to .env. Your private key is stored at:', chalk.green(keyPath));
     console.log('Template selected:', chalk.cyan(selectedTemplate.title));
-    if (answers.authMethod === 'pat') {
-      console.log('A fresh tenant API key was issued for this project. Store it securely.');
+    if (tenantApiKey && tenantApiKey.trim().length > 0) {
+      console.log('Tenant API key saved to your environment file.');
+    } else {
+      console.log(
+        chalk.yellow(
+          'Generate a tenant API key from the dashboard Settings page and add it to your .env file before running the agent.',
+        ),
+      );
     }
+
+    console.log('');
+
+    await maybeGeneratePolicy({
+      baseUrl: answers.baseUrl,
+      authMethod: answers.authMethod,
+      personalAccessToken: answers.personalAccessToken,
+      tenantId,
+      agentId: resolvedAgentId,
+      targetDir,
+    });
   } catch (error) {
     spinner.fail('Setup failed');
     console.error(chalk.red(error instanceof Error ? error.message : String(error))); // eslint-disable-line no-console

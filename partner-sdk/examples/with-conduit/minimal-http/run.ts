@@ -19,20 +19,17 @@ ed.hashes.sha512 = (message: Uint8Array | Uint8Array[]) => {
   return new Uint8Array(hash.digest());
 };
 
-const requireEnv = (key: string): string => {
-  const value = process.env[key];
-
-  if (!value) {
+const requireEnv = (key: string): void => {
+  if (!process.env[key]) {
     throw new Error(`Missing required env var: ${key}`);
   }
-
-  return value;
 };
 
-await runMinimalHttpAgent({
-  baseUrl: requireEnv("BASE_URL"),
-  tenantId: requireEnv("TENANT_ID"),
-  agentId: requireEnv("AGENT_ID"),
-  agentPrivateKey: requireEnv("AGENT_PRIVATE_KEY_B64URL"),
-  tenantApiKey: requireEnv("TENANT_API_KEY"),
-});
+// Ensure the decorator has everything it needs to talk to the gateway.
+requireEnv("BASE_URL");
+requireEnv("TENANT_ID");
+requireEnv("AGENT_ID");
+requireEnv("AGENT_PRIVATE_KEY_B64URL");
+requireEnv("TENANT_API_KEY");
+
+await runMinimalHttpAgent();

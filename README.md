@@ -76,13 +76,47 @@ const agent = new ConduitAgent({
 });
 
 const result = await agent.http("https://example.org");
-console.log(result.data.response.status);
+const response = result.data.response;
+
+if (!response) {
+  console.log(`Call completed without an upstream response (status: ${result.status})`);
+} else {
+  console.log(response.status);
+}
 ```
 
 The agent automatically registers itself (handling certificates and signed
 requests) the first time you invoke a tool. If you disable auto-registration by
 passing `{ autoRegister: false }`, call `await agent.register()` before making
 any requests.
+
+### Route HTTP requests through Conduit with fetch
+
+Importing `@conduit/partner-sdk/fetch-auto` decorates the global `fetch` so existing
+code keeps working while gaining approval checks, policy enforcement, and response
+reporting. This is the recommended integration path for agents that already use
+`fetch`.
+
+You can attach metadata for Conduit policies by providing a `conduit` property on the
+request init object:
+
+```ts
+const response = await fetch("https://api.example.com/orders", {
+  method: "POST",
+  body: JSON.stringify(payload),
+  headers: { "content-type": "application/json" },
+  conduit: {
+    intent: "create_order",
+    meta: { source: "checkout_flow" },
+  },
+});
+
+console.log(response.conduit.call.status);
+```
+
+If you need to bypass the gateway for a particular call (for example, to hit a local
+health check), include `conduit: { bypass: true }` or omit the decorator import for
+that environment.
 
 ### Scaffold a gateway agent project
 

@@ -2,7 +2,7 @@ import {
   DEFAULT_AUTOMATION_CONFIG,
   createSmartHomeWorkflow,
   mergeSmartHomePlan,
-  type ConduitAgentOptions,
+  type SmartHomeGatewayOptions,
   type SmartHomeAutomationOptions,
   type SmartHomePlan,
   type SmartHomeRunSummary,
@@ -44,7 +44,7 @@ const STORAGE_KEYS = {
 } as const;
 
 type StoredValues = {
-  [STORAGE_KEYS.agent]?: Partial<ConduitAgentOptions>;
+  [STORAGE_KEYS.agent]?: Partial<SmartHomeGatewayOptions>;
   [STORAGE_KEYS.automation]?: SmartHomeAutomationOptions["config"];
   [STORAGE_KEYS.plan]?: Partial<SmartHomePlan> | null;
 };
@@ -63,15 +63,15 @@ const storageSet = (items: Partial<StoredValues>): Promise<void> =>
   });
 
 const ensureAgentConfig = (
-  config?: Partial<ConduitAgentOptions>,
-): ConduitAgentOptions => {
+  config?: Partial<SmartHomeGatewayOptions>,
+): SmartHomeGatewayOptions => {
   if (!config) {
     throw new Error(
       "Missing smartHomeAgentConfig in chrome.storage.local. Populate it with Conduit credentials before running the automation.",
     );
   }
 
-  const required: Array<keyof ConduitAgentOptions> = [
+  const required: Array<keyof SmartHomeGatewayOptions> = [
     "baseUrl",
     "tenantId",
     "tenantApiKey",
@@ -85,7 +85,7 @@ const ensureAgentConfig = (
     }
   }
 
-  return config as ConduitAgentOptions;
+  return config as SmartHomeGatewayOptions;
 };
 
 const ensureAutomationConfig = (

@@ -3,9 +3,9 @@ import "./load-env.mjs";
 import { createHash } from "node:crypto";
 import { hashes as edHashes } from "@noble/ed25519";
 
-import { ConduitAgent } from "../dist/src/agent.js";
-import { ConduitHttpError } from "../dist/src/client.js";
-	edHashes.sha512 = (message) => {
+import { ConduitFetchError } from "../dist/src/index.js";
+
+edHashes.sha512 = (message) => {
   const hash = createHash("sha512");
 
   if (Array.isArray(message)) {
@@ -19,46 +19,38 @@ import { ConduitHttpError } from "../dist/src/client.js";
   return new Uint8Array(hash.digest());
 };
 
-const requireEnv = (key) => {
-  const value = process.env[key];
-
-  if (!value) {
-    throw new Error(`Missing ${key}`);
-  }
-
-  return value;
-};
-
-const agent = new ConduitAgent({
-  baseUrl: requireEnv("BASE_URL"),
-  tenantId: requireEnv("TENANT_ID"),
-  agentId: requireEnv("AGENT_ID"),
-  agentPrivateKey: requireEnv("AGENT_PRIVATE_KEY_B64URL"),
-  tenantApiKey: requireEnv("TENANT_API_KEY"),
-});
-
-await agent.ready();
+await import("../dist/src/fetch-auto.js");
 
 console.log("1) Allowed call: Open-Meteo");
-const allowed = await agent.invokeHttp(
+const allowed = await fetch(
+  "https://api.open-meteo.com/v1/forecast?latitude=37.7793&longitude=-122.4193&current=temperature_2m",
   {
-    url: "https://api.open-meteo.com/v1/forecast?latitude=37.7793&longitude=-122.4193&current=temperature_2m",
-    method: "GET",
+    conduit: {
+      toolId: "https://api.open-meteo.com",
+      meta: { stage: "weather" },
+    },
   },
-  { meta: { stage: "weather" }, toolId: "https://api.open-meteo.com" },
 );
-console.log(" -> status", allowed.data.response.status);
+
+const allowedCall = allowed.conduit.call;
+if (allowedCall.data.response) {
+  console.log(" -> status", allowedCall.data.response.status);
+} else {
+  console.log(` -> completed without upstream response (status: ${allowedCall.status})`);
+}
 
 console.log("2) Blocked call: example.org (should fail)");
 try {
-  await agent.invokeHttp(
-    { url: "https://example.org", method: "GET" },
-    { meta: { stage: "blocked_test" }, toolId: "https://example.org" },
-  );
+  await fetch("https://example.org", {
+    conduit: {
+      toolId: "https://example.org",
+      meta: { stage: "blocked_test" },
+    },
+  });
   console.log(" -> unexpectedly succeeded");
 } catch (error) {
-  if (error instanceof ConduitHttpError) {
-    console.log(" -> gateway blocked call:", error.status, JSON.stringify(error.body));
+  if (error instanceof ConduitFetchError) {
+    console.log(" -> gateway blocked call:", error.call?.status, error.call?.data);
   } else {
     console.log(" -> unexpected error", error);
   }

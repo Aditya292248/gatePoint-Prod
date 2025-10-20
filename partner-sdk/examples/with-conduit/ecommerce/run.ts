@@ -22,19 +22,18 @@ const requireEnv = (k: string) => {
   return v;
 };
 
-const toolIdOverride = process.env.TOOL_ID;
+// Ensure all required Conduit variables are present for the fetch decorator.
+requireEnv("BASE_URL");
+requireEnv("TENANT_ID");
+requireEnv("AGENT_ID");
+requireEnv("TENANT_API_KEY");
+requireEnv("AGENT_PRIVATE_KEY_B64URL");
 
 const agent = new EcommerceAgent({
-  baseUrl: requireEnv("BASE_URL"),
-  tenantId: requireEnv("TENANT_ID"),
-  agentId: requireEnv("AGENT_ID"),
-  agentPrivateKey: requireEnv("AGENT_PRIVATE_KEY_B64URL"),
-  tenantApiKey: requireEnv("TENANT_API_KEY"),
   stripeApiKey: requireEnv("STRIPE_API_KEY"),         // sk_test_...
   sendgridApiKey: process.env.SENDGRID_API_KEY,       // optional
   insightsWebhookUrl: process.env.INSIGHTS_WEBHOOK_URL,
   defaultCurrency: process.env.DEFAULT_CURRENCY ?? "usd",
-  ...(toolIdOverride ? { toolId: toolIdOverride } : {}),
 });
 
 const productId = process.env.PRODUCT_ID ?? "sku-001";

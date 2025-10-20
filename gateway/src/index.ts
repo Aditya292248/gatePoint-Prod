@@ -577,6 +577,46 @@ const httpCallArgsSchema = z
   })
   .strict("Unknown fields are not allowed");
 
+const httpResponsePayloadSchema = z
+  .object({
+    status: z.number().int(),
+    status_text: z.string(),
+    headers: z.record(z.string()),
+    body: z.unknown().nullable(),
+    body_encoding: z.enum(["json", "text", "base64"]),
+    duration_ms: z.number().int().nonnegative().nullable().optional(),
+  })
+  .strict("Unknown fields are not allowed");
+
+const toolCallCompletionSchema = z
+  .object({
+    tenant_id: tenantIdValidator,
+    agent_id: agentIdValidator,
+    tool_call_id: z.string().min(1).max(128),
+    certificate: agentCertificateSchema,
+    certificate_signature_b64url: z
+      .string()
+      .min(64)
+      .max(256)
+      .regex(/^[A-Za-z0-9_-]+$/, "Certificate signature must be valid base64url format"),
+    result: z
+      .object({
+        status: z.enum(["succeeded", "failed"]),
+        http_response: httpResponsePayloadSchema.optional(),
+        error_code: z.string().min(1).max(128).optional(),
+        error_message: z.string().min(1).max(2048).optional(),
+      })
+      .strict("Unknown fields are not allowed"),
+  })
+  .strict("Unknown fields are not allowed")
+  .refine(
+    (value) => value.result.status === "failed" || value.result.http_response !== undefined,
+    {
+      message: "http_response is required when status is succeeded",
+      path: ["result", "http_response"],
+    },
+  );
+
 const createTenantSchema = z.object({
   tenant_id: z.string()
     .min(3, "Tenant ID must be at least 3 characters")
@@ -731,47 +771,12 @@ function serializePayload(payload: unknown, headers: Record<string, string>): Bo
   throw new HttpError(400, "invalid_payload", "Unsupported payload type provided.");
 }
 
-function serializeResponseHeaders(headers: globalThis.Headers): Record<string, string> {
-  const record: Record<string, string> = {};
-
-  headers.forEach((value, key) => {
-    record[key] = value;
-  });
-
-  return record;
-}
-
 function deepClone<T>(value: T): T {
   if (typeof structuredClone === "function") {
     return structuredClone(value);
   }
 
   return JSON.parse(JSON.stringify(value)) as T;
-}
-
-async function readResponseBody(response: globalThis.Response): Promise<{ body: unknown; encoding: "json" | "text" | "base64" }> {
-  const contentType = response.headers.get("content-type") ?? "";
-  const buffer = Buffer.from(await response.arrayBuffer());
-
-  if (buffer.length === 0) {
-    return { body: null, encoding: contentType.includes("json") ? "json" : "text" };
-  }
-
-  const text = buffer.toString("utf-8");
-
-  if (contentType.includes("json")) {
-    try {
-      return { body: JSON.parse(text), encoding: "json" };
-    } catch {
-      return { body: text, encoding: "text" };
-    }
-  }
-
-  if (contentType.startsWith("text/") || contentType.includes("charset")) {
-    return { body: text, encoding: "text" };
-  }
-
-  return { body: buffer.toString("base64"), encoding: "base64" };
 }
 
 let cachedCaPublicKey: Buffer | null = null;
@@ -5282,11 +5287,10 @@ app.post(
 
     const httpArgs = httpCallArgsSchema.parse(payload.args);
     const requestHeaders = normalizeRequestHeaders(httpArgs.headers);
-    const body = serializePayload(httpArgs.payload, requestHeaders);
+    serializePayload(httpArgs.payload, requestHeaders);
     const method = httpArgs.method ?? "GET";
     const timeoutMs = httpArgs.timeout_ms ?? DEFAULT_HTTP_TIMEOUT_MS;
     const auditContext = extractAuditContext(req);
-    const startedAt = Date.now();
     const storedArgs = {
       url: httpArgs.url,
       method,
@@ -5445,88 +5449,175 @@ app.post(
       throw new HttpError(423, "pending_approval", reason);
     }
 
-    const controller = new AbortController();
-    let timeoutId: NodeJS.Timeout | undefined;
-    let durationMs: number | undefined;
+    const sanitizedPayload = deepClone(evaluationPayload);
+    applyRedactionsToPayload(
+      sanitizedPayload as unknown as Record<string, unknown>,
+      requestEvaluation.redactions,
+    );
 
-    try {
-      let upstreamResponse: globalThis.Response;
+    const sanitizedRequest = sanitizedPayload.http_request ?? evaluationPayload.http_request;
 
-      try {
-        timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const sanitizedArgs = {
+      url: sanitizedRequest.url,
+      method: sanitizedRequest.method ?? method,
+      headers: sanitizedRequest.headers ?? requestHeaders,
+      payload: (sanitizedRequest.payload ?? null) as Prisma.JsonValue,
+      timeout_ms: sanitizedRequest.timeout_ms ?? timeoutMs,
+    } satisfies Prisma.JsonObject;
 
-        upstreamResponse = await fetch(httpArgs.url, {
-          method,
-          headers: requestHeaders,
-          body,
-          signal: controller.signal,
-        });
-      } catch (error) {
-        if (timeoutId) {
-          clearTimeout(timeoutId);
+    await prisma.toolCall.update({
+      where: { id: toolCallRecord.id },
+      data: { args: sanitizedArgs },
+    });
+
+    res.json({
+      decision: {
+        status: "approved" as const,
+        tool_call_id: toolCallRecord.id,
+        tool_id: payload.tool_id,
+        intent: payload.intent ?? null,
+        execution: {
+          kind: "http" as const,
+          request: {
+            url: sanitizedArgs.url,
+            method: sanitizedArgs.method,
+            headers: sanitizedArgs.headers,
+            payload: sanitizedRequest.payload ?? null,
+            timeout_ms: sanitizedArgs.timeout_ms,
+          },
+        },
+        data: {
+          request: {
+            url: sanitizedArgs.url,
+            method: sanitizedArgs.method,
+            headers: sanitizedArgs.headers,
+            payload: sanitizedRequest.payload ?? null,
+            timeout_ms: sanitizedArgs.timeout_ms,
+          },
+        },
+        metadata: payload.meta ?? null,
+      },
+    });
+  }),
+);
+
+app.post(
+  "/v1/call/complete",
+  authenticateAgent,
+  asyncHandler(enforceSignedRequest),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) {
+      throw new HttpError(500, "internal_server_error", "Missing authentication context.");
+    }
+
+    const payload = toolCallCompletionSchema.parse(req.body);
+
+    if (payload.tenant_id !== req.auth.tenantId || payload.agent_id !== req.auth.agentId) {
+      throw new HttpError(
+        400,
+        "identity_mismatch",
+        "Body tenant/agent identifiers must match the authenticated agent.",
+      );
+    }
+
+    await verifyAgentCertificate(req, payload.certificate, payload.certificate_signature_b64url);
+
+    const auditContext = extractAuditContext(req);
+
+    const toolCall = await prisma.toolCall.findUnique({
+      where: { id: payload.tool_call_id },
+      include: { approvals: true },
+    });
+
+    if (!toolCall || toolCall.tenantId !== req.auth.tenantId || toolCall.agentId !== req.auth.agentId) {
+      throw new HttpError(404, "tool_call_not_found", "Tool call not found for this agent.");
+    }
+
+    if (toolCall.status !== ToolCallStatus.PENDING) {
+      throw new HttpError(409, "tool_call_not_pending", "Tool call has already been completed.");
+    }
+
+    const argsValue = (toolCall.args ?? {}) as Prisma.JsonObject;
+    const requestRecord = {
+      url: String(argsValue.url ?? ""),
+      method: typeof argsValue.method === "string" ? argsValue.method : "GET",
+      headers: (argsValue.headers as Record<string, string>) ?? {},
+      payload: (argsValue.payload ?? null) as unknown,
+      timeout_ms:
+        typeof argsValue.timeout_ms === "number" ? argsValue.timeout_ms : DEFAULT_HTTP_TIMEOUT_MS,
+    };
+
+    const metaValue =
+      toolCall.meta && toolCall.meta !== Prisma.DbNull ? (toolCall.meta as Prisma.JsonValue) : null;
+    const metadata =
+      metaValue && typeof metaValue === "object" && !Array.isArray(metaValue)
+        ? (metaValue as Record<string, unknown>)
+        : null;
+
+    type PolicyEvaluationPayload = {
+      tenant_id: string;
+      agent_id: string;
+      tool_id: string;
+      intent: string | null;
+      args: unknown;
+      meta: Record<string, unknown> | null;
+      http_request: {
+        url: string;
+        method: string;
+        headers: Record<string, string>;
+        payload: unknown;
+        timeout_ms: number;
+      };
+      http_response?: {
+        status: number;
+        status_text: string;
+        headers: Record<string, string>;
+        body: unknown;
+        body_encoding: string;
+        duration_ms: number | null;
+      };
+    };
+
+    const evaluationPayload: PolicyEvaluationPayload = {
+      tenant_id: toolCall.tenantId,
+      agent_id: toolCall.agentId,
+      tool_id: toolCall.toolId,
+      intent: toolCall.intent ?? null,
+      args: toolCall.args ?? null,
+      meta: metadata,
+      http_request: requestRecord,
+    };
+
+    const activePolicies = await loadActivePolicies(toolCall.tenantId, toolCall.agentId, toolCall.toolId);
+
+    const httpResponsePayload = payload.result.http_response
+      ? {
+          status: payload.result.http_response.status,
+          status_text: payload.result.http_response.status_text,
+          headers: payload.result.http_response.headers,
+          body: payload.result.http_response.body ?? null,
+          body_encoding: payload.result.http_response.body_encoding,
+          duration_ms: payload.result.http_response.duration_ms ?? null,
         }
+      : undefined;
 
-        if (error instanceof HttpError) {
-          throw error;
-        }
+    let sanitizedResponse: PolicyEvaluationPayload["http_response"] | undefined;
+    let responseRecord: Prisma.JsonObject | Prisma.DbNull = Prisma.DbNull;
+    let durationMs: number | null = httpResponsePayload?.duration_ms ?? null;
 
-        if (error instanceof DOMException && error.name === "AbortError") {
-          throw new HttpError(
-            504,
-            "upstream_timeout",
-            `Request to ${httpArgs.url} timed out after ${timeoutMs}ms.`,
-          );
-        }
-
-        const message = error instanceof Error ? error.message : String(error);
-        throw new HttpError(502, "upstream_error", `Failed to reach upstream service: ${message}`);
-      } finally {
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-        }
-      }
-
-      durationMs = Date.now() - startedAt;
-      const responseHeaders = serializeResponseHeaders(upstreamResponse.headers);
-      const responseBody = await readResponseBody(upstreamResponse);
-      const resultStatus = upstreamResponse.ok ? "succeeded" : "failed";
-
+    if (httpResponsePayload) {
       const responsePayload: PolicyEvaluationPayload = {
         ...evaluationPayload,
-        http_response: {
-          status: upstreamResponse.status,
-          status_text: upstreamResponse.statusText,
-          headers: responseHeaders,
-          body: responseBody.body ?? null,
-          body_encoding: responseBody.encoding,
-          duration_ms: durationMs,
-        },
+        http_response: httpResponsePayload,
       };
 
       const responseEvaluation = evaluatePolicies(activePolicies, {
-        tenantId: req.auth.tenantId,
-        agentId: req.auth.agentId,
-        toolId: payload.tool_id,
+        tenantId: toolCall.tenantId,
+        agentId: toolCall.agentId,
+        toolId: toolCall.toolId,
         phase: "response",
         payload: responsePayload as unknown as Record<string, unknown>,
       });
-
-      const sanitizedPayload = deepClone(responsePayload);
-      applyRedactionsToPayload(
-        sanitizedPayload as unknown as Record<string, unknown>,
-        responseEvaluation.redactions,
-      );
-
-      const sanitizedResponse = sanitizedPayload.http_response ?? responsePayload.http_response!;
-
-      const responseRecord = {
-        status: sanitizedResponse.status,
-        status_text: sanitizedResponse.status_text,
-        headers: sanitizedResponse.headers,
-        body: (sanitizedResponse.body ?? null) as Prisma.JsonValue,
-        body_encoding: sanitizedResponse.body_encoding,
-        duration_ms: sanitizedResponse.duration_ms ?? durationMs ?? null,
-      } satisfies Prisma.JsonObject;
 
       const responsePolicyMetadata = responseEvaluation.decision.policy
         ? {
@@ -5536,18 +5627,26 @@ app.post(
           }
         : undefined;
 
+      const sanitizedPayload = deepClone(responsePayload);
+      applyRedactionsToPayload(
+        sanitizedPayload as unknown as Record<string, unknown>,
+        responseEvaluation.redactions,
+      );
+
+      sanitizedResponse = sanitizedPayload.http_response ?? responsePayload.http_response;
+      durationMs = sanitizedResponse?.duration_ms ?? durationMs;
+
       if (responseEvaluation.decision.effect === "deny") {
-        const reason =
-          responseEvaluation.decision.reason ?? "Policy evaluation denied the tool response.";
+        const reason = responseEvaluation.decision.reason ?? "Policy evaluation denied the tool response.";
 
         await prisma.toolCall.update({
-          where: { id: toolCallRecord.id },
+          where: { id: toolCall.id },
           data: {
             status: ToolCallStatus.FAILED,
-            response: responseRecord,
+            response: Prisma.DbNull,
             errorCode: "policy_denied",
             errorMessage: reason,
-            durationMs,
+            durationMs: durationMs ?? null,
             completedAt: new Date(),
           },
         });
@@ -5555,13 +5654,13 @@ app.post(
         logAuditEventAsync(
           AUDIT_EVENTS.POLICY_EVALUATE_DENY,
           {
-            tenantId: req.auth.tenantId,
-            agentId: req.auth.agentId,
+            tenantId: toolCall.tenantId,
+            agentId: toolCall.agentId,
             success: false,
             errorCode: "policy_denied",
             metadata: {
               phase: "response",
-              toolId: payload.tool_id,
+              toolId: toolCall.toolId,
               reason,
               ...(responsePolicyMetadata ?? {}),
             },
@@ -5572,30 +5671,40 @@ app.post(
         throw new HttpError(403, "policy_denied", reason);
       }
 
+      const sanitizedResponseRecord = sanitizedResponse
+        ? {
+            status: sanitizedResponse.status,
+            status_text: sanitizedResponse.status_text,
+            headers: sanitizedResponse.headers,
+            body: (sanitizedResponse.body ?? null) as Prisma.JsonValue,
+            body_encoding: sanitizedResponse.body_encoding,
+            duration_ms: sanitizedResponse.duration_ms ?? durationMs ?? null,
+          }
+        : undefined;
+
       if (responseEvaluation.decision.effect === "require_approval") {
         const reason =
-          responseEvaluation.decision.reason ??
-          "Policy evaluation requires approval before releasing the response.";
+          responseEvaluation.decision.reason ?? "Policy evaluation requires approval before releasing the response.";
 
         await createApprovalRecord({
-          tenantId: req.auth.tenantId,
-          agentId: req.auth.agentId,
-          toolCallId: toolCallRecord.id,
-          toolId: payload.tool_id,
+          tenantId: toolCall.tenantId,
+          agentId: toolCall.agentId,
+          toolCallId: toolCall.id,
+          toolId: toolCall.toolId,
           kind: ApprovalKind.POST_EXECUTION,
-          args: storedArgs,
-          result: responseRecord as Prisma.InputJsonValue,
+          args: toolCall.args as Prisma.InputJsonValue,
+          result: sanitizedResponseRecord as Prisma.InputJsonValue,
           reason,
         });
 
         await prisma.toolCall.update({
-          where: { id: toolCallRecord.id },
+          where: { id: toolCall.id },
           data: {
             status: ToolCallStatus.PENDING,
-            response: responseRecord,
+            response: sanitizedResponseRecord ?? Prisma.DbNull,
             errorCode: "pending_approval",
             errorMessage: reason,
-            durationMs,
+            durationMs: durationMs ?? null,
             completedAt: new Date(),
           },
         });
@@ -5603,13 +5712,13 @@ app.post(
         logAuditEventAsync(
           AUDIT_EVENTS.POLICY_EVALUATE_REQUIRE_APPROVAL,
           {
-            tenantId: req.auth.tenantId,
-            agentId: req.auth.agentId,
+            tenantId: toolCall.tenantId,
+            agentId: toolCall.agentId,
             success: false,
             errorCode: "pending_approval",
             metadata: {
               phase: "response",
-              toolId: payload.tool_id,
+              toolId: toolCall.toolId,
               reason,
               ...(responsePolicyMetadata ?? {}),
             },
@@ -5620,81 +5729,57 @@ app.post(
         throw new HttpError(423, "pending_approval", reason);
       }
 
-      await prisma.toolCall.update({
-        where: { id: toolCallRecord.id },
-        data: {
-          status: upstreamResponse.ok ? ToolCallStatus.SUCCEEDED : ToolCallStatus.FAILED,
-          response: responseRecord,
-          errorCode: upstreamResponse.ok ? null : `http_status_${upstreamResponse.status}`,
-          errorMessage: upstreamResponse.ok ? null : upstreamResponse.statusText,
-          durationMs,
-          completedAt: new Date(),
-        },
-      });
-
-      res.json({
-        result: {
-          status: resultStatus,
-          executed_at: new Date().toISOString(),
-          tool_id: payload.tool_id,
-          intent: payload.intent ?? null,
-          data: {
-            request: {
-              url: httpArgs.url,
-              method,
-              headers: requestHeaders,
-              payload: httpArgs.payload ?? null,
-              timeout_ms: timeoutMs,
-            },
-            response: {
-              status: sanitizedResponse.status,
-              status_text: sanitizedResponse.status_text,
-              headers: sanitizedResponse.headers,
-              body: sanitizedResponse.body,
-              body_encoding: sanitizedResponse.body_encoding,
-              duration_ms: sanitizedResponse.duration_ms ?? durationMs ?? null,
-            },
-          },
-          metadata: payload.meta ?? null,
-          webhook_delivery: null,
-        },
-      });
-    } catch (error) {
-      if (timeoutId) {
-        clearTimeout(timeoutId);
+      if (sanitizedResponseRecord) {
+        responseRecord = sanitizedResponseRecord;
       }
-
-      const durationForError = durationMs ?? Date.now() - startedAt;
-      const isPolicyError =
-        error instanceof HttpError &&
-        (error.code === "policy_denied" || error.code === "pending_approval");
-
-      if (!isPolicyError) {
-        const errorCode = error instanceof HttpError ? error.code : "internal_error";
-        const errorMessage = error instanceof Error ? error.message : String(error);
-
-        try {
-          await prisma.toolCall.update({
-            where: { id: toolCallRecord.id },
-            data: {
-              status: ToolCallStatus.FAILED,
-              errorCode,
-              errorMessage,
-              durationMs: durationForError,
-              completedAt: new Date(),
-            },
-          });
-        } catch (updateError) {
-          console.error("Failed to record tool call failure", updateError);
-        }
-      }
-
-      if (error instanceof HttpError) {
-        throw error;
-      }
-
-      throw new HttpError(500, "internal_server_error", "An unexpected error occurred during tool execution.");
     }
+
+    const resultStatus = payload.result.status;
+    const errorCode =
+      resultStatus === "failed"
+        ? payload.result.error_code ??
+          (payload.result.http_response ? `http_status_${payload.result.http_response.status}` : null)
+        : null;
+    const errorMessage =
+      resultStatus === "failed"
+        ? payload.result.error_message ?? payload.result.http_response?.status_text ?? null
+        : null;
+
+    await prisma.toolCall.update({
+      where: { id: toolCall.id },
+      data: {
+        status: resultStatus === "succeeded" ? ToolCallStatus.SUCCEEDED : ToolCallStatus.FAILED,
+        response: responseRecord,
+        errorCode,
+        errorMessage,
+        durationMs: durationMs ?? null,
+        completedAt: new Date(),
+      },
+    });
+
+    res.json({
+      result: {
+        status: resultStatus,
+        executed_at: new Date().toISOString(),
+        tool_id: toolCall.toolId,
+        intent: toolCall.intent ?? null,
+        data: {
+          request: requestRecord,
+          response: sanitizedResponse
+            ? {
+                status: sanitizedResponse.status,
+                status_text: sanitizedResponse.status_text,
+                headers: sanitizedResponse.headers,
+                body: sanitizedResponse.body,
+                body_encoding: sanitizedResponse.body_encoding,
+                duration_ms: sanitizedResponse.duration_ms ?? durationMs ?? null,
+              }
+            : null,
+        },
+        metadata,
+        webhook_delivery: null,
+      },
+    });
   }),
 );
 

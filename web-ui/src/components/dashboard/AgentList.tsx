@@ -1,18 +1,30 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Bot, Clock, Plus, ChevronDown, Check, Zap, Users, Activity } from 'lucide-react';
+import { Bot, Clock, Plus, ChevronDown, Check, Zap, Users, Activity, X } from 'lucide-react';
 import type { DashboardAgent } from '../../services/dashboardApi';
 
 type AgentListProps = {
   agents: DashboardAgent[];
   selectedAgent: string;
   onSelect: (agentId: string) => void;
-  onCreateAgent?: () => void;
+  onCreateAgent?: (name?: string) => Promise<unknown> | unknown;
   isCreatingAgent?: boolean;
+  createAgentError?: string;
 };
 
-const AgentList: React.FC<AgentListProps> = ({ agents, selectedAgent, onSelect, onCreateAgent, isCreatingAgent }) => {
+const AgentList: React.FC<AgentListProps> = ({
+  agents,
+  selectedAgent,
+  onSelect,
+  onCreateAgent,
+  isCreatingAgent,
+  createAgentError,
+}) => {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const [showCreatePanel, setShowCreatePanel] = useState(false);
+  const [newAgentName, setNewAgentName] = useState('');
+  const [localCreateError, setLocalCreateError] = useState('');
+  const createInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedAgentData = agents.find(agent => agent.id === selectedAgent);
 
@@ -28,9 +40,58 @@ const AgentList: React.FC<AgentListProps> = ({ agents, selectedAgent, onSelect, 
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    if (!showCreatePanel) {
+      return undefined;
+    }
+
+    const timeout = window.setTimeout(() => {
+      createInputRef.current?.focus();
+    }, 50);
+
+    return () => window.clearTimeout(timeout);
+  }, [showCreatePanel]);
+
+  useEffect(() => {
+    if (showCreatePanel && createAgentError) {
+      setLocalCreateError(createAgentError);
+    }
+  }, [createAgentError, showCreatePanel]);
+
   const handleAgentSelect = (agentId: string) => {
     onSelect(agentId);
     setIsDropdownOpen(false);
+  };
+
+  const handleOpenCreatePanel = () => {
+    setLocalCreateError('');
+    setShowCreatePanel(true);
+  };
+
+  const handleCloseCreatePanel = () => {
+    if (isCreatingAgent) {
+      return;
+    }
+    setShowCreatePanel(false);
+    setNewAgentName('');
+    setLocalCreateError('');
+  };
+
+  const handleCreateSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!onCreateAgent || isCreatingAgent) {
+      return;
+    }
+
+    try {
+      setLocalCreateError('');
+      await onCreateAgent(newAgentName);
+      setShowCreatePanel(false);
+      setNewAgentName('');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to create agent.';
+      setLocalCreateError(message);
+    }
   };
 
   return (
@@ -49,7 +110,7 @@ const AgentList: React.FC<AgentListProps> = ({ agents, selectedAgent, onSelect, 
         {onCreateAgent && (
           <button
             type="button"
-            onClick={onCreateAgent}
+            onClick={handleOpenCreatePanel}
             disabled={isCreatingAgent}
             className={`group flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 shadow-lg ${
               isCreatingAgent
@@ -62,6 +123,66 @@ const AgentList: React.FC<AgentListProps> = ({ agents, selectedAgent, onSelect, 
           </button>
         )}
       </div>
+
+      {showCreatePanel && (
+        <div className="mb-6 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex-1">
+              <h3 className="text-lg font-semibold text-white">Create a new agent</h3>
+              <p className="mt-1 text-sm text-emerald-100/80">
+                Give your agent an optional name. You can update it later in settings.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleCloseCreatePanel}
+              className="rounded-full border border-emerald-500/40 p-2 text-emerald-100 transition hover:border-emerald-300 hover:text-emerald-50"
+              aria-label="Close agent creation panel"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <form onSubmit={handleCreateSubmit} className="mt-4 space-y-4">
+            <label className="block text-sm text-emerald-100/90">
+              Agent name (optional)
+              <input
+                ref={createInputRef}
+                type="text"
+                value={newAgentName}
+                onChange={(event) => setNewAgentName(event.target.value)}
+                placeholder="Voice concierge"
+                className="mt-2 w-full rounded-lg border border-emerald-500/40 bg-gray-950/80 px-3 py-2 text-sm text-white placeholder:text-emerald-200/40 focus:border-emerald-400 focus:outline-none"
+              />
+            </label>
+            {localCreateError && (
+              <div className="rounded-lg border border-red-500/50 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+                {localCreateError}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="submit"
+                disabled={isCreatingAgent}
+                className={`inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black transition ${
+                  isCreatingAgent ? 'cursor-not-allowed opacity-60' : 'hover:bg-emerald-400'
+                }`}
+              >
+                {isCreatingAgent ? 'Creating…' : 'Create agent'}
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseCreatePanel}
+                disabled={isCreatingAgent}
+                className={`inline-flex items-center gap-2 rounded-lg border border-emerald-500/30 px-4 py-2 text-sm font-semibold text-emerald-100 transition ${
+                  isCreatingAgent ? 'cursor-not-allowed opacity-60' : 'hover:border-emerald-400 hover:text-emerald-50'
+                }`}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Agent Selection Dropdown */}
       <div className="relative" ref={dropdownRef}>

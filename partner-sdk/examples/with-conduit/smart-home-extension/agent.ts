@@ -1,7 +1,15 @@
-import { ConduitAgent, type ConduitAgentOptions } from "../../../src/agent.js";
-import type { HttpToolCallData } from "../../../src/client.js";
+import {
+  decorateGlobalFetch,
+  type ConduitAgentOptions,
+  type ConduitFetchInit,
+} from "../../../src/index.js";
 
-export type SmartHomeDevice = "smart_fridge" | "vehicle" | "dishwasher" | "laundry" | "cleaning";
+export type SmartHomeDevice =
+  | "smart_fridge"
+  | "vehicle"
+  | "dishwasher"
+  | "laundry"
+  | "cleaning";
 
 export interface SmartHomeItem {
   readonly sku: string;
@@ -126,22 +134,26 @@ export const DEFAULT_SMART_HOME_PLAN: SmartHomePlan = {
     useFabricSoftener: true,
   },
   cleaning: {
-    rooms: ["living_room", "kitchen", "hallway"],
-    provider: "Aether Cleaning Bots",
+    rooms: ["kitchen", "living_room", "office"],
+    provider: "Sparkling Spaces",
     autopayLimitCents: 2500,
     estimatedFeeCents: 2200,
-    notes: "Avoid entering the nursery after 20:00.",
+    notes: "Focus on high-traffic areas and wipe down smart displays.",
   },
 };
 
-export interface SmartHomeAutomationOptions {
-  readonly config?: Partial<AutomationConfig> & { readonly endpoints?: Partial<AutomationEndpoints> };
+export interface SmartHomeActionResponse {
+  readonly status: number;
+  readonly ok: boolean;
+  readonly headers: Record<string, string>;
+  readonly body: unknown;
 }
 
-export interface SmartHomeRunSummary {
-  readonly plan: SmartHomePlan;
-  readonly results: SmartHomeActionResult[];
-  readonly estimatedTotalFeeCents: number;
+export interface SmartHomeRequestSnapshot {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: Record<string, string>;
+  readonly payload?: unknown;
 }
 
 export interface SmartHomeActionResult {
@@ -152,13 +164,36 @@ export interface SmartHomeActionResult {
   readonly feeCents?: number;
   readonly policyRestriction?: string;
   readonly request: SmartHomeRequestSnapshot;
-  readonly http?: HttpToolCallData;
+  readonly response?: SmartHomeActionResponse;
 }
 
-export interface SmartHomeRequestSnapshot {
+export interface SmartHomeRunSummary {
+  readonly plan: SmartHomePlan;
+  readonly results: SmartHomeActionResult[];
+  readonly estimatedTotalFeeCents: number;
+}
+
+export interface SmartHomeAutomationOptions {
+  readonly config?: Partial<AutomationConfig>;
+}
+
+export interface SmartHomeGatewayOptions {
+  readonly baseUrl: string;
+  readonly tenantId: string;
+  readonly agentId: string;
+  readonly agentPrivateKey: string;
+  readonly tenantApiKey: string;
+  readonly agentPublicKey?: string;
+}
+
+export interface SmartHomeAutomationRunOptions extends SmartHomeGatewayOptions, SmartHomeAutomationOptions {
+  readonly plan?: Partial<SmartHomePlan>;
+}
+
+interface SmartHomeRequest {
   readonly url: string;
-  readonly method: string;
-  readonly headers: Record<string, string>;
+  readonly method?: string;
+  readonly headers?: Record<string, string>;
   readonly payload?: unknown;
 }
 
@@ -169,17 +204,6 @@ interface DispatchInput {
   readonly feeCents?: number;
   readonly policyRestriction?: string;
   readonly request: SmartHomeRequest;
-  readonly additionalMeta?: Record<string, unknown>;
-  readonly toolIdOverride?: string;
-}
-
-type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
-
-interface SmartHomeRequest {
-  readonly url: string;
-  readonly method?: HttpMethod;
-  readonly headers?: Record<string, string>;
-  readonly payload?: unknown;
 }
 
 const mergeAutomationConfig = (
@@ -225,21 +249,58 @@ const mergePlan = (override?: Partial<SmartHomePlan>): SmartHomePlan => ({
 
 const buildUrl = (base: string, path: string): string => new URL(path, base).toString();
 
-export class SmartHomeAutomationWorkflow {
-  private readonly agent: ConduitAgent;
+const summarizeResponse = async (response: Response): Promise<SmartHomeActionResponse> => {
+  const headers = Object.fromEntries(response.headers.entries());
+  const contentType = headers["content-type"] ?? "";
 
-  private readonly config: AutomationConfig;
+  const body = contentType.includes("json")
+    ? await response.json().catch(async () => response.text())
+    : await response.text();
 
-  constructor(agent: ConduitAgent, config: AutomationConfig) {
-    this.agent = agent;
-    this.config = config;
+  return {
+    status: response.status,
+    ok: response.ok,
+    headers,
+    body,
+  };
+};
+
+let decorated = false;
+let lastGatewayOptions: SmartHomeGatewayOptions | undefined;
+
+const ensureFetchDecorated = (options: SmartHomeGatewayOptions): void => {
+  if (
+    decorated &&
+    lastGatewayOptions &&
+    JSON.stringify(lastGatewayOptions) === JSON.stringify(options)
+  ) {
+    return;
   }
+
+  const conduitOptions: ConduitAgentOptions = {
+    baseUrl: options.baseUrl,
+    tenantId: options.tenantId,
+    agentId: options.agentId,
+    agentPrivateKey: options.agentPrivateKey,
+    tenantApiKey: options.tenantApiKey,
+    agentPublicKey: options.agentPublicKey,
+  };
+
+  decorateGlobalFetch({
+    agentOptions: conduitOptions,
+    defaultMeta: { workflow: "smart_home_extension" },
+  });
+
+  decorated = true;
+  lastGatewayOptions = { ...options };
+};
+
+class SmartHomeAutomationWorkflow {
+  constructor(private readonly config: AutomationConfig) {}
 
   async run(planOverride?: Partial<SmartHomePlan>): Promise<SmartHomeRunSummary> {
     const plan = mergePlan(planOverride);
     const results: SmartHomeActionResult[] = [];
-
-    await this.agent.ready();
 
     if (plan.fridge.missingItems.length > 0) {
       results.push(
@@ -260,6 +321,7 @@ export class SmartHomeAutomationWorkflow {
               currency: this.config.currency,
               items: plan.fridge.missingItems,
               notes: plan.fridge.notes,
+              dry_run: this.config.dryRun,
             },
           },
         }),
@@ -283,6 +345,7 @@ export class SmartHomeAutomationWorkflow {
               target_percent: plan.tesla.targetPercentage,
               location: plan.tesla.location,
               policy_window: plan.tesla.policyWindow,
+              dry_run: this.config.dryRun,
             },
           },
         }),
@@ -303,6 +366,7 @@ export class SmartHomeAutomationWorkflow {
             start_iso: plan.dishwasher.startIso,
             detergent_level: plan.dishwasher.detergentPodsRemaining,
             use_rinse_aid: true,
+            dry_run: this.config.dryRun,
           },
         },
       }),
@@ -323,28 +387,9 @@ export class SmartHomeAutomationWorkflow {
             payload: {
               vendor: plan.dishwasher.detergentVendor,
               quantity: plan.dishwasher.restockQuantity,
-              currency: this.config.currency,
-            },
-          },
-        }),
-      );
-    }
-
-    if (plan.laundry.loads.length > 0) {
-      results.push(
-        await this.dispatch({
-          device: "laundry",
-          stage: "laundry_queue",
-          intent: "Queue laundry loads with the preferred settings",
-          request: {
-            url: buildUrl(this.config.apiBaseUrl, this.config.endpoints.laundryQueue),
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            payload: {
-              loads: plan.laundry.loads,
-              wash_cycle: plan.laundry.defaultCycle,
-              dryer: plan.laundry.dryerSetting,
-              use_softener: plan.laundry.useFabricSoftener,
+              detergent_level: plan.dishwasher.detergentPodsRemaining,
+              estimated_fee_cents: plan.dishwasher.estimatedRestockFeeCents,
+              dry_run: this.config.dryRun,
             },
           },
         }),
@@ -353,50 +398,68 @@ export class SmartHomeAutomationWorkflow {
 
     results.push(
       await this.dispatch({
-        device: "cleaning",
-        stage: "cleaning_service",
-        intent: "Schedule the autonomous cleaning service",
-        feeCents: plan.cleaning.estimatedFeeCents,
-        policyRestriction: "requires_operator_review_over_2500",
+        device: "laundry",
+        stage: "laundry_queue",
+        intent: "Schedule laundry loads",
         request: {
-          url: buildUrl(this.config.apiBaseUrl, this.config.endpoints.cleaningReservation),
+          url: buildUrl(this.config.apiBaseUrl, this.config.endpoints.laundryQueue),
           method: "POST",
           headers: { "content-type": "application/json" },
           payload: {
-            provider: plan.cleaning.provider,
-            rooms: plan.cleaning.rooms,
-            autopay_limit_cents: plan.cleaning.autopayLimitCents,
-            estimated_fee_cents: plan.cleaning.estimatedFeeCents,
-            currency: this.config.currency,
-            notes: plan.cleaning.notes,
+            loads: plan.laundry.loads,
+            default_cycle: plan.laundry.defaultCycle,
+            dryer_setting: plan.laundry.dryerSetting,
+            use_fabric_softener: plan.laundry.useFabricSoftener,
+            dry_run: this.config.dryRun,
           },
         },
       }),
     );
 
-    const estimatedTotalFeeCents = results.reduce((sum, result) => sum + (result.feeCents ?? 0), 0);
+    results.push(
+      await this.dispatch({
+        device: "cleaning",
+        stage: "cleaning_service",
+        intent: "Book a cleaning service",
+        feeCents: plan.cleaning.estimatedFeeCents,
+        policyRestriction: "cleaning_autopay_limit",
+        request: {
+          url: buildUrl(this.config.apiBaseUrl, this.config.endpoints.cleaningReservation),
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          payload: {
+            rooms: plan.cleaning.rooms,
+            provider: plan.cleaning.provider,
+            estimated_fee_cents: plan.cleaning.estimatedFeeCents,
+            autopay_limit_cents: plan.cleaning.autopayLimitCents,
+            notes: plan.cleaning.notes,
+            dry_run: this.config.dryRun,
+          },
+        },
+      }),
+    );
 
-    return { plan, results, estimatedTotalFeeCents };
+    const estimatedTotalFeeCents = results
+      .map((result) => result.feeCents ?? 0)
+      .reduce((sum, value) => sum + value, 0);
+
+    return {
+      plan,
+      results,
+      estimatedTotalFeeCents,
+    };
   }
 
   private async dispatch(input: DispatchInput): Promise<SmartHomeActionResult> {
-    const method = input.request.method ?? "POST";
-    const headers: Record<string, string> = { ...(input.request.headers ?? {}) };
-    const meta: Record<string, unknown> = {
-      device: input.device,
-      stage: input.stage,
-    };
+    const method = (input.request.method ?? "POST").toUpperCase();
+    const headers = { ...input.request.headers };
+    let body: BodyInit | undefined;
 
-    if (typeof input.feeCents === "number") {
-      meta.estimated_fee_cents = input.feeCents;
-    }
-
-    if (input.policyRestriction) {
-      meta.policy_restriction = input.policyRestriction;
-    }
-
-    if (input.additionalMeta) {
-      Object.assign(meta, input.additionalMeta);
+    if (input.request.payload !== undefined) {
+      if (!headers["content-type"]?.includes("application/json")) {
+        headers["content-type"] = "application/json";
+      }
+      body = JSON.stringify(input.request.payload);
     }
 
     const requestSnapshot: SmartHomeRequestSnapshot = {
@@ -418,14 +481,13 @@ export class SmartHomeAutomationWorkflow {
       };
     }
 
-    const result = await this.agent.http<HttpToolCallData>(input.request.url, {
+    const response = await fetch(input.request.url, {
       method,
       headers,
-      payload: input.request.payload,
-      meta,
-      intent: input.intent,
-      toolId: input.toolIdOverride ?? this.config.toolId,
-    });
+      body,
+    } as ConduitFetchInit);
+
+    const summary = await summarizeResponse(response);
 
     return {
       device: input.device,
@@ -435,37 +497,27 @@ export class SmartHomeAutomationWorkflow {
       feeCents: input.feeCents,
       policyRestriction: input.policyRestriction,
       request: requestSnapshot,
-      http: result.data,
+      response: summary,
     };
   }
 }
 
-export interface SmartHomeAutomationRunOptions extends ConduitAgentOptions, SmartHomeAutomationOptions {
-  readonly plan?: Partial<SmartHomePlan>;
-}
-
 export const createSmartHomeWorkflow = (
-  options: ConduitAgentOptions,
+  options: SmartHomeGatewayOptions,
   workflowOptions: SmartHomeAutomationOptions = {},
 ): SmartHomeAutomationWorkflow => {
-  const agent = new ConduitAgent(options);
+  ensureFetchDecorated(options);
   const config = mergeAutomationConfig(workflowOptions.config);
-
-  return new SmartHomeAutomationWorkflow(agent, config);
+  return new SmartHomeAutomationWorkflow(config);
 };
 
 export const runSmartHomeAutomation = async (
   options: SmartHomeAutomationRunOptions,
 ): Promise<SmartHomeRunSummary> => {
   const { plan, config, ...agentOptions } = options;
-  const workflowOptions: SmartHomeAutomationOptions = {
-    config,
-  };
-
-  const workflow = createSmartHomeWorkflow(agentOptions, workflowOptions);
-
+  ensureFetchDecorated(agentOptions);
+  const workflow = createSmartHomeWorkflow(agentOptions, { config });
   return workflow.run(plan);
 };
 
 export { mergePlan as mergeSmartHomePlan, mergeAutomationConfig };
-export type { ConduitAgentOptions } from "../../../src/agent.js";

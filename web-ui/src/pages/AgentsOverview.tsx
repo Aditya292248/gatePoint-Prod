@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Plus, ChevronRight, Activity, CircleDot } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Plus, ChevronRight, Activity, CircleDot, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import SimpleTopNav from '../components/layout/SimpleTopNav';
 import { useAgentsContext } from '../context/AgentsContext';
@@ -22,6 +22,10 @@ const AgentsOverview: React.FC = () => {
   const navigate = useNavigate();
   const [creatingAgent, setCreatingAgent] = useState(false);
   const [creationError, setCreationError] = useState('');
+  const [isCreatePanelOpen, setIsCreatePanelOpen] = useState(false);
+  const [newAgentName, setNewAgentName] = useState('');
+  const [createFormError, setCreateFormError] = useState('');
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     void refreshAgents().catch(() => {
@@ -29,33 +33,68 @@ const AgentsOverview: React.FC = () => {
     });
   }, [refreshAgents]);
 
-  const handleCreateAgent = async () => {
+  useEffect(() => {
+    if (!isCreatePanelOpen) {
+      return undefined;
+    }
+
+    const timeout = window.setTimeout(() => {
+      nameInputRef.current?.focus();
+    }, 50);
+
+    return () => window.clearTimeout(timeout);
+  }, [isCreatePanelOpen]);
+
+  const createAgentWithName = async (name?: string) => {
     if (creatingAgent) {
-      return;
+      throw new Error('An agent is already being created.');
     }
-
-    const input = typeof window !== 'undefined'
-      ? window.prompt('Give your agent a friendly name (optional)')
-      : '';
-
-    if (input === null) {
-      return;
-    }
-
-    const trimmedName = input?.trim();
 
     setCreatingAgent(true);
     setCreationError('');
 
     try {
+      const trimmedName = name?.trim();
       const agent = await createAgent(trimmedName ? { name: trimmedName } : {});
       setCurrentAgentId(agent.id);
       navigate(`/agents/${agent.id}`);
     } catch (err) {
-      setCreationError(err instanceof Error ? err.message : 'Failed to create agent.');
+      const message = err instanceof Error ? err.message : 'Failed to create agent.';
+      setCreationError(message);
+      throw new Error(message);
     } finally {
       setCreatingAgent(false);
     }
+  };
+
+  const handleCreateSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (creatingAgent) {
+      return;
+    }
+
+    try {
+      setCreateFormError('');
+      await createAgentWithName(newAgentName);
+      setIsCreatePanelOpen(false);
+      setNewAgentName('');
+    } catch (err) {
+      setCreateFormError(err instanceof Error ? err.message : 'Unable to create agent.');
+    }
+  };
+
+  const handleOpenCreatePanel = () => {
+    setCreateFormError('');
+    setIsCreatePanelOpen(true);
+  };
+
+  const handleCloseCreatePanel = () => {
+    if (creatingAgent) {
+      return;
+    }
+    setIsCreatePanelOpen(false);
+    setNewAgentName('');
+    setCreateFormError('');
   };
 
   return (
@@ -71,9 +110,10 @@ const AgentsOverview: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={handleCreateAgent}
+            onClick={handleOpenCreatePanel}
             disabled={creatingAgent}
-            className={`flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-black transition ${
+            className={`flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-black transition
+${
               creatingAgent ? 'cursor-not-allowed opacity-60' : 'hover:bg-emerald-400'
             }`}
           >
@@ -81,6 +121,63 @@ const AgentsOverview: React.FC = () => {
             {creatingAgent ? 'Creating…' : 'New agent'}
           </button>
         </div>
+
+        {isCreatePanelOpen && (
+          <div className="mt-6 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex-1">
+                <h2 className="text-lg font-semibold text-white">Create a new agent</h2>
+                <p className="mt-1 text-sm text-emerald-100/80">
+                  Give your agent an optional display name. You can change it later from settings.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseCreatePanel}
+                className="rounded-full border border-emerald-500/40 p-2 text-emerald-100 transition hover:border-emerald-300 hover:text-emerald-50"
+                aria-label="Close create agent panel"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateSubmit} className="mt-4 space-y-4">
+              <label className="block text-sm text-emerald-100/90">
+                Agent name (optional)
+                <input
+                  ref={nameInputRef}
+                  type="text"
+                  value={newAgentName}
+                  onChange={(event) => setNewAgentName(event.target.value)}
+                  placeholder="Support bot"
+                  className="mt-2 w-full rounded-lg border border-emerald-500/40 bg-gray-950/80 px-3 py-2 text-sm text-white placeholder:text-emerald-200/40 focus:border-emerald-400 focus:outline-none"
+                />
+              </label>
+              {createFormError && (
+                <div className="rounded-lg border border-red-500/50 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+                  {createFormError}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={creatingAgent}
+                  className={`inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black transition ${
+                    creatingAgent ? 'cursor-not-allowed opacity-60' : 'hover:bg-emerald-400'
+                  }`}
+                >
+                  {creatingAgent ? 'Creating…' : 'Create agent'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseCreatePanel}
+                  className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/30 px-4 py-2 text-sm font-semibold text-emerald-100 transition hover:border-emerald-400 hover:text-emerald-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {(error || creationError) && (
           <div className="mt-6 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">
@@ -146,4 +243,3 @@ const AgentsOverview: React.FC = () => {
 };
 
 export default AgentsOverview;
-

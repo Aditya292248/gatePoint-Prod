@@ -15,7 +15,6 @@
       "description": "Allow product lookup at local demo catalog endpoint.",
       "phase": "request",
       "match": [
-        { "jsonpath": "$.meta.stage", "operator": "equals", "value": "lookup_product" },
         { "jsonpath": "$.args.url", "operator": "hostname_in", "value": ["localhost", "127.0.0.1"] },
         { "jsonpath": "$.args.url", "operator": "contains", "value": "/api/products/" }
       ],
@@ -28,11 +27,10 @@
       "description": "Allow creating Stripe PaymentIntents for amounts <= 100 USD (10000 cents).",
       "phase": "request",
       "match": [
-        { "jsonpath": "$.meta.stage", "operator": "equals", "value": "create_payment" },
         { "jsonpath": "$.args.url", "operator": "hostname_in", "value": ["api.stripe.com"] },
-        { "jsonpath": "$.args.payload", "operator": "exists", "value": true },
-        { "jsonpath": "$.args.payload.amount", "operator": "less_than_or_equals", "value": 10000 },
-        { "jsonpath": "$.args.payload.currency", "operator": "equals", "value": "usd" }
+        { "jsonpath": "$.meta.form_payload", "operator": "exists", "value": true },
+        { "jsonpath": "$.meta.form_payload.amount", "operator": "less_than_or_equals", "value": 10000 },
+        { "jsonpath": "$.meta.form_payload.currency", "operator": "equals", "value": "usd" }
       ],
       "effect": "allow",
       "reason": "Auto-approve small purchases.",
@@ -43,9 +41,8 @@
       "description": "Require human approval for Stripe payments > 100 USD.",
       "phase": "request",
       "match": [
-        { "jsonpath": "$.meta.stage", "operator": "equals", "value": "create_payment" },
         { "jsonpath": "$.args.url", "operator": "hostname_in", "value": ["api.stripe.com"] },
-        { "jsonpath": "$.args.payload.amount", "operator": "greater_than", "value": 10000 }
+        { "jsonpath": "$.meta.form_payload.amount", "operator": "greater_than", "value": 10000 }
       ],
       "effect": "require_approval",
       "reason": "Escalate higher-value payments.",
@@ -56,7 +53,6 @@
       "description": "Allow SendGrid transactional email sends.",
       "phase": "request",
       "match": [
-        { "jsonpath": "$.meta.stage", "operator": "equals", "value": "send_email" },
         { "jsonpath": "$.args.url", "operator": "hostname_in", "value": ["api.sendgrid.com"] },
         { "jsonpath": "$.args.method", "operator": "equals", "value": "POST" }
       ],
@@ -69,7 +65,6 @@
       "description": "Allow posting purchase insights to webhook.site.",
       "phase": "request",
       "match": [
-        { "jsonpath": "$.meta.stage", "operator": "equals", "value": "insights_webhook" },
         { "jsonpath": "$.args.method", "operator": "equals", "value": "POST" },
         { "jsonpath": "$.args.url", "operator": "hostname_in", "value": ["webhook.site"] }
       ],
@@ -82,7 +77,7 @@
       "description": "Redact card details from Stripe responses.",
       "phase": "response",
       "match": [
-        { "jsonpath": "$.meta.stage", "operator": "equals", "value": "create_payment" },
+        { "jsonpath": "$.args.url", "operator": "hostname_in", "value": ["api.stripe.com"] },
         { "jsonpath": "$.http_response.status", "operator": "equals", "value": 200 }
       ],
       "effect": "redact",

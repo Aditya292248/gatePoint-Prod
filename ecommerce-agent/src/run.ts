@@ -63,11 +63,13 @@ try {
   const result1 = await agent.checkout("user123", "123 Main St, Boston, MA 02101", "card");
   console.log(`   ✅ Status: ${result1.status}`);
   console.log(`   📄 Order ID: ${result1.orderId}`);
-} catch (error: any) {
-  if (error.status === 423) {
+} catch (error) {
+  const code = (error as { code?: string; status?: string }).code ?? (error as { code?: string; status?: string }).status;
+
+  if (code === 'pending_approval') {
     console.log(`   ⚠️  Pending approval (policy enforced)`);
   } else {
-    console.log(`   ❌ Error:`, error.message);
+    console.log(`   ❌ Error:`, error instanceof Error ? error.message : error);
   }
 }
 
@@ -81,12 +83,14 @@ try {
   await agent.addToCart("user456", 25, 1); // MacBook Pro $2499.99
   const result2 = await agent.checkout("user456", "456 Tech Ave, San Francisco, CA 94102", "card");
   console.log(`   ✅ Status: ${result2.status}`);
-} catch (error: any) {
-  if (error.status === 423 && error.body?.error?.code === "pending_approval") {
+} catch (error) {
+  const code = (error as { code?: string; status?: string }).code ?? (error as { code?: string; status?: string }).status;
+
+  if (code === 'pending_approval') {
     console.log(`   ⚠️  Pending approval (policy enforced) ✅`);
-    console.log(`   📄 Reason:`, error.body.error.message);
+    console.log(`   📄 Reason:`, error instanceof Error ? error.message : 'Pending approval');
   } else {
-    console.log(`   ❌ Error:`, error.message);
+    console.log(`   ❌ Error:`, error instanceof Error ? error.message : error);
   }
 }
 
@@ -99,15 +103,15 @@ try {
   await agent.addToCart("user789", 13, 100); // 100 wireless mice
   const result3 = await agent.checkout("user789", "789 Bulk St, Chicago, IL 60601", "card");
   console.log(`   ✅ Status: ${result3.status}`);
-} catch (error: any) {
-  if (error.status === 423 && error.body?.error?.message?.includes("exceed")) {
+} catch (error) {
+  const code = (error as { code?: string; status?: string }).code ?? (error as { code?: string; status?: string }).status;
+  const reason = (error as { reason?: string }).reason ?? (error instanceof Error ? error.message : undefined);
+
+  if (code === 'pending_approval' || code === 'policy_denied') {
     console.log(`   🚫 Denied (policy enforced) ✅`);
-    console.log(`   📄 Reason:`, error.body?.error?.message);
-  } else if (error.status === 403) {
-    console.log(`   🚫 Denied (policy enforced) ✅`);
-    console.log(`   📄 Reason:`, error.body?.error?.message);
+    console.log(`   📄 Reason:`, reason ?? 'Policy enforcement triggered');
   } else {
-    console.log(`   ❌ Error:`, error.message);
+    console.log(`   ❌ Error:`, error instanceof Error ? error.message : error);
   }
 }
 
@@ -120,12 +124,15 @@ try {
   await agent.addToCart("user999", 5, 1); // Blanket
   const result4 = await agent.checkout("user999", "", "card");
   console.log(`   ✅ Status: ${result4.status}`);
-} catch (error: any) {
-  if (error.status === 403) {
+} catch (error) {
+  const code = (error as { code?: string; status?: string }).code ?? (error as { code?: string; status?: string }).status;
+  const reason = (error as { reason?: string }).reason ?? (error instanceof Error ? error.message : undefined);
+
+  if (code === 'policy_denied') {
     console.log(`   🚫 Denied (policy enforced) ✅`);
-    console.log(`   📄 Reason:`, error.body?.error?.message);
+    console.log(`   📄 Reason:`, reason ?? 'Policy enforcement triggered');
   } else {
-    console.log(`   ❌ Error:`, error.message);
+    console.log(`   ❌ Error:`, error instanceof Error ? error.message : error);
   }
 }
 

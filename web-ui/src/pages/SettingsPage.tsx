@@ -1,11 +1,12 @@
 import React, { useCallback, useMemo, useState, useEffect } from 'react';
-import { Key, Copy, Check, Sparkles, Trash2 } from 'lucide-react';
+import { Key, Copy, Check, Sparkles, Trash2, Shield } from 'lucide-react';
 import SimpleTopNav from '../components/layout/SimpleTopNav';
 import { useAuth } from '../context/AuthContext';
 import {
   dashboardApi,
   type PersonalAccessTokenMetadata,
   type IssuePersonalAccessTokenResponse,
+  type TenantMetadataResponse,
 } from '../services/dashboardApi';
 
 const formatDate = (value: string | null | undefined) => {
@@ -21,6 +22,18 @@ const formatDate = (value: string | null | undefined) => {
   return date.toLocaleString();
 };
 
+type TenantKeyState = {
+  id: string;
+  name: string;
+  hasApiKey: boolean;
+  apiKeyActive: boolean;
+  apiKeyName: string | null;
+  apiKeyCreatedAt: string | null;
+  apiKeyExpiresAt: string | null;
+  apiKeyLastUsedAt: string | null;
+  apiKeyRevokedAt: string | null;
+};
+
 const SettingsPage: React.FC = () => {
   const { user } = useAuth();
   const [tokens, setTokens] = useState<PersonalAccessTokenMetadata[]>([]);
@@ -30,6 +43,42 @@ const SettingsPage: React.FC = () => {
   const [creating, setCreating] = useState(false);
   const [revokingId, setRevokingId] = useState('');
   const [copiedTokenId, setCopiedTokenId] = useState('');
+  const [tenantInfo, setTenantInfo] = useState<TenantKeyState | null>(null);
+  const [tenantLoading, setTenantLoading] = useState(true);
+  const [tenantError, setTenantError] = useState('');
+  const [issuingTenantKey, setIssuingTenantKey] = useState(false);
+  const [revokingTenantKey, setRevokingTenantKey] = useState(false);
+  const [issuedTenantKey, setIssuedTenantKey] = useState('');
+  const [copiedTenantKey, setCopiedTenantKey] = useState(false);
+
+  const loadTenantMetadata = useCallback(async () => {
+    setTenantLoading(true);
+    setTenantError('');
+    try {
+      const response: TenantMetadataResponse = await dashboardApi.getTenantMetadata();
+      const { tenant } = response;
+      setTenantInfo({
+        id: tenant.id,
+        name: tenant.name,
+        hasApiKey: tenant.has_api_key,
+        apiKeyActive: tenant.api_key_active,
+        apiKeyName: tenant.api_key_name,
+        apiKeyCreatedAt: tenant.api_key_created_at,
+        apiKeyExpiresAt: tenant.api_key_expires_at,
+        apiKeyLastUsedAt: tenant.api_key_last_used_at,
+        apiKeyRevokedAt: tenant.api_key_revoked_at,
+      });
+    } catch (err) {
+      console.error('Failed to load tenant metadata', err);
+      setTenantError(err instanceof Error ? err.message : 'Unable to load tenant metadata.');
+    } finally {
+      setTenantLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadTenantMetadata();
+  }, [loadTenantMetadata]);
 
   const initials = useMemo(
     () => user?.displayName?.charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'A',
@@ -54,6 +103,16 @@ const SettingsPage: React.FC = () => {
     void loadTokens();
   }, [loadTokens]);
 
+  const handleCopyTenantKey = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedTenantKey(true);
+      setTimeout(() => setCopiedTenantKey(false), 2000);
+    } catch (err) {
+      console.error('Failed to copy tenant API key', err);
+    }
+  };
+
   const handleCopy = async (value: string, tokenId: string) => {
     try {
       await navigator.clipboard.writeText(value);
@@ -77,6 +136,37 @@ const SettingsPage: React.FC = () => {
       setError(err instanceof Error ? err.message : 'Unable to generate a personal access token.');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleGenerateTenantKey = async () => {
+    setIssuingTenantKey(true);
+    setTenantError('');
+    setCopiedTenantKey(false);
+    try {
+      const response = await dashboardApi.generateTenantApiKey();
+      setIssuedTenantKey(response.api_key);
+      await loadTenantMetadata();
+    } catch (err) {
+      console.error('Failed to generate tenant API key', err);
+      setTenantError(err instanceof Error ? err.message : 'Unable to generate tenant API key.');
+    } finally {
+      setIssuingTenantKey(false);
+    }
+  };
+
+  const handleRevokeTenantKey = async () => {
+    setRevokingTenantKey(true);
+    setTenantError('');
+    try {
+      await dashboardApi.revokeTenantApiKey();
+      setIssuedTenantKey('');
+      await loadTenantMetadata();
+    } catch (err) {
+      console.error('Failed to revoke tenant API key', err);
+      setTenantError(err instanceof Error ? err.message : 'Unable to revoke tenant API key.');
+    } finally {
+      setRevokingTenantKey(false);
     }
   };
 
@@ -105,9 +195,122 @@ const SettingsPage: React.FC = () => {
           </div>
           <div>
             <h1 className="text-2xl font-semibold">Account settings</h1>
-            <p className="text-sm text-gray-400">Manage personal access tokens for automations and integrations.</p>
+            <p className="text-sm text-gray-400">
+              Manage tenant API credentials and personal access tokens for automations and integrations.
+            </p>
           </div>
         </div>
+
+        <section className="mt-10 rounded-2xl border border-gray-800 bg-gray-900/60 p-6">
+          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gray-800 text-gray-200">
+                <Shield className="h-6 w-6" />
+              </div>
+              <div>
+                <h2 className="text-lg font-semibold">Tenant API key</h2>
+                <p className="text-sm text-gray-400">
+                  Issue a tenant-wide API key for SDKs and command line tools. Keys apply to every agent in your workspace.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleGenerateTenantKey}
+                disabled={issuingTenantKey}
+                className={`inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-black transition ${
+                  issuingTenantKey ? 'cursor-not-allowed opacity-60' : 'hover:bg-emerald-400'
+                }`}
+              >
+                <Sparkles className="h-4 w-4" />
+                {issuingTenantKey
+                  ? 'Generating…'
+                  : tenantInfo?.apiKeyActive
+                    ? 'Regenerate tenant key'
+                    : 'Generate tenant key'}
+              </button>
+              {tenantInfo?.hasApiKey && (
+                <button
+                  type="button"
+                  onClick={handleRevokeTenantKey}
+                  disabled={revokingTenantKey || issuingTenantKey}
+                  className={`inline-flex items-center gap-2 rounded-xl border border-red-500/40 px-4 py-2 text-sm font-semibold text-red-200 transition ${
+                    revokingTenantKey || issuingTenantKey
+                      ? 'cursor-not-allowed opacity-60'
+                      : 'hover:border-red-400 hover:text-red-100'
+                  }`}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {revokingTenantKey ? 'Revoking…' : 'Revoke tenant key'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {tenantError && (
+            <div className="mt-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">{tenantError}</div>
+          )}
+
+          {issuedTenantKey && (
+            <div className="mt-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-5">
+              <p className="text-sm font-semibold text-emerald-200">New tenant API key</p>
+              <p className="mt-2 break-all font-mono text-sm text-white">{issuedTenantKey}</p>
+              <button
+                type="button"
+                onClick={() => handleCopyTenantKey(issuedTenantKey)}
+                className="mt-3 inline-flex items-center gap-2 rounded-lg border border-emerald-500/30 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:border-emerald-400 hover:text-emerald-100"
+              >
+                {copiedTenantKey ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                {copiedTenantKey ? 'Copied' : 'Copy key'}
+              </button>
+              <p className="mt-3 text-xs text-emerald-200/80">
+                Store this key securely—it will not be shown again once you navigate away.
+              </p>
+            </div>
+          )}
+
+          <div className="mt-6 rounded-xl border border-gray-800 bg-gray-900/60 p-5 text-sm text-gray-300">
+            {tenantLoading ? (
+              <div>Loading tenant credentials…</div>
+            ) : tenantInfo ? (
+              <dl className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-gray-500">Tenant</dt>
+                  <dd className="text-sm text-white">{tenantInfo.name || 'Unnamed tenant'}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-gray-500">Status</dt>
+                  <dd className="text-sm font-semibold text-white">
+                    {tenantInfo.apiKeyActive
+                      ? 'Active'
+                      : tenantInfo.hasApiKey
+                        ? 'Inactive'
+                        : 'Not issued'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-gray-500">Created</dt>
+                  <dd className="text-sm text-white">{formatDate(tenantInfo.apiKeyCreatedAt)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-gray-500">Expires</dt>
+                  <dd className="text-sm text-white">{formatDate(tenantInfo.apiKeyExpiresAt)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-gray-500">Last used</dt>
+                  <dd className="text-sm text-white">{formatDate(tenantInfo.apiKeyLastUsedAt)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-gray-500">Key name</dt>
+                  <dd className="text-sm text-white">{tenantInfo.apiKeyName || 'Not set'}</dd>
+                </div>
+              </dl>
+            ) : (
+              <div className="text-sm text-gray-400">No tenant metadata available.</div>
+            )}
+          </div>
+        </section>
 
         <section className="mt-10 rounded-2xl border border-gray-800 bg-gray-900/60 p-6">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">

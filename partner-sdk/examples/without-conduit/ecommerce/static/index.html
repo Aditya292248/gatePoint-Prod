@@ -20,6 +20,9 @@
     button[disabled] { opacity:.6; cursor:not-allowed; }
     .foot { color:#8aa0c4; font-size:12px; text-align:center; margin-top:24px; }
     .json { white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; background:#0a0f1f; border:1px solid #1c2b47; padding:12px; border-radius:10px; }
+    .status { border-radius:12px; font-weight:600; padding:12px 14px; margin-bottom:12px; }
+    .status-success { background:rgba(28, 79, 58, 0.8); border:1px solid rgba(67, 201, 141, 0.7); color:#c8ffee; }
+    .status-error { background:rgba(79, 28, 28, 0.8); border:1px solid rgba(255, 120, 120, 0.6); color:#ffd6d6; }
   </style>
 </head>
 <body>
@@ -71,8 +74,15 @@
           });
           btn.disabled = false; btn.textContent = "Buy";
           const out = document.getElementById("result");
-          out.innerHTML = `<div class="json">${JSON.stringify(res, null, 2)}</div>`;
-          alert(res.ok ? "Agent completed (check JSON below)." : "Operation blocked / failed (see JSON).");
+          const status = document.createElement("div");
+          status.className = `status ${res.ok ? "status-success" : "status-error"}`;
+          status.textContent = res.ok
+            ? "Agent completed successfully. Review the response below."
+            : "Operation blocked or failed. Review the response below.";
+          const json = document.createElement("pre");
+          json.className = "json";
+          json.textContent = JSON.stringify(res, null, 2);
+          out.replaceChildren(status, json);
         };
         el.appendChild(btn);
         grid.appendChild(el);

@@ -42,6 +42,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ onClose }) => {
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [refundReason, setRefundReason] = useState('');
   const [refundMessage, setRefundMessage] = useState('');
+  const [refundStatus, setRefundStatus] = useState<'success' | 'warning' | 'error' | ''>('');
   const [isRequestingRefund, setIsRequestingRefund] = useState(false);
 
   useEffect(() => {
@@ -60,33 +61,46 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ onClose }) => {
   };
 
   const requestRefund = async (orderId: string) => {
+    setIsRequestingRefund(true);
+    setRefundMessage('');
+    setRefundStatus('');
+
     if (!refundReason.trim()) {
-      alert('Please provide a reason for the refund');
+      setRefundStatus('error');
+      setRefundMessage('Please provide a reason for the refund before submitting your request.');
+      setIsRequestingRefund(false);
       return;
     }
 
-    setIsRequestingRefund(true);
-    setRefundMessage('');
-
     try {
       const result = await api.requestRefund(orderId, refundReason);
-      
+
       if (result.status === 'approved') {
-        setRefundMessage('✅ Refund approved! You will receive $' + result.amount.toFixed(2) + ' within 5-7 business days.');
+        setRefundStatus('success');
+        setRefundMessage(
+          `Refund approved! You will receive $${result.amount.toFixed(2)} within 5-7 business days.`,
+        );
       } else if (result.status === 'pending_approval') {
-        setRefundMessage('⚠️ Your refund request requires manager approval. We will email you within 24 hours.');
+        setRefundStatus('warning');
+        setRefundMessage('Your refund request requires manager approval. We will email you within 24 hours.');
       } else if (result.status === 'denied') {
-        setRefundMessage('❌ Refund denied: ' + (result.policyReason || 'This order does not qualify for a refund per our policy.'));
+        setRefundStatus('error');
+        setRefundMessage(
+          `Refund denied: ${result.policyReason || 'This order does not qualify for a refund per our policy.'}`,
+        );
       }
-      
+
       await fetchOrders(); // Refresh orders
     } catch (error: any) {
       if (error.message.includes('PENDING_APPROVAL')) {
-        setRefundMessage('⚠️ Your refund request requires manager approval. We will email you within 24 hours.');
+        setRefundStatus('warning');
+        setRefundMessage('Your refund request requires manager approval. We will email you within 24 hours.');
       } else if (error.message.includes('DENIED')) {
-        setRefundMessage('❌ Refund denied per company policy. Please contact customer support for more information.');
+        setRefundStatus('error');
+        setRefundMessage('Refund denied per company policy. Please contact customer support for more information.');
       } else {
-        setRefundMessage('❌ Refund request failed: ' + error.message);
+        setRefundStatus('error');
+        setRefundMessage(`Refund request failed: ${error.message}`);
       }
     } finally {
       setIsRequestingRefund(false);
@@ -329,11 +343,15 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ onClose }) => {
                               )}
                             </button>
                             {refundMessage && (
-                              <div className={`mt-3 p-3 rounded text-sm ${
-                                refundMessage.includes('✅') ? 'bg-green-100 border border-green-300 text-green-800' :
-                                refundMessage.includes('⚠️') ? 'bg-yellow-100 border border-yellow-300 text-yellow-800' :
-                                'bg-red-100 border border-red-300 text-red-800'
-                              }`}>
+                              <div
+                                className={`mt-3 rounded border p-3 text-sm ${
+                                  refundStatus === 'success'
+                                    ? 'border-green-300 bg-green-100 text-green-800'
+                                    : refundStatus === 'warning'
+                                      ? 'border-yellow-300 bg-yellow-100 text-yellow-800'
+                                      : 'border-red-300 bg-red-100 text-red-800'
+                                }`}
+                              >
                                 <div className="whitespace-pre-line">{refundMessage}</div>
                               </div>
                             )}
