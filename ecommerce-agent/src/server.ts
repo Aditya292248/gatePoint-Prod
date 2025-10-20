@@ -25,7 +25,7 @@ app.use(express.json());
 
 console.log(`\n🛍️ ShopZone Ecommerce Agent Backend`);
 console.log(`🔌 Running in standalone mode (no external gateway required)`);
-console.log(`🛡️  Checkout and refund policies enforced locally\n`);
+console.log(`🛠️  Serving cart, checkout, and refund flows locally\n`);
 
 // Helper to get user ID from request
 const getUserId = (req: express.Request): string => {
@@ -266,39 +266,17 @@ app.delete('/api/cart/remove', async (req, res) => {
   }
 });
 
-// Checkout with local policy enforcement
+// Checkout
 app.post('/api/checkout', async (req, res) => {
   try {
     const { userId, shippingAddress, paymentMethod } = req.body;
-    
+
     console.log(`💳 Checkout request from ${userId} - Address: ${shippingAddress}`);
     const order = await agent.checkout(userId, shippingAddress, paymentMethod);
-    
+
     console.log(`✅ Order ${order.orderNumber} created - Total: $${order.totalAmount.toFixed(2)}`);
     res.json({ success: true, order });
   } catch (error) {
-    const code = (error as { code?: string; status?: string }).code ?? (error as { code?: string; status?: string }).status;
-
-    if (code === 'pending_approval') {
-      console.log(`⚠️  Order requires approval (policy enforced)`);
-      return res.status(423).json({
-        success: false,
-        pendingApproval: true,
-        message: error instanceof Error ? error.message : 'Order requires manager approval'
-      });
-    }
-
-    if (code === 'policy_denied') {
-      console.log(`🚫 Order denied by policy`);
-      return res.status(403).json({
-        success: false,
-        denied: true,
-        message:
-          (error as { reason?: string }).reason ??
-          (error instanceof Error ? error.message : 'Order denied by policy')
-      });
-    }
-
     console.error(`❌ Checkout error:`, error instanceof Error ? error.message : error);
     res.status(400).json({ success: false, error: error instanceof Error ? error.message : String(error) });
   }
@@ -326,26 +304,6 @@ app.post('/api/refund', async (req, res) => {
     console.log(`✅ Refund processed: ${refund.status}`);
     res.json(refund);
   } catch (error) {
-    const code = (error as { code?: string; status?: string }).code ?? (error as { code?: string; status?: string }).status;
-
-    if (code === 'pending_approval') {
-      console.log(`⚠️  Refund requires approval`);
-      return res.status(423).json({
-        status: 'pending_approval',
-        message: error instanceof Error ? error.message : 'Refund requires manager approval'
-      });
-    }
-
-    if (code === 'policy_denied') {
-      console.log(`🚫 Refund denied by policy`);
-      return res.status(403).json({
-        status: 'denied',
-        policyReason:
-          (error as { reason?: string }).reason ??
-          (error instanceof Error ? error.message : 'Refund denied by policy')
-      });
-    }
-
     console.error(`❌ Refund error:`, error instanceof Error ? error.message : error);
     res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
   }
@@ -373,12 +331,12 @@ app.put('/api/admin/orders/:orderId/status', async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`🚀 API Server running on http://localhost:${PORT}`);
-  console.log(`📦 Products: 28 items loaded`);
-  console.log(`🛡️  Local checkout and refund safeguards active`);
-  console.log(`\n🌐 Connect your website to: http://localhost:${PORT}/api`);
-  console.log(`👑 Admin Dashboard: Access via app`);
-  console.log(`🛑 Press Ctrl+C to stop\n`);
-});
+  app.listen(PORT, () => {
+    console.log(`🚀 API Server running on http://localhost:${PORT}`);
+    console.log(`📦 Products: 28 items loaded`);
+    console.log(`🛒  Agent endpoints ready for storefront integration`);
+    console.log(`\n🌐 Connect your website to: http://localhost:${PORT}/api`);
+    console.log(`👑 Admin Dashboard: Access via app`);
+    console.log(`🛑 Press Ctrl+C to stop\n`);
+  });
 

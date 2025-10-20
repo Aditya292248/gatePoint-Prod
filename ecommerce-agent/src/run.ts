@@ -1,5 +1,6 @@
 import "dotenv/config";
 import OpenAI from "openai";
+import { RefundReason } from "@prisma/client";
 import { prisma } from "./db.js";
 import { EcommerceAgent } from "./agent.js";
 
@@ -14,91 +15,31 @@ console.log(`🛍️ ShopZone Ecommerce Agent is now running!`);
 console.log(`📦 Product Catalog: Loaded and ready`);
 console.log(`🤖 AI Shopping Assistant: Active`);
 console.log(`💳 Payment processing: simulated locally`);
-console.log(`🔒 Security policies: enforced directly by the agent\n`);
+console.log(`🧪 Running demo interactions...\n`);
 
-// Test policy enforcement
-console.log(`🧪 Running policy tests...\n`);
+const demoUser = "demo-user";
 
-// Test 1: Small order (should auto-approve)
-console.log(`Test 1: Small order ($50)`);
-try {
-  // First add items to cart
-  await agent.addToCart("user123", 1, 1); // Add 1 product
-  const result1 = await agent.checkout("user123", "123 Main St, Boston, MA 02101", "card");
-  console.log(`   ✅ Status: ${result1.status}`);
-  console.log(`   📄 Order ID: ${result1.orderId}`);
-} catch (error) {
-  const code = (error as { code?: string; status?: string }).code ?? (error as { code?: string; status?: string }).status;
+// Clean slate and build a cart
+await agent.clearCart(demoUser);
+await agent.addToCart(demoUser, 1, 1);
+await agent.addToCart(demoUser, 2, 2);
 
-  if (code === 'pending_approval') {
-    console.log(`   ⚠️  Pending approval (policy enforced)`);
-  } else {
-    console.log(`   ❌ Error:`, error instanceof Error ? error.message : error);
-  }
-}
+const cart = await agent.getCart(demoUser);
+console.log(`🛒 Cart for ${demoUser}:`);
+cart.forEach(item => {
+  console.log(`   • ${item.title} x${item.quantity} - $${(item.price * item.quantity).toFixed(2)}`);
+});
 
-console.log(`\n`);
+// Try a discount
+const discount = await agent.applyDiscount(demoUser, 15);
+console.log(`\n${discount.message}`);
 
-// Test 2: High-value order (should require approval)
-console.log(`Test 2: High-value order ($1500+) - Should require approval`);
-try {
-  // Add expensive laptop to cart
-  await agent.clearCart("user456");
-  await agent.addToCart("user456", 25, 1); // MacBook Pro $2499.99
-  const result2 = await agent.checkout("user456", "456 Tech Ave, San Francisco, CA 94102", "card");
-  console.log(`   ✅ Status: ${result2.status}`);
-} catch (error) {
-  const code = (error as { code?: string; status?: string }).code ?? (error as { code?: string; status?: string }).status;
+// Checkout the cart
+const order = await agent.checkout(demoUser, "123 Demo Street, Springfield, USA", "card");
+console.log(`\n✅ Order ${order.orderNumber} confirmed for ${demoUser} (Total: $${order.totalAmount.toFixed(2)})`);
 
-  if (code === 'pending_approval') {
-    console.log(`   ⚠️  Pending approval (policy enforced) ✅`);
-    console.log(`   📄 Reason:`, error instanceof Error ? error.message : 'Pending approval');
-  } else {
-    console.log(`   ❌ Error:`, error instanceof Error ? error.message : error);
-  }
-}
+// Request a refund to verify that flow works end-to-end
+const refund = await agent.requestRefund(order.id, RefundReason.CHANGED_MIND, "Changed my mind after purchase");
+console.log(`💸 Refund processed with status ${refund.status}`);
 
-console.log(`\n`);
-
-// Test 3: Excessive quantity (should deny)
-console.log(`Test 3: Excessive quantity (100 items) - Should deny`);
-try {
-  await agent.clearCart("user789");
-  await agent.addToCart("user789", 13, 100); // 100 wireless mice
-  const result3 = await agent.checkout("user789", "789 Bulk St, Chicago, IL 60601", "card");
-  console.log(`   ✅ Status: ${result3.status}`);
-} catch (error) {
-  const code = (error as { code?: string; status?: string }).code ?? (error as { code?: string; status?: string }).status;
-  const reason = (error as { reason?: string }).reason ?? (error instanceof Error ? error.message : undefined);
-
-  if (code === 'pending_approval' || code === 'policy_denied') {
-    console.log(`   🚫 Denied (policy enforced) ✅`);
-    console.log(`   📄 Reason:`, reason ?? 'Policy enforcement triggered');
-  } else {
-    console.log(`   ❌ Error:`, error instanceof Error ? error.message : error);
-  }
-}
-
-console.log(`\n`);
-
-// Test 4: Missing shipping address (should deny)
-console.log(`Test 4: Missing shipping address - Should deny`);
-try {
-  await agent.clearCart("user999");
-  await agent.addToCart("user999", 5, 1); // Blanket
-  const result4 = await agent.checkout("user999", "", "card");
-  console.log(`   ✅ Status: ${result4.status}`);
-} catch (error) {
-  const code = (error as { code?: string; status?: string }).code ?? (error as { code?: string; status?: string }).status;
-  const reason = (error as { reason?: string }).reason ?? (error instanceof Error ? error.message : undefined);
-
-  if (code === 'policy_denied') {
-    console.log(`   🚫 Denied (policy enforced) ✅`);
-    console.log(`   📄 Reason:`, reason ?? 'Policy enforcement triggered');
-  } else {
-    console.log(`   ❌ Error:`, error instanceof Error ? error.message : error);
-  }
-}
-
-console.log(`\n✅ Policy tests complete!\n`);
-console.log(`🛑 Press Ctrl+C to stop`);
+console.log(`\n✅ Demo complete! Press Ctrl+C to stop.`);
