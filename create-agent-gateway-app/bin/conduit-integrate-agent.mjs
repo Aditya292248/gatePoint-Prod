@@ -138,6 +138,7 @@ async function promptIntegrationUser() {
       message: 'Path to existing agent project',
       initial: '.',
       validate: (value) => (value && value.trim().length > 0 ? true : 'Project directory is required.'),
+      format: (value) => (value ? value.trim() : ''),
     },
     {
       type: 'text',
@@ -625,7 +626,8 @@ async function runNpmInstall(projectDir, autoApprove) {
 
 async function main() {
   const answers = await promptIntegrationUser();
-  const projectDir = path.resolve(process.cwd(), answers.projectDir);
+  const projectDirInput = answers.projectDir ? answers.projectDir.trim() : '';
+  const projectDir = path.resolve(process.cwd(), projectDirInput);
 
   if (!(await fs.pathExists(projectDir))) {
     throw new Error(`Project directory not found: ${projectDir}`);
