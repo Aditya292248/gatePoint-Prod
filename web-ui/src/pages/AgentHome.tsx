@@ -169,7 +169,7 @@ const AgentHome: React.FC = () => {
         <div className="flex flex-col gap-4 rounded-3xl border border-gray-800 bg-gradient-to-br from-gray-950 via-gray-900 to-gray-950 p-8">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <h1 className="text-3xl font-bold text-white">{agent?.alias || agent?.name || 'Agent overview'}</h1>
+              <h1 className="text-3xl font-bold text-white">{agent?.name || agent?.id || 'Agent overview'}</h1>
               <p className="mt-2 max-w-2xl text-sm text-gray-400">
                 Monitor guardrail status, review recent activity, and quickly jump into guardrail creation or testing workflows.
               </p>

@@ -208,7 +208,7 @@ ${
                 >
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="text-lg font-semibold text-white">{agent.alias || agent.name}</h2>
+                      <h2 className="text-lg font-semibold text-white">{agent.name || agent.id}</h2>
                       <p className="mt-1 text-sm text-gray-400">ID: {agent.id}</p>
                       <p className="mt-1 text-xs text-gray-500">Created {formatDateTime(agent.createdAt)}</p>
                     </div>

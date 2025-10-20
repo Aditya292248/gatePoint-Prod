@@ -1067,7 +1067,7 @@ const ApprovalDashboard = () => {
           tenantName={resolvedTenantName}
           agentId={selectedAgent}
           agentName={selectedAgentDetails?.name}
-          agentAlias={selectedAgentDetails?.alias || ''}
+          agentName={selectedAgentDetails?.name || ''}
           agentRegistered={selectedAgentDetails?.hasRegisteredKey ?? false}
           agentRegisteredAt={selectedAgentDetails?.registeredAt}
         />

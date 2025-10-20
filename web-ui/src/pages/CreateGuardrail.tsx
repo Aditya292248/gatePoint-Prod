@@ -96,7 +96,7 @@ const CreateGuardrail: React.FC = () => {
   const { agentId } = useParams<{ agentId: string }>();
   const [description, setDescription] = useState('');
   const [tenantId, setTenantId] = useState('');
-  const [agents, setAgents] = useState<Array<{ id: string; name: string; alias?: string | null }>>([]);
+  const [agents, setAgents] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<string>('');
   const [loadingAgents, setLoadingAgents] = useState(true);
   const [existingPolicy, setExistingPolicy] = useState<PolicyDocument | null>(null);
@@ -528,7 +528,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900/70 p-6">
               <div>
                 <p className="text-sm text-gray-400">Policy target</p>
-                <h3 className="mt-1 text-xl font-semibold text-white">{selectedAgent.alias || selectedAgent.name}</h3>
+                <h3 className="mt-1 text-xl font-semibold text-white">{selectedAgent.name}</h3>
                 <p className="mt-2 font-mono text-xs text-gray-500">{selectedAgent.id}</p>
               </div>
               <div className="text-right">
@@ -691,8 +691,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                     </span>
                     <span className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl border border-purple-500/30 text-purple-400 bg-purple-500/10">
                       <span className="w-2 h-2 rounded-full bg-purple-400"></span>
-                      Agent: {agents.find(a => a.id === generatedPolicy.scope.agent_id)?.alias ||
-                        agents.find(a => a.id === generatedPolicy.scope.agent_id)?.name ||
+                      Agent: {agents.find(a => a.id === generatedPolicy.scope.agent_id)?.name ||
                         generatedPolicy.scope.agent_id}
                     </span>
                   </div>

@@ -136,7 +136,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
                           }`}
                         >
                           <div className="font-semibold">{agent.name}</div>
-                          <div className="text-xs text-gray-500">{agent.alias || agent.id}</div>
+                          <div className="text-xs text-gray-500">{agent.name || agent.id}</div>
                         </button>
                       ))
                     ) : (

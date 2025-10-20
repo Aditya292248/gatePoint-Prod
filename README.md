@@ -126,11 +126,12 @@ Use the interactive CLI to generate a ready-to-run agent workspace in seconds:
 npx create-agent-gateway-app
 ```
 
-The scaffolder will prompt for your tenant ID, tenant API key, and preferred
-agent alias before it:
+The scaffolder will prompt for your tenant ID, tenant API key, and an optional
+agent name before it:
 
 1. Generates a fresh Ed25519 key pair locally (private key stored on disk).
-2. Registers the agent with the Conduit gateway using the supplied API key.
+2. Registers the agent with the Conduit gateway using the supplied API key and
+   returns the generated agent ID.
 3. Writes a `.env` file with the IDs and key path, plus a `src/index.ts`
    example wired up to the partner SDK.
 4. Installs dependencies and prints the next steps (`cd` then `npm start`).
