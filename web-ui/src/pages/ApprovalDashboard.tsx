@@ -85,6 +85,7 @@ const ApprovalDashboard = () => {
   const [loading, setLoading] = useState(() => initialAdminToken.length > 0);
   const [error, setError] = useState('');
   const [isCreatingAgent, setIsCreatingAgent] = useState(false);
+  const [createAgentError, setCreateAgentError] = useState('');
   const [tenantContext, setTenantContext] = useState<TenantContext>(() => ({
     id: getStoredPortalValue('conduit.portalTenantId'),
     name: getStoredPortalValue('conduit.portalTenantName'),
@@ -111,10 +112,6 @@ const ApprovalDashboard = () => {
     apiKeyExpiresAt: '',
     apiKeyRevokedAt: '',
   }));
-  const [issuedTenantApiKey, setIssuedTenantApiKey] = useState('');
-  const [tenantApiKeyError, setTenantApiKeyError] = useState('');
-  const [revokeTenantApiKeyError, setRevokeTenantApiKeyError] = useState('');
-  const [revokingTenantApiKey, setRevokingTenantApiKey] = useState(false);
   const [personalAccessTokens, setPersonalAccessTokens] = useState([]);
   const [issuedPersonalAccessToken, setIssuedPersonalAccessToken] = useState(null);
   const [personalAccessTokenError, setPersonalAccessTokenError] = useState('');
@@ -386,10 +383,6 @@ const ApprovalDashboard = () => {
         apiKeyExpiresAt: '',
         apiKeyRevokedAt: '',
       });
-      setIssuedTenantApiKey('');
-      setTenantApiKeyError('');
-      setRevokeTenantApiKeyError('');
-      setRevokingTenantApiKey(false);
       setPersonalAccessTokens([]);
       setIssuedPersonalAccessToken(null);
       setPersonalAccessTokenError('');
@@ -454,23 +447,16 @@ const ApprovalDashboard = () => {
     }
   };
 
-  const handleCreateAgent = async () => {
+  const handleCreateAgent = async (name?: string) => {
     if (isCreatingAgent) {
-      return;
+      throw new Error('Agent creation already in progress.');
     }
-
-    const agentNameInput = typeof window !== 'undefined'
-      ? window.prompt('Give your agent a friendly name (optional)')
-      : '';
-
-    if (agentNameInput === null) {
-      return;
-    }
-
-    const trimmedName = agentNameInput?.trim();
 
     setIsCreatingAgent(true);
     setError('');
+    setCreateAgentError('');
+
+    const trimmedName = name?.trim();
 
     try {
       const response = await dashboardApi.createAgent(
@@ -483,13 +469,12 @@ const ApprovalDashboard = () => {
       setToolCalls({});
 
       await fetchSummary();
+      return response.agent;
     } catch (err) {
       console.error('Error creating agent:', err);
-      if (err instanceof Error) {
-        setError(err.message || 'Failed to create agent.');
-      } else {
-        setError('Failed to create agent.');
-      }
+      const message = err instanceof Error ? err.message || 'Failed to create agent.' : 'Failed to create agent.';
+      setCreateAgentError(message);
+      throw new Error(message);
     } finally {
       setIsCreatingAgent(false);
     }
@@ -534,10 +519,6 @@ const ApprovalDashboard = () => {
         apiKeyRevokedAt: '',
       });
       setTenantContext({ id: '', name: '' });
-      setIssuedTenantApiKey('');
-      setTenantApiKeyError('');
-      setRevokeTenantApiKeyError('');
-      setRevokingTenantApiKey(false);
       setPersonalAccessTokens([]);
       setIssuedPersonalAccessToken(null);
       setPersonalAccessTokenError('');
@@ -955,8 +936,6 @@ const ApprovalDashboard = () => {
       apiKeyExpiresAt: '',
       apiKeyRevokedAt: '',
     });
-    setIssuedTenantApiKey('');
-    setTenantApiKeyError('');
   };
 
   // Show auth screen if no session token
@@ -1080,6 +1059,7 @@ const ApprovalDashboard = () => {
           onSelect={handleAgentSelect}
           onCreateAgent={adminToken ? handleCreateAgent : undefined}
           isCreatingAgent={isCreatingAgent}
+          createAgentError={createAgentError}
         />
 
         <AgentIntegrationCard

@@ -25,6 +25,7 @@ const AgentSettingsPage: React.FC = () => {
   const [copiedField, setCopiedField] = useState('');
   const [error, setError] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const agent = useMemo(() => agents.find((item) => item.id === agentId), [agents, agentId]);
 
   useEffect(() => {
@@ -52,16 +53,6 @@ const AgentSettingsPage: React.FC = () => {
       return;
     }
 
-    const confirmed = typeof window !== 'undefined'
-      ? window.confirm(
-          'Deleting this agent will remove its guardrails, test scenarios, and historical activity. This action cannot be undone. Are you sure you want to delete this agent?',
-        )
-      : true;
-
-    if (!confirmed) {
-      return;
-    }
-
     setIsDeleting(true);
     setError('');
 
@@ -71,6 +62,7 @@ const AgentSettingsPage: React.FC = () => {
     } catch (err) {
       console.error('Failed to delete agent', err);
       setError(err instanceof Error ? err.message : 'Unable to delete agent.');
+      setShowDeleteConfirm(true);
     } finally {
       setIsDeleting(false);
     }
@@ -216,17 +208,49 @@ AGENT_PRIVATE_KEY_PATH=.conduit/agent.ed25519`}
               <p className="mt-1 text-sm text-red-200/80">
                 Removing an agent deletes its guardrails, tests, approvals, and activity history. This action cannot be undone.
               </p>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={isDeleting}
-                className={`mt-4 inline-flex items-center gap-2 rounded-lg border border-red-500/40 px-4 py-2 text-sm font-semibold text-red-200 transition ${
-                  isDeleting ? 'cursor-not-allowed opacity-60' : 'hover:border-red-400 hover:text-red-100'
-                }`}
-              >
-                {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                {isDeleting ? 'Deleting…' : 'Delete this agent'}
-              </button>
+              {!showDeleteConfirm ? (
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteConfirm(true)}
+                  disabled={isDeleting}
+                  className={`mt-4 inline-flex items-center gap-2 rounded-lg border border-red-500/40 px-4 py-2 text-sm font-semibold text-red-200 transition ${
+                    isDeleting ? 'cursor-not-allowed opacity-60' : 'hover:border-red-400 hover:text-red-100'
+                  }`}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Delete this agent
+                </button>
+              ) : (
+                <div className="mt-4 space-y-4 rounded-xl border border-red-500/50 bg-red-500/10 p-4">
+                  <p className="text-sm text-red-200">
+                    Deleting this agent will remove its guardrails, test scenarios, and historical activity. This action cannot
+                    be undone. Confirm to permanently delete <span className="font-semibold text-red-100">{agent.alias || agent.name}</span>.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleDelete}
+                      disabled={isDeleting}
+                      className={`inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-semibold text-white transition ${
+                        isDeleting ? 'cursor-not-allowed opacity-60' : 'hover:bg-red-400'
+                      }`}
+                    >
+                      {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                      {isDeleting ? 'Deleting…' : 'Confirm deletion'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowDeleteConfirm(false)}
+                      disabled={isDeleting}
+                      className={`inline-flex items-center gap-2 rounded-lg border border-red-500/30 px-4 py-2 text-sm font-semibold text-red-200 transition ${
+                        isDeleting ? 'cursor-not-allowed opacity-60' : 'hover:border-red-400 hover:text-red-100'
+                      }`}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </section>

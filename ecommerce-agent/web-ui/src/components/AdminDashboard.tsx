@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { X, Package, Truck, CheckCircle, Clock, RefreshCw } from 'lucide-react';
-import { api } from '../services/api';
 
 interface Order {
   id: string;

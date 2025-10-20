@@ -46,10 +46,14 @@ export const AIAgent: React.FC<AIAgentProps> = ({ onClose, onAddToCart }) => {
     try {
       // Call the real Conduit agent API with conversation history!
       // Make sure to only send string content in history
-      const history = messages.map(m => ({ 
-        role: m.role, 
-        content: typeof m.content === 'string' ? m.content : m.content?.response || ''
-      }));
+      const history = messages.map((message) => {
+        if (typeof message.content === 'string') {
+          return { role: message.role, content: message.content };
+        }
+
+        const structured = message.content as { response?: string } | null;
+        return { role: message.role, content: structured?.response ?? '' };
+      });
       const result = await api.queryAI(userMessage, history);
       
       console.log('API Result:', result);
