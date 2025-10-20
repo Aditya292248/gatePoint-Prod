@@ -1,4 +1,4 @@
-import "@conduit/partner-sdk/fetch-auto";
+import "conduit/fetch-auto";
 import { randomUUID } from "crypto";
 import {
   ConduitAgent,
@@ -6,7 +6,7 @@ import {
   type ConduitAgentOptions,
   type ConduitFetchInit,
   type ConduitFetchResponse,
-} from "@conduit/partner-sdk";
+} from "conduit";
 import { PrismaClient, OrderStatus, RefundStatus, RefundReason, DeliveryStatus } from "@prisma/client";
 import { WebClient } from "@slack/web-api";
 import OpenAI from "openai";

@@ -1,5 +1,5 @@
 {
-  "name": "@conduit/partner-sdk",
+  "name": "conduit",
   "version": "0.1.0",
   "type": "module",
   "main": "dist/src/index.js",

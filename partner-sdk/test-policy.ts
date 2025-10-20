@@ -3,7 +3,7 @@ import "./load-env.js";
 import { createHash } from "node:crypto";
 import * as ed from "@noble/ed25519";
 
-import { ConduitFetchError, type ConduitFetchResponse } from "@conduit/partner-sdk";
+import { ConduitFetchError, type ConduitFetchResponse } from "conduit";
 
 ed.hashes.sha512 = (message: Uint8Array | Uint8Array[]) => {
   const hash = createHash("sha512");
@@ -19,7 +19,7 @@ ed.hashes.sha512 = (message: Uint8Array | Uint8Array[]) => {
   return new Uint8Array(hash.digest());
 };
 
-await import("@conduit/partner-sdk/fetch-auto");
+await import("conduit/fetch-auto");
 
 console.log("1) Allowed call: Open-Meteo");
 const allowed = (await fetch(
