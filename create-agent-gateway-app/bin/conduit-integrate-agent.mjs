@@ -219,6 +219,25 @@ async function promptIntegrationUser() {
       message: 'Auto-approve all modifications?',
       initial: false,
     },
+    {
+      type: (prev, values) => (values.authMethod === 'pat' ? 'confirm' : null),
+      name: 'shouldGeneratePolicy',
+      message: 'Would you like to generate a guardrail policy now?',
+      initial: true,
+    },
+    {
+      type: (prev, values) => (values.authMethod === 'pat' && values.shouldGeneratePolicy ? 'text' : null),
+      name: 'policyPrompt',
+      message: 'Describe the guardrail policy you want to generate (leave blank to skip)',
+      format: (value) => (value ? value.trim() : ''),
+    },
+    {
+      type: (prev, values) => (values.authMethod === 'pat' && values.shouldGeneratePolicy ? 'text' : null),
+      name: 'policyPath',
+      message: 'Where should the generated policy be saved?',
+      initial: 'policies/agent-policy.json',
+      format: (value) => (value ? value.trim() : ''),
+    },
   ];
 
   const answers = await prompts(questions, { onCancel });
@@ -482,6 +501,9 @@ async function maybeGeneratePolicy({
   tenantId,
   agentId,
   projectDir,
+  shouldGeneratePolicy,
+  policyPrompt,
+  policyPath,
 }) {
   if (authMethod !== 'pat') {
     console.log(chalk.yellow('\nPolicy generation requires a personal access token. You can create guardrails later from the dashboard.'));
@@ -493,13 +515,35 @@ async function maybeGeneratePolicy({
     return { generated: false, reason: 'missing-token' };
   }
 
-  const { policyPrompt } = await prompts({
-    type: 'text',
-    name: 'policyPrompt',
-    message: 'Describe the guardrail policy you want to generate (leave blank to skip)',
-  });
+  let wantsPolicy = shouldGeneratePolicy;
 
-  const description = policyPrompt?.trim();
+  if (typeof wantsPolicy !== 'boolean') {
+    const response = await prompts({
+      type: 'confirm',
+      name: 'shouldGenerate',
+      message: 'Would you like to generate a guardrail policy now?',
+      initial: true,
+    });
+
+    wantsPolicy = Boolean(response.shouldGenerate);
+  }
+
+  if (!wantsPolicy) {
+    console.log(chalk.yellow('Skipping policy generation — not requested.'));
+    return { generated: false, reason: 'declined' };
+  }
+
+  let description = policyPrompt?.trim();
+
+  if (!description) {
+    const response = await prompts({
+      type: 'text',
+      name: 'policyPrompt',
+      message: 'Describe the guardrail policy you want to generate (leave blank to skip)',
+    });
+
+    description = response.policyPrompt?.trim();
+  }
 
   if (!description) {
     console.log(chalk.yellow('Skipping policy generation — no description provided.'));
@@ -507,15 +551,33 @@ async function maybeGeneratePolicy({
   }
 
   const defaultPolicyFile = path.join('policies', `${agentId || 'agent'}-policy.json`);
-  const { policyPath } = await prompts({
-    type: 'text',
-    name: 'policyPath',
-    message: 'Where should the generated policy be saved?',
-    initial: defaultPolicyFile,
-    validate: (value) => (value && value.trim().length > 0 ? true : 'Please provide a file path.'),
-  });
+  let trimmedPolicyPath = policyPath?.trim();
 
-  const trimmedPolicyPath = policyPath?.trim();
+  const normalizePolicyPath = (candidate) => {
+    if (!candidate) {
+      return candidate;
+    }
+
+    if (candidate === 'policies/agent-policy.json') {
+      return defaultPolicyFile;
+    }
+
+    return candidate;
+  };
+
+  trimmedPolicyPath = normalizePolicyPath(trimmedPolicyPath);
+
+  if (!trimmedPolicyPath) {
+    const response = await prompts({
+      type: 'text',
+      name: 'policyPath',
+      message: 'Where should the generated policy be saved?',
+      initial: defaultPolicyFile,
+      validate: (value) => (value && value.trim().length > 0 ? true : 'Please provide a file path.'),
+    });
+
+    trimmedPolicyPath = normalizePolicyPath(response.policyPath?.trim());
+  }
 
   if (!trimmedPolicyPath) {
     console.log(chalk.yellow('Skipping policy generation — no file path provided.'));
@@ -767,6 +829,9 @@ async function main() {
     tenantId,
     agentId: resolvedAgentId,
     projectDir,
+    shouldGeneratePolicy: answers.shouldGeneratePolicy,
+    policyPrompt: answers.policyPrompt,
+    policyPath: answers.policyPath,
   });
 
   if (depsChanged) {

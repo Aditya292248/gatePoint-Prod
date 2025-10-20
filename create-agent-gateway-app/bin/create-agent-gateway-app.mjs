@@ -353,6 +353,25 @@ async function promptUser(templateChoices, { templateId: presetTemplateId } = {}
       validate: (value) => (value && value.trim().length > 0 ? true : 'Key path is required.'),
     },
     {
+      type: (prev, values) => (values.authMethod === 'pat' ? 'confirm' : null),
+      name: 'shouldGeneratePolicy',
+      message: 'Generate a starter guardrail policy now?',
+      initial: true,
+    },
+    {
+      type: (prev, values) => (values.authMethod === 'pat' && values.shouldGeneratePolicy ? 'text' : null),
+      name: 'policyPrompt',
+      message: 'Describe the guardrail policy you want to generate (leave blank to skip)',
+      format: (value) => (value ? value.trim() : ''),
+    },
+    {
+      type: (prev, values) => (values.authMethod === 'pat' && values.shouldGeneratePolicy ? 'text' : null),
+      name: 'policyPath',
+      message: 'Where should we save the generated policy?',
+      initial: 'policies/agent-policy.json',
+      format: (value) => (value ? value.trim() : ''),
+    },
+    {
       type: () => {
         if (!shouldPromptForTemplate) {
           return null;
@@ -544,6 +563,9 @@ async function maybeGeneratePolicy({
   tenantId,
   agentId,
   targetDir,
+  shouldGeneratePolicy,
+  policyPrompt,
+  policyPath,
 }) {
   if (authMethod !== 'pat') {
     console.log(chalk.yellow('\nPolicy generation requires a personal access token. You can create guardrails later from the dashboard.'));
@@ -555,40 +577,71 @@ async function maybeGeneratePolicy({
     return;
   }
 
-  const { shouldGenerate } = await prompts({
-    type: 'confirm',
-    name: 'shouldGenerate',
-    message: 'Would you like to generate a starter guardrail policy now?',
-    initial: true,
-  });
+  let wantsPolicy = shouldGeneratePolicy;
 
-  if (!shouldGenerate) {
+  if (typeof wantsPolicy !== 'boolean') {
+    const response = await prompts({
+      type: 'confirm',
+      name: 'shouldGenerate',
+      message: 'Would you like to generate a starter guardrail policy now?',
+      initial: true,
+    });
+
+    wantsPolicy = Boolean(response.shouldGenerate);
+  }
+
+  if (!wantsPolicy) {
+    console.log(chalk.yellow('Skipping policy generation — not requested.'));
     return;
   }
 
   const defaultPolicyFile = path.join('policies', `${agentId || 'agent'}-policy.json`);
-  const { policyPath } = await prompts({
-    type: 'text',
-    name: 'policyPath',
-    message: 'Where should we save the generated policy?',
-    initial: defaultPolicyFile,
-    validate: (value) => (value && value.trim().length > 0 ? true : 'Please provide a file path.'),
-  });
+  let trimmedPolicyPath = policyPath?.trim();
 
-  const trimmedPolicyPath = policyPath?.trim();
+  const normalizePolicyPath = (candidate) => {
+    if (!candidate) {
+      return candidate;
+    }
+
+    if (candidate === 'policies/agent-policy.json') {
+      return defaultPolicyFile;
+    }
+
+    return candidate;
+  };
+
+  trimmedPolicyPath = normalizePolicyPath(trimmedPolicyPath);
+
+  if (!trimmedPolicyPath) {
+    const response = await prompts({
+      type: 'text',
+      name: 'policyPath',
+      message: 'Where should we save the generated policy?',
+      initial: defaultPolicyFile,
+      validate: (value) => (value && value.trim().length > 0 ? true : 'Please provide a file path.'),
+    });
+
+    trimmedPolicyPath = normalizePolicyPath(response.policyPath?.trim());
+  }
+
   if (!trimmedPolicyPath) {
     console.log(chalk.yellow('Skipping policy generation — no policy path provided.'));
     return;
   }
 
-  const { policyPrompt } = await prompts({
-    type: 'text',
-    name: 'policyPrompt',
-    message: 'Enter policy prompt',
-    validate: (value) => (value && value.trim().length > 0 ? true : 'Please provide a short description.'),
-  });
+  let description = policyPrompt?.trim();
 
-  const description = policyPrompt?.trim();
+  if (!description) {
+    const response = await prompts({
+      type: 'text',
+      name: 'policyPrompt',
+      message: 'Enter policy prompt',
+      validate: (value) => (value && value.trim().length > 0 ? true : 'Please provide a short description.'),
+    });
+
+    description = response.policyPrompt?.trim();
+  }
+
   if (!description) {
     console.log(chalk.yellow('Skipping policy generation — no description provided.'));
     return;
@@ -906,6 +959,9 @@ async function main() {
       tenantId,
       agentId: resolvedAgentId,
       targetDir,
+      shouldGeneratePolicy: answers.shouldGeneratePolicy,
+      policyPrompt: answers.policyPrompt,
+      policyPath: answers.policyPath,
     });
   } catch (error) {
     spinner.fail('Setup failed');
