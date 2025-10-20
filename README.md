@@ -90,6 +90,19 @@ requests) the first time you invoke a tool. If you disable auto-registration by
 passing `{ autoRegister: false }`, call `await agent.register()` before making
 any requests.
 
+### Choosing between the fetch decorator and `invokeHttp`
+
+The partner SDK exposes two ways to route HTTP traffic through Conduit:
+
+- **Decorated `fetch`** – Importing `@conduit/partner-sdk/fetch-auto` wraps the
+  global `fetch` so existing code keeps working while gaining approval checks
+  and response reporting. This is the lowest-effort path for agents that
+  already centralize on `fetch`.
+- **`agent.invokeHttp(...)`** – Call the helper directly when you need
+  per-request control, are using a different HTTP client, or want to inspect the
+  raw `ToolCallResult` before converting it to a `Response`. The decorator uses
+  `invokeHttp` internally, so capabilities are identical.
+
 ### Scaffold a gateway agent project
 
 Use the interactive CLI to generate a ready-to-run agent workspace in seconds:
