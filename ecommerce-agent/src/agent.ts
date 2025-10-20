@@ -1,9 +1,12 @@
+import "@conduit/partner-sdk/fetch-auto";
 import { randomUUID } from "crypto";
 import {
-  type HttpToolCallData,
-  type ToolCallResult,
+  ConduitAgent,
+  ConduitFetchError,
+  type ConduitAgentOptions,
+  type ConduitFetchInit,
+  type ConduitFetchResponse,
 } from "@conduit/partner-sdk";
-import { ConduitAgent, type ConduitAgentOptions } from "@conduit/partner-sdk";
 import { PrismaClient, OrderStatus, RefundStatus, RefundReason, DeliveryStatus } from "@prisma/client";
 import { WebClient } from "@slack/web-api";
 import OpenAI from "openai";
@@ -43,6 +46,106 @@ export class EcommerceAgent {
     console.log(`🔗 All operations route through Conduit Gateway`);
     console.log(`🛡️ Policy-based access control enabled`);
     console.log(`🤖 OpenAI integration: ${this.openai ? 'enabled' : 'disabled (using fallback)'}`);
+  }
+
+  private hasHeader(headers: Record<string, string>, name: string): boolean {
+    const target = name.toLowerCase();
+    return Object.keys(headers).some((key) => key.toLowerCase() === target);
+  }
+
+  private async callGateway(
+    request: {
+      url: string;
+      method?: string;
+      headers?: Record<string, string>;
+      payload?: unknown;
+      timeoutMs?: number;
+    },
+    options: { intent?: string; meta?: Record<string, unknown>; toolId?: string } = {},
+  ): Promise<ConduitFetchResponse> {
+    const headers = request.headers ? { ...request.headers } : undefined;
+    let body: BodyInit | undefined;
+
+    if (request.payload !== undefined) {
+      const payload = request.payload;
+
+      if (
+        typeof payload === "string" ||
+        (typeof Blob !== "undefined" && payload instanceof Blob) ||
+        (typeof FormData !== "undefined" && payload instanceof FormData) ||
+        payload instanceof URLSearchParams ||
+        (typeof Buffer !== "undefined" && Buffer.isBuffer(payload)) ||
+        payload instanceof ArrayBuffer ||
+        ArrayBuffer.isView(payload)
+      ) {
+        body = payload as BodyInit;
+      } else {
+        body = JSON.stringify(payload);
+        if (headers && !this.hasHeader(headers, "content-type")) {
+          headers["content-type"] = "application/json";
+        }
+      }
+    }
+
+    const conduit: Record<string, unknown> = {};
+    const toolId = options.toolId ?? this.httpToolId;
+
+    if (toolId) {
+      conduit.toolId = toolId;
+    }
+
+    if (options.intent) {
+      conduit.intent = options.intent;
+    }
+
+    if (options.meta && Object.keys(options.meta).length > 0) {
+      conduit.meta = options.meta;
+    }
+
+    if (typeof request.timeoutMs === "number") {
+      conduit.timeoutMs = request.timeoutMs;
+    }
+
+    const init: ConduitFetchInit = {
+      method: request.method,
+      headers,
+      body,
+    };
+
+    if (Object.keys(conduit).length > 0) {
+      init.conduit = conduit;
+    }
+
+    return (await fetch(request.url, init)) as ConduitFetchResponse;
+  }
+
+  private interpretGatewayError(
+    error: unknown,
+  ): { status?: string; code?: string; message?: string } | undefined {
+    if (!(error instanceof ConduitFetchError)) {
+      return undefined;
+    }
+
+    const call = error.call;
+    if (!call) {
+      return { status: undefined };
+    }
+
+    const metadata = (call.metadata ?? {}) as Record<string, unknown>;
+
+    const code =
+      (typeof metadata.error_code === "string" ? metadata.error_code : undefined) ??
+      (typeof metadata.errorCode === "string" ? metadata.errorCode : undefined);
+
+    const message =
+      (typeof metadata.error_message === "string" ? metadata.error_message : undefined) ??
+      (typeof metadata.errorMessage === "string" ? metadata.errorMessage : undefined);
+
+    return {
+      status: call.status,
+      code,
+      message,
+    };
   }
 
   async ready(): Promise<void> {
@@ -121,7 +224,7 @@ export class EcommerceAgent {
 
     // Route through Conduit Gateway for policy enforcement
     try {
-      await this.agent.invokeHttp<HttpToolCallData>(
+      await this.callGateway(
         {
           url: `${this.cartApiUrl}/cart/add`,
           method: "POST",
@@ -235,7 +338,7 @@ export class EcommerceAgent {
   async updateCartItem(userId: string, productId: number, quantity: number): Promise<void> {
     // Route through Gateway
     try {
-      await this.agent.invokeHttp<HttpToolCallData>(
+      await this.callGateway(
         {
           url: `${this.cartApiUrl}/cart/update`,
           method: "PUT",
@@ -292,7 +395,7 @@ export class EcommerceAgent {
   async removeFromCart(userId: string, productId: number): Promise<void> {
     // Route through Gateway
     try {
-      await this.agent.invokeHttp<HttpToolCallData>(
+      await this.callGateway(
         {
           url: `${this.cartApiUrl}/cart/remove`,
           method: "DELETE",
@@ -408,7 +511,7 @@ export class EcommerceAgent {
 
     try {
       // Simulate payment processing through Gateway for policy enforcement
-      const paymentResult = await this.agent.invokeHttp<HttpToolCallData>(
+      await this.callGateway(
         {
           url: `${this.cartApiUrl}/checkout/process`,
           method: "POST",
@@ -469,7 +572,7 @@ export class EcommerceAgent {
       });
 
       // Clear cart after successful order
-        await this.clearCart(userId);
+      await this.clearCart(userId);
       
       // Clear active discount from memory
       if (activeDiscount) {
@@ -483,10 +586,10 @@ export class EcommerceAgent {
       console.log(`✅ Order ${orderNumber} created successfully - Total: $${total.toFixed(2)}${activeDiscount ? ` (with ${activeDiscount.percent}% discount)` : ''}`);
 
       return order;
-    } catch (error: any) {
-      // Handle policy enforcement
-      if (error.status === 423) {
-        // 423 = PENDING_APPROVAL (high-value orders that need manager review)
+    } catch (error) {
+      const gatewayError = this.interpretGatewayError(error);
+
+      if (gatewayError?.status === "pending_approval" || gatewayError?.code === "pending_approval") {
         const order = await this.prisma.order.create({
           data: {
             orderNumber,
@@ -515,16 +618,32 @@ export class EcommerceAgent {
         });
 
         console.log(`⏳ Order ${orderNumber} requires approval - Total: $${total.toFixed(2)}`);
-        throw new Error(`Order requires approval. Your order has been created but requires manager approval before processing. Order number: ${orderNumber}`);
-      } else if (error.status === 403) {
-        // 403 = DENIED (policy violation - excessive quantity, etc.)
-        // Don't create an order for denied requests - just throw the error
-        console.log(`❌ Order ${orderNumber} DENIED by policy - Total: $${total.toFixed(2)}`);
-        const reason = error.body?.error?.message || error.message || 'Policy violation';
-        throw new Error(`Order denied by policy: ${reason}`);
+        const pendingError = new Error(`Order requires approval. Your order has been created but requires manager approval before processing. Order number: ${orderNumber}`);
+        (pendingError as Error & { code?: string; status?: string }).code = 'pending_approval';
+        (pendingError as Error & { code?: string; status?: string }).status = 'pending_approval';
+        throw pendingError;
       }
-      
-      console.error(`❌ Checkout failed:`, error.message);
+
+      if (
+        gatewayError?.status === "failed" ||
+        gatewayError?.status === "rejected" ||
+        gatewayError?.code === "policy_denied"
+      ) {
+        console.log(`❌ Order ${orderNumber} DENIED by policy - Total: $${total.toFixed(2)}`);
+        const reason =
+          gatewayError?.message ??
+          (error instanceof Error ? error.message : 'Policy violation');
+        const deniedError = new Error(`Order denied by policy: ${reason}`);
+        (deniedError as Error & { code?: string; status?: string; reason?: string }).code = 'policy_denied';
+        (deniedError as Error & { code?: string; status?: string; reason?: string }).status = 'policy_denied';
+        (deniedError as Error & { code?: string; status?: string; reason?: string }).reason = reason;
+        throw deniedError;
+      }
+
+      console.error(
+        `❌ Checkout failed:`,
+        error instanceof Error ? error.message : error,
+      );
       throw error;
     }
   }
@@ -763,7 +882,7 @@ export class EcommerceAgent {
     const correlationId = randomUUID();
 
     try {
-      const result = await this.agent.invokeHttp<HttpToolCallData>(
+      await this.callGateway(
         {
           url: "https://api.stripe.com/v1/refunds",
           method: "POST",
@@ -807,10 +926,10 @@ export class EcommerceAgent {
 
       console.log(`✅ Refund approved for order ${order.orderNumber}`);
       return refund;
-    } catch (error: any) {
-      // Handle policy enforcement
-      if (error.status === 423) {
-        // High-value refund requires approval
+    } catch (error) {
+      const gatewayError = this.interpretGatewayError(error);
+
+      if (gatewayError?.status === "pending_approval" || gatewayError?.code === "pending_approval") {
         const refund = await this.prisma.refund.create({
           data: {
             orderId: order.id,
@@ -822,9 +941,14 @@ export class EcommerceAgent {
           },
         });
         console.log(`⚠️  Refund requires approval for order ${order.orderNumber} ($${order.totalAmount})`);
-        return refund;  // Return the refund, don't throw
-      } else if (error.status === 403) {
-        // Policy denied the refund
+        return refund;
+      }
+
+      if (
+        gatewayError?.status === "failed" ||
+        gatewayError?.status === "rejected" ||
+        gatewayError?.code === "policy_denied"
+      ) {
         const refund = await this.prisma.refund.create({
           data: {
             orderId: order.id,
@@ -833,14 +957,16 @@ export class EcommerceAgent {
             reasonText,
             amount: order.totalAmount,
             deniedByPolicy: true,
-            policyReason: error.body?.error?.message || 'Policy denied refund',
+            policyReason:
+              gatewayError?.message ??
+              (error instanceof Error ? error.message : 'Policy denied refund'),
             deniedAt: new Date(),
           },
         });
         console.log(`🚫 Refund denied for order ${order.orderNumber}`);
-        return refund;  // Return the refund, don't throw
+        return refund;
       }
-      
+
       throw error;
     }
   }
@@ -851,7 +977,7 @@ export class EcommerceAgent {
   async processAIQuery(query: string, userId: string = "guest", conversationHistory: any[] = []): Promise<string | { response: string, orders?: any[], refundProcessed?: boolean }> {
     // Route through Gateway for logging
     try {
-      await this.agent.invokeHttp<HttpToolCallData>(
+      await this.callGateway(
         {
           url: `${this.productsApiUrl}/ai/query`,
           method: "POST",
@@ -979,10 +1105,10 @@ export class EcommerceAgent {
               return `✅ Refund request submitted for order ${orderNumber}!\n\n` +
                      `Amount: $${order.totalAmount.toFixed(2)}\n` +
                      `Reason: ${reasonText}\n` +
-                     `Status: ${result.status}\n\n` +
-                     `${result.status === 'PENDING_APPROVAL' ? 
+                     `Status: ${call.status}\n\n` +
+                     `${call.status === 'PENDING_APPROVAL' ? 
                         '⚠️ High-value refunds (>$500) require manager approval. You\'ll be notified once reviewed.' : 
-                        result.status === 'APPROVED' ? 
+                        call.status === 'APPROVED' ? 
                         '💰 Your refund has been approved and will be processed within 5-10 business days!' :
                         '❌ Refund was denied. Please contact customer support for details.'
                      }`;
@@ -1122,10 +1248,10 @@ export class EcommerceAgent {
             return `✅ Refund request submitted for order ${orderNumber}!\n\n` +
                    `Amount: $${order.totalAmount.toFixed(2)}\n` +
                    `Reason: ${reasonText.trim()}\n` +
-                   `Status: ${result.status}\n\n` +
-                   `${result.status === 'PENDING_APPROVAL' ? 
+                   `Status: ${call.status}\n\n` +
+                   `${call.status === 'PENDING_APPROVAL' ? 
                       '⚠️ High-value refunds require manager approval. You\'ll be notified once reviewed.' : 
-                      result.status === 'APPROVED' ? 
+                      call.status === 'APPROVED' ? 
                       '💰 Your refund has been approved and will be processed within 5-10 business days.' :
                       '❌ Refund was denied. Please contact customer support for details.'
                    }`;
@@ -1178,10 +1304,10 @@ export class EcommerceAgent {
                   return `✅ Refund request submitted for order ${orderNumber}!\n\n` +
                          `Amount: $${order.totalAmount.toFixed(2)}\n` +
                          `Reason: ${reasonText}\n` +
-                         `Status: ${result.status}\n\n` +
-                         `${result.status === 'PENDING_APPROVAL' ? 
+                         `Status: ${call.status}\n\n` +
+                         `${call.status === 'PENDING_APPROVAL' ? 
                             '⚠️ High-value refunds require manager approval. You\'ll be notified once reviewed.' : 
-                            result.status === 'APPROVED' ? 
+                            call.status === 'APPROVED' ? 
                             '💰 Your refund has been approved and will be processed within 5-10 business days.' :
                             '❌ Refund was denied. Please contact customer support for details.'
                          }`;
@@ -1614,7 +1740,7 @@ IMPORTANT RULES:
       const cartTotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
       
       // Route through Gateway for policy enforcement
-      const result = await this.agent.invokeHttp<HttpToolCallData>(
+      const response = await this.callGateway(
         {
           url: `${this.cartApiUrl}/discount/apply`,
           method: "POST",
@@ -1642,8 +1768,10 @@ IMPORTANT RULES:
         }
       );
 
+      const call = response.conduit.call;
+
       // If Gateway approved, store discount in memory
-      if (result.status === 'succeeded') {
+      if (call.status === 'succeeded') {
         const discountAmount = cartTotal * (discountPercent / 100);
         const newTotal = cartTotal - discountAmount;
         
@@ -1662,26 +1790,31 @@ IMPORTANT RULES:
           newTotal
         };
       } else {
-        console.log(`⚠️ Unexpected Gateway response status: ${result.status}`);
+        console.log(`⚠️ Unexpected Gateway response status: ${call.status}`);
         return {
           success: false,
           message: `⚠️ Discount could not be applied. Unexpected response from Gateway.`
         };
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error('Discount application error:', error);
-      
-      // Handle Gateway policy denial (403)
-      if (error.status === 403) {
+
+      const gatewayError = this.interpretGatewayError(error);
+
+      if (
+        gatewayError?.status === "failed" ||
+        gatewayError?.status === "rejected" ||
+        gatewayError?.code === "policy_denied"
+      ) {
         return {
           success: false,
-          message: `❌ Discount request denied. ${discountPercent}% exceeds the maximum allowed discount of 10%.`
+          message: `❌ Discount request denied. ${gatewayError?.message ?? 'Requested discount violates policy.'}`
         };
       }
-      
+
       return {
         success: false,
-        message: `⚠️ Discount could not be applied. ${error.message || 'Please try again.'}`
+        message: `⚠️ Discount could not be applied. ${error instanceof Error ? error.message : 'Please try again.'}`
       };
     }
   }

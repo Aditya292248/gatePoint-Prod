@@ -10,8 +10,7 @@ The examples are split into two groups:
   Conduit and then executes the upstream calls locally before reporting
   completions back to the gateway.
 
-If you cannot decorate `fetch` in your runtime, each example also highlights the
-equivalent `agent.invokeHttp(...)` call sites so you can wire Conduit in
-manually while keeping the same policy enforcement and auditing.
+Each example highlights how to pass `conduit` metadata alongside your `fetch`
+calls so you can adapt the pattern to your own agent.
 
 Each folder contains its own README with setup instructions.

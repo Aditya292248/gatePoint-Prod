@@ -90,18 +90,33 @@ requests) the first time you invoke a tool. If you disable auto-registration by
 passing `{ autoRegister: false }`, call `await agent.register()` before making
 any requests.
 
-### Choosing between the fetch decorator and `invokeHttp`
+### Route HTTP requests through Conduit with fetch
 
-The partner SDK exposes two ways to route HTTP traffic through Conduit:
+Importing `@conduit/partner-sdk/fetch-auto` decorates the global `fetch` so existing
+code keeps working while gaining approval checks, policy enforcement, and response
+reporting. This is the recommended integration path for agents that already use
+`fetch`.
 
-- **Decorated `fetch`** – Importing `@conduit/partner-sdk/fetch-auto` wraps the
-  global `fetch` so existing code keeps working while gaining approval checks
-  and response reporting. This is the lowest-effort path for agents that
-  already centralize on `fetch`.
-- **`agent.invokeHttp(...)`** – Call the helper directly when you need
-  per-request control, are using a different HTTP client, or want to inspect the
-  raw `ToolCallResult` before converting it to a `Response`. The decorator uses
-  `invokeHttp` internally, so capabilities are identical.
+You can attach metadata for Conduit policies by providing a `conduit` property on the
+request init object:
+
+```ts
+const response = await fetch("https://api.example.com/orders", {
+  method: "POST",
+  body: JSON.stringify(payload),
+  headers: { "content-type": "application/json" },
+  conduit: {
+    intent: "create_order",
+    meta: { source: "checkout_flow" },
+  },
+});
+
+console.log(response.conduit.call.status);
+```
+
+If you need to bypass the gateway for a particular call (for example, to hit a local
+health check), include `conduit: { bypass: true }` or omit the decorator import for
+that environment.
 
 ### Scaffold a gateway agent project
 

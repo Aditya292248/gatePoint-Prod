@@ -334,26 +334,31 @@ app.post('/api/checkout', async (req, res) => {
     
     console.log(`✅ Order ${order.orderNumber} created - Total: $${order.totalAmount.toFixed(2)}`);
     res.json({ success: true, order });
-  } catch (error: any) {
-    // Handle Conduit policy enforcement
-    if (error.status === 423 && error.body?.error?.code === "pending_approval") {
+  } catch (error) {
+    const code = (error as { code?: string; status?: string }).code ?? (error as { code?: string; status?: string }).status;
+
+    if (code === 'pending_approval') {
       console.log(`⚠️  Order requires approval (policy enforced)`);
-      return res.status(423).json({ 
-        success: false, 
+      return res.status(423).json({
+        success: false,
         pendingApproval: true,
-        message: error.body.error.message
-      });
-    } else if (error.status === 403) {
-      console.log(`🚫 Order denied by policy`);
-      return res.status(403).json({ 
-        success: false, 
-        denied: true,
-        message: error.body?.error?.message || 'Order denied by policy'
+        message: error instanceof Error ? error.message : 'Order requires manager approval'
       });
     }
-    
-    console.error(`❌ Checkout error:`, error.message);
-    res.status(400).json({ success: false, error: error.message });
+
+    if (code === 'policy_denied') {
+      console.log(`🚫 Order denied by policy`);
+      return res.status(403).json({
+        success: false,
+        denied: true,
+        message:
+          (error as { reason?: string }).reason ??
+          (error instanceof Error ? error.message : 'Order denied by policy')
+      });
+    }
+
+    console.error(`❌ Checkout error:`, error instanceof Error ? error.message : error);
+    res.status(400).json({ success: false, error: error instanceof Error ? error.message : String(error) });
   }
 });
 
@@ -378,24 +383,29 @@ app.post('/api/refund', async (req, res) => {
     
     console.log(`✅ Refund processed: ${refund.status}`);
     res.json(refund);
-  } catch (error: any) {
-    // Handle policy enforcement
-    if (error.status === 423) {
+  } catch (error) {
+    const code = (error as { code?: string; status?: string }).code ?? (error as { code?: string; status?: string }).status;
+
+    if (code === 'pending_approval') {
       console.log(`⚠️  Refund requires approval`);
-      return res.status(423).json({ 
+      return res.status(423).json({
         status: 'pending_approval',
-        message: error.body?.error?.message || 'Refund requires manager approval'
-      });
-    } else if (error.status === 403) {
-      console.log(`🚫 Refund denied by policy`);
-      return res.status(403).json({ 
-        status: 'denied',
-        policyReason: error.body?.error?.message || 'Refund denied by policy'
+        message: error instanceof Error ? error.message : 'Refund requires manager approval'
       });
     }
-    
-    console.error(`❌ Refund error:`, error.message);
-    res.status(400).json({ error: error.message });
+
+    if (code === 'policy_denied') {
+      console.log(`🚫 Refund denied by policy`);
+      return res.status(403).json({
+        status: 'denied',
+        policyReason:
+          (error as { reason?: string }).reason ??
+          (error instanceof Error ? error.message : 'Refund denied by policy')
+      });
+    }
+
+    console.error(`❌ Refund error:`, error instanceof Error ? error.message : error);
+    res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
   }
 });
 

@@ -142,23 +142,6 @@ export class ConduitAgent {
     return response.result;
   }
 
-  /**
-   * Execute an HTTP tool call explicitly through the Conduit gateway.
-   *
-   * Prefer this helper when you either cannot (or do not want to) decorate the
-   * global {@link fetch} implementation – for example, when an agent relies on
-   * a different HTTP client, when you need to opt-in on a per-call basis, or
-   * when you want direct access to the `ToolCallResult` before converting it
-   * into a `Response` instance. The decorator internally calls this method, so
-   * capabilities are identical.
-   */
-  async invokeHttp<TData extends HttpToolCallData = HttpToolCallData>(
-    request: GatewayHttpRequest,
-    options: HttpCallOptions = {},
-  ): Promise<ToolCallResult<TData>> {
-    return this.http<TData>(request, options);
-  }
-
   async http<TData extends HttpToolCallData = HttpToolCallData>(
     request: GatewayHttpRequest,
     options?: HttpCallOptions,
