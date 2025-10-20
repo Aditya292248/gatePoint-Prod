@@ -1757,7 +1757,7 @@ app.get(
     }
 
     const tokens = await prisma.portalPersonalAccessToken.findMany({
-      where: { tenantId: auth.tenantId },
+      where: { tenantId: auth.tenantId, revokedAt: null },
       orderBy: { createdAt: "desc" },
     });
 
