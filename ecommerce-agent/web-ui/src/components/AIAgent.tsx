@@ -44,7 +44,7 @@ export const AIAgent: React.FC<AIAgentProps> = ({ onClose, onAddToCart }) => {
     setIsTyping(true);
 
     try {
-      // Call the real Conduit agent API with conversation history!
+      // Call the agent API with conversation history!
       // Make sure to only send string content in history
       const history = messages.map((message) => {
         if (typeof message.content === 'string') {

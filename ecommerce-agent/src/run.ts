@@ -1,56 +1,20 @@
 import "dotenv/config";
-import { createHash } from "node:crypto";
-import { promises as fs } from "node:fs";
-import * as ed from "@noble/ed25519";
-
-// IMPORTANT: Set up ed25519 hashes BEFORE importing any agent code
-ed.hashes.sha512 = (message: Uint8Array | Uint8Array[]) => {
-  const hash = createHash("sha512");
-  
-  if (Array.isArray(message)) {
-    for (const chunk of message) {
-      hash.update(chunk);
-    }
-  } else {
-    hash.update(message);
-  }
-  
-  return new Uint8Array(hash.digest());
-};
-
+import OpenAI from "openai";
+import { prisma } from "./db.js";
 import { EcommerceAgent } from "./agent.js";
 
-const requireEnv = (key: string): string => {
-  const value = process.env[key];
-  
-  if (!value) {
-    throw new Error(`Missing required env var: ${key}`);
-  }
-  
-  return value;
-};
+const openai = process.env.OPENAI_API_KEY
+  ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+  : undefined;
 
-const privateKeyPath = process.env.AGENT_PRIVATE_KEY_PATH || "agent.ed25519";
-const privateKey = (await fs.readFile(privateKeyPath, "utf8")).trim();
-
-const toolId = process.env.TOOL_ID ?? process.env.HTTP_TOOL_ID;
-
-const agent = new EcommerceAgent({
-  baseUrl: requireEnv("BASE_URL"),
-  tenantId: requireEnv("TENANT_ID"),
-  agentId: requireEnv("AGENT_ID"),
-  agentPrivateKey: privateKey,
-  tenantApiKey: requireEnv("TENANT_API_KEY"),
-  ...(toolId ? { toolId } : {}),
-});
-
+const agent = new EcommerceAgent({ prisma, openai });
 await agent.ready();
 
 console.log(`🛍️ ShopZone Ecommerce Agent is now running!`);
 console.log(`📦 Product Catalog: Loaded and ready`);
 console.log(`🤖 AI Shopping Assistant: Active`);
-console.log(`💳 Payment Gateway: Connected (Stripe)`);
-console.log(`🔒 Security Policies: Enforced via Gateway\n`);
+console.log(`💳 Payment processing: simulated locally`);
+console.log(`🔒 Security policies: enforced directly by the agent\n`);
 
 // Test policy enforcement
 console.log(`🧪 Running policy tests...\n`);

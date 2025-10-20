@@ -1,58 +1,17 @@
 import "dotenv/config";
-import { createHash, createHmac } from "node:crypto";
-import { promises as fs } from "node:fs";
-import * as ed from "@noble/ed25519";
 import express from "express";
 import cors from "cors";
-import { prisma } from "./db.js";
 import OpenAI from "openai";
-
-// IMPORTANT: Set up ed25519 hashes BEFORE importing any agent code
-ed.hashes.sha512 = (message: Uint8Array | Uint8Array[]) => {
-  const hash = createHash("sha512");
-  
-  if (Array.isArray(message)) {
-    for (const chunk of message) {
-      hash.update(chunk);
-    }
-  } else {
-    hash.update(message);
-  }
-  
-  return new Uint8Array(hash.digest());
-};
-
+import { RefundReason } from "@prisma/client";
+import { prisma } from "./db.js";
 import { EcommerceAgent } from "./agent.js";
-
-const requireEnv = (key: string): string => {
-  const value = process.env[key];
-  
-  if (!value) {
-    throw new Error(`Missing required env var: ${key}`);
-  }
-  
-  return value;
-};
-
-const privateKeyPath = process.env.AGENT_PRIVATE_KEY_PATH || "agent.ed25519";
-const privateKey = (await fs.readFile(privateKeyPath, "utf8")).trim();
-
-const toolId = process.env.TOOL_ID ?? process.env.HTTP_TOOL_ID;
 
 // Initialize OpenAI for smart search
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : undefined;
 
 const agent = new EcommerceAgent({
-  baseUrl: requireEnv("BASE_URL"),
-  tenantId: requireEnv("TENANT_ID"),
-  agentId: requireEnv("AGENT_ID"),
-  agentPrivateKey: privateKey,
-  tenantApiKey: requireEnv("TENANT_API_KEY"),
-  ...(toolId ? { toolId } : {}),
   prisma,
   openai,
-  autoRegister: true,
-  autoIssueCertificate: true,
 });
 
 await agent.ready();
@@ -64,33 +23,16 @@ const PORT = process.env.PORT || 3001;
 app.use(cors());
 app.use(express.json());
 
-// Mock API endpoints for Gateway to call (so calls succeed instead of 502)
-app.post('/mock/cart/add', (req, res) => {
-  res.json({ success: true, message: 'Cart operation logged' });
-});
-
-app.put('/mock/cart/update', (req, res) => {
-  res.json({ success: true, message: 'Cart update logged' });
-});
-
-app.delete('/mock/cart/remove', (req, res) => {
-  res.json({ success: true, message: 'Cart remove logged' });
-});
-
-app.post('/mock/ai/query', (req, res) => {
-  res.json({ success: true, message: 'AI query logged' });
-});
-
 console.log(`\n🛍️ ShopZone Ecommerce Agent Backend`);
-console.log(`📦 Connected to Conduit Gateway for policy enforcement`);
-console.log(`🛡️  All checkout operations protected by policies\n`);
+console.log(`🔌 Running in standalone mode (no external gateway required)`);
+console.log(`🛡️  Checkout and refund policies enforced locally\n`);
 
 // Helper to get user ID from request
 const getUserId = (req: express.Request): string => {
   return req.body.userId || req.query.userId || req.params.userId || 'guest';
 };
 
-// AI Query - Connected to Conduit agent
+// AI Query endpoint
 app.post('/api/ai/query', async (req, res) => {
   try {
     const { query, conversationHistory } = req.body;
@@ -324,7 +266,7 @@ app.delete('/api/cart/remove', async (req, res) => {
   }
 });
 
-// Checkout - This goes through Conduit Gateway with policy enforcement!
+// Checkout with local policy enforcement
 app.post('/api/checkout', async (req, res) => {
   try {
     const { userId, shippingAddress, paymentMethod } = req.body;
@@ -379,7 +321,7 @@ app.post('/api/refund', async (req, res) => {
     const { orderId, reason, userId } = req.body;
     
     console.log(`💰 Refund request for order ${orderId} from ${userId}`);
-    const refund = await agent.requestRefund(orderId, 'CHANGED_MIND', reason);
+    const refund = await agent.requestRefund(orderId, RefundReason.CHANGED_MIND, reason);
     
     console.log(`✅ Refund processed: ${refund.status}`);
     res.json(refund);
@@ -409,127 +351,6 @@ app.post('/api/refund', async (req, res) => {
   }
 });
 
-// Mock checkout endpoint for Gateway to call (replaces Stripe)
-app.post('/mock/checkout/process', (req, res) => {
-  // This is a mock endpoint that the Gateway calls
-  // The Gateway enforces all policies before this is reached
-  // If we get here, the Gateway has approved the checkout
-  res.json({
-    status: 'success',
-    message: 'Payment processed successfully',
-    transactionId: `txn_${Date.now()}`,
-  });
-});
-
-// Mock discount endpoint for Gateway to call
-app.post('/mock/discount/apply', (req, res) => {
-  // This is a mock endpoint that the Gateway calls
-  // The Gateway enforces discount policies before this is reached
-  // If we get here, the Gateway has approved the discount
-  res.json({
-    status: 'success',
-    message: 'Discount approved',
-    discountId: `disc_${Date.now()}`,
-  });
-});
-
-// Webhook endpoint for Gateway notifications
-app.post('/api/webhooks/gateway', async (req, res) => {
-  try {
-    // Gateway sends: { event, timestamp, data: { toolCallId, toolId, status, args, ... } }
-    const { event, timestamp, data } = req.body;
-    
-    console.log(`\n🔔 Gateway Webhook Received`);
-    console.log(`   Event: ${event}`);
-    console.log(`   Event Type: ${typeof event}`);
-    console.log(`   Timestamp: ${timestamp}`);
-    console.log(`   Tool Call ID: ${data?.toolCallId}`);
-    console.log(`   Tool ID: ${data?.toolId}`);
-    console.log(`   Status: ${data?.status}`);
-    console.log(`   Args:`, data?.args);
-    console.log(`   Full body:`, JSON.stringify(req.body, null, 2));
-    
-    // Verify webhook signature if WEBHOOK_SECRET is configured
-    if (process.env.WEBHOOK_SECRET) {
-      const signature = req.headers['x-webhook-signature'];
-      if (!signature) {
-        console.error('❌ Missing webhook signature');
-        return res.status(401).json({ error: 'Missing signature' });
-      }
-      
-      const expectedSignature = createHmac('sha256', process.env.WEBHOOK_SECRET)
-        .update(JSON.stringify(req.body))
-        .digest('hex');
-      
-      if (signature !== expectedSignature) {
-        console.error('❌ Invalid webhook signature');
-        return res.status(401).json({ error: 'Invalid signature' });
-      }
-      
-      console.log('✅ Webhook signature verified');
-    }
-    
-    console.log(`\n🔍 About to check event type...`);
-    console.log(`🔍 Event value: "${event}"`);
-    console.log(`🔍 Checking: event === 'approval.approved' = ${event === 'approval.approved'}`);
-    console.log(`🔍 Checking: event === 'approval.denied' = ${event === 'approval.denied'}`);
-    
-    // Handle approval/denial events
-    if (event === 'approval.approved' || event === 'approval.denied') {
-      console.log(`\n✅ EVENT MATCHED! Processing ${event}`);
-      const isApproved = event === 'approval.approved';
-      const toolId = data?.toolId;
-      const args = data?.args;
-      
-      console.log(`🔍 Processing ${event} event`);
-      console.log(`🔍 Tool ID: ${toolId}`);
-      console.log(`🔍 URL: ${args?.url}`);
-      
-      // Handle checkout approvals - check URL regardless of toolId
-      if (args?.url?.includes('/checkout/process')) {
-        // Order number is in both payload and meta
-        const orderNumber = args?.payload?.orderNumber || args?.meta?.order_number;
-        console.log(`🔍 Found checkout approval, order number: ${orderNumber}`);
-        
-        if (orderNumber) {
-          if (isApproved) {
-            await agent.handleCheckoutWebhook(orderNumber, 'SUCCEEDED', data);
-            console.log(`✅ Checkout approved for ${orderNumber}`);
-          } else {
-            await agent.handleCheckoutWebhook(orderNumber, 'FAILED', data);
-            console.log(`❌ Checkout denied for ${orderNumber}`);
-          }
-        } else {
-          console.error('❌ No order number found in webhook data');
-        }
-      }
-      // Handle refund approvals
-      else if (args?.url?.includes('/v1/refunds')) {
-        // Order number is in the meta field (sent separately from args)
-        const orderNumber = data?.meta?.order_id;
-        console.log(`🔍 Found refund approval, order number: ${orderNumber}`);
-        
-        if (orderNumber) {
-          if (isApproved) {
-            await agent.handleRefundWebhook(orderNumber, 'SUCCEEDED', data);
-            console.log(`✅ Refund approved for ${orderNumber}`);
-          } else {
-            await agent.handleRefundWebhook(orderNumber, 'FAILED', data);
-            console.log(`❌ Refund denied for ${orderNumber}`);
-          }
-        }
-      } else {
-        console.log(`⚠️  Unknown webhook type - URL: ${args?.url}`);
-      }
-    }
-    
-    res.json({ received: true, processed: true });
-  } catch (error: any) {
-    console.error('❌ Webhook error:', error);
-    res.status(500).json({ error: error.message });
-  }
-});
-
 // Admin endpoints
 app.get('/api/admin/orders', async (req, res) => {
   try {
@@ -555,7 +376,7 @@ app.put('/api/admin/orders/:orderId/status', async (req, res) => {
 app.listen(PORT, () => {
   console.log(`🚀 API Server running on http://localhost:${PORT}`);
   console.log(`📦 Products: 28 items loaded`);
-  console.log(`🛡️  All operations protected by Conduit policies`);
+  console.log(`🛡️  Local checkout and refund safeguards active`);
   console.log(`\n🌐 Connect your website to: http://localhost:${PORT}/api`);
   console.log(`👑 Admin Dashboard: Access via app`);
   console.log(`🛑 Press Ctrl+C to stop\n`);

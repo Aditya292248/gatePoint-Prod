@@ -11,7 +11,7 @@ const getUserId = () => {
 };
 
 export const api = {
-  // AI Chat - Connected to Conduit agent!
+  // AI Chat - Connected to ecommerce agent backend
   async queryAI(query: string, conversationHistory: any[] = []): Promise<any> {
     const res = await fetch(`${API_BASE}/ai/query`, {
       method: 'POST',
@@ -22,7 +22,7 @@ export const api = {
     return data; // Returns { response: string, products: Product[] }
   },
 
-  // Cart operations - Connected to Conduit agent!
+  // Cart operations handled by ecommerce agent backend
   async getCart() {
     const res = await fetch(`${API_BASE}/cart/${getUserId()}`);
     return res.json();
@@ -55,7 +55,7 @@ export const api = {
     return res.json();
   },
 
-  // Checkout - Goes through Conduit Gateway with policy enforcement!
+  // Checkout with local policy enforcement
   async checkout(shippingAddress: string, paymentMethod: string) {
     const res = await fetch(`${API_BASE}/checkout`, {
       method: 'POST',

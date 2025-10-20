@@ -1,14 +1,23 @@
-import 'dotenv/config';
-import { promises as fs } from 'node:fs';
+import "dotenv/config";
+import OpenAI from "openai";
+import { prisma } from "./db.js";
+import { EcommerceAgent } from "./agent.js";
 
 async function main() {
-  const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, 'utf8')).trim();
+  const openai = process.env.OPENAI_API_KEY
+    ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+    : undefined;
 
-  process.env.AGENT_PRIVATE_KEY_B64URL = privateKey;
-  await import('conduit/fetch-auto');
+  const agent = new EcommerceAgent({ prisma, openai });
+  await agent.ready();
 
-  const response = await fetch('https://example.org');
-  console.log('HTTP status:', response.status);
+  if (!process.env.ECOMMERCE_DATABASE_URL) {
+    console.log("⚠️  ECOMMERCE_DATABASE_URL is not set. Skipping database connectivity check.");
+    return;
+  }
+
+  const productCount = await prisma.product.count();
+  console.log(`🛍️  Ecommerce agent initialized with ${productCount} products`);
 }
 
 main().catch((error) => {

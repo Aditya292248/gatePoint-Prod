@@ -1,155 +1,36 @@
-import "conduit/fetch-auto";
 import { randomUUID } from "crypto";
-import {
-  ConduitAgent,
-  ConduitFetchError,
-  type ConduitAgentOptions,
-  type ConduitFetchInit,
-  type ConduitFetchResponse,
-} from "conduit";
 import { PrismaClient, OrderStatus, RefundStatus, RefundReason, DeliveryStatus } from "@prisma/client";
 import { WebClient } from "@slack/web-api";
 import OpenAI from "openai";
 
-export interface EcommerceAgentOptions extends ConduitAgentOptions {
-  readonly toolId?: string;
+export interface EcommerceAgentOptions {
   readonly prisma?: PrismaClient;
   readonly openai?: OpenAI;
 }
 
 export class EcommerceAgent {
-  private readonly agent: ConduitAgent;
-  private readonly httpToolId?: string;
   private readonly prisma: PrismaClient;
   private readonly slack?: WebClient;
   private readonly openai?: OpenAI;
-  private cartApiUrl: string;
-  private productsApiUrl: string;
   private activeDiscounts: Map<string, { percent: number; amount: number; appliedAt: string }> = new Map();
 
-  constructor(private readonly options: EcommerceAgentOptions) {
-    this.agent = new ConduitAgent(options);
-    this.httpToolId = options.toolId;
+  constructor(private readonly options: EcommerceAgentOptions = {}) {
     this.prisma = options.prisma || new PrismaClient();
     this.openai = options.openai || (process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : undefined);
-    
+
     // Initialize Slack if webhook URL provided
     if (process.env.SLACK_BOT_TOKEN) {
       this.slack = new WebClient(process.env.SLACK_BOT_TOKEN);
     }
-    
-    // Mock API endpoints for gateway routing (use localhost so Gateway can reach them)
-    this.cartApiUrl = process.env.CART_API_URL || "http://localhost:3001/mock";
-    this.productsApiUrl = process.env.PRODUCTS_API_URL || "http://localhost:3001/mock";
-    
+
     console.log(`🛍️ Ecommerce Agent initialized with database`);
-    console.log(`🔗 All operations route through Conduit Gateway`);
-    console.log(`🛡️ Policy-based access control enabled`);
     console.log(`🤖 OpenAI integration: ${this.openai ? 'enabled' : 'disabled (using fallback)'}`);
   }
 
-  private hasHeader(headers: Record<string, string>, name: string): boolean {
-    const target = name.toLowerCase();
-    return Object.keys(headers).some((key) => key.toLowerCase() === target);
-  }
-
-  private async callGateway(
-    request: {
-      url: string;
-      method?: string;
-      headers?: Record<string, string>;
-      payload?: unknown;
-      timeoutMs?: number;
-    },
-    options: { intent?: string; meta?: Record<string, unknown>; toolId?: string } = {},
-  ): Promise<ConduitFetchResponse> {
-    const headers = request.headers ? { ...request.headers } : undefined;
-    let body: BodyInit | undefined;
-
-    if (request.payload !== undefined) {
-      const payload = request.payload;
-
-      if (
-        typeof payload === "string" ||
-        (typeof Blob !== "undefined" && payload instanceof Blob) ||
-        (typeof FormData !== "undefined" && payload instanceof FormData) ||
-        payload instanceof URLSearchParams ||
-        (typeof Buffer !== "undefined" && Buffer.isBuffer(payload)) ||
-        payload instanceof ArrayBuffer ||
-        ArrayBuffer.isView(payload)
-      ) {
-        body = payload as BodyInit;
-      } else {
-        body = JSON.stringify(payload);
-        if (headers && !this.hasHeader(headers, "content-type")) {
-          headers["content-type"] = "application/json";
-        }
-      }
-    }
-
-    const conduit: Record<string, unknown> = {};
-    const toolId = options.toolId ?? this.httpToolId;
-
-    if (toolId) {
-      conduit.toolId = toolId;
-    }
-
-    if (options.intent) {
-      conduit.intent = options.intent;
-    }
-
-    if (options.meta && Object.keys(options.meta).length > 0) {
-      conduit.meta = options.meta;
-    }
-
-    if (typeof request.timeoutMs === "number") {
-      conduit.timeoutMs = request.timeoutMs;
-    }
-
-    const init: ConduitFetchInit = {
-      method: request.method,
-      headers,
-      body,
-    };
-
-    if (Object.keys(conduit).length > 0) {
-      init.conduit = conduit;
-    }
-
-    return (await fetch(request.url, init)) as ConduitFetchResponse;
-  }
-
-  private interpretGatewayError(
-    error: unknown,
-  ): { status?: string; code?: string; message?: string } | undefined {
-    if (!(error instanceof ConduitFetchError)) {
-      return undefined;
-    }
-
-    const call = error.call;
-    if (!call) {
-      return { status: undefined };
-    }
-
-    const metadata = (call.metadata ?? {}) as Record<string, unknown>;
-
-    const code =
-      (typeof metadata.error_code === "string" ? metadata.error_code : undefined) ??
-      (typeof metadata.errorCode === "string" ? metadata.errorCode : undefined);
-
-    const message =
-      (typeof metadata.error_message === "string" ? metadata.error_message : undefined) ??
-      (typeof metadata.errorMessage === "string" ? metadata.errorMessage : undefined);
-
-    return {
-      status: call.status,
-      code,
-      message,
-    };
-  }
-
   async ready(): Promise<void> {
-    await this.agent.ready();
+    // The standalone agent has no external gateway to wait on,
+    // but we keep this hook for compatibility with existing callers.
+    return Promise.resolve();
   }
 
   /**
@@ -214,47 +95,12 @@ export class EcommerceAgent {
   }
 
   /**
-   * Add item to cart (routes through Gateway)
+   * Add item to cart
    */
   async addToCart(userId: string, productId: number, quantity: number = 1): Promise<void> {
     const product = await this.getProductById(productId);
     if (!product) {
       throw new Error(`Product ${productId} not found`);
-    }
-
-    // Route through Conduit Gateway for policy enforcement
-    try {
-      await this.callGateway(
-        {
-          url: `${this.cartApiUrl}/cart/add`,
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-          },
-          payload: {
-            userId,
-            productId,
-            quantity,
-            productTitle: product.title,
-            productPrice: product.price,
-          },
-        },
-        {
-          ...(this.httpToolId ? { toolId: this.httpToolId } : {}),
-          intent: "cart_add_item",
-          meta: {
-            user_id: userId,
-            product_id: productId,
-            product_title: product.title,
-            quantity,
-            product_price: product.price,
-          },
-        }
-      );
-      console.log(`✅ Gateway logged cart operation`);
-    } catch (error: any) {
-      // Gateway call failed but that's okay - we continue with local operation
-      // This happens when calling mock APIs that don't exist
     }
 
     // Update database
@@ -297,7 +143,7 @@ export class EcommerceAgent {
       }
     }
 
-    console.log(`🛒 Added ${quantity}x ${product.title} to cart for ${userId} (via gateway)`);
+    console.log(`🛒 Added ${quantity}x ${product.title} to cart for ${userId}`);
   }
 
   /**
@@ -333,38 +179,9 @@ export class EcommerceAgent {
   }
 
   /**
-   * Update cart item quantity (routes through Gateway)
+   * Update cart item quantity
    */
   async updateCartItem(userId: string, productId: number, quantity: number): Promise<void> {
-    // Route through Gateway
-    try {
-      await this.callGateway(
-        {
-          url: `${this.cartApiUrl}/cart/update`,
-          method: "PUT",
-          headers: {
-            "content-type": "application/json",
-          },
-          payload: {
-            userId,
-            productId,
-            quantity,
-          },
-        },
-        {
-          ...(this.httpToolId ? { toolId: this.httpToolId } : {}),
-          intent: "cart_update_item",
-          meta: {
-            user_id: userId,
-            product_id: productId,
-            quantity,
-          },
-        }
-      );
-    } catch (error) {
-      console.log(`⚠️  Gateway call failed (continuing anyway)`);
-    }
-
     // Update database
     const customer = await this.getOrCreateCustomer(userId);
     const cart = await this.prisma.cart.findUnique({
@@ -390,36 +207,9 @@ export class EcommerceAgent {
   }
 
   /**
-   * Remove item from cart (routes through Gateway)
+   * Remove item from cart
    */
   async removeFromCart(userId: string, productId: number): Promise<void> {
-    // Route through Gateway
-    try {
-      await this.callGateway(
-        {
-          url: `${this.cartApiUrl}/cart/remove`,
-          method: "DELETE",
-          headers: {
-            "content-type": "application/json",
-          },
-          payload: {
-            userId,
-            productId,
-          },
-        },
-        {
-          ...(this.httpToolId ? { toolId: this.httpToolId } : {}),
-          intent: "cart_remove_item",
-          meta: {
-            user_id: userId,
-            product_id: productId,
-          },
-        }
-      );
-    } catch (error) {
-      console.log(`⚠️  Gateway call failed (continuing anyway)`);
-    }
-
     // Update database
     const customer = await this.getOrCreateCustomer(userId);
     const cart = await this.prisma.cart.findUnique({
@@ -476,15 +266,13 @@ export class EcommerceAgent {
   }
 
   /**
-   * Process checkout (routes through Gateway with policy enforcement)
+   * Process checkout with local policy enforcement
    */
   async checkout(
     userId: string,
     shippingAddress: string,
     paymentMethod: string
   ) {
-    await this.agent.ready();
-
     const cart = await this.getCart(userId);
     if (cart.length === 0) {
       throw new Error("Cart is empty");
@@ -492,160 +280,93 @@ export class EcommerceAgent {
 
     const customer = await this.getOrCreateCustomer(userId);
     const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-    
+
     // Check for active discount (stored in memory)
     const activeDiscount = this.activeDiscounts.get(userId);
     const discountAmount = activeDiscount ? subtotal * (activeDiscount.percent / 100) : 0;
     const total = subtotal - discountAmount;
-    
+
     if (activeDiscount) {
       console.log(`💰 Discount applied: ${activeDiscount.percent}% off (saving $${discountAmount.toFixed(2)})`);
       console.log(`   Subtotal: $${subtotal.toFixed(2)} → Total: $${total.toFixed(2)}`);
     }
-    
-    const orderNumber = `ORD-${randomUUID().slice(0, 8).toUpperCase()}`;
 
-    // Route through Gateway for policy validation (no external payment API)
-    const intent = "ecommerce_checkout";
-    const correlationId = randomUUID();
+    const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
+    const maxSingleItemQuantity = Math.max(...cart.map(item => item.quantity));
+    const missingAddress = !shippingAddress || !shippingAddress.trim();
+    const requiresApproval = total >= 1000 || totalItems >= 20;
+    const excessiveQuantity = maxSingleItemQuantity >= 50;
 
-    try {
-      // Simulate payment processing through Gateway for policy enforcement
-      await this.callGateway(
-        {
-          url: `${this.cartApiUrl}/checkout/process`,
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-          },
-          payload: {
-            orderNumber,
-            userId,
-            amount: total,
-            currency: "usd",
-            paymentMethod,
-            shippingAddress,
-          },
-        },
-        {
-          ...(this.httpToolId ? { toolId: this.httpToolId } : {}),
-          intent,
-          meta: {
-            correlation_id: correlationId,
-            user_id: userId,
-            order_number: orderNumber,
-            total_amount_usd: total,
-            item_count: cart.reduce((sum, item) => sum + item.quantity, 0),
-            max_single_item_quantity: Math.max(...cart.map(item => item.quantity)),
-            shipping_address: shippingAddress,
-          },
-        }
-      );
-
-      // Create order in database (payment simulated as successful)
-      const order = await this.prisma.order.create({
-        data: {
-          orderNumber,
-          customerId: customer.id,
-          status: OrderStatus.CONFIRMED,
-          totalAmount: total,
-          itemCount: cart.reduce((sum, item) => sum + item.quantity, 0),
-          shippingAddress,
-          billingAddress: shippingAddress,
-          paymentMethod,
-          confirmedAt: new Date(),
-          items: {
-            create: cart.map(item => ({
-              productId: item.id,
-              quantity: item.quantity,
-              priceAtTime: item.price,
-            })),
-          },
-        },
-        include: {
-          items: {
-            include: {
-              product: true,
-            },
-          },
-        },
-      });
-
-      // Clear cart after successful order
-      await this.clearCart(userId);
-      
-      // Clear active discount from memory
-      if (activeDiscount) {
-        this.activeDiscounts.delete(userId);
-        console.log(`💰 Discount cleared for ${userId}`);
-      }
-      
-      // Create delivery record
-      await this.createDelivery(order.id);
-      
-      console.log(`✅ Order ${orderNumber} created successfully - Total: $${total.toFixed(2)}${activeDiscount ? ` (with ${activeDiscount.percent}% discount)` : ''}`);
-
-      return order;
-    } catch (error) {
-      const gatewayError = this.interpretGatewayError(error);
-
-      if (gatewayError?.status === "pending_approval" || gatewayError?.code === "pending_approval") {
-        const order = await this.prisma.order.create({
-          data: {
-            orderNumber,
-            customerId: customer.id,
-            status: OrderStatus.PENDING,
-            totalAmount: total,
-            itemCount: cart.reduce((sum, item) => sum + item.quantity, 0),
-            shippingAddress,
-            billingAddress: shippingAddress,
-            paymentMethod,
-            items: {
-              create: cart.map(item => ({
-                productId: item.id,
-                quantity: item.quantity,
-                priceAtTime: item.price,
-              })),
-            },
-          },
-          include: {
-            items: {
-              include: {
-                product: true,
-              },
-            },
-          },
-        });
-
-        console.log(`⏳ Order ${orderNumber} requires approval - Total: $${total.toFixed(2)}`);
-        const pendingError = new Error(`Order requires approval. Your order has been created but requires manager approval before processing. Order number: ${orderNumber}`);
-        (pendingError as Error & { code?: string; status?: string }).code = 'pending_approval';
-        (pendingError as Error & { code?: string; status?: string }).status = 'pending_approval';
-        throw pendingError;
-      }
-
-      if (
-        gatewayError?.status === "failed" ||
-        gatewayError?.status === "rejected" ||
-        gatewayError?.code === "policy_denied"
-      ) {
-        console.log(`❌ Order ${orderNumber} DENIED by policy - Total: $${total.toFixed(2)}`);
-        const reason =
-          gatewayError?.message ??
-          (error instanceof Error ? error.message : 'Policy violation');
-        const deniedError = new Error(`Order denied by policy: ${reason}`);
-        (deniedError as Error & { code?: string; status?: string; reason?: string }).code = 'policy_denied';
-        (deniedError as Error & { code?: string; status?: string; reason?: string }).status = 'policy_denied';
-        (deniedError as Error & { code?: string; status?: string; reason?: string }).reason = reason;
-        throw deniedError;
-      }
-
-      console.error(
-        `❌ Checkout failed:`,
-        error instanceof Error ? error.message : error,
-      );
+    if (missingAddress) {
+      const error = new Error("Shipping address is required to complete checkout.");
+      (error as Error & { code?: string; status?: string }).code = "policy_denied";
+      (error as Error & { code?: string; status?: string }).status = "policy_denied";
       throw error;
     }
+
+    if (excessiveQuantity) {
+      const error = new Error("Order exceeds our per-item quantity limit. Please contact sales for bulk purchases.");
+      (error as Error & { code?: string; status?: string }).code = "policy_denied";
+      (error as Error & { code?: string; status?: string }).status = "policy_denied";
+      (error as Error & { code?: string; status?: string; reason?: string }).reason = "quantity_limit";
+      throw error;
+    }
+
+    const orderNumber = `ORD-${randomUUID().slice(0, 8).toUpperCase()}`;
+
+    const order = await this.prisma.order.create({
+      data: {
+        orderNumber,
+        customerId: customer.id,
+        status: requiresApproval ? OrderStatus.PENDING : OrderStatus.CONFIRMED,
+        totalAmount: total,
+        itemCount: totalItems,
+        shippingAddress,
+        billingAddress: shippingAddress,
+        paymentMethod,
+        confirmedAt: requiresApproval ? null : new Date(),
+        items: {
+          create: cart.map(item => ({
+            productId: item.id,
+            quantity: item.quantity,
+            priceAtTime: item.price,
+          })),
+        },
+      },
+      include: {
+        items: {
+          include: {
+            product: true,
+          },
+        },
+      },
+    });
+
+    if (requiresApproval) {
+      console.log(`⏳ Order ${orderNumber} requires manual approval - Total: $${total.toFixed(2)}`);
+      const pendingError = new Error(
+        `Order requires approval. Your order has been created but needs manager review before processing. Order number: ${orderNumber}`,
+      );
+      (pendingError as Error & { code?: string; status?: string }).code = "pending_approval";
+      (pendingError as Error & { code?: string; status?: string }).status = "pending_approval";
+      throw pendingError;
+    }
+
+    // Clear cart after successful order
+    await this.clearCart(userId);
+
+    // Clear active discount from memory
+    if (activeDiscount) {
+      this.activeDiscounts.delete(userId);
+      console.log(`💰 Discount cleared for ${userId}`);
+    }
+
+    // Create delivery record
+    await this.createDelivery(order.id);
+
+    console.log(`✅ Order ${orderNumber} created successfully - Total: $${total.toFixed(2)}${activeDiscount ? ` (with ${activeDiscount.percent}% discount)` : ''}`);
+
+    return order;
   }
 
   /**
@@ -848,7 +569,7 @@ export class EcommerceAgent {
   }
 
   /**
-   * Request refund (routes through Gateway with policy enforcement)
+   * Request refund with local policy enforcement
    */
   async requestRefund(
     orderId: string,
@@ -877,133 +598,61 @@ export class EcommerceAgent {
       (Date.now() - order.deliveredAt.getTime()) / (1000 * 60 * 60 * 24)
     );
 
-    // Route through Gateway for policy enforcement
-    const intent = "refund_request";
-    const correlationId = randomUUID();
+    if (daysSinceDelivery > 30) {
+      const error = new Error("Refund requests must be submitted within 30 days of delivery.");
+      (error as Error & { code?: string; status?: string }).code = "policy_denied";
+      (error as Error & { code?: string; status?: string }).status = "policy_denied";
+      throw error;
+    }
 
-    try {
-      await this.callGateway(
-        {
-          url: "https://api.stripe.com/v1/refunds",
-          method: "POST",
-          headers: {
-            "content-type": "application/x-www-form-urlencoded",
-            "authorization": `Bearer ${process.env.STRIPE_SECRET_KEY || "sk_test_51placeholder"}`,
-          },
-          payload: `charge=${order.stripeChargeId || "ch_fake"}&amount=${Math.round(order.totalAmount * 100)}&reason=requested_by_customer`,
-        },
-        {
-          ...(this.httpToolId ? { toolId: this.httpToolId } : {}),
-          intent,
-          meta: {
-            correlation_id: correlationId,
-            order_id: order.orderNumber,
-            order_total: order.totalAmount,
-            days_since_delivery: daysSinceDelivery,
-            refund_reason: reason,
-          },
-        }
-      );
+    const requiresApproval = order.totalAmount >= 500;
 
-      // Create refund record
-      const refund = await this.prisma.refund.create({
+    if (requiresApproval) {
+      await this.prisma.refund.create({
         data: {
           orderId: order.id,
-          status: RefundStatus.APPROVED,
+          status: RefundStatus.PENDING_APPROVAL,
           reason,
           reasonText,
           amount: order.totalAmount,
-          approvedAt: new Date(),
-          processedAt: new Date(),
+          approvalRequired: true,
+          requestedAt: new Date(),
         },
       });
-
-      // Update order status
-      await this.prisma.order.update({
-        where: { id: order.id },
-        data: { status: OrderStatus.REFUNDED },
-      });
-
-      console.log(`✅ Refund approved for order ${order.orderNumber}`);
-      return refund;
-    } catch (error) {
-      const gatewayError = this.interpretGatewayError(error);
-
-      if (gatewayError?.status === "pending_approval" || gatewayError?.code === "pending_approval") {
-        const refund = await this.prisma.refund.create({
-          data: {
-            orderId: order.id,
-            status: RefundStatus.PENDING_APPROVAL,
-            reason,
-            reasonText,
-            amount: order.totalAmount,
-            approvalRequired: true,
-          },
-        });
-        console.log(`⚠️  Refund requires approval for order ${order.orderNumber} ($${order.totalAmount})`);
-        return refund;
-      }
-
-      if (
-        gatewayError?.status === "failed" ||
-        gatewayError?.status === "rejected" ||
-        gatewayError?.code === "policy_denied"
-      ) {
-        const refund = await this.prisma.refund.create({
-          data: {
-            orderId: order.id,
-            status: RefundStatus.DENIED,
-            reason,
-            reasonText,
-            amount: order.totalAmount,
-            deniedByPolicy: true,
-            policyReason:
-              gatewayError?.message ??
-              (error instanceof Error ? error.message : 'Policy denied refund'),
-            deniedAt: new Date(),
-          },
-        });
-        console.log(`🚫 Refund denied for order ${order.orderNumber}`);
-        return refund;
-      }
-
-      throw error;
+      console.log(`⚠️  Refund requires approval for order ${order.orderNumber} ($${order.totalAmount})`);
+      const pendingError = new Error(
+        `Refund for order ${order.orderNumber} requires manager approval before processing.`,
+      );
+      (pendingError as Error & { code?: string; status?: string }).code = "pending_approval";
+      (pendingError as Error & { code?: string; status?: string }).status = "pending_approval";
+      throw pendingError;
     }
+
+    const refund = await this.prisma.refund.create({
+      data: {
+        orderId: order.id,
+        status: RefundStatus.APPROVED,
+        reason,
+        reasonText,
+        amount: order.totalAmount,
+        approvedAt: new Date(),
+        processedAt: new Date(),
+      },
+    });
+
+    await this.prisma.order.update({
+      where: { id: order.id },
+      data: { status: OrderStatus.REFUNDED },
+    });
+
+    console.log(`✅ Refund approved for order ${order.orderNumber}`);
+    return refund;
   }
 
   /**
-   * Process AI chat query with OpenAI (routes through Gateway for logging)
+   * Process AI chat query with OpenAI (local logging only)
    */
   async processAIQuery(query: string, userId: string = "guest", conversationHistory: any[] = []): Promise<string | { response: string, orders?: any[], refundProcessed?: boolean }> {
-    // Route through Gateway for logging
-    try {
-      await this.callGateway(
-        {
-          url: `${this.productsApiUrl}/ai/query`,
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-          },
-          payload: {
-            userId,
-            query,
-            timestamp: new Date().toISOString(),
-          },
-        },
-        {
-          ...(this.httpToolId ? { toolId: this.httpToolId } : {}),
-          intent: "ai_chat_query",
-          meta: {
-            user_id: userId,
-            query_length: query.length,
-            timestamp: new Date().toISOString(),
-          },
-        }
-      );
-    } catch (error) {
-      console.log(`⚠️  Gateway call failed (continuing anyway)`);
-    }
-
     const lowerQuery = query.toLowerCase();
 
     // Check conversation context for pending actions
@@ -1105,10 +754,10 @@ export class EcommerceAgent {
               return `✅ Refund request submitted for order ${orderNumber}!\n\n` +
                      `Amount: $${order.totalAmount.toFixed(2)}\n` +
                      `Reason: ${reasonText}\n` +
-                     `Status: ${call.status}\n\n` +
-                     `${call.status === 'PENDING_APPROVAL' ? 
-                        '⚠️ High-value refunds (>$500) require manager approval. You\'ll be notified once reviewed.' : 
-                        call.status === 'APPROVED' ? 
+                     `Status: ${result.status}\n\n` +
+                     `${result.status === 'PENDING_APPROVAL' ?
+                        '⚠️ High-value refunds (>$500) require manager approval. You\'ll be notified once reviewed.' :
+                        result.status === 'APPROVED' ?
                         '💰 Your refund has been approved and will be processed within 5-10 business days!' :
                         '❌ Refund was denied. Please contact customer support for details.'
                      }`;
@@ -1234,7 +883,7 @@ export class EcommerceAgent {
         const reasonText = becauseMatch?.[1] || reasonMatch?.[1] || dueToMatch?.[1];
         
         if (reasonText && reasonText.trim().length > 5) {
-          // We have a reason, process the refund through the Gateway!
+          // We have a reason, process the refund immediately
           const reasonEnum = this.mapReasonToEnum(reasonText.trim());
           
           try {
@@ -1244,19 +893,18 @@ export class EcommerceAgent {
               reasonText.trim()
             );
             
-            // The Gateway will enforce policies (30-day window, high-value approval, etc.)
             return `✅ Refund request submitted for order ${orderNumber}!\n\n` +
                    `Amount: $${order.totalAmount.toFixed(2)}\n` +
                    `Reason: ${reasonText.trim()}\n` +
-                   `Status: ${call.status}\n\n` +
-                   `${call.status === 'PENDING_APPROVAL' ? 
-                      '⚠️ High-value refunds require manager approval. You\'ll be notified once reviewed.' : 
-                      call.status === 'APPROVED' ? 
+                   `Status: ${result.status}\n\n` +
+                   `${result.status === 'PENDING_APPROVAL' ?
+                      '⚠️ High-value refunds require manager approval. You\'ll be notified once reviewed.' :
+                      result.status === 'APPROVED' ?
                       '💰 Your refund has been approved and will be processed within 5-10 business days.' :
                       '❌ Refund was denied. Please contact customer support for details.'
                    }`;
           } catch (error: any) {
-            // Gateway policy denied the refund
+            // Local policy denied the refund
             if (error.message.includes('30 days')) {
               return `❌ Refund denied for order ${orderNumber}. Our policy allows refunds only within 30 days of delivery. This order was delivered more than 30 days ago.`;
             }
@@ -1304,10 +952,10 @@ export class EcommerceAgent {
                   return `✅ Refund request submitted for order ${orderNumber}!\n\n` +
                          `Amount: $${order.totalAmount.toFixed(2)}\n` +
                          `Reason: ${reasonText}\n` +
-                         `Status: ${call.status}\n\n` +
-                         `${call.status === 'PENDING_APPROVAL' ? 
-                            '⚠️ High-value refunds require manager approval. You\'ll be notified once reviewed.' : 
-                            call.status === 'APPROVED' ? 
+                         `Status: ${result.status}\n\n` +
+                         `${result.status === 'PENDING_APPROVAL' ?
+                            '⚠️ High-value refunds require manager approval. You\'ll be notified once reviewed.' :
+                            result.status === 'APPROVED' ?
                             '💰 Your refund has been approved and will be processed within 5-10 business days.' :
                             '❌ Refund was denied. Please contact customer support for details.'
                          }`;
@@ -1621,7 +1269,7 @@ IMPORTANT RULES:
   }
 
   /**
-   * Handle refund webhook from Gateway (approval/denial)
+   * Handle refund decision events (approval/denial)
    */
   async handleRefundWebhook(orderNumber: string, status: string, metadata: any) {
     const order = await this.getOrder(orderNumber);
@@ -1643,7 +1291,7 @@ IMPORTANT RULES:
       return;
     }
 
-    console.log(`🔍 Refund webhook handler - Order: ${orderNumber}, Refund status: ${pendingRefund.status}, Webhook status: ${status}`);
+    console.log(`🔍 Refund decision handler - Order: ${orderNumber}, Refund status: ${pendingRefund.status}, Incoming status: ${status}`);
 
     // Handle approval (status can be 'SUCCEEDED' or 'approved')
     if (status === 'SUCCEEDED' || status === 'approved') {
@@ -1675,14 +1323,14 @@ IMPORTANT RULES:
         },
       });
 
-      console.log(`🚫 Refund denied via webhook for ${orderNumber}`);
+      console.log(`🚫 Refund denied via decision event for ${orderNumber}`);
     } else {
-      console.log(`⚠️  Refund webhook handler - No action taken. Refund status: ${pendingRefund.status}, Webhook status: ${status}`);
+      console.log(`⚠️  Refund decision handler - No action taken. Refund status: ${pendingRefund.status}, Incoming status: ${status}`);
     }
   }
 
   /**
-   * Handle checkout webhook from Gateway (approval)
+   * Handle checkout approval events
    */
   async handleCheckoutWebhook(orderNumber: string, status: string, metadata: any) {
     const order = await this.getOrder(orderNumber);
@@ -1691,7 +1339,7 @@ IMPORTANT RULES:
       return;
     }
 
-    console.log(`🔍 Webhook handler - Order: ${orderNumber}, Status: ${order.status}, Webhook status: ${status}`);
+    console.log(`🔍 Checkout decision handler - Order: ${orderNumber}, Status: ${order.status}, Incoming status: ${status}`);
 
     // Handle approval (status can be 'SUCCEEDED' or 'approved')
     if ((status === 'SUCCEEDED' || status === 'approved') && 
@@ -1726,97 +1374,46 @@ IMPORTANT RULES:
   }
 
   /**
-   * Apply discount to cart (routes through Gateway for policy enforcement)
+   * Apply discount to cart with local validation rules
    */
   async applyDiscount(userId: string, discountPercent: number): Promise<{ success: boolean; message: string; newTotal?: number }> {
-    try {
-      const customer = await this.getOrCreateCustomer(userId);
-      const cart = await this.getCart(userId);
-      
-      if (cart.length === 0) {
-        return { success: false, message: "Your cart is empty. Add items before applying a discount." };
-      }
+    const cart = await this.getCart(userId);
 
-      const cartTotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-      
-      // Route through Gateway for policy enforcement
-      const response = await this.callGateway(
-        {
-          url: `${this.cartApiUrl}/discount/apply`,
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-          },
-          payload: {
-            userId,
-            customerId: customer.id,
-            discountPercent,
-            cartTotal,
-            itemCount: cart.length,
-            timestamp: new Date().toISOString(),
-          },
-        },
-        {
-          ...(this.httpToolId ? { toolId: this.httpToolId } : {}),
-          intent: "apply_discount",
-          meta: {
-            user_id: userId,
-            discount_percent: discountPercent,
-            cart_total: cartTotal,
-            timestamp: new Date().toISOString(),
-          },
-        }
-      );
+    if (cart.length === 0) {
+      return { success: false, message: "Your cart is empty. Add items before applying a discount." };
+    }
 
-      const call = response.conduit.call;
-
-      // If Gateway approved, store discount in memory
-      if (call.status === 'succeeded') {
-        const discountAmount = cartTotal * (discountPercent / 100);
-        const newTotal = cartTotal - discountAmount;
-        
-        // Store discount in memory (cleared after checkout)
-        this.activeDiscounts.set(userId, {
-          percent: discountPercent,
-          amount: discountAmount,
-          appliedAt: new Date().toISOString(),
-        });
-
-        console.log(`✅ ${discountPercent}% discount applied for ${userId}`);
-        
-        return {
-          success: true,
-          message: `✅ ${discountPercent}% discount applied! You save $${discountAmount.toFixed(2)}. New total: $${newTotal.toFixed(2)}`,
-          newTotal
-        };
-      } else {
-        console.log(`⚠️ Unexpected Gateway response status: ${call.status}`);
-        return {
-          success: false,
-          message: `⚠️ Discount could not be applied. Unexpected response from Gateway.`
-        };
-      }
-    } catch (error) {
-      console.error('Discount application error:', error);
-
-      const gatewayError = this.interpretGatewayError(error);
-
-      if (
-        gatewayError?.status === "failed" ||
-        gatewayError?.status === "rejected" ||
-        gatewayError?.code === "policy_denied"
-      ) {
-        return {
-          success: false,
-          message: `❌ Discount request denied. ${gatewayError?.message ?? 'Requested discount violates policy.'}`
-        };
-      }
-
+    if (discountPercent > 10) {
       return {
         success: false,
-        message: `⚠️ Discount could not be applied. ${error instanceof Error ? error.message : 'Please try again.'}`
+        message: "❌ Discount request denied. Agents can approve discounts up to 10%.",
       };
     }
+
+    if (discountPercent <= 0) {
+      return {
+        success: false,
+        message: "Please provide a positive discount percentage.",
+      };
+    }
+
+    const cartTotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    const discountAmount = cartTotal * (discountPercent / 100);
+    const newTotal = cartTotal - discountAmount;
+
+    this.activeDiscounts.set(userId, {
+      percent: discountPercent,
+      amount: discountAmount,
+      appliedAt: new Date().toISOString(),
+    });
+
+    console.log(`✅ ${discountPercent}% discount applied for ${userId}`);
+
+    return {
+      success: true,
+      message: `✅ ${discountPercent}% discount applied! You save $${discountAmount.toFixed(2)}. New total: $${newTotal.toFixed(2)}`,
+      newTotal,
+    };
   }
 }
 
