@@ -706,7 +706,24 @@ async function main() {
     throw error;
   }
 
-  const keyPath = path.resolve(projectDir, answers.keyPath);
+  const defaultKeyFileName = 'agent.ed25519';
+  const keyPathInput = answers.keyPath.trim();
+  let keyPath = path.resolve(projectDir, keyPathInput);
+
+  const endsWithSlash = /[\\/]$/.test(keyPathInput);
+
+  if (endsWithSlash) {
+    keyPath = path.join(keyPath, defaultKeyFileName);
+    console.log(chalk.yellow(`Provided key path appears to be a directory. Using ${path.relative(projectDir, keyPath)} for the private key.`));
+  } else if (await fs.pathExists(keyPath)) {
+    const stats = await fs.stat(keyPath);
+
+    if (stats.isDirectory()) {
+      keyPath = path.join(keyPath, defaultKeyFileName);
+      console.log(chalk.yellow(`Provided key path is a directory. Using ${path.relative(projectDir, keyPath)} for the private key.`));
+    }
+  }
+
   const relativeKeyPath = path.relative(projectDir, keyPath) || path.basename(keyPath);
 
   const wroteKey = await confirmChange(answers.autoApprove, `Write private key to ${relativeKeyPath}?`);
