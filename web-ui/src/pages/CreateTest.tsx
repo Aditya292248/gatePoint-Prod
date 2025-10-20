@@ -25,7 +25,7 @@ import {
 
 const CreateTest: React.FC = () => {
   const { agentId } = useParams<{ agentId: string }>();
-  const [agents, setAgents] = useState<Array<{ id: string; name: string; alias?: string | null }>>([]);
+  const [agents, setAgents] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<string>('');
   const [loadingAgents, setLoadingAgents] = useState(true);
   const [agentPolicy, setAgentPolicy] = useState<PolicyDocument | null>(null);
@@ -257,7 +257,7 @@ const CreateTest: React.FC = () => {
                 </div>
                 <div>
                   <p className="text-xs uppercase tracking-wide text-gray-500">Agent</p>
-                  <h3 className="mt-1 text-xl font-semibold text-white">{selectedAgent.alias || selectedAgent.name}</h3>
+                  <h3 className="mt-1 text-xl font-semibold text-white">{selectedAgent.name}</h3>
                   <p className="mt-1 font-mono text-xs text-gray-500">{selectedAgent.id}</p>
                 </div>
               </div>

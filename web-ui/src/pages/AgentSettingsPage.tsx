@@ -123,7 +123,7 @@ const AgentSettingsPage: React.FC = () => {
         <header className="border-b border-gray-800 pb-6">
           <h1 className="text-3xl font-semibold text-white">Agent settings</h1>
           <p className="mt-2 text-sm text-gray-400">
-            Manage credentials, integrations, and lifecycle actions for <span className="font-semibold text-white">{agent.alias || agent.name}</span>.
+            Manage credentials, integrations, and lifecycle actions for <span className="font-semibold text-white">{agent.name || agent.id}</span>.
           </p>
         </header>
 
@@ -160,7 +160,7 @@ const AgentSettingsPage: React.FC = () => {
               </div>
               <div className="grid gap-2">
                 <dt className="text-gray-400">Display name</dt>
-                <dd className="text-white">{agent.alias || agent.name || 'Unnamed agent'}</dd>
+                <dd className="text-white">{agent.name || agent.id || 'Unnamed agent'}</dd>
               </div>
               <div className="grid gap-2">
                 <dt className="text-gray-400">Status</dt>
@@ -224,7 +224,7 @@ AGENT_PRIVATE_KEY_PATH=.conduit/agent.ed25519`}
                 <div className="mt-4 space-y-4 rounded-xl border border-red-500/50 bg-red-500/10 p-4">
                   <p className="text-sm text-red-200">
                     Deleting this agent will remove its guardrails, test scenarios, and historical activity. This action cannot
-                    be undone. Confirm to permanently delete <span className="font-semibold text-red-100">{agent.alias || agent.name}</span>.
+                    be undone. Confirm to permanently delete <span className="font-semibold text-red-100">{agent.name || agent.id}</span>.
                   </p>
                   <div className="flex flex-wrap items-center gap-3">
                     <button

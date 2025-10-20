@@ -160,7 +160,12 @@ const registerAgentSchema = z
   .object({
     tenant_id: tenantIdValidator.optional(),
     tenant_name: tenantNameValidator.optional(),
-    agent_id: agentIdValidator,
+    agent_id: agentIdValidator.optional(),
+    agent_name: z
+      .string()
+      .min(1, "Agent name must be at least 1 character")
+      .max(128, "Agent name must be at most 128 characters")
+      .optional(),
     agent_pubkey_b64url: z
       .string()
       .min(1, "Agent public key is required")
@@ -178,8 +183,11 @@ const registerAgentSchema = z
 const agentSetupSchema = z
   .object({
     agent_id: agentIdValidator.optional(),
-    agent_alias: z.string().min(1, "Agent alias is required").max(64, "Agent alias must be 64 characters or fewer").optional(),
-    agent_name: z.string().min(1, "Agent name must be at least 1 character").max(128, "Agent name must be at most 128 characters").optional(),
+    agent_name: z
+      .string()
+      .min(1, "Agent name must be at least 1 character")
+      .max(128, "Agent name must be at most 128 characters")
+      .optional(),
     agent_pubkey_b64url: z
       .string()
       .min(1, "Agent public key is required")
@@ -189,11 +197,7 @@ const agentSetupSchema = z
       }),
     issue_api_key: z.boolean().optional(),
   })
-  .strict("Unknown fields are not allowed")
-  .refine((value) => Boolean(value.agent_id || value.agent_alias || value.agent_name), {
-    message: "agent_id or agent_alias is required",
-    path: ["agent_id"],
-  });
+  .strict("Unknown fields are not allowed");
 
 const challengeSchema = z.object({
   tenant_id: tenantIdValidator,
@@ -252,36 +256,6 @@ const portalLoginSchema = z
   .strict("Unknown fields are not allowed");
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
-
-const sanitizeAgentSlug = (value: string | undefined | null): string | null => {
-  if (!value) {
-    return null;
-  }
-
-  const normalized = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/-{2,}/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-  return normalized.length > 0 ? normalized : null;
-};
-
-const sanitizeAgentIdentifier = (value: string | undefined | null): string | null => {
-  if (!value) {
-    return null;
-  }
-
-  const normalized = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/-{2,}/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-  return normalized.length > 0 ? normalized : null;
-};
 
 const getTenantScope = (req: Request): string | null => {
   const auth = (req as PortalRequest).portalAuth;
@@ -461,15 +435,6 @@ const dashboardCreateAgentSchema = z
       .string()
       .min(1, "Agent name must be at least 1 character")
       .max(128, "Agent name must be at most 128 characters")
-      .optional(),
-    alias: z
-      .string()
-      .min(1, "Agent alias must be at least 1 character")
-      .max(64, "Agent alias must be at most 64 characters")
-      .refine((value) => Boolean(sanitizeAgentSlug(value)), {
-        message: "Agent alias must contain at least one alphanumeric character",
-      })
-      .transform((value) => sanitizeAgentSlug(value) as string)
       .optional(),
   })
   .strict("Unknown fields are not allowed");
@@ -1938,7 +1903,6 @@ app.post(
     const payload = dashboardCreateAgentSchema.parse(req.body ?? {});
     const normalizedName = payload.name?.trim();
     const agentName = normalizedName && normalizedName.length > 0 ? normalizedName : null;
-    const agentSlug = payload.alias ?? sanitizeAgentSlug(agentName ?? null);
     const agentId = randomUUID();
     const auditContext = extractAuditContext(req);
 
@@ -1948,7 +1912,7 @@ app.post(
           id: agentId,
           tenantId: auth.tenantId,
           name: agentName,
-          slug: agentSlug ?? null,
+          slug: null,
         },
       });
 
@@ -1970,14 +1934,9 @@ app.post(
           createdAt: createdAgent.createdAt.toISOString(),
           registeredAt: createdAgent.registeredAt ? createdAgent.registeredAt.toISOString() : null,
           hasRegisteredKey: false,
-          alias: createdAgent.slug,
         },
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        throw new HttpError(409, "agent_alias_conflict", "An agent with this alias already exists for your tenant.");
-      }
-
       const errorCode = error instanceof HttpError ? error.code : "unexpected_error";
 
       logAuditEventAsync(AUDIT_EVENTS.AGENT_CREATE_FAILURE, {
@@ -2090,16 +2049,24 @@ app.post(
       throw new HttpError(404, "tenant_not_found", "Unable to locate tenant for agent setup.");
     }
 
-    const candidateAgentId = payload.agent_id
-      ?? sanitizeAgentIdentifier(payload.agent_alias ?? payload.agent_name ?? null);
+    const normalizedAgentName = payload.agent_name?.trim();
+    const agentName = normalizedAgentName && normalizedAgentName.length > 0 ? normalizedAgentName : null;
 
-    if (!candidateAgentId) {
-      throw new HttpError(400, "invalid_agent_id", "Unable to derive a valid agent ID from the provided inputs.");
+    let agentId = payload.agent_id ?? null;
+
+    if (agentId) {
+      const agentRecord = await prisma.agent.findUnique({ where: { id: agentId } });
+
+      if (!agentRecord || agentRecord.tenantId !== tenantId) {
+        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
+      }
+    } else {
+      do {
+        agentId = randomUUID();
+      } while (await prisma.agent.findUnique({ where: { id: agentId } }));
     }
 
-    const agentId = candidateAgentId;
-    const agentName = payload.agent_name?.trim() || null;
-    const agentSlug = sanitizeAgentSlug(payload.agent_alias ?? agentName ?? agentId);
+    const resolvedAgentId = agentId;
 
     try {
       const decodedKey = decodeBase64Url(payload.agent_pubkey_b64url);
@@ -2112,27 +2079,21 @@ app.post(
       throw new HttpError(400, "invalid_public_key", "Agent public key is not valid base64url.");
     }
 
-    const existingAgent = await prisma.agent.findUnique({ where: { id: agentId } });
-
-    if (existingAgent && existingAgent.tenantId !== tenantId) {
-      throw new HttpError(409, "agent_tenant_conflict", "Agent already exists under a different tenant.");
-    }
-
     let createdAgent = false;
     let createdKey = false;
 
     await prisma.$transaction(async (tx) => {
-      const agentRecord = await tx.agent.findUnique({ where: { id: agentId } });
+      const agentRecord = await tx.agent.findUnique({ where: { id: resolvedAgentId } });
       const now = new Date();
 
       if (!agentRecord) {
         createdAgent = true;
         await tx.agent.create({
           data: {
-            id: agentId,
+            id: resolvedAgentId,
             tenantId,
-            name: agentName ?? agentId,
-            slug: agentSlug ?? sanitizeAgentSlug(agentId),
+            name: agentName,
+            slug: null,
             registeredAt: now,
           },
         });
@@ -2143,17 +2104,13 @@ app.post(
           updates.name = agentName;
         }
 
-        if (agentSlug && agentRecord.slug !== agentSlug) {
-          updates.slug = agentSlug;
-        }
-
         if (!agentRecord.registeredAt) {
           updates.registeredAt = now;
         }
 
         if (Object.keys(updates).length > 0) {
           await tx.agent.update({
-            where: { id: agentId },
+            where: { id: resolvedAgentId },
             data: updates,
           });
         }
@@ -2161,7 +2118,7 @@ app.post(
 
       const existingKeyRecord = await tx.agentKey.findFirst({
         where: {
-          agentId,
+          agentId: resolvedAgentId,
           pubkeyB64url: payload.agent_pubkey_b64url,
         },
       });
@@ -2170,13 +2127,13 @@ app.post(
         createdKey = true;
         await tx.agentKey.create({
           data: {
-            agentId,
+            agentId: resolvedAgentId,
             pubkeyB64url: payload.agent_pubkey_b64url,
           },
         });
 
         await tx.agent.update({
-          where: { id: agentId },
+          where: { id: resolvedAgentId },
           data: { registeredAt: now },
         });
       }
@@ -2186,14 +2143,14 @@ app.post(
       logAuditEventAsync(AUDIT_EVENTS.AGENT_CREATE_SUCCESS, {
         tenantId,
         userId: auth.userId,
-        agentId,
+        agentId: resolvedAgentId,
         success: true,
       }, extractAuditContext(req));
     }
 
     logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_SUCCESS, {
       tenantId,
-      agentId,
+      agentId: resolvedAgentId,
       success: true,
       metadata: {
         createdAgent,
@@ -2205,7 +2162,7 @@ app.post(
     if (createdKey) {
       logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_ADD, {
         tenantId,
-        agentId,
+        agentId: resolvedAgentId,
         success: true,
         metadata: {
           publicKeyLength: payload.agent_pubkey_b64url.length,
@@ -2266,11 +2223,10 @@ app.post(
     }
 
     const agentRecord = await prisma.agent.findUnique({
-      where: { id: agentId },
+      where: { id: resolvedAgentId },
       select: {
         id: true,
         name: true,
-        slug: true,
       },
     });
 
@@ -2280,9 +2236,8 @@ app.post(
         name: tenantRecord.name,
       },
       agent: {
-        id: agentRecord?.id ?? agentId,
-        name: agentRecord?.name ?? agentId,
-        alias: agentRecord?.slug ?? agentSlug ?? null,
+        id: agentRecord?.id ?? resolvedAgentId,
+        name: agentRecord?.name ?? resolvedAgentId,
       },
       tenant_api_key: issuedApiKey && issuedApiKeyRecord
         ? {
@@ -2339,7 +2294,6 @@ app.get(
       createdAt: agent.createdAt.toISOString(),
       registeredAt: agent.registeredAt ? agent.registeredAt.toISOString() : null,
       hasRegisteredKey: agent.keys.length > 0,
-      alias: agent.slug,
     }));
 
     res.json({ agents: formattedAgents });
@@ -4588,28 +4542,63 @@ app.post(
     const bodyWithTenant = req.body as { tenant_id?: string; tenant_name?: string };
     const tenantId = bodyWithTenant.tenant_id ?? payload.tenant_id!;
     const tenantName = bodyWithTenant.tenant_name ?? payload.tenant_name ?? null;
+    const normalizedAgentName = payload.agent_name?.trim();
+    const agentName = normalizedAgentName && normalizedAgentName.length > 0 ? normalizedAgentName : null;
 
-    // Log registration attempt
-    logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_ATTEMPT, {
-      tenantId,
-      agentId: payload.agent_id,
-      success: false, // Will be updated on success
-      metadata: {
-        publicKeyLength: payload.agent_pubkey_b64url.length,
-        hasExistingAgent: false, // Will be updated below
-      },
-    }, auditContext);
+    let agentId: string;
+    let hasExistingAgent = false;
+
+    if (payload.agent_id) {
+      agentId = payload.agent_id;
+      const agentRecord = await prisma.agent.findUnique({ where: { id: agentId } });
+
+      if (!agentRecord || agentRecord.tenantId !== tenantId) {
+        const errorCode = !agentRecord ? "agent_not_found" : "agent_tenant_conflict";
+
+        logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_FAILURE, {
+          tenantId,
+          agentId,
+          success: false,
+          errorCode,
+          metadata: !agentRecord
+            ? undefined
+            : {
+                existingTenantId: agentRecord.tenantId,
+              },
+        }, auditContext);
+
+        if (!agentRecord) {
+          throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
+        }
+
+        throw new HttpError(
+          409,
+          "agent_tenant_conflict",
+          "Agent already registered under a different tenant.",
+        );
+      }
+
+      hasExistingAgent = true;
+    } else {
+      let generatedId = randomUUID();
+
+      // Extremely low probability of collision, but retry if it occurs
+      while (await prisma.agent.findUnique({ where: { id: generatedId } })) {
+        generatedId = randomUUID();
+      }
+
+      agentId = generatedId;
+    }
 
     try {
       const decodedKey = decodeBase64Url(payload.agent_pubkey_b64url);
       assertPublicKeyLength(decodedKey);
     } catch (error) {
       const errorCode = error instanceof Base64ValidationError ? "invalid_public_key_format" : "invalid_public_key";
-      
-      // Log registration failure
+
       logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_FAILURE, {
         tenantId,
-        agentId: payload.agent_id,
+        agentId,
         success: false,
         errorCode,
         metadata: {
@@ -4620,31 +4609,20 @@ app.post(
       if (error instanceof Base64ValidationError) {
         throw new HttpError(400, "invalid_public_key_format", error.message);
       }
+
       throw error;
     }
 
-    const existingAgent = await prisma.agent.findUnique({
-      where: { id: payload.agent_id },
-    });
-
-    if (existingAgent && existingAgent.tenantId !== tenantId) {
-      // Log registration failure
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_FAILURE, {
-        tenantId,
-        agentId: payload.agent_id,
-        success: false,
-        errorCode: "agent_tenant_conflict",
-        metadata: {
-          existingTenantId: existingAgent.tenantId,
-        },
-      }, auditContext);
-
-      throw new HttpError(
-        409,
-        "agent_tenant_conflict",
-        "Agent already registered under a different tenant.",
-      );
-    }
+    // Log registration attempt
+    logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_ATTEMPT, {
+      tenantId,
+      agentId,
+      success: false,
+      metadata: {
+        publicKeyLength: payload.agent_pubkey_b64url.length,
+        hasExistingAgent,
+      },
+    }, auditContext);
 
     let createdKey = false;
     let createdAgent = false;
@@ -4653,31 +4631,44 @@ app.post(
     try {
       await prisma.$transaction(async (tx) => {
         // Tenant must already exist (verified by API key authentication)
-        if (!existingAgent) {
-          const now = new Date();
+        const agentRecord = await tx.agent.findUnique({ where: { id: agentId } });
+        const now = new Date();
+
+        if (!agentRecord) {
           createdAgent = true;
           await tx.agent.create({
             data: {
-              id: payload.agent_id,
+              id: agentId,
               tenantId,
-              name: payload.agent_id,
-              slug: sanitizeAgentSlug(payload.agent_id),
+              name: agentName,
+              slug: null,
               registeredAt: now,
             },
           });
-          registrationTimestamp = registrationTimestamp ?? now;
-        } else if (!existingAgent.registeredAt) {
-          const now = new Date();
           registrationTimestamp = now;
-          await tx.agent.update({
-            where: { id: payload.agent_id },
-            data: { registeredAt: now },
-          });
+        } else {
+          const updates: Prisma.AgentUpdateInput = {};
+
+          if (agentName && agentRecord.name !== agentName) {
+            updates.name = agentName;
+          }
+
+          if (!agentRecord.registeredAt) {
+            updates.registeredAt = now;
+            registrationTimestamp = now;
+          }
+
+          if (Object.keys(updates).length > 0) {
+            await tx.agent.update({
+              where: { id: agentId },
+              data: updates,
+            });
+          }
         }
 
         const existingKey = await tx.agentKey.findFirst({
           where: {
-            agentId: payload.agent_id,
+            agentId,
             pubkeyB64url: payload.agent_pubkey_b64url,
           },
         });
@@ -4686,7 +4677,7 @@ app.post(
           createdKey = true;
           await tx.agentKey.create({
             data: {
-              agentId: payload.agent_id,
+              agentId,
               pubkeyB64url: payload.agent_pubkey_b64url,
             },
           });
@@ -4695,7 +4686,7 @@ app.post(
             const now = new Date();
             registrationTimestamp = now;
             await tx.agent.update({
-              where: { id: payload.agent_id },
+              where: { id: agentId },
               data: { registeredAt: now },
             });
           }
@@ -4705,7 +4696,7 @@ app.post(
       // Log successful registration
       logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_SUCCESS, {
         tenantId,
-        agentId: payload.agent_id,
+        agentId,
         success: true,
         metadata: {
           createdAgent,
@@ -4718,7 +4709,7 @@ app.post(
       if (createdKey) {
         logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_ADD, {
           tenantId,
-          agentId: payload.agent_id,
+          agentId,
           success: true,
           metadata: {
             publicKeyLength: payload.agent_pubkey_b64url.length,
@@ -4727,14 +4718,14 @@ app.post(
       }
 
     } catch (error) {
-      const errorCode = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" 
-        ? "public_key_conflict" 
+      const errorCode = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+        ? "public_key_conflict"
         : "database_error";
 
       // Log registration failure
       logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_FAILURE, {
         tenantId,
-        agentId: payload.agent_id,
+        agentId,
         success: false,
         errorCode,
         metadata: {
@@ -4750,8 +4741,14 @@ app.post(
       throw error;
     }
 
+    const agentRecord = await prisma.agent.findUnique({
+      where: { id: agentId },
+      select: { name: true },
+    });
+
     res.status(createdKey ? 201 : 200).json({
-      agent_id: payload.agent_id,
+      agent_id: agentId,
+      agent_name: agentRecord?.name ?? agentName ?? agentId,
       tenant_id: tenantId,
       tenant_name: tenantName ?? undefined,
     });

@@ -329,26 +329,15 @@ async function promptUser(templateChoices, { templateId: presetTemplateId } = {}
     },
     {
       type: 'text',
-      name: 'agentAlias',
-      message: 'Agent alias (letters, numbers, dashes)',
-      initial: 'support-bot',
-      validate: (value) => {
-        if (!value) {
-          return 'Agent alias is required.';
-        }
-
-        const cleaned = sanitizeAgentId(value);
-        if (!cleaned) {
-          return 'Alias must include at least one alphanumeric character.';
-        }
-
-        if (cleaned.length > 64) {
-          return 'Alias must be 64 characters or fewer.';
-        }
-
-        return true;
-      },
-      format: (value) => sanitizeAgentId(value),
+      name: 'agentName',
+      message: 'Agent display name (optional)',
+      format: (value) => (value ? value.trim() : ''),
+    },
+    {
+      type: 'text',
+      name: 'agentId',
+      message: 'Existing agent ID (leave blank to create new)',
+      format: (value) => (value ? value.trim() : ''),
     },
     {
       type: 'confirm',
@@ -444,12 +433,19 @@ async function generateKeyPair() {
   };
 }
 
-async function registerAgent({ baseUrl, tenantId, tenantName, tenantApiKey, agentId, publicKeyB64Url }) {
+async function registerAgent({ baseUrl, tenantId, tenantName, tenantApiKey, agentId, agentName, publicKeyB64Url }) {
   const url = new URL('/v1/agents/register', baseUrl);
   const payload = {
-    agent_id: agentId,
     agent_pubkey_b64url: publicKeyB64Url,
   };
+
+  if (agentId) {
+    payload.agent_id = agentId;
+  }
+
+  if (agentName) {
+    payload.agent_name = agentName;
+  }
 
   if (tenantId) {
     payload.tenant_id = tenantId;
@@ -478,7 +474,7 @@ async function registerAgent({ baseUrl, tenantId, tenantName, tenantApiKey, agen
   );
 }
 
-async function registerAgentWithPat({ baseUrl, personalAccessToken, agentId, agentAlias, publicKeyB64Url }) {
+async function registerAgentWithPat({ baseUrl, personalAccessToken, agentId, agentName, publicKeyB64Url }) {
   const url = new URL('/v1/dashboard/agent-setup', baseUrl);
   const response = await fetch(url, {
     method: 'POST',
@@ -487,9 +483,8 @@ async function registerAgentWithPat({ baseUrl, personalAccessToken, agentId, age
       'x-root-admin-token': personalAccessToken,
     },
     body: JSON.stringify({
-      agent_id: agentId,
-      agent_alias: agentAlias,
-      agent_name: agentAlias,
+      agent_id: agentId || undefined,
+      agent_name: agentName || undefined,
       agent_pubkey_b64url: publicKeyB64Url,
       issue_api_key: true,
     }),
@@ -521,6 +516,10 @@ async function writeEnvFile(targetDir, template, values) {
     `AGENT_ID=${values.agentId}`,
     `AGENT_PRIVATE_KEY_PATH=${values.keyPath}`,
   ];
+
+  if (values.agentName) {
+    envLines.splice(4, 0, `AGENT_NAME=${values.agentName}`);
+  }
 
   if (values.tenantName) {
     envLines.splice(2, 0, `TENANT_NAME=${values.tenantName}`);
@@ -793,7 +792,7 @@ async function main() {
   const chosenTemplateId = answers.templateId ?? resolvedCliTemplateId;
   const selectedTemplate = templates.find((template) => template.id === chosenTemplateId)
     ?? templates[0];
-  const agentId = sanitizeAgentId(answers.agentAlias);
+  const providedAgentId = answers.agentId && answers.agentId.length > 0 ? answers.agentId : null;
 
   const targetDir = await ensureTargetDirectory(answers.targetDir);
 
@@ -811,37 +810,45 @@ async function main() {
     let tenantId = '';
     let tenantName = answers.tenantName ? answers.tenantName.trim() : '';
     let tenantApiKey = answers.tenantApiKey ? answers.tenantApiKey.trim() : '';
-    let resolvedAgentId = agentId;
+    let resolvedAgentId = providedAgentId ?? '';
+    let resolvedAgentName = answers.agentName && answers.agentName.length > 0 ? answers.agentName : undefined;
 
     if (answers.authMethod === 'pat') {
       const setupResult = await registerAgentWithPat({
         baseUrl: answers.baseUrl,
         personalAccessToken: answers.personalAccessToken,
-        agentId,
-        agentAlias: answers.agentAlias,
+        agentId: providedAgentId,
+        agentName: answers.agentName,
         publicKeyB64Url: keyPair.publicKeyB64Url,
       });
 
       tenantId = setupResult?.tenant?.id ?? '';
       tenantName = setupResult?.tenant?.name ?? tenantName;
       resolvedAgentId = setupResult?.agent?.id ?? resolvedAgentId;
+      resolvedAgentName = setupResult?.agent?.name ?? resolvedAgentName;
       tenantApiKey = setupResult?.tenant_api_key?.api_key ?? tenantApiKey;
     } else {
       const response = await registerAgent({
         baseUrl: answers.baseUrl,
         tenantName: answers.tenantName,
         tenantApiKey,
-        agentId,
+        agentId: providedAgentId,
+        agentName: answers.agentName,
         publicKeyB64Url: keyPair.publicKeyB64Url,
       });
 
       tenantId = response.tenant_id ?? tenantId;
       tenantName = response.tenant_name ?? tenantName;
       resolvedAgentId = response.agent_id ?? resolvedAgentId;
+      resolvedAgentName = response.agent_name ?? resolvedAgentName;
     }
 
     if (!tenantId) {
       throw new Error('Unable to determine tenant ID from the registration response.');
+    }
+
+    if (!resolvedAgentId) {
+      throw new Error('Unable to determine agent ID from the registration response.');
     }
 
     const keyPath = path.resolve(targetDir, answers.keyPath);
@@ -859,6 +866,7 @@ async function main() {
       tenantName,
       tenantApiKey,
       agentId: resolvedAgentId,
+      agentName: resolvedAgentName,
       keyPath: path.relative(targetDir, keyPath) || './agent.ed25519',
       privateKeyB64Url: keyPair.privateKeyB64Url,
     });
@@ -867,6 +875,12 @@ async function main() {
     await installDependencies(targetDir);
 
     spinner.succeed('Project ready');
+
+    console.log('');
+    console.log(`  Agent ID:   ${chalk.cyan(resolvedAgentId)}`); // eslint-disable-line no-console
+    if (resolvedAgentName) {
+      console.log(`  Agent name: ${chalk.cyan(resolvedAgentName)}`); // eslint-disable-line no-console
+    }
 
     console.log('\nNext steps:'); // eslint-disable-line no-console
     console.log(`  ${chalk.cyan(`cd ${path.relative(process.cwd(), targetDir) || '.'}`)}`);

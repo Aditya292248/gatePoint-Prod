@@ -36,10 +36,6 @@ function toBase64Url(buffer) {
   return Buffer.from(buffer).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/u, '');
 }
 
-function sanitizeAgentId(value) {
-  return value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-}
-
 function randomPrivateKey() {
   const generator = (edUtils && typeof edUtils.randomPrivateKey === 'function')
     ? edUtils.randomPrivateKey
@@ -58,12 +54,19 @@ async function generateKeyPair() {
   };
 }
 
-async function registerAgent({ baseUrl, tenantId, tenantName, tenantApiKey, agentId, publicKeyB64Url }) {
+async function registerAgent({ baseUrl, tenantId, tenantName, tenantApiKey, agentId, agentName, publicKeyB64Url }) {
   const url = new URL('/v1/agents/register', baseUrl);
   const payload = {
-    agent_id: agentId,
     agent_pubkey_b64url: publicKeyB64Url,
   };
+
+  if (agentId) {
+    payload.agent_id = agentId;
+  }
+
+  if (agentName) {
+    payload.agent_name = agentName;
+  }
 
   if (tenantId) {
     payload.tenant_id = tenantId;
@@ -92,7 +95,7 @@ async function registerAgent({ baseUrl, tenantId, tenantName, tenantApiKey, agen
   );
 }
 
-async function registerAgentWithPat({ baseUrl, personalAccessToken, agentId, agentAlias, publicKeyB64Url }) {
+async function registerAgentWithPat({ baseUrl, personalAccessToken, agentId, agentName, publicKeyB64Url }) {
   const url = new URL('/v1/dashboard/agent-setup', baseUrl);
   const response = await fetch(url, {
     method: 'POST',
@@ -101,9 +104,8 @@ async function registerAgentWithPat({ baseUrl, personalAccessToken, agentId, age
       'x-root-admin-token': personalAccessToken,
     },
     body: JSON.stringify({
-      agent_id: agentId,
-      agent_alias: agentAlias,
-      agent_name: agentAlias,
+      agent_id: agentId || undefined,
+      agent_name: agentName || undefined,
       agent_pubkey_b64url: publicKeyB64Url,
       issue_api_key: true,
     }),
@@ -186,26 +188,16 @@ async function promptIntegrationUser() {
     },
     {
       type: 'text',
-      name: 'agentAlias',
-      message: 'Agent alias (letters, numbers, dashes)',
-      initial: 'existing-agent',
-      validate: (value) => {
-        if (!value) {
-          return 'Agent alias is required.';
-        }
-
-        const cleaned = sanitizeAgentId(value);
-        if (!cleaned) {
-          return 'Alias must include at least one alphanumeric character.';
-        }
-
-        if (cleaned.length > 64) {
-          return 'Alias must be 64 characters or fewer.';
-        }
-
-        return true;
-      },
-      format: (value) => sanitizeAgentId(value),
+      name: 'agentId',
+      message: 'Agent ID (from Conduit dashboard)',
+      validate: (value) => (value && value.trim().length > 0 ? true : 'Agent ID is required.'),
+      format: (value) => (value ? value.trim() : ''),
+    },
+    {
+      type: 'text',
+      name: 'agentName',
+      message: 'Agent display name (optional)',
+      format: (value) => (value ? value.trim() : ''),
     },
     {
       type: 'text',
@@ -785,7 +777,8 @@ async function main() {
   }
 
   const keyPair = await generateKeyPair();
-  const agentId = sanitizeAgentId(answers.agentAlias);
+  const agentId = answers.agentId && answers.agentId.length > 0 ? answers.agentId : null;
+  const agentName = answers.agentName && answers.agentName.length > 0 ? answers.agentName : undefined;
 
   const spinner = ora('Registering agent with Conduit');
   const shouldRegister = await confirmChange(answers.autoApprove, 'Register this agent with Conduit now?');
@@ -799,7 +792,8 @@ async function main() {
   let tenantId = '';
   let tenantName = answers.tenantName ? answers.tenantName.trim() : '';
   let tenantApiKey = answers.tenantApiKey ? answers.tenantApiKey.trim() : '';
-  let resolvedAgentId = agentId;
+  let resolvedAgentId = agentId ?? '';
+  let resolvedAgentName = agentName;
 
   try {
     if (answers.authMethod === 'pat') {
@@ -807,13 +801,14 @@ async function main() {
         baseUrl: answers.baseUrl,
         personalAccessToken: answers.personalAccessToken,
         agentId,
-        agentAlias: answers.agentAlias,
+        agentName,
         publicKeyB64Url: keyPair.publicKeyB64Url,
       });
 
       tenantId = setupResult?.tenant?.id ?? '';
       tenantName = setupResult?.tenant?.name ?? tenantName;
       resolvedAgentId = setupResult?.agent?.id ?? resolvedAgentId;
+      resolvedAgentName = setupResult?.agent?.name ?? resolvedAgentName;
       tenantApiKey = setupResult?.tenant_api_key?.api_key ?? tenantApiKey;
 
       if (!tenantApiKey) {
@@ -826,16 +821,22 @@ async function main() {
         tenantApiKey,
         tenantId,
         agentId,
+        agentName,
         publicKeyB64Url: keyPair.publicKeyB64Url,
       });
 
       tenantId = response.tenant_id ?? tenantId;
       tenantName = response.tenant_name ?? tenantName;
       resolvedAgentId = response.agent_id ?? resolvedAgentId;
+      resolvedAgentName = response.agent_name ?? resolvedAgentName;
     }
 
     if (!tenantId) {
       throw new Error('Unable to determine tenant ID from the registration response.');
+    }
+
+    if (!resolvedAgentId) {
+      throw new Error('Unable to determine agent ID from the registration response.');
     }
 
     spinner.succeed('Agent registered');
@@ -859,6 +860,10 @@ async function main() {
     ['TENANT_API_KEY', tenantApiKey],
     ['AGENT_ID', resolvedAgentId],
   ];
+
+  if (resolvedAgentName) {
+    envUpdates.push(['AGENT_NAME', resolvedAgentName]);
+  }
 
   if (tenantName) {
     envUpdates.push(['TENANT_NAME', tenantName]);
@@ -888,6 +893,9 @@ async function main() {
 
   console.log('\nIntegration summary:');
   console.log(`  Agent ID: ${chalk.cyan(resolvedAgentId)}`);
+  if (resolvedAgentName) {
+    console.log(`  Agent name: ${chalk.cyan(resolvedAgentName)}`);
+  }
   console.log(`  Tenant ID: ${chalk.cyan(tenantId)}`);
   console.log(`  Adapter module: ${chalk.cyan(answers.adapterPath)}`);
   console.log(`  Files updated: ${chalk.cyan(String(modifiedFiles.length))}`);

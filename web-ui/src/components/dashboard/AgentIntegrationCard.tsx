@@ -101,7 +101,6 @@ type AgentIntegrationCardProps = {
   tenantName?: string;
   agentId?: string;
   agentName?: string;
-  agentAlias?: string;
   agentRegistered?: boolean;
   agentRegisteredAt?: string | null;
 };
@@ -111,7 +110,6 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
   tenantName = '',
   agentId = '',
   agentName = '',
-  agentAlias = '',
   agentRegistered = false,
   agentRegisteredAt,
 }) => {
@@ -159,11 +157,6 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
               ' your tenant.'
             )}
           </p>
-          {agentAlias && (
-            <p className="mt-1 text-xs text-gray-400">
-              Alias: <span className="font-mono text-gray-200">{agentAlias}</span>
-            </p>
-          )}
           {formattedRegisteredAt && agentRegistered && (
             <p className="mt-1 text-xs text-gray-500">Registered {formattedRegisteredAt}</p>
           )}
@@ -186,9 +179,9 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
           onCopy={handleCopy}
         />
         <IntegrationField
-          label="Agent alias"
-          value={agentAlias || ''}
-          placeholder="Alias appears once the agent is registered"
+          label="Agent name"
+          value={resolvedAgentName || ''}
+          placeholder="Name appears once the agent is configured"
           onCopy={handleCopy}
         />
 
