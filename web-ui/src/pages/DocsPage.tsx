@@ -768,9 +768,9 @@ const DocsPage = () => {
                 <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg mb-4">
                   <p className="text-gray-300 mb-2">Install the Conduit Partner SDK:</p>
                   <div className="flex items-center justify-between bg-black/50 p-3 rounded">
-                    <code className="text-green-400">npm install @conduit/partner-sdk</code>
-                    <button 
-                      onClick={() => copyToClipboard('npm install @conduit/partner-sdk')}
+                    <code className="text-green-400">npm install conduit</code>
+                    <button
+                      onClick={() => copyToClipboard('npm install conduit')}
                       className="text-gray-400 hover:text-white transition-colors"
                     >
                       <Copy className="w-4 h-4" />
@@ -838,8 +838,8 @@ const DocsPage = () => {
                 <div className="bg-gray-900 border border-gray-700 rounded-lg overflow-hidden">
                   <div className="flex items-center justify-between px-4 py-2 bg-gray-800 border-b border-gray-700">
                     <span className="text-gray-300 text-sm">javascript</span>
-                    <button 
-                      onClick={() => copyToClipboard(`import { ConduitAgent } from '@conduit/partner-sdk';
+                    <button
+                      onClick={() => copyToClipboard(`import { ConduitAgent } from 'conduit';
 
 const agent = new ConduitAgent({
   baseUrl: process.env.CONDUIT_BASE_URL,
@@ -857,7 +857,7 @@ console.log(result);`)}
                   </div>
                   <div className="p-4 overflow-x-auto">
                     <pre className="text-sm text-green-400 whitespace-pre-wrap">
-{`import { ConduitAgent } from '@conduit/partner-sdk';
+{`import { ConduitAgent } from 'conduit';
 
 const agent = new ConduitAgent({
   agentPrivateKey: process.env.CONDUIT_AGENT_PRIVATE_KEY

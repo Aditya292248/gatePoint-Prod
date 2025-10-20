@@ -1,4 +1,4 @@
-import "@conduit/partner-sdk/fetch-auto";
+import "conduit/fetch-auto";
 
 /**
  * Minimal example demonstrating how an existing fetch call is automatically

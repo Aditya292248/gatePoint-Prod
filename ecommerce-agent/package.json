@@ -13,7 +13,7 @@
     "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
-    "@conduit/partner-sdk": "file:../partner-sdk",
+    "conduit": "file:../partner-sdk",
     "@prisma/client": "^5.20.0",
     "dotenv": "^16.4.5",
     "@noble/ed25519": "^3.0.0",

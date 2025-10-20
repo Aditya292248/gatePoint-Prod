@@ -1,4 +1,4 @@
-import "@conduit/partner-sdk/fetch-auto";
+import "conduit/fetch-auto";
 import { randomUUID } from "crypto";
 
 export interface EcommerceAgentOptions {

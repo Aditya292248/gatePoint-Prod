@@ -3,7 +3,7 @@
 This repository contains the Conduit platform services and SDK. The project is organized into two packages:
 
 - `gateway/`: Express-based gateway service that will expose Conduit APIs.
-- `partner-sdk/`: Node.js SDK that partner developers use to integrate with Conduit.
+- `partner-sdk/`: Node.js SDK that builds the `conduit` package partners use to integrate with Conduit.
 
 Both packages are written in TypeScript and include build tooling to get started.
 
@@ -63,7 +63,7 @@ Use the new `ConduitAgent` helper to reach any gateway tool in just a few lines:
 
 ```ts
 import { promises as fs } from "node:fs";
-import { ConduitAgent } from "@conduit/partner-sdk";
+import { ConduitAgent } from "conduit";
 
 const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, "utf8")).trim();
 
@@ -92,7 +92,7 @@ any requests.
 
 ### Route HTTP requests through Conduit with fetch
 
-Importing `@conduit/partner-sdk/fetch-auto` decorates the global `fetch` so existing
+Importing `conduit/fetch-auto` decorates the global `fetch` so existing
 code keeps working while gaining approval checks, policy enforcement, and response
 reporting. This is the recommended integration path for agents that already use
 `fetch`.
@@ -172,7 +172,7 @@ To try it out:
 2. Create a script (e.g. `examples/run-agent.mjs`) similar to:
 
    ```javascript
-   import { ExampleGatewayAgent } from "@conduit/partner-sdk";
+   import { ExampleGatewayAgent } from "conduit";
 
    const agent = new ExampleGatewayAgent({
      baseUrl: "http://localhost:3000",

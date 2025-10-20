@@ -270,7 +270,7 @@ async function updatePackageJson(projectDir, autoApprove) {
   const desiredDependencies = {
     '@noble/ed25519': '^3.0.0',
     dotenv: '^16.4.5',
-    '@conduit/partner-sdk': await resolvePartnerSdkSpecifier(projectDir),
+    conduit: await resolvePartnerSdkSpecifier(projectDir),
   };
 
   const missingDeps = Object.entries(desiredDependencies).filter(([name, version]) => {
@@ -523,7 +523,7 @@ async function writeAdapterFile(projectDir, adapterPath, autoApprove) {
   const content = `import 'dotenv/config';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { ConduitAgent } from '@conduit/partner-sdk';
+import { ConduitAgent } from 'conduit';
 
 let agentPromise;
 

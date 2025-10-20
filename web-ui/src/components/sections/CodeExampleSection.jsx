@@ -20,7 +20,7 @@ const CodeExampleSection = ({ isVisible }) => {
           </div>
           <pre className="p-6 text-sm font-mono overflow-x-auto">
             <code>
-              <span className="text-purple-400">import</span> &#123; <span className="text-blue-300">ConduitAgent</span> &#125; <span className="text-purple-400">from</span> <span className="text-green-400">'@conduit/partner-sdk'</span>;{'\n\n'}
+              <span className="text-purple-400">import</span> &#123; <span className="text-blue-300">ConduitAgent</span> &#125; <span className="text-purple-400">from</span> <span className="text-green-400">'conduit'</span>;{'\n\n'}
               <span className="text-purple-400">const</span> <span className="text-blue-300">agent</span> = <span className="text-purple-400">new</span> <span className="text-yellow-300">ConduitAgent</span>(&#123;{'\n'}
               {'  '}<span className="text-blue-300">baseUrl</span>: <span className="text-green-400">'http://localhost:3000'</span>,{'\n'}
               {'  '}<span className="text-blue-300">tenantId</span>: <span className="text-green-400">'conduit-tenant'</span>,{'\n'}

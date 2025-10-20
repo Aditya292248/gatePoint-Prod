@@ -153,8 +153,8 @@ const SDK_TEMPLATE_ENV = {
 
 function rewriteExampleAgentSource(source) {
   return source
-    .replace(/(['"])(?:\.\.\/)+src\//gu, '$1@conduit/partner-sdk/')
-    .replace(/(['"])(?:\.\.\/)+dist\/src\//gu, '$1@conduit/partner-sdk/');
+    .replace(/(['"])(?:\.\.\/)+src\//gu, '$1conduit/')
+    .replace(/(['"])(?:\.\.\/)+dist\/src\//gu, '$1conduit/');
 }
 
 function rewriteExampleRunSource(source) {
@@ -164,7 +164,7 @@ function rewriteExampleRunSource(source) {
     result = `import 'dotenv/config';\n${result}`;
   }
 
-  return result.replace(/(['"])(?:\.\.\/)+src\//gu, '$1@conduit/partner-sdk/');
+  return result.replace(/(['"])(?:\.\.\/)+src\//gu, '$1conduit/');
 }
 
 function createSdkTemplate(template) {
@@ -688,7 +688,7 @@ async function writeProjectFiles(targetDir, projectName, template) {
       start: 'tsx src/index.ts',
     },
     dependencies: {
-      '@conduit/partner-sdk': partnerSdkSpecifier,
+      conduit: partnerSdkSpecifier,
       dotenv: '^16.4.5',
     },
     devDependencies: {
@@ -732,7 +732,7 @@ async function writeProjectFiles(targetDir, projectName, template) {
   if (typeof template.writeSourceFiles === 'function') {
     await template.writeSourceFiles(targetDir);
   } else {
-    const exampleSource = `import 'dotenv/config';\nimport { promises as fs } from 'node:fs';\nimport { ConduitAgent } from '@conduit/partner-sdk';\n\nasync function main() {\n  const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, 'utf8')).trim();\n\n  const agent = new ConduitAgent({\n    baseUrl: process.env.BASE_URL!,\n    tenantId: process.env.TENANT_ID!,\n    agentId: process.env.AGENT_ID!,\n    agentPrivateKey: privateKey,\n    tenantApiKey: process.env.TENANT_API_KEY!,\n  });\n\n  await agent.ready();\n\n  const result = await agent.http('https://example.org');\n  const status = result.data.response ? result.data.response.status : 'unavailable';\n  console.log('HTTP status:', status);\n}\n\nmain().catch((error) => {\n  console.error(error);\n  process.exit(1);\n});\n`;
+    const exampleSource = `import 'dotenv/config';\nimport { promises as fs } from 'node:fs';\nimport { ConduitAgent } from 'conduit';\n\nasync function main() {\n  const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, 'utf8')).trim();\n\n  const agent = new ConduitAgent({\n    baseUrl: process.env.BASE_URL!,\n    tenantId: process.env.TENANT_ID!,\n    agentId: process.env.AGENT_ID!,\n    agentPrivateKey: privateKey,\n    tenantApiKey: process.env.TENANT_API_KEY!,\n  });\n\n  await agent.ready();\n\n  const result = await agent.http('https://example.org');\n  const status = result.data.response ? result.data.response.status : 'unavailable';\n  console.log('HTTP status:', status);\n}\n\nmain().catch((error) => {\n  console.error(error);\n  process.exit(1);\n});\n`;
 
     await fs.outputFile(path.join(targetDir, 'src/index.ts'), exampleSource);
   }

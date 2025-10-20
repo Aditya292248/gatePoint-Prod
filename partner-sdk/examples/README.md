@@ -6,7 +6,7 @@ The examples are split into two groups:
   these to understand the baseline behavior, then execute
   `npx conduit-integrate-agent` to migrate them behind the Conduit gateway.
 - `with-conduit/` – The integrated counterparts that simply import
-  `@conduit/partner-sdk/fetch-auto`. The decorator requests approval from
+  `conduit/fetch-auto`. The decorator requests approval from
   Conduit and then executes the upstream calls locally before reporting
   completions back to the gateway.
 
