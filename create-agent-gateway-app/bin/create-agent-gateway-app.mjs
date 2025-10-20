@@ -491,7 +491,7 @@ async function registerAgentWithPat({ baseUrl, personalAccessToken, agentId, age
       agent_alias: agentAlias,
       agent_name: agentAlias,
       agent_pubkey_b64url: publicKeyB64Url,
-      issue_api_key: false,
+      issue_api_key: true,
     }),
   });
 
@@ -567,10 +567,25 @@ async function maybeGeneratePolicy({
     return;
   }
 
+  const defaultPolicyFile = path.join('policies', `${agentId || 'agent'}-policy.json`);
+  const { policyPath } = await prompts({
+    type: 'text',
+    name: 'policyPath',
+    message: 'Where should we save the generated policy?',
+    initial: defaultPolicyFile,
+    validate: (value) => (value && value.trim().length > 0 ? true : 'Please provide a file path.'),
+  });
+
+  const trimmedPolicyPath = policyPath?.trim();
+  if (!trimmedPolicyPath) {
+    console.log(chalk.yellow('Skipping policy generation — no policy path provided.'));
+    return;
+  }
+
   const { policyPrompt } = await prompts({
     type: 'text',
     name: 'policyPrompt',
-    message: 'Describe what the policy should enforce (e.g. "Only allow Stripe charges under $100")',
+    message: 'Enter policy prompt',
     validate: (value) => (value && value.trim().length > 0 ? true : 'Please provide a short description.'),
   });
 
@@ -610,13 +625,12 @@ async function maybeGeneratePolicy({
     }
 
     spinner.text = 'Saving policy locally';
-    const policiesDir = path.join(targetDir, 'policies');
-    await fs.mkdirp(policiesDir);
+    const resolvedPolicyPath = path.resolve(targetDir, trimmedPolicyPath);
+    await fs.mkdirp(path.dirname(resolvedPolicyPath));
     const policyIdentifier = typeof policy.policy_id === 'string' && policy.policy_id.trim().length > 0
       ? policy.policy_id.trim()
       : `${agentId}-policy`;
-    const policyPath = path.join(policiesDir, `${policyIdentifier}.json`);
-    await fs.writeFile(policyPath, `${JSON.stringify(policy, null, 2)}\n`);
+    await fs.writeFile(resolvedPolicyPath, `${JSON.stringify(policy, null, 2)}\n`);
 
     spinner.text = 'Registering policy with Conduit';
     const createResponse = await fetch(new URL('/v1/dashboard/policies', baseUrl), {
@@ -648,7 +662,9 @@ async function maybeGeneratePolicy({
     }
 
     spinner.succeed('Policy generated and saved');
-    console.log(`Policy written to ${chalk.cyan(path.relative(process.cwd(), policyPath) || policyPath)}`);
+    console.log(
+      `Policy written to ${chalk.cyan(path.relative(process.cwd(), resolvedPolicyPath) || resolvedPolicyPath)}`,
+    );
   } catch (error) {
     spinner.fail('Policy generation failed');
     console.error(chalk.yellow(error instanceof Error ? error.message : String(error)));
