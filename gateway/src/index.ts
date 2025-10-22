@@ -2655,6 +2655,7 @@ app.get(
       approvalSummary = llmSummary.approvalSummary;
     } catch (error) {
       console.error("Failed to generate dashboard summary via OpenAI", error);
+      // Fallback summaries are already set above, so we continue gracefully
     }
 
     res.json({
@@ -4504,33 +4505,47 @@ async function generateDashboardSummary(
     "Use only the provided data, keep each paragraph under 120 words, respond in JSON, and avoid markdown.",
   ].join("\n");
 
-  const response = await openai.responses.parse({
-    model: "gpt-4o-mini",
-    max_output_tokens: 300,
-    input: [
-      {
-        role: "system",
-        content: systemPrompt,
+  try {
+    const response = await openai.responses.parse({
+      model: "gpt-4o-mini",
+      max_output_tokens: 300,
+      input: [
+        {
+          role: "system",
+          content: systemPrompt,
+        },
+        {
+          role: "user",
+          content: JSON.stringify(payload, null, 2),
+        },
+      ],
+      text: {
+        format: dashboardSummaryResponseFormat,
       },
-      {
-        role: "user",
-        content: JSON.stringify(payload, null, 2),
-      },
-    ],
-    text: {
-      format: dashboardSummaryResponseFormat,
-    },
-  });
+    });
 
-  const parsed = response.output_parsed;
-  if (!parsed) {
-    throw new Error("OpenAI response did not include required summary fields");
+    const parsed = response.output_parsed;
+    if (!parsed) {
+      throw new Error("OpenAI response did not include required summary fields");
+    }
+
+    return {
+      activitySummary: parsed.activity_summary.trim(),
+      approvalSummary: parsed.approval_summary.trim(),
+    };
+  } catch (error) {
+    // Handle OpenAI quota limits gracefully
+    if (error instanceof Error && (error.message.includes('quota') || error.message.includes('429'))) {
+      console.warn('OpenAI quota exceeded, using fallback summary');
+      return {
+        activitySummary: `Dashboard shows ${payload.unreadCalls.length} unread tool calls and ${payload.pendingCalls.length} pending approvals. Review the activity feed for details.`,
+        approvalSummary: `There are ${payload.pendingCalls.length} pending approvals requiring attention. Check the approvals section for more information.`,
+      };
+    }
+    
+    // Re-throw other errors
+    throw error;
   }
-
-  return {
-    activitySummary: parsed.activity_summary.trim(),
-    approvalSummary: parsed.approval_summary.trim(),
-  };
 }
 
 app.post(

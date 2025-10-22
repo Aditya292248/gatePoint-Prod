@@ -31,7 +31,7 @@ const DemoSection = ({ isVisible }) => {
 
         <div className="mt-12 flex flex-col items-center gap-3">
           <p className="text-sm text-gray-400">Install the SDK in seconds:</p>
-          <code className="rounded-full border border-gray-800 bg-gray-900 px-4 py-2 text-sm text-purple-200 shadow-[0_12px_24px_-12px_rgba(109,40,217,0.45)]">
+          <code className="rounded-full border border-gray-700 bg-gray-900 px-4 py-2 text-sm text-gray-200 shadow-[0_12px_24px_-12px_rgba(0,0,0,0.5)]">
             npm install conduit
           </code>
         </div>
