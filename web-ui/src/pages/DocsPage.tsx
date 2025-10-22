@@ -68,7 +68,7 @@ const DocsPage = () => {
                      <div className="flex items-center justify-between">
                        {/* Your AI App */}
                        <div className="flex flex-col items-center space-y-4">
-                         <div className="bg-gradient-to-br from-purple-600 to-blue-600 p-4 rounded-xl shadow-lg">
+                         <div className="bg-gradient-to-br from-gray-700 to-gray-800 p-4 rounded-xl shadow-lg border border-gray-600">
                            <div className="w-16 h-16 bg-white/20 rounded-lg flex items-center justify-center">
                              <div className="w-8 h-8 bg-white rounded-full"></div>
                            </div>
@@ -151,11 +151,11 @@ const DocsPage = () => {
 
                        {/* Conduit Gateway */}
                        <div className="flex flex-col items-center space-y-4 z-10">
-                         <div className="bg-gradient-to-br from-gray-800 to-gray-900 border-2 border-purple-500 p-6 rounded-xl shadow-2xl min-w-[200px]">
+                         <div className="bg-gradient-to-br from-gray-800 to-gray-900 border-2 border-gray-600 p-6 rounded-xl shadow-2xl min-w-[200px]">
                            <h3 className="text-white font-bold text-center mb-4">Conduit Gateway</h3>
                            <div className="grid grid-cols-2 gap-2 text-xs">
                              <div className="bg-orange-500/20 text-orange-300 px-2 py-1 rounded text-center">AUTH</div>
-                             <div className="bg-purple-500/20 text-purple-300 px-2 py-1 rounded text-center">POLICY</div>
+                             <div className="bg-gray-700/50 text-gray-300 px-2 py-1 rounded text-center">POLICY</div>
                              <div className="bg-green-500/20 text-green-300 px-2 py-1 rounded text-center">APPROVAL</div>
                              <div className="bg-blue-500/20 text-blue-300 px-2 py-1 rounded text-center">AUDIT</div>
                              <div className="bg-green-500/20 text-green-300 px-2 py-1 rounded text-center col-span-2 text-center">Policy evaluated: ALLOW</div>
@@ -191,7 +191,7 @@ const DocsPage = () => {
                    </div>
 
                    {/* AI Agent Protection Layer Animation */}
-                   <div className="relative bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 rounded-xl p-8 overflow-hidden mt-8 border border-purple-500/20">
+                   <div className="relative bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 rounded-xl p-8 overflow-hidden mt-8 border border-gray-700">
                      {/* Animated background grid */}
                      <div className="absolute inset-0 opacity-10">
                        <div className="absolute inset-0" style={{
@@ -206,11 +206,11 @@ const DocsPage = () => {
 
                      <div className="relative z-10">
                        <div className="text-center mb-12">
-                         <div className="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-500/20 to-blue-500/20 border border-purple-500/30 rounded-full mb-4">
+                         <div className="inline-flex items-center gap-2 px-4 py-2 bg-gray-800/50 border border-gray-700 rounded-full mb-4">
                            <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
-                           <span className="text-sm text-purple-300 font-medium">ACTIVE PROTECTION</span>
+                           <span className="text-sm text-gray-300 font-medium">ACTIVE PROTECTION</span>
                          </div>
-                         <h3 className="text-3xl font-bold bg-gradient-to-r from-purple-400 via-blue-400 to-purple-400 bg-clip-text text-transparent mb-4">
+                         <h3 className="text-3xl font-bold bg-gradient-to-r from-white via-gray-200 to-gray-400 bg-clip-text text-transparent mb-4">
                            AI Agent Protection Layer
                          </h3>
                          <p className="text-gray-300 text-lg max-w-2xl mx-auto">
@@ -264,13 +264,13 @@ const DocsPage = () => {
                            {/* Middle energy rings */}
                            <div className="absolute inset-8 w-24 h-24 border-2 border-blue-500/40 rounded-full">
                              <div className="absolute inset-2 border border-cyan-500/30 rounded-full animate-pulse"></div>
-                             <div className="absolute inset-4 border border-purple-500/20 rounded-full animate-pulse" style={{animationDelay: '1s'}}></div>
+                             <div className="absolute inset-4 border border-gray-700 rounded-full animate-pulse" style={{animationDelay: '1s'}}></div>
                              <div className="absolute top-1 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-gradient-to-r from-blue-500 to-cyan-500 rounded-full animate-ping"></div>
                            </div>
 
                            {/* Central shield with glow effect */}
-                           <div className="relative w-20 h-20 bg-gradient-to-br from-purple-600 via-blue-600 to-cyan-600 rounded-xl flex items-center justify-center shadow-2xl">
-                             <div className="absolute inset-0 bg-gradient-to-br from-purple-600 via-blue-600 to-cyan-600 rounded-xl blur-lg opacity-50 animate-pulse"></div>
+                           <div className="relative w-20 h-20 bg-gradient-to-br from-gray-600 via-gray-700 to-gray-800 rounded-xl flex items-center justify-center shadow-2xl">
+                             <div className="absolute inset-0 bg-gradient-to-br from-gray-600 via-gray-700 to-gray-800 rounded-xl blur-lg opacity-50 animate-pulse"></div>
                              <svg className="relative w-10 h-10 text-white drop-shadow-lg" fill="currentColor" viewBox="0 0 24 24">
                                <path d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.6 14.8,10V11.5C15.4,11.5 16,12.4 16,13V16C16,16.6 15.6,17 15,17H9C8.4,17 8,16.6 8,16V13C8,12.4 8.4,11.5 9,11.5V10C9,8.6 10.6,7 12,7M12,8.2C11.2,8.2 10.2,9.2 10.2,10V11.5H13.8V10C13.8,9.2 12.8,8.2 12,8.2Z"/>
                              </svg>
@@ -298,8 +298,8 @@ const DocsPage = () => {
                              </svg>
                            </div>
                            
-                           <div className="absolute top-1/2 -right-6 w-6 h-6 bg-gradient-to-br from-pink-500 to-purple-600 rounded-full flex items-center justify-center shadow-lg animate-bounce" style={{animationDelay: '1.5s'}}>
-                             <div className="absolute inset-0 bg-gradient-to-br from-pink-500 to-purple-600 rounded-full blur-sm opacity-50"></div>
+                           <div className="absolute top-1/2 -right-6 w-6 h-6 bg-gradient-to-br from-gray-600 to-gray-700 rounded-full flex items-center justify-center shadow-lg animate-bounce" style={{animationDelay: '1.5s'}}>
+                             <div className="absolute inset-0 bg-gradient-to-br from-gray-600 to-gray-700 rounded-full blur-sm opacity-50"></div>
                              <svg className="relative w-3 h-3 text-white" fill="currentColor" viewBox="0 0 24 24">
                                <path d="M12,1L9,9L1,12L9,15L12,23L15,15L23,12L15,9L12,1Z"/>
                              </svg>
@@ -343,19 +343,19 @@ const DocsPage = () => {
                            </div>
                          </div>
                          
-                         <div className="group text-center p-6 rounded-xl bg-gradient-to-br from-gray-800/50 to-gray-900/50 border border-purple-500/20 hover:border-purple-500/40 transition-all duration-300 hover:scale-105 hover:shadow-lg hover:shadow-purple-500/20">
-                           <div className="relative w-16 h-16 bg-gradient-to-br from-purple-500 to-pink-600 rounded-xl flex items-center justify-center mx-auto mb-4 shadow-lg group-hover:shadow-purple-500/30 transition-all duration-300">
-                             <div className="absolute inset-0 bg-gradient-to-br from-purple-500 to-pink-600 rounded-xl blur-md opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
+                         <div className="group text-center p-6 rounded-xl bg-gradient-to-br from-gray-800/50 to-gray-900/50 border border-gray-700 hover:border-gray-600 transition-all duration-300 hover:scale-105 hover:shadow-lg hover:shadow-gray-900/50">
+                           <div className="relative w-16 h-16 bg-gradient-to-br from-gray-600 to-gray-700 rounded-xl flex items-center justify-center mx-auto mb-4 shadow-lg group-hover:shadow-gray-900/50 transition-all duration-300">
+                             <div className="absolute inset-0 bg-gradient-to-br from-gray-600 to-gray-700 rounded-xl blur-md opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
                              <svg className="relative w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24">
                                <path d="M12,2A2,2 0 0,1 14,4C14,4.74 13.6,5.39 13,5.73V7H14A7,7 0 0,1 21,14H22A1,1 0 0,1 23,15V18A1,1 0 0,1 22,19H21V20A2,2 0 0,1 19,22H5A2,2 0 0,1 3,20V19H2A1,1 0 0,1 1,18V15A1,1 0 0,1 2,14H3A7,7 0 0,1 10,7H11V5.73C10.4,5.39 10,4.74 10,4A2,2 0 0,1 12,2M7.5,13A2.5,2.5 0 0,0 5,15.5A2.5,2.5 0 0,0 7.5,18A2.5,2.5 0 0,0 10,15.5A2.5,2.5 0 0,0 7.5,13M16.5,13A2.5,2.5 0 0,0 14,15.5A2.5,2.5 0 0,0 16.5,18A2.5,2.5 0 0,0 19,15.5A2.5,2.5 0 0,0 16.5,13Z"/>
                              </svg>
                            </div>
-                           <h4 className="text-white font-bold mb-3 text-lg group-hover:text-purple-400 transition-colors duration-300">Human Approval</h4>
+                           <h4 className="text-white font-bold mb-3 text-lg group-hover:text-gray-300 transition-colors duration-300">Human Approval</h4>
                            <p className="text-gray-300 text-sm leading-relaxed group-hover:text-gray-200 transition-colors duration-300">
                              Require approval for sensitive operations with real-time notifications and instant response
                            </p>
-                           <div className="mt-3 flex items-center justify-center gap-2 text-xs text-purple-400 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                             <div className="w-2 h-2 bg-purple-400 rounded-full animate-pulse"></div>
+                           <div className="mt-3 flex items-center justify-center gap-2 text-xs text-gray-300 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                             <div className="w-2 h-2 bg-gray-400 rounded-full animate-pulse"></div>
                              <span>HUMAN-IN-THE-LOOP</span>
                            </div>
                          </div>
@@ -365,7 +365,7 @@ const DocsPage = () => {
                      {/* Enhanced background effects */}
                      <div className="absolute inset-0 pointer-events-none overflow-hidden">
                        {/* Floating energy orbs */}
-                       <div className="absolute top-16 left-16 w-3 h-3 bg-purple-400 rounded-full opacity-60 animate-pulse shadow-lg shadow-purple-400/50"></div>
+                       <div className="absolute top-16 left-16 w-3 h-3 bg-gray-400 rounded-full opacity-60 animate-pulse shadow-lg shadow-gray-700/50"></div>
                        <div className="absolute top-32 right-24 w-2 h-2 bg-blue-400 rounded-full opacity-40 animate-ping shadow-lg shadow-blue-400/50"></div>
                        <div className="absolute bottom-32 left-24 w-2.5 h-2.5 bg-cyan-400 rounded-full opacity-50 animate-bounce shadow-lg shadow-cyan-400/50"></div>
                        <div className="absolute bottom-16 right-16 w-2 h-2 bg-green-400 rounded-full opacity-60 animate-pulse shadow-lg shadow-green-400/50" style={{animationDelay: '2s'}}></div>
@@ -625,7 +625,7 @@ const DocsPage = () => {
                        </div>
 
                        {/* Card 4: Personal Data & Privacy */}
-                       <div className="group relative bg-gradient-to-br from-gray-800/80 to-gray-900/80 rounded-xl p-6 border border-purple-500/20 hover:border-purple-500/40 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-purple-500/20 overflow-hidden">
+                       <div className="group relative bg-gradient-to-br from-gray-800/80 to-gray-900/80 rounded-xl p-6 border border-gray-700 hover:border-gray-600 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-gray-900/50 overflow-hidden">
                          {/* Animated background pattern */}
                          <div className="absolute inset-0 opacity-5">
                            <div className="absolute inset-0" style={{
@@ -637,25 +637,25 @@ const DocsPage = () => {
                          <div className="relative z-10">
                            {/* Header with animated icon */}
                            <div className="flex items-center gap-4 mb-4">
-                             <div className="relative w-12 h-12 bg-gradient-to-br from-purple-500 to-pink-600 rounded-lg flex items-center justify-center shadow-lg group-hover:shadow-purple-500/30 transition-all duration-300">
-                               <div className="absolute inset-0 bg-gradient-to-br from-purple-500 to-pink-600 rounded-lg blur-sm opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
+                             <div className="relative w-12 h-12 bg-gradient-to-br from-gray-600 to-gray-700 rounded-lg flex items-center justify-center shadow-lg group-hover:shadow-gray-900/50 transition-all duration-300">
+                               <div className="absolute inset-0 bg-gradient-to-br from-gray-600 to-gray-700 rounded-lg blur-sm opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
                                <svg className="relative w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24">
                                  <path d="M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10A2,2 0 0,1 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z"/>
                                </svg>
                              </div>
                              <div>
-                               <h4 className="text-white font-bold text-lg group-hover:text-purple-400 transition-colors duration-300">Personal Data & Privacy</h4>
+                               <h4 className="text-white font-bold text-lg group-hover:text-gray-300 transition-colors duration-300">Personal Data & Privacy</h4>
                                <div className="flex items-center gap-2">
                                  <p className="text-gray-400 text-sm">Customer Service Integration</p>
-                                 <div className="px-2 py-1 bg-purple-900/30 border border-purple-500/30 rounded text-xs text-purple-300">GDPR Compliant</div>
+                                 <div className="px-2 py-1 bg-gray-800/60 border border-gray-600 rounded text-xs text-gray-300">GDPR Compliant</div>
                                </div>
                              </div>
                            </div>
 
                            {/* Scenario */}
                            <div className="mb-4 p-4 bg-gray-900/50 rounded-lg border border-gray-700/50">
-                             <h5 className="text-purple-300 font-semibold mb-2 flex items-center gap-2">
-                               <div className="w-2 h-2 bg-purple-400 rounded-full animate-pulse"></div>
+                             <h5 className="text-gray-300 font-semibold mb-2 flex items-center gap-2">
+                               <div className="w-2 h-2 bg-gray-400 rounded-full animate-pulse"></div>
                                Scenario
                              </h5>
                              <p className="text-gray-300 text-sm">AI customer service agent handles user data requests and support tickets</p>
@@ -673,12 +673,12 @@ const DocsPage = () => {
                                </div>
                              </div>
 
-                             <div className="flex items-start gap-3 p-3 bg-purple-900/20 border border-purple-500/30 rounded-lg group-hover:bg-purple-900/30 transition-colors duration-300">
-                               <div className="w-6 h-6 bg-purple-500 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
+                             <div className="flex items-start gap-3 p-3 bg-gray-800/50 border border-gray-600 rounded-lg group-hover:bg-gray-800/60 transition-colors duration-300">
+                               <div className="w-6 h-6 bg-gray-500 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
                                  <span className="text-white text-xs">✅</span>
                                </div>
                                <div>
-                                 <h6 className="text-purple-300 font-semibold text-sm mb-1">With Conduit</h6>
+                                 <h6 className="text-gray-300 font-semibold text-sm mb-1">With Conduit</h6>
                                  <ul className="text-gray-300 text-xs space-y-1 mt-1">
                                    <li>• Can only access data for active support tickets</li>
                                    <li>• Cannot bulk export user lists</li>
@@ -691,10 +691,10 @@ const DocsPage = () => {
                            </div>
 
                            {/* Result with animation */}
-                           <div className="p-4 bg-gradient-to-r from-purple-900/30 to-pink-900/30 border border-purple-500/40 rounded-lg">
+                           <div className="p-4 bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 rounded-lg">
                              <div className="flex items-center justify-between">
                                <div>
-                                 <h6 className="text-purple-300 font-bold text-sm mb-1">Result</h6>
+                                 <h6 className="text-gray-300 font-bold text-sm mb-1">Result</h6>
                                  <p className="text-white font-bold text-lg">Full GDPR Compliance</p>
                                  <p className="text-gray-300 text-xs">zero data breach incidents</p>
                                </div>
@@ -712,7 +712,7 @@ const DocsPage = () => {
                    <div style={{marginTop: '5.5rem'}}></div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="bg-gradient-to-br from-purple-900/20 to-blue-900/20 border border-purple-500/30 p-6 rounded-xl">
+              <div className="bg-gradient-to-br from-gray-800/50 to-gray-900/50 border border-gray-600 p-6 rounded-xl">
                 <h3 className="text-xl font-semibold text-white mb-3">Developer quickstart</h3>
                 <p className="text-gray-300 mb-4">Make your first API request in minutes. Learn the basics of the Conduit platform.</p>
                 <button 
@@ -781,7 +781,7 @@ const DocsPage = () => {
 
               <div>
                 <h3 className="text-xl font-semibold text-white mb-3">Get Your Credentials</h3>
-                <div className="bg-gradient-to-r from-purple-900/20 to-blue-900/20 border border-purple-500/30 p-6 rounded-lg mb-4">
+                <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-6 rounded-lg mb-4">
                   <h4 className="font-semibold text-white mb-3">Required Credentials</h4>
                   <div className="space-y-3">
                     <div className="flex items-center space-x-3">
@@ -875,22 +875,22 @@ console.log(result);`}
               <div>
                 <h3 className="text-xl font-semibold text-white mb-4">Next Steps</h3>
                 <div className="space-y-4">
-                  <div className="bg-gradient-to-r from-purple-900/20 to-blue-900/20 border border-purple-500/30 p-4 rounded-lg">
+                  <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">1. Get Credentials</h4>
                     <p className="text-gray-300 text-sm">Contact your Conduit administrator to obtain your tenant and agent credentials.</p>
                   </div>
                   
-                  <div className="bg-gradient-to-r from-purple-900/20 to-blue-900/20 border border-purple-500/30 p-4 rounded-lg">
+                  <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">2. Initialize Agent</h4>
                     <p className="text-gray-300 text-sm">Create a new ConduitAgent instance with your credentials and call agent.ready().</p>
                   </div>
                   
-                  <div className="bg-gradient-to-r from-purple-900/20 to-blue-900/20 border border-purple-500/30 p-4 rounded-lg">
+                  <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">3. Invoke Tools</h4>
                     <p className="text-gray-300 text-sm">Use agent.invokeTool() to execute tools and make secure API calls through Conduit.</p>
                   </div>
                   
-                  <div className="bg-gradient-to-r from-purple-900/20 to-blue-900/20 border border-purple-500/30 p-4 rounded-lg">
+                  <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">4. Handle Responses</h4>
                     <p className="text-gray-300 text-sm">Process the results from your tool invocations and build your application logic.</p>
                   </div>
@@ -909,7 +909,7 @@ console.log(result);`}
             </div>
 
             <div className="space-y-6">
-              <div className="bg-gradient-to-r from-purple-900/20 to-blue-900/20 border border-purple-500/30 p-6 rounded-xl">
+              <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-6 rounded-xl">
                 <h3 className="text-xl font-semibold text-white mb-3">AI-Powered Policy Creation</h3>
                 <p className="text-gray-300 mb-4">
                   No more manual JSON editing! Simply describe your security requirements in natural language, 
@@ -925,7 +925,7 @@ console.log(result);`}
                     <p className="text-gray-300 text-sm">Our LLM creates the complete policy JSON with all the technical details</p>
                   </div>
                   <div className="bg-gray-900/50 p-4 rounded-lg">
-                    <h4 className="font-semibold text-purple-400 mb-2">3. Auto-Deploy</h4>
+                    <h4 className="font-semibold text-gray-300 mb-2">3. Auto-Deploy</h4>
                     <p className="text-gray-300 text-sm">Policy is automatically saved to our server and activated immediately</p>
                   </div>
                 </div>
@@ -980,7 +980,7 @@ console.log(result);`}
                   </div>
                   
                   <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg">
-                    <h4 className="font-semibold text-purple-400 mb-2">Step 3: Review & Deploy</h4>
+                    <h4 className="font-semibold text-gray-300 mb-2">Step 3: Review & Deploy</h4>
                     <p className="text-gray-300 text-sm">Review the generated policy, make adjustments if needed, and deploy with one click</p>
                   </div>
                 </div>
@@ -1124,7 +1124,7 @@ console.log(result);`}
               placeholder="Search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+              className="w-full pl-10 pr-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:border-transparent"
             />
             <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
               <span className="text-xs text-gray-500">CTRL K</span>
@@ -1151,7 +1151,7 @@ console.log(result);`}
                       key={item.id}
                       onClick={() => setActiveSection(item.id)}
                       className={`w-full px-4 py-2 flex items-center space-x-3 text-left hover:bg-gray-800 transition-colors ${
-                        isActive ? 'bg-gray-800 text-white border-r-2 border-purple-500' : 'text-gray-300'
+                        isActive ? 'bg-gray-800 text-white border-r-2 border-gray-500' : 'text-gray-300'
                       }`}
                     >
                       <Icon className="w-4 h-4 flex-shrink-0" />

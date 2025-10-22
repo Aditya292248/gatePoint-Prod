@@ -6,7 +6,7 @@ const CodeExampleSection = ({ isVisible }) => {
     >
       <div className="max-w-5xl mx-auto">
         <div className="text-center mb-12">
-          <h2 className="text-4xl font-bold mb-3">Secure in <span className="text-purple-400">3 Steps</span></h2>
+          <h2 className="text-4xl font-bold mb-3">Secure in <span className="text-gray-200">3 Steps</span></h2>
           <p className="text-sm text-gray-400 max-w-2xl mx-auto">Stand up an approval-ready agent by instantiating the SDK, letting it register, and invoking your first tool.</p>
         </div>
         <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
@@ -20,16 +20,16 @@ const CodeExampleSection = ({ isVisible }) => {
           </div>
           <pre className="p-6 text-sm font-mono overflow-x-auto">
             <code>
-              <span className="text-purple-400">import</span> &#123; <span className="text-blue-300">ConduitAgent</span> &#125; <span className="text-purple-400">from</span> <span className="text-green-400">'conduit'</span>;{'\n\n'}
-              <span className="text-purple-400">const</span> <span className="text-blue-300">agent</span> = <span className="text-purple-400">new</span> <span className="text-yellow-300">ConduitAgent</span>(&#123;{'\n'}
+              <span className="text-gray-300">import</span> &#123; <span className="text-blue-300">ConduitAgent</span> &#125; <span className="text-gray-300">from</span> <span className="text-green-400">'conduit'</span>;{'\n\n'}
+              <span className="text-gray-300">const</span> <span className="text-blue-300">agent</span> = <span className="text-gray-300">new</span> <span className="text-yellow-300">ConduitAgent</span>(&#123;{'\n'}
               {'  '}<span className="text-blue-300">baseUrl</span>: <span className="text-green-400">'http://localhost:3000'</span>,{'\n'}
               {'  '}<span className="text-blue-300">tenantId</span>: <span className="text-green-400">'conduit-tenant'</span>,{'\n'}
               {'  '}<span className="text-blue-300">agentId</span>: <span className="text-green-400">'status-bot'</span>,{'\n'}
               {'  '}<span className="text-blue-300">tenantApiKey</span>: <span className="text-green-400">'sk_tenant_***'</span>,{'\n'}
               {'  '}<span className="text-blue-300">agentPrivateKey</span>: <span className="text-green-400">'agent_private_key_b64'</span>{'\n'}
               &#125;);{'\n'}
-              <span className="text-purple-400">await</span> <span className="text-blue-300">agent</span>.<span className="text-yellow-300">ready</span>();{'\n\n'}
-              <span className="text-purple-400">const</span> <span className="text-blue-300">result</span> = <span className="text-purple-400">await</span> <span className="text-blue-300">agent</span>.<span className="text-yellow-300">invokeTool</span>(<span className="text-green-400">'web_search'</span>);
+              <span className="text-gray-300">await</span> <span className="text-blue-300">agent</span>.<span className="text-yellow-300">ready</span>();{'\n\n'}
+              <span className="text-gray-300">const</span> <span className="text-blue-300">result</span> = <span className="text-gray-300">await</span> <span className="text-blue-300">agent</span>.<span className="text-yellow-300">invokeTool</span>(<span className="text-green-400">'web_search'</span>);
             </code>
           </pre>
         </div>
