@@ -46,6 +46,8 @@ async function runDemo() {
 
 runDemo().catch((error) => {
   console.error("❌ Demo failed:", error instanceof Error ? error.message : error);
-  console.error("Ensure the ecommerce API server is running with `npm run server`.");
+  console.error(
+    "Ensure the ecommerce API server is running with `npm run backend:server` (from the workspace root) or `npm run server` inside `backend/`."
+  );
   process.exit(1);
 });

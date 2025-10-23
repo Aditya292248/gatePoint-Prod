@@ -168,11 +168,11 @@ cd conduit/gateway
 npm run dev
 
 # Terminal 2: Ecommerce Agent Backend
-cd conduit/ecommerce-agent
+cd conduit/ecommerce-agent/backend
 npm run server
 
 # Terminal 3: Ecommerce Frontend
-cd conduit/ecommerce-agent/web-ui
+cd conduit/ecommerce-agent/frontend
 npm run dev
 ```
 
@@ -221,7 +221,7 @@ npm run dev
 **Solutions:**
 1. Verify the ecommerce agent is running on port 3001
 2. Check the `WEBHOOK_URL` is correct: `http://localhost:3001/api/webhooks/gateway`
-3. Ensure the webhook endpoint exists in `conduit/ecommerce-agent/src/server.ts`
+3. Ensure the webhook endpoint exists in `conduit/ecommerce-agent/backend/src/server.ts`
 
 ### Signature verification failing
 
