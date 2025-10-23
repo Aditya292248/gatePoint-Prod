@@ -7,7 +7,7 @@ import {
   type ToolCallResponse,
   type ToolCallResult,
 } from "../client.js";
-import { buildAgentOptionsFromEnv } from "../env.js";
+import { buildAgentOptionsFromEnv, isFunctionProxyEnabled } from "../env.js";
 
 const DEFAULT_INTENT = "function_call";
 
@@ -70,6 +70,7 @@ type FunctionProxySupportState = "unknown" | "supported" | "unsupported";
 let functionProxySupportState: FunctionProxySupportState = "unknown";
 let hasLoggedUnsupportedWarning = false;
 let hasLoggedAgentWarning = false;
+let hasLoggedConfigDisabled = false;
 
 const shouldLogProxyErrorDetails = (): boolean => {
   const globalProcess = (globalThis as { process?: { env?: Record<string, string | undefined> } })?.process;
@@ -214,6 +215,20 @@ const logAgentInitializationError = (error: unknown): void => {
   hasLoggedAgentWarning = true;
   console.warn("[Conduit] Failed to initialize agent for function proxy.");
   console.warn(error);
+};
+
+const logConfigDisabled = (): void => {
+  if (hasLoggedConfigDisabled) {
+    return;
+  }
+
+  hasLoggedConfigDisabled = true;
+
+  if (shouldLogProxyErrorDetails()) {
+    console.warn(
+      "[Conduit] Function proxy disabled by configuration. Set CONDUIT_FUNCTION_PROXY=1 to enable.",
+    );
+  }
 };
 
 export class ConduitFunctionError extends Error {
@@ -398,6 +413,11 @@ export const createFunctionProxy = <T extends Record<string, unknown>>(
   target: T,
   options: FunctionInvocationOptions = {},
 ): T => {
+  if (!isFunctionProxyEnabled()) {
+    logConfigDisabled();
+    return target;
+  }
+
   const supplier = createAgentSupplier({ agent: options.agent, agentOptions: options.agentOptions });
   const cache = new Map<PropertyKey, unknown>();
 
@@ -440,6 +460,11 @@ export const registerFunctionProxy = <T extends object>(
   constructor: AbstractConstructor<T>,
   options: FunctionInvocationOptions = {},
 ): void => {
+  if (!isFunctionProxyEnabled()) {
+    logConfigDisabled();
+    return;
+  }
+
   const prototype = constructor?.prototype;
 
   if (!prototype || typeof prototype !== "object") {

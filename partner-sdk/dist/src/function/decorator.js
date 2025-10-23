@@ -1,6 +1,6 @@
 import { ConduitAgent } from "../agent.js";
 import { ConduitHttpError, } from "../client.js";
-import { buildAgentOptionsFromEnv } from "../env.js";
+import { buildAgentOptionsFromEnv, isFunctionProxyEnabled } from "../env.js";
 const DEFAULT_INTENT = "function_call";
 const fetchDecoratorSymbol = Symbol.for("conduit.fetch.decorator");
 const getAgentFromFetchDecorator = () => {
@@ -37,6 +37,7 @@ const functionCache = new WeakMap();
 let functionProxySupportState = "unknown";
 let hasLoggedUnsupportedWarning = false;
 let hasLoggedAgentWarning = false;
+let hasLoggedConfigDisabled = false;
 const shouldLogProxyErrorDetails = () => {
     const globalProcess = globalThis?.process;
     const env = globalProcess?.env;
@@ -139,6 +140,15 @@ const logAgentInitializationError = (error) => {
     hasLoggedAgentWarning = true;
     console.warn("[Conduit] Failed to initialize agent for function proxy.");
     console.warn(error);
+};
+const logConfigDisabled = () => {
+    if (hasLoggedConfigDisabled) {
+        return;
+    }
+    hasLoggedConfigDisabled = true;
+    if (shouldLogProxyErrorDetails()) {
+        console.warn("[Conduit] Function proxy disabled by configuration. Set CONDUIT_FUNCTION_PROXY=1 to enable.");
+    }
 };
 export class ConduitFunctionError extends Error {
     constructor(message, decision, call) {
@@ -254,6 +264,10 @@ const wrapFunction = (original, supplier, property, options) => {
 };
 const isCallable = (value) => typeof value === "function";
 export const createFunctionProxy = (target, options = {}) => {
+    if (!isFunctionProxyEnabled()) {
+        logConfigDisabled();
+        return target;
+    }
     const supplier = createAgentSupplier({ agent: options.agent, agentOptions: options.agentOptions });
     const cache = new Map();
     return new Proxy(target, {
@@ -282,6 +296,10 @@ export const createFunctionProxy = (target, options = {}) => {
 };
 const decoratedPrototypes = new WeakSet();
 export const registerFunctionProxy = (constructor, options = {}) => {
+    if (!isFunctionProxyEnabled()) {
+        logConfigDisabled();
+        return;
+    }
     const prototype = constructor?.prototype;
     if (!prototype || typeof prototype !== "object") {
         throw new Error("registerFunctionProxy expects a class constructor.");

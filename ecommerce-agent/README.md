@@ -17,10 +17,12 @@ The backend continues to install the Conduit fetch decorator (via
 `conduit/fetch-auto`) so every credentialed HTTP call originates from the server
 process. Conduit now also wraps the service layer with the
 `createFunctionProxy` helper so Express handlers invoke business logic through a
-gateway-approved function boundary. Provide the standard Conduit environment
-variables (`BASE_URL`, `TENANT_ID`, `AGENT_ID`, `TENANT_API_KEY`, agent key
-material, etc.) when starting the backend so both HTTP calls and in-process
-functions are evaluated by policy.
+gateway-approved function boundary. Set `CONDUIT_FUNCTION_PROXY=1` (plus the
+standard Conduit environment variables: `BASE_URL`, `TENANT_ID`, `AGENT_ID`,
+`TENANT_API_KEY`, agent key material, etc.) when starting the backend to enable
+gateway mediation for these function calls. Without that flag the service runs
+locally and skips the proxy to remain compatible with tenants that do not yet
+support function tooling.
 
 The frontend bundle never contains Conduit credentials or decorators; it only
 talks to the backend API at `http://localhost:3001/api`.

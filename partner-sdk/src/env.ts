@@ -64,6 +64,15 @@ const AGENT_ID_KEYS = ["AGENT_ID", "CONDUIT_AGENT_ID"] as const;
 const TENANT_API_KEY_KEYS = ["TENANT_API_KEY", "CONDUIT_TENANT_API_KEY"] as const;
 const AGENT_PUBLIC_KEY_KEYS = ["AGENT_PUBLIC_KEY_B64URL", "CONDUIT_AGENT_PUBLIC_KEY_B64URL"] as const;
 
+const truthy = new Set(["1", "true", "yes", "on", "enable", "enabled"]);
+const falsy = new Set(["0", "false", "no", "off", "disable", "disabled"]);
+
+const FUNCTION_PROXY_KEYS = [
+  "CONDUIT_FUNCTION_PROXY",
+  "CONDUIT_ENABLE_FUNCTION_PROXY",
+  "CONDUIT_FUNCTION_TOOLS",
+] as const;
+
 export const buildAgentOptionsFromEnv = (): ConduitAgentOptions => ({
   baseUrl: readFirstEnv(BASE_URL_KEYS, { required: true })!,
   tenantId: readFirstEnv(TENANT_ID_KEYS, { required: true })!,
@@ -72,3 +81,33 @@ export const buildAgentOptionsFromEnv = (): ConduitAgentOptions => ({
   tenantApiKey: readFirstEnv(TENANT_API_KEY_KEYS, { required: true })!,
   agentPublicKey: readFirstEnv(AGENT_PUBLIC_KEY_KEYS),
 });
+
+const normalizeBoolean = (value: string): boolean | undefined => {
+  const normalized = value.trim().toLowerCase();
+
+  if (truthy.has(normalized)) {
+    return true;
+  }
+
+  if (falsy.has(normalized)) {
+    return false;
+  }
+
+  return undefined;
+};
+
+export const isFunctionProxyEnabled = (): boolean => {
+  const value = readFirstEnv(FUNCTION_PROXY_KEYS);
+
+  if (!value) {
+    return false;
+  }
+
+  const normalized = normalizeBoolean(value);
+
+  if (typeof normalized === "boolean") {
+    return normalized;
+  }
+
+  return value.trim().length > 0;
+};
