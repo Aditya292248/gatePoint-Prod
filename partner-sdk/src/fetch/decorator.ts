@@ -1,9 +1,13 @@
 import { ConduitAgent, type ConduitAgentOptions } from "../agent.js";
 import {
   deriveToolIdFromUrl,
+  readHttpResponse,
+  serializeResponseHeaders,
   type GatewayHttpRequest,
   type HttpToolCallData,
+  type ToolCallDecisionHttp,
   type ToolCallResult,
+  type ToolCallCompletionPayload,
 } from "../client.js";
 
 const DEFAULT_INTENT = "http_request";
@@ -18,7 +22,8 @@ export interface ConduitFetchMetadata {
 export type ConduitFetchInit = RequestInit & { conduit?: ConduitFetchMetadata };
 
 export interface ConduitFetchDecision {
-  readonly call: ToolCallResult<HttpToolCallData>;
+  readonly decision?: ToolCallDecisionHttp;
+  readonly call?: ToolCallResult<HttpToolCallData>;
 }
 
 export type ConduitFetchResponse = Response & {
@@ -26,7 +31,11 @@ export type ConduitFetchResponse = Response & {
 };
 
 export class ConduitFetchError extends Error {
-  constructor(message: string, public readonly call?: ToolCallResult<HttpToolCallData>) {
+  constructor(
+    message: string,
+    public readonly call?: ToolCallResult<HttpToolCallData>,
+    public readonly decision?: ToolCallDecisionHttp,
+  ) {
     super(message);
     this.name = "ConduitFetchError";
   }
@@ -269,6 +278,26 @@ const buildGatewayRequest = async (
   };
 };
 
+const attachConduitMetadata = (
+  response: Response,
+  decision?: ToolCallDecisionHttp,
+  call?: ToolCallResult<HttpToolCallData>,
+): ConduitFetchResponse => {
+  const conduitResponse = response as ConduitFetchResponse;
+
+  Object.defineProperty(conduitResponse, "conduit", {
+    value: {
+      ...(decision ? { decision } : {}),
+      ...(call ? { call } : {}),
+    },
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  });
+
+  return conduitResponse;
+};
+
 const buildResponse = (call: ToolCallResult<HttpToolCallData>): ConduitFetchResponse => {
   const response = call.data?.response;
 
@@ -279,20 +308,13 @@ const buildResponse = (call: ToolCallResult<HttpToolCallData>): ConduitFetchResp
   const body = responseBodyFromToolCall(response);
   const headers = new Headers(response.headers);
 
-  const conduitResponse = new Response(body, {
+  const rawResponse = new Response(body, {
     status: response.status || 0,
     statusText: response.status_text || "",
     headers,
-  }) as ConduitFetchResponse;
-
-  Object.defineProperty(conduitResponse, "conduit", {
-    value: { call },
-    enumerable: false,
-    configurable: false,
-    writable: false,
   });
 
-  return conduitResponse;
+  return attachConduitMetadata(rawResponse, undefined, call);
 };
 
 const getState = (): DecoratorState | undefined =>
@@ -364,8 +386,15 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
     const intent = conduitMeta?.intent ?? decoratorState.defaultIntent;
     const meta = { ...decoratorState.defaultMeta, ...(request.meta ?? {}) };
 
-    const call = await agent.http<HttpToolCallData>(
-      { url: request.url, method: request.method as GatewayHttpRequest["method"], headers: request.headers, payload: request.payload, timeoutMs: request.timeoutMs },
+    const client = agent.getClient();
+    const preflight = await client.preflightHttp<HttpToolCallData>(
+      {
+        url: request.url,
+        method: request.method as GatewayHttpRequest["method"],
+        headers: request.headers,
+        payload: request.payload,
+        timeoutMs: request.timeoutMs,
+      },
       {
         toolId,
         intent,
@@ -373,11 +402,103 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
       },
     );
 
-    if (call.status !== "succeeded") {
-      throw new ConduitFetchError(`Tool call did not succeed (status: ${call.status}).`, call);
+    if (preflight.type === "result") {
+      const call = preflight.response.result;
+
+      if (call.status !== "succeeded") {
+        throw new ConduitFetchError(`Tool call did not succeed (status: ${call.status}).`, call);
+      }
+
+      return buildResponse(call);
     }
 
-    return buildResponse(call);
+    const { decision, complete } = preflight;
+
+    if (decision.status === "denied") {
+      const suffix = decision.reason ? `: ${decision.reason}` : ".";
+      throw new ConduitFetchError(`Gateway denied HTTP request${suffix}`, undefined, decision);
+    }
+
+    if (decision.status === "requires_approval") {
+      throw new ConduitFetchError(
+        "Gateway requires approval before executing HTTP request.",
+        undefined,
+        decision,
+      );
+    }
+
+    if (!decision.execution || decision.execution.kind !== "http") {
+      throw new ConduitFetchError(
+        "Gateway did not provide HTTP execution instructions for approved request.",
+        undefined,
+        decision,
+      );
+    }
+
+    const startedAt = Date.now();
+    let upstreamResponse: Response;
+
+    try {
+      upstreamResponse = await decoratorState.originalFetch(input, init);
+    } catch (error) {
+      const durationMs = Date.now() - startedAt;
+      let errorCode = "upstream_error";
+      let errorMessage = error instanceof Error ? error.message : String(error);
+
+      if (error instanceof Error && error.name === "AbortError") {
+        errorCode = "upstream_timeout";
+        const timeoutValue =
+          typeof request.timeoutMs === "number"
+            ? request.timeoutMs
+            : typeof decision.execution.request.timeout_ms === "number"
+            ? decision.execution.request.timeout_ms
+            : undefined;
+        errorMessage =
+          typeof timeoutValue === "number"
+            ? `Request to ${request.url} timed out after ${timeoutValue}ms.`
+            : `Request to ${request.url} timed out.`;
+      }
+
+      await complete({
+        status: "failed",
+        error_code: errorCode,
+        error_message: errorMessage,
+        http_response: {
+          status: 0,
+          status_text: errorMessage,
+          headers: {},
+          body: null,
+          body_encoding: "text",
+          duration_ms: durationMs,
+        },
+      });
+
+      throw error;
+    }
+
+    const responseClone = upstreamResponse.clone();
+    const responseHeaders = serializeResponseHeaders(responseClone.headers);
+    const responseBody = await readHttpResponse(responseClone);
+    const durationMs = Date.now() - startedAt;
+
+    const completionPayload: ToolCallCompletionPayload = {
+      status: upstreamResponse.ok ? "succeeded" : "failed",
+      http_response: {
+        status: upstreamResponse.status,
+        status_text: upstreamResponse.statusText,
+        headers: responseHeaders,
+        body: responseBody.body ?? null,
+        body_encoding: responseBody.encoding,
+        duration_ms: durationMs,
+      },
+      error_code: upstreamResponse.ok ? undefined : `http_status_${upstreamResponse.status}`,
+      error_message: upstreamResponse.ok ? undefined : upstreamResponse.statusText,
+    };
+
+    const completion = await complete(completionPayload);
+    const call = completion.result;
+
+    return attachConduitMetadata(upstreamResponse, decision, call);
   };
 
   decoratorState = {
