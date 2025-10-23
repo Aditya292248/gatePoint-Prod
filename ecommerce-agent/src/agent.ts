@@ -3,7 +3,45 @@ export interface EcommerceAgentClientOptions {
    * Base URL of the ecommerce service. Defaults to the local dev server.
    */
   readonly baseUrl?: string;
+  /**
+   * Enable verbose debug logging.
+   */
+  readonly debug?: boolean;
 }
+
+const CONDUIT_DECORATOR_SYMBOL = Symbol.for("conduit.fetch.decorator");
+
+const isTruthy = (value: unknown): boolean => {
+  if (typeof value === "boolean") {
+    return value;
+  }
+
+  if (typeof value !== "string") {
+    return false;
+  }
+
+  switch (value.trim().toLowerCase()) {
+    case "1":
+    case "true":
+    case "yes":
+    case "on":
+    case "debug":
+      return true;
+    default:
+      return false;
+  }
+};
+
+type MaybeConduitResponse = Response & {
+  conduit?: {
+    call?: {
+      status?: string;
+      tool_id?: string;
+      intent?: string | null;
+      executed_at?: string;
+    };
+  };
+};
 
 interface RequestOptions extends RequestInit {
   readonly skipJson?: boolean;
@@ -11,9 +49,15 @@ interface RequestOptions extends RequestInit {
 
 export class EcommerceAgent {
   private readonly baseUrl: string;
+  private readonly debugEnabled: boolean;
 
   constructor(options: EcommerceAgentClientOptions = {}) {
     this.baseUrl = options.baseUrl || process.env.ECOMMERCE_API_URL || "http://localhost:3001";
+    this.debugEnabled = options.debug ?? isTruthy(process.env.ECOMMERCE_AGENT_DEBUG);
+
+    this.debug("Initialized ecommerce agent", { baseUrl: this.baseUrl });
+    this.logDecoratorState();
+
     if (typeof globalThis.fetch !== "function") {
       throw new Error("A fetch implementation is required. Make sure you're running in Node 18+ or providing a fetch polyfill.");
     }
@@ -23,19 +67,102 @@ export class EcommerceAgent {
     return `${this.baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
   }
 
+  private debug(message: string, meta?: Record<string, unknown>) {
+    if (!this.debugEnabled) {
+      return;
+    }
+
+    if (meta) {
+      console.debug?.(`[ecommerce-agent] ${message}`, meta);
+    } else {
+      console.debug?.(`[ecommerce-agent] ${message}`);
+    }
+  }
+
+  private getDecoratorState():
+    | { defaultIntent?: string; defaultMeta?: Record<string, unknown>; shouldBypass?: unknown }
+    | undefined {
+    const state = (globalThis as Record<string | symbol, unknown>)[CONDUIT_DECORATOR_SYMBOL];
+
+    return typeof state === "object" && state !== null
+      ? (state as { defaultIntent?: string; defaultMeta?: Record<string, unknown>; shouldBypass?: unknown })
+      : undefined;
+  }
+
+  private logDecoratorState(): void {
+    const state = this.getDecoratorState();
+
+    if (state) {
+      const metaKeys = state.defaultMeta && typeof state.defaultMeta === "object" ? Object.keys(state.defaultMeta) : [];
+      this.debug("Detected Conduit fetch decorator", {
+        defaultIntent: state.defaultIntent ?? null,
+        defaultMetaKeys: metaKeys,
+        hasBypassRule: Boolean(state.shouldBypass),
+      });
+    } else {
+      this.debug(
+        "Conduit fetch decorator not detected. Requests will reach the ecommerce API directly. Ensure `import 'conduit/fetch-auto';` runs before instantiating the agent if Conduit mediation is expected.",
+      );
+    }
+  }
+
   private async request<T = any>(path: string, init: RequestOptions = {}): Promise<T> {
     const { skipJson, headers, ...rest } = init;
-    const response = await fetch(this.resolve(path), {
-      ...rest,
-      headers: {
-        accept: "application/json",
-        ...(rest.body && !(rest.body instanceof FormData) ? { "content-type": "application/json" } : {}),
-        ...headers,
-      },
-    });
+    const url = this.resolve(path);
+    const method = (rest.method ?? "GET").toUpperCase();
+
+    this.debug(`Dispatching ${method} ${url}`);
+
+    let response: Response;
+
+    try {
+      response = await fetch(url, {
+        ...rest,
+        headers: {
+          accept: "application/json",
+          ...(rest.body && !(rest.body instanceof FormData) ? { "content-type": "application/json" } : {}),
+          ...headers,
+        },
+      });
+    } catch (error) {
+      this.debug(`Fetch threw before reaching ecommerce API`, {
+        method,
+        url,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
+    }
+
+    const conduitCall = (response as MaybeConduitResponse).conduit?.call;
+
+    if (conduitCall) {
+      this.debug("Conduit gateway authorized request", {
+        method,
+        url,
+        status: conduitCall.status ?? null,
+        toolId: conduitCall.tool_id ?? null,
+        intent: conduitCall.intent ?? null,
+        executedAt: conduitCall.executed_at ?? null,
+      });
+    } else {
+      const decoratorDetected = Boolean(this.getDecoratorState());
+      this.debug("Response missing Conduit metadata", {
+        method,
+        url,
+        decoratorDetected,
+        httpStatus: response.status,
+      });
+    }
 
     if (!response.ok) {
       const text = await response.text().catch(() => "<unable to read body>");
+      this.debug("Request failed", {
+        method,
+        url,
+        status: response.status,
+        statusText: response.statusText,
+        bodyPreview: text.length > 500 ? `${text.slice(0, 500)}…` : text,
+      });
       throw new Error(`HTTP ${response.status} for ${path}: ${text}`);
     }
 
