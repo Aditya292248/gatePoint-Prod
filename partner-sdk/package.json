@@ -20,6 +20,10 @@
     "./function/decorator": {
       "import": "./dist/src/function/decorator.js",
       "types": "./dist/src/function/decorator.d.ts"
+    },
+    "./function/auto": {
+      "import": "./dist/src/function/auto.js",
+      "types": "./dist/src/function/auto.d.ts"
     }
   },
   "scripts": {

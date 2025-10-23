@@ -1,4 +1,5 @@
 import { ConduitAgent } from "../agent.js";
+import { ConduitHttpError, } from "../client.js";
 import { buildAgentOptionsFromEnv } from "../env.js";
 const DEFAULT_INTENT = "function_call";
 const fetchDecoratorSymbol = Symbol.for("conduit.fetch.decorator");
@@ -33,6 +34,9 @@ const createAgentSupplier = (options) => {
     return { getAgent: resolveAgent };
 };
 const functionCache = new WeakMap();
+let functionProxySupportState = "unknown";
+let hasLoggedUnsupportedWarning = false;
+let hasLoggedAgentWarning = false;
 const sanitizeSegment = (value) => value
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -72,6 +76,52 @@ const extractFunctionResult = (call) => {
     }
     return undefined;
 };
+const isUnsupportedGatewayError = (error) => {
+    if (!(error instanceof ConduitHttpError)) {
+        return false;
+    }
+    if (error.status !== 400) {
+        return false;
+    }
+    const details = error.body?.error?.details;
+    if (!details || typeof details !== "object") {
+        return false;
+    }
+    const record = details;
+    const hasUnknownFields = Array.isArray(record.formErrors)
+        ? record.formErrors.includes("Unknown fields are not allowed")
+        : false;
+    const urlErrors = record.fieldErrors?.url;
+    const hasUrlError = Array.isArray(urlErrors)
+        ? urlErrors.some((message) => typeof message === "string")
+        : false;
+    return hasUnknownFields || hasUrlError;
+};
+const disableFunctionProxy = (message, error) => {
+    if (functionProxySupportState === "unsupported") {
+        return;
+    }
+    functionProxySupportState = "unsupported";
+    if (!hasLoggedUnsupportedWarning) {
+        hasLoggedUnsupportedWarning = true;
+        const prefix = "[Conduit] Function proxy disabled";
+        if (error) {
+            console.warn(`${prefix}: ${message}`);
+            console.warn(error);
+        }
+        else {
+            console.warn(`${prefix}: ${message}`);
+        }
+    }
+};
+const logAgentInitializationError = (error) => {
+    if (hasLoggedAgentWarning) {
+        return;
+    }
+    hasLoggedAgentWarning = true;
+    console.warn("[Conduit] Failed to initialize agent for function proxy.");
+    console.warn(error);
+};
 export class ConduitFunctionError extends Error {
     constructor(message, decision, call) {
         super(message);
@@ -97,7 +147,18 @@ const wrapFunction = (original, supplier, property, options) => {
         return functionCache.get(original);
     }
     const wrapped = async function (...args) {
-        const agent = await supplier.getAgent();
+        if (functionProxySupportState === "unsupported") {
+            return Promise.resolve(original.apply(this, args));
+        }
+        let agent;
+        try {
+            agent = await supplier.getAgent();
+        }
+        catch (error) {
+            logAgentInitializationError(error);
+            disableFunctionProxy("Unable to create Conduit agent for function proxy.", error);
+            return Promise.resolve(original.apply(this, args));
+        }
         const name = options.namespace
             ? `${options.namespace}.${String(property)}`
             : typeof property === "symbol"
@@ -107,7 +168,18 @@ const wrapFunction = (original, supplier, property, options) => {
         const intent = options.intent ?? DEFAULT_INTENT;
         const meta = buildMeta(options.meta, { name, property, args });
         const client = agent.getClient();
-        const preflight = await client.preflightFunction({ name, args: [...args] }, { toolId, intent, meta });
+        let preflight;
+        try {
+            preflight = await client.preflightFunction({ name, args: [...args] }, { toolId, intent, meta });
+            functionProxySupportState = "supported";
+        }
+        catch (error) {
+            if (isUnsupportedGatewayError(error)) {
+                disableFunctionProxy("Gateway rejected function intent payload.", error);
+                return Promise.resolve(original.apply(this, args));
+            }
+            throw error;
+        }
         if (preflight.type === "result") {
             return extractFunctionResult(preflight.response.result);
         }
@@ -189,4 +261,36 @@ export const createFunctionProxy = (target, options = {}) => {
             return bound;
         },
     });
+};
+const decoratedPrototypes = new WeakSet();
+export const registerFunctionProxy = (constructor, options = {}) => {
+    const prototype = constructor?.prototype;
+    if (!prototype || typeof prototype !== "object") {
+        throw new Error("registerFunctionProxy expects a class constructor.");
+    }
+    if (decoratedPrototypes.has(prototype)) {
+        return;
+    }
+    const supplier = createAgentSupplier({ agent: options.agent, agentOptions: options.agentOptions });
+    const properties = Reflect.ownKeys(prototype);
+    for (const property of properties) {
+        if (property === "constructor") {
+            continue;
+        }
+        const descriptor = Object.getOwnPropertyDescriptor(prototype, property);
+        if (!descriptor || typeof descriptor.value !== "function") {
+            continue;
+        }
+        if (!shouldIncludeProperty(property, options.include, options.exclude)) {
+            continue;
+        }
+        const wrapped = wrapFunction(descriptor.value, supplier, property, options);
+        Object.defineProperty(prototype, property, {
+            ...descriptor,
+            value: function (...args) {
+                return wrapped.apply(this, args);
+            },
+        });
+    }
+    decoratedPrototypes.add(prototype);
 };

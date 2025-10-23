@@ -43,7 +43,12 @@ export {
   type ConduitFetchMetadata,
   type ConduitFetchResponse,
 } from "./fetch/decorator.js";
-export { createFunctionProxy, ConduitFunctionError, type FunctionInvocationOptions } from "./function/decorator.js";
+export {
+  createFunctionProxy,
+  registerFunctionProxy,
+  ConduitFunctionError,
+  type FunctionInvocationOptions,
+} from "./function/decorator.js";
 export {
   generateEd25519KeyPair,
   decodePrivateKey,

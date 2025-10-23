@@ -1,8 +1,10 @@
 import { ConduitAgent, type ConduitAgentOptions } from "../agent.js";
 import {
+  ConduitHttpError,
   type FunctionToolCallData,
   type ToolCallCompletionPayload,
   type ToolCallDecisionFunction,
+  type ToolCallResponse,
   type ToolCallResult,
 } from "../client.js";
 import { buildAgentOptionsFromEnv } from "../env.js";
@@ -63,6 +65,12 @@ const createAgentSupplier = (options: {
 
 const functionCache = new WeakMap<AnyFunction, AnyFunction>();
 
+type FunctionProxySupportState = "unknown" | "supported" | "unsupported";
+
+let functionProxySupportState: FunctionProxySupportState = "unknown";
+let hasLoggedUnsupportedWarning = false;
+let hasLoggedAgentWarning = false;
+
 const sanitizeSegment = (value: string): string =>
   value
     .toLowerCase()
@@ -120,6 +128,67 @@ const extractFunctionResult = (call: ToolCallResult<FunctionToolCallData>): unkn
   return undefined;
 };
 
+const isUnsupportedGatewayError = (error: unknown): error is ConduitHttpError => {
+  if (!(error instanceof ConduitHttpError)) {
+    return false;
+  }
+
+  if (error.status !== 400) {
+    return false;
+  }
+
+  const details = (error.body as { error?: { details?: unknown } })?.error?.details;
+
+  if (!details || typeof details !== "object") {
+    return false;
+  }
+
+  const record = details as {
+    formErrors?: unknown;
+    fieldErrors?: Record<string, unknown> | undefined;
+  };
+
+  const hasUnknownFields = Array.isArray(record.formErrors)
+    ? record.formErrors.includes("Unknown fields are not allowed")
+    : false;
+
+  const urlErrors = record.fieldErrors?.url;
+  const hasUrlError = Array.isArray(urlErrors)
+    ? urlErrors.some((message) => typeof message === "string")
+    : false;
+
+  return hasUnknownFields || hasUrlError;
+};
+
+const disableFunctionProxy = (message: string, error?: unknown): void => {
+  if (functionProxySupportState === "unsupported") {
+    return;
+  }
+
+  functionProxySupportState = "unsupported";
+
+  if (!hasLoggedUnsupportedWarning) {
+    hasLoggedUnsupportedWarning = true;
+    const prefix = "[Conduit] Function proxy disabled";
+    if (error) {
+      console.warn(`${prefix}: ${message}`);
+      console.warn(error);
+    } else {
+      console.warn(`${prefix}: ${message}`);
+    }
+  }
+};
+
+const logAgentInitializationError = (error: unknown): void => {
+  if (hasLoggedAgentWarning) {
+    return;
+  }
+
+  hasLoggedAgentWarning = true;
+  console.warn("[Conduit] Failed to initialize agent for function proxy.");
+  console.warn(error);
+};
+
 export class ConduitFunctionError extends Error {
   constructor(
     message: string,
@@ -174,7 +243,20 @@ const wrapFunction = (
   }
 
   const wrapped = async function (this: unknown, ...args: unknown[]): Promise<unknown> {
-    const agent = await supplier.getAgent();
+    if (functionProxySupportState === "unsupported") {
+      return Promise.resolve(original.apply(this, args));
+    }
+
+    let agent: ConduitAgent;
+
+    try {
+      agent = await supplier.getAgent();
+    } catch (error) {
+      logAgentInitializationError(error);
+      disableFunctionProxy("Unable to create Conduit agent for function proxy.", error);
+      return Promise.resolve(original.apply(this, args));
+    }
+
     const name = options.namespace
       ? `${options.namespace}.${String(property)}`
       : typeof property === "symbol"
@@ -187,10 +269,28 @@ const wrapFunction = (
 
     const client = agent.getClient();
 
-    const preflight = await client.preflightFunction(
-      { name, args: [...args] },
-      { toolId, intent, meta },
-    );
+    let preflight:
+      | { type: "result"; response: ToolCallResponse<FunctionToolCallData> }
+      | {
+          type: "decision";
+          decision: ToolCallDecisionFunction;
+          complete: (result: ToolCallCompletionPayload) => Promise<ToolCallResponse<FunctionToolCallData>>;
+        };
+
+    try {
+      preflight = await client.preflightFunction(
+        { name, args: [...args] },
+        { toolId, intent, meta },
+      );
+      functionProxySupportState = "supported";
+    } catch (error) {
+      if (isUnsupportedGatewayError(error)) {
+        disableFunctionProxy("Gateway rejected function intent payload.", error);
+        return Promise.resolve(original.apply(this, args));
+      }
+
+      throw error;
+    }
 
     if (preflight.type === "result") {
       return extractFunctionResult(preflight.response.result);
@@ -303,4 +403,54 @@ export const createFunctionProxy = <T extends Record<string, unknown>>(
       return bound;
     },
   });
+};
+
+type AbstractConstructor<T> = abstract new (...args: readonly unknown[]) => T;
+
+const decoratedPrototypes = new WeakSet<object>();
+
+export const registerFunctionProxy = <T extends object>(
+  constructor: AbstractConstructor<T>,
+  options: FunctionInvocationOptions = {},
+): void => {
+  const prototype = constructor?.prototype;
+
+  if (!prototype || typeof prototype !== "object") {
+    throw new Error("registerFunctionProxy expects a class constructor.");
+  }
+
+  if (decoratedPrototypes.has(prototype)) {
+    return;
+  }
+
+  const supplier = createAgentSupplier({ agent: options.agent, agentOptions: options.agentOptions });
+
+  const properties = Reflect.ownKeys(prototype);
+
+  for (const property of properties) {
+    if (property === "constructor") {
+      continue;
+    }
+
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, property);
+
+    if (!descriptor || typeof descriptor.value !== "function") {
+      continue;
+    }
+
+    if (!shouldIncludeProperty(property, options.include, options.exclude)) {
+      continue;
+    }
+
+    const wrapped = wrapFunction(descriptor.value, supplier, property, options);
+
+    Object.defineProperty(prototype, property, {
+      ...descriptor,
+      value: function (this: unknown, ...args: unknown[]) {
+        return wrapped.apply(this, args);
+      },
+    });
+  }
+
+  decoratedPrototypes.add(prototype);
 };

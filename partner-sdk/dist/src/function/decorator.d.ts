@@ -17,4 +17,7 @@ export interface FunctionInvocationOptions {
     readonly exclude?: readonly string[];
 }
 export declare const createFunctionProxy: <T extends Record<string, unknown>>(target: T, options?: FunctionInvocationOptions) => T;
+type AbstractConstructor<T> = abstract new (...args: readonly unknown[]) => T;
+export declare const registerFunctionProxy: <T extends object>(constructor: AbstractConstructor<T>, options?: FunctionInvocationOptions) => void;
+export {};
 //# sourceMappingURL=decorator.d.ts.map
