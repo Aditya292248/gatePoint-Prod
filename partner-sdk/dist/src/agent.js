@@ -1,4 +1,4 @@
-import { ConduitClient, ConduitHttpError, } from "./client.js";
+import { ConduitClient, ConduitHttpError, DEFAULT_HTTP_TIMEOUT_MS, prepareHttpRequestBody, readHttpResponse, serializeResponseHeaders, } from "./client.js";
 import { derivePublicKeyB64Url } from "./crypto.js";
 export class ConduitAgent {
     constructor(options) {
@@ -90,12 +90,91 @@ export class ConduitAgent {
             request = requestOrUrl;
             callOptions = options;
         }
-        const response = await this.client.callHttp(request, {
+        const preflight = await this.client.preflightHttp(request, {
             toolId: callOptions?.toolId,
             intent: callOptions?.intent,
             meta: callOptions?.meta,
         });
-        return response.result;
+        if (preflight.type === "result") {
+            return preflight.response.result;
+        }
+        const { decision, complete } = preflight;
+        if (decision.status === "denied") {
+            const suffix = decision.reason ? `: ${decision.reason}` : ".";
+            throw new Error(`Gateway denied HTTP request${suffix}`);
+        }
+        if (decision.status === "requires_approval") {
+            throw new Error("Gateway requires approval before executing HTTP request.");
+        }
+        if (!decision.execution || decision.execution.kind !== "http") {
+            throw new Error("Gateway did not provide HTTP execution instructions for approved request.");
+        }
+        const executionRequest = decision.execution.request;
+        const headers = { ...executionRequest.headers };
+        const method = executionRequest.method || "GET";
+        const timeoutMs = typeof executionRequest.timeout_ms === "number"
+            ? executionRequest.timeout_ms
+            : DEFAULT_HTTP_TIMEOUT_MS;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+        const startedAt = Date.now();
+        const finalize = async (result) => {
+            const completion = await complete(result);
+            return completion.result;
+        };
+        try {
+            if (typeof fetch !== "function") {
+                throw new Error("Global fetch is not available. Provide a fetch implementation when using ConduitAgent.http().");
+            }
+            const body = prepareHttpRequestBody(executionRequest.payload, headers);
+            const response = await fetch(executionRequest.url, {
+                method,
+                headers,
+                body: body,
+                signal: controller.signal,
+            });
+            const durationMs = Date.now() - startedAt;
+            const responseHeaders = serializeResponseHeaders(response.headers);
+            const responseBody = await readHttpResponse(response);
+            return finalize({
+                status: response.ok ? "succeeded" : "failed",
+                http_response: {
+                    status: response.status,
+                    status_text: response.statusText,
+                    headers: responseHeaders,
+                    body: responseBody.body ?? null,
+                    body_encoding: responseBody.encoding,
+                    duration_ms: durationMs,
+                },
+                error_code: response.ok ? undefined : `http_status_${response.status}`,
+                error_message: response.ok ? undefined : response.statusText,
+            });
+        }
+        catch (error) {
+            const durationMs = Date.now() - startedAt;
+            let errorCode = "upstream_error";
+            let errorMessage = error instanceof Error ? error.message : String(error);
+            if (error instanceof Error && error.name === "AbortError") {
+                errorCode = "upstream_timeout";
+                errorMessage = `Request to ${executionRequest.url} timed out after ${timeoutMs}ms.`;
+            }
+            return finalize({
+                status: "failed",
+                error_code: errorCode,
+                error_message: errorMessage,
+                http_response: {
+                    status: 0,
+                    status_text: errorMessage,
+                    headers: {},
+                    body: null,
+                    body_encoding: "text",
+                    duration_ms: durationMs,
+                },
+            });
+        }
+        finally {
+            clearTimeout(timeoutId);
+        }
     }
     async httpJson(requestOrUrl, options) {
         const call = typeof requestOrUrl === 'string'

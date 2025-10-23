@@ -1,5 +1,11 @@
 import { randomUUID } from "crypto";
-import { PrismaClient, OrderStatus, RefundStatus, RefundReason, DeliveryStatus } from "@prisma/client";
+import { PrismaClient, Prisma } from "@prisma/client";
+
+type OrderStatusValue = Prisma.OrderStatus;
+type RefundReasonValue = Prisma.RefundReason;
+type DeliveryStatusValue = Prisma.DeliveryStatus;
+
+const { OrderStatus, RefundStatus, RefundReason, DeliveryStatus } = Prisma;
 import { WebClient } from "@slack/web-api";
 import OpenAI from "openai";
 
@@ -245,7 +251,7 @@ export class EcommerceService {
   /**
    * Map user's reason text to RefundReason enum
    */
-  private mapReasonToEnum(reasonText: string): RefundReason {
+  private mapReasonToEnum(reasonText: string): RefundReasonValue {
     const lowerReason = reasonText.toLowerCase();
     
     if (lowerReason.includes('damage') || lowerReason.includes('broken') || lowerReason.includes('defect')) {
@@ -444,7 +450,11 @@ export class EcommerceService {
   /**
    * Update delivery status
    */
-  async updateDeliveryStatus(deliveryId: string, status: DeliveryStatus, updatedBy: string = 'system') {
+  async updateDeliveryStatus(
+    deliveryId: string,
+    status: DeliveryStatusValue,
+    updatedBy: string = 'system',
+  ) {
     const delivery = await this.prisma.delivery.update({
       where: { id: deliveryId },
       data: {
@@ -502,7 +512,11 @@ export class EcommerceService {
     return delivery;
   }
 
-  private getDeliveryStatusMessage(status: DeliveryStatus, orderNumber: string, trackingNumber: string): string {
+  private getDeliveryStatusMessage(
+    status: DeliveryStatusValue,
+    orderNumber: string,
+    trackingNumber: string,
+  ): string {
     switch (status) {
       case DeliveryStatus.SHIPPED:
         return `Your order ${orderNumber} has been shipped! Track it with: ${trackingNumber}`;
@@ -542,7 +556,7 @@ export class EcommerceService {
    */
   async requestRefund(
     orderId: string,
-    reason: RefundReason,
+    reason: RefundReasonValue,
     reasonText: string
   ) {
     const order = await this.prisma.order.findUnique({
@@ -1077,7 +1091,7 @@ IMPORTANT RULES:
     const order = await this.prisma.order.update({
       where: { id: orderId },
       data: {
-        status: newStatus as OrderStatus,
+        status: newStatus as OrderStatusValue,
         deliveredAt: newStatus === 'DELIVERED' ? new Date() : undefined,
       },
       include: {

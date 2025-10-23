@@ -1,5 +1,16 @@
-import { type RequestInit, type Response } from "node-fetch";
+import { type BodyInit, type RequestInit, type Response } from "node-fetch";
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+export declare const DEFAULT_HTTP_TIMEOUT_MS = 10000;
+export declare const prepareHttpRequestBody: (payload: unknown, headers: Record<string, string>) => BodyInit | undefined;
+export declare const serializeResponseHeaders: (headers: Headers) => Record<string, string>;
+export interface HttpResponseLike {
+    headers: Headers;
+    arrayBuffer(): Promise<ArrayBuffer>;
+}
+export declare const readHttpResponse: (response: HttpResponseLike) => Promise<{
+    body: unknown;
+    encoding: "json" | "text" | "base64";
+}>;
 export declare class ConduitHttpError extends Error {
     readonly status: number;
     readonly body: unknown;
@@ -36,12 +47,17 @@ interface CertificateResponse {
 export interface ToolCallResponse<T = unknown> {
     result: ToolCallResult<T>;
 }
-export interface ToolCallDecisionHttp {
-    status: "approved";
+export type ToolCallDecisionStatus = "approved" | "denied" | "requires_approval";
+interface ToolCallDecisionBase {
+    status: ToolCallDecisionStatus;
     tool_call_id: string;
     tool_id: string;
     intent: string | null;
-    execution: {
+    metadata: Record<string, unknown> | null;
+    reason?: string | null;
+}
+export interface ToolCallDecisionHttp extends ToolCallDecisionBase {
+    execution?: {
         kind: "http";
         request: {
             url: string;
@@ -59,15 +75,54 @@ export interface ToolCallDecisionHttp {
             payload: unknown;
             timeout_ms: number;
         };
+        [key: string]: unknown;
     };
-    metadata: Record<string, unknown> | null;
 }
-export type ToolCallDecision = ToolCallDecisionHttp;
+export interface ToolCallDecisionFunction extends ToolCallDecisionBase {
+    execution?: {
+        kind: "function";
+        name: string;
+        args: unknown[];
+    };
+    data: {
+        request: {
+            name: string;
+            args: unknown[];
+            context?: Record<string, unknown> | null;
+        };
+        [key: string]: unknown;
+    };
+}
+export type ToolCallDecision = ToolCallDecisionHttp | ToolCallDecisionFunction;
 export type ToolCallSubmissionResponse<T = unknown> = {
     result: ToolCallResult<T>;
 } | {
     decision: ToolCallDecision;
 };
+export interface ToolCallCompletionPayload {
+    status: "succeeded" | "failed";
+    http_response?: {
+        status: number;
+        status_text: string;
+        headers: Record<string, string>;
+        body: unknown;
+        body_encoding: "json" | "text" | "base64";
+        duration_ms: number | null;
+    };
+    error_code?: string | null;
+    error_message?: string | null;
+    function_result?: {
+        name: string;
+        args: unknown[];
+        result?: unknown;
+        duration_ms?: number | null;
+        error?: {
+            name?: string | null;
+            message?: string | null;
+            stack?: string | null;
+        } | null;
+    };
+}
 export interface ToolCallRequest {
     tool_id: string;
     args?: unknown;
@@ -80,6 +135,11 @@ export interface GatewayHttpRequest {
     headers?: Record<string, string>;
     payload?: unknown;
     timeoutMs?: number;
+}
+export interface GatewayFunctionInvocation {
+    name: string;
+    args: unknown[];
+    context?: Record<string, unknown> | null;
 }
 export interface HttpToolCallData {
     request: {
@@ -98,7 +158,24 @@ export interface HttpToolCallData {
         duration_ms: number;
     };
 }
+export interface FunctionToolCallData {
+    request: {
+        name: string;
+        args: unknown[];
+        context?: Record<string, unknown> | null;
+    };
+    response?: {
+        result?: unknown;
+        duration_ms?: number | null;
+        error?: {
+            name?: string | null;
+            message?: string | null;
+            stack?: string | null;
+        } | null;
+    };
+}
 export declare function deriveToolIdFromUrl(url: string): string;
+export declare function deriveToolIdFromFunctionName(name: string): string;
 interface KeyInfo {
     id: string;
     pubkeyB64url: string;
@@ -195,6 +272,11 @@ export interface ToolCallResult<TData = unknown> {
         error: string | null;
     } | null;
 }
+interface AgentCertificateState {
+    certificate: CertificateResponse["certificate"];
+    signature: string;
+    expiresAt: number;
+}
 export declare class ConduitClient {
     readonly options: ConduitClientOptions;
     private readonly fetchImpl;
@@ -220,14 +302,39 @@ export declare class ConduitClient {
     private signedJsonRequest;
     issueCertificate(subjectPublicKeyB64Url: string, expiresInSeconds?: number): Promise<CertificateResponse>;
     private completeToolCall;
-    private executeHttpDecision;
     private executeDecision;
+    private submitToolCall;
     callTool<T = unknown>(request: ToolCallRequest): Promise<ToolCallResponse<T>>;
+    completeToolCallDecision<T = unknown>(decision: ToolCallDecision, certificateState: AgentCertificateState, result: ToolCallCompletionPayload): Promise<ToolCallResponse<T>>;
+    preflightHttp<T = HttpToolCallData>(request: GatewayHttpRequest, options?: {
+        toolId?: string;
+        intent?: string;
+        meta?: Record<string, unknown>;
+    }): Promise<{
+        type: "result";
+        response: ToolCallResponse<T>;
+    } | {
+        type: "decision";
+        decision: ToolCallDecisionHttp;
+        complete: (result: ToolCallCompletionPayload) => Promise<ToolCallResponse<T>>;
+    }>;
     callHttp<T = HttpToolCallData>(request: GatewayHttpRequest, options?: {
         toolId?: string;
         intent?: string;
         meta?: Record<string, unknown>;
     }): Promise<ToolCallResponse<T>>;
+    preflightFunction<T = FunctionToolCallData>(invocation: GatewayFunctionInvocation, options?: {
+        toolId?: string;
+        intent?: string;
+        meta?: Record<string, unknown>;
+    }): Promise<{
+        type: "result";
+        response: ToolCallResponse<T>;
+    } | {
+        type: "decision";
+        decision: ToolCallDecisionFunction;
+        complete: (result: ToolCallCompletionPayload) => Promise<ToolCallResponse<T>>;
+    }>;
     submitIntent<T = unknown>(intent: string, toolId: string, args?: unknown, meta?: Record<string, unknown>): Promise<ToolCallResponse<T>>;
     submitPolicy(policy: PolicyDocument, options?: SubmitPolicyOptions): Promise<SubmitPolicyResponse>;
     listPolicies(options?: ListPoliciesOptions): Promise<ListPoliciesResponse>;

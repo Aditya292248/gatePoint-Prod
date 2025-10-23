@@ -7,7 +7,91 @@ import { decodePrivateKey, derivePublicKeyB64Url } from "./crypto.js";
 import { toBase64Url } from "./utils/base64.js";
 const textEncoder = new TextEncoder();
 const defaultFetch = (url, init) => fetch(url, init);
-const DEFAULT_HTTP_TIMEOUT_MS = 10000;
+export const DEFAULT_HTTP_TIMEOUT_MS = 10000;
+const hasHeader = (headers, name) => {
+    const target = name.toLowerCase();
+    return Object.keys(headers).some((key) => key.toLowerCase() === target);
+};
+export const prepareHttpRequestBody = (payload, headers) => {
+    if (payload === undefined) {
+        return undefined;
+    }
+    if (payload === null) {
+        if (!hasHeader(headers, "content-type")) {
+            headers["content-type"] = "application/json";
+        }
+        return "null";
+    }
+    if (typeof payload === "string") {
+        return payload;
+    }
+    if (typeof payload === "number" || typeof payload === "boolean") {
+        return String(payload);
+    }
+    if (typeof payload === "object") {
+        if (payload instanceof Uint8Array) {
+            if (!hasHeader(headers, "content-type")) {
+                headers["content-type"] = "application/octet-stream";
+            }
+            return Buffer.from(payload);
+        }
+        if (Buffer.isBuffer(payload)) {
+            if (!hasHeader(headers, "content-type")) {
+                headers["content-type"] = "application/octet-stream";
+            }
+            return payload;
+        }
+        if (payload instanceof ArrayBuffer) {
+            if (!hasHeader(headers, "content-type")) {
+                headers["content-type"] = "application/octet-stream";
+            }
+            return Buffer.from(payload);
+        }
+        if (ArrayBuffer.isView(payload)) {
+            if (!hasHeader(headers, "content-type")) {
+                headers["content-type"] = "application/octet-stream";
+            }
+            return Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength);
+        }
+        if (!hasHeader(headers, "content-type")) {
+            headers["content-type"] = "application/json";
+        }
+        try {
+            return JSON.stringify(payload);
+        }
+        catch {
+            throw new Error("Payload must be JSON-serializable.");
+        }
+    }
+    throw new Error("Unsupported payload type provided.");
+};
+export const serializeResponseHeaders = (headers) => {
+    const record = {};
+    headers.forEach((value, key) => {
+        record[key] = value;
+    });
+    return record;
+};
+export const readHttpResponse = async (response) => {
+    const contentType = response.headers.get("content-type") ?? "";
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length === 0) {
+        return { body: null, encoding: contentType.includes("json") ? "json" : "text" };
+    }
+    const text = buffer.toString("utf-8");
+    if (contentType.includes("json")) {
+        try {
+            return { body: JSON.parse(text), encoding: "json" };
+        }
+        catch {
+            return { body: text, encoding: "text" };
+        }
+    }
+    if (contentType.startsWith("text/") || contentType.includes("charset")) {
+        return { body: text, encoding: "text" };
+    }
+    return { body: buffer.toString("base64"), encoding: "base64" };
+};
 export class ConduitHttpError extends Error {
     constructor(status, body, message) {
         super(message);
@@ -37,6 +121,20 @@ export function deriveToolIdFromUrl(url) {
     }
     return candidate;
 }
+export function deriveToolIdFromFunctionName(name) {
+    const segments = name
+        .split(/[\.\s/]+/g)
+        .map((segment) => segment
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, ""))
+        .filter(Boolean);
+    const suffix = segments.join("_");
+    if (!suffix) {
+        throw new Error(`Unable to derive tool ID from function name "${name}". Provide options.toolId explicitly.`);
+    }
+    return `fn_${suffix}`;
+}
 export class ConduitClient {
     constructor(options) {
         this.options = options;
@@ -46,88 +144,16 @@ export class ConduitClient {
         return new URL(path, this.options.baseUrl).toString();
     }
     hasHeader(headers, name) {
-        const target = name.toLowerCase();
-        return Object.keys(headers).some((key) => key.toLowerCase() === target);
+        return hasHeader(headers, name);
     }
     prepareHttpRequestBody(payload, headers) {
-        if (payload === undefined) {
-            return undefined;
-        }
-        if (payload === null) {
-            if (!this.hasHeader(headers, "content-type")) {
-                headers["content-type"] = "application/json";
-            }
-            return "null";
-        }
-        if (typeof payload === "string") {
-            return payload;
-        }
-        if (typeof payload === "number" || typeof payload === "boolean") {
-            return String(payload);
-        }
-        if (typeof payload === "object") {
-            if (payload instanceof Uint8Array) {
-                if (!this.hasHeader(headers, "content-type")) {
-                    headers["content-type"] = "application/octet-stream";
-                }
-                return Buffer.from(payload);
-            }
-            if (Buffer.isBuffer(payload)) {
-                if (!this.hasHeader(headers, "content-type")) {
-                    headers["content-type"] = "application/octet-stream";
-                }
-                return payload;
-            }
-            if (payload instanceof ArrayBuffer) {
-                if (!this.hasHeader(headers, "content-type")) {
-                    headers["content-type"] = "application/octet-stream";
-                }
-                return Buffer.from(payload);
-            }
-            if (ArrayBuffer.isView(payload)) {
-                if (!this.hasHeader(headers, "content-type")) {
-                    headers["content-type"] = "application/octet-stream";
-                }
-                return Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength);
-            }
-            if (!this.hasHeader(headers, "content-type")) {
-                headers["content-type"] = "application/json";
-            }
-            try {
-                return JSON.stringify(payload);
-            }
-            catch {
-                throw new Error("Payload must be JSON-serializable.");
-            }
-        }
-        throw new Error("Unsupported payload type provided.");
+        return prepareHttpRequestBody(payload, headers);
     }
     serializeResponseHeaders(headers) {
-        const record = {};
-        headers.forEach((value, key) => {
-            record[key] = value;
-        });
-        return record;
+        return serializeResponseHeaders(headers);
     }
     async readHttpResponse(response) {
-        const contentType = response.headers.get("content-type") ?? "";
-        const buffer = Buffer.from(await response.arrayBuffer());
-        if (buffer.length === 0) {
-            return { body: null, encoding: contentType.includes("json") ? "json" : "text" };
-        }
-        const text = buffer.toString("utf-8");
-        if (contentType.includes("json")) {
-            try {
-                return { body: JSON.parse(text), encoding: "json" };
-            }
-            catch {
-                return { body: text, encoding: "text" };
-            }
-        }
-        if (contentType.startsWith("text/") || contentType.includes("charset")) {
-            return { body: text, encoding: "text" };
-        }
-        return { body: buffer.toString("base64"), encoding: "base64" };
+        return readHttpResponse(response);
     }
     async derivePublicKey() {
         if (this.options.agentPublicKey) {
@@ -352,73 +378,15 @@ export class ConduitClient {
         }
         throw new Error("Failed to submit tool call completion after refreshing certificate.");
     }
-    async executeHttpDecision(decision, certificateState) {
-        const request = decision.execution.request;
-        const headers = { ...request.headers };
-        const method = request.method || "GET";
-        const timeoutMs = typeof request.timeout_ms === "number" ? request.timeout_ms : DEFAULT_HTTP_TIMEOUT_MS;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-        const startedAt = Date.now();
-        try {
-            const body = this.prepareHttpRequestBody(request.payload, headers);
-            const response = await this.fetchImpl(request.url, {
-                method,
-                headers,
-                body,
-                signal: controller.signal,
-            });
-            const durationMs = Date.now() - startedAt;
-            const responseHeaders = this.serializeResponseHeaders(response.headers);
-            const responseBody = await this.readHttpResponse(response);
-            return this.completeToolCall(decision.tool_call_id, certificateState, {
-                status: response.ok ? "succeeded" : "failed",
-                http_response: {
-                    status: response.status,
-                    status_text: response.statusText,
-                    headers: responseHeaders,
-                    body: responseBody.body ?? null,
-                    body_encoding: responseBody.encoding,
-                    duration_ms: durationMs,
-                },
-                error_code: response.ok ? undefined : `http_status_${response.status}`,
-                error_message: response.ok ? undefined : response.statusText,
-            });
-        }
-        catch (error) {
-            let errorCode = "upstream_error";
-            let errorMessage = error instanceof Error ? error.message : String(error);
-            if (error instanceof Error && error.name === "AbortError") {
-                errorCode = "upstream_timeout";
-                errorMessage = `Request to ${request.url} timed out after ${timeoutMs}ms.`;
-            }
-            return this.completeToolCall(decision.tool_call_id, certificateState, {
-                status: "failed",
-                error_code: errorCode,
-                error_message: errorMessage,
-                http_response: {
-                    status: 0,
-                    status_text: errorMessage,
-                    headers: {},
-                    body: null,
-                    body_encoding: "text",
-                    duration_ms: Date.now() - startedAt,
-                },
-            });
-        }
-        finally {
-            clearTimeout(timeoutId);
-        }
-    }
     async executeDecision(decision, certificateState) {
-        switch (decision.execution.kind) {
+        switch (decision.execution?.kind) {
             case "http":
-                return this.executeHttpDecision(decision, certificateState);
+                throw new Error("HTTP decisions must now be executed by the caller.");
             default:
-                throw new Error(`Unsupported execution kind: ${decision.execution.kind}`);
+                throw new Error(`Unsupported execution kind: ${decision.execution?.kind ?? "unknown"}`);
         }
     }
-    async callTool(request) {
+    async submitToolCall(request) {
         let attempt = 0;
         while (attempt < 2) {
             const certificate = await this.getAgentCertificate(attempt > 0);
@@ -438,10 +406,7 @@ export class ConduitClient {
             }
             try {
                 const response = await this.signedJsonRequest("/v1/call", body);
-                if ("result" in response) {
-                    return response;
-                }
-                return await this.executeDecision(response.decision, certificate);
+                return { response, certificate };
             }
             catch (error) {
                 if (error instanceof ConduitHttpError && this.shouldRefreshCertificate(error) && attempt === 0) {
@@ -453,6 +418,47 @@ export class ConduitClient {
             }
         }
         throw new Error("Failed to submit tool call after refreshing certificate.");
+    }
+    async callTool(request) {
+        const { response, certificate } = await this.submitToolCall(request);
+        if ("result" in response) {
+            return response;
+        }
+        return this.executeDecision(response.decision, certificate);
+    }
+    async completeToolCallDecision(decision, certificateState, result) {
+        return this.completeToolCall(decision.tool_call_id, certificateState, result);
+    }
+    async preflightHttp(request, options) {
+        const args = { url: request.url };
+        if (request.method) {
+            args.method = request.method;
+        }
+        if (request.headers) {
+            args.headers = request.headers;
+        }
+        if (request.payload !== undefined) {
+            args.payload = request.payload;
+        }
+        if (typeof request.timeoutMs === "number") {
+            args.timeout_ms = request.timeoutMs;
+        }
+        const toolId = options?.toolId ?? deriveToolIdFromUrl(request.url);
+        const { response, certificate } = await this.submitToolCall({
+            tool_id: toolId,
+            intent: options?.intent ?? "http_request",
+            args,
+            meta: options?.meta,
+        });
+        if ("result" in response) {
+            return { type: "result", response };
+        }
+        const decision = response.decision;
+        return {
+            type: "decision",
+            decision,
+            complete: (resultPayload) => this.completeToolCall(decision.tool_call_id, certificate, resultPayload),
+        };
     }
     async callHttp(request, options) {
         const args = { url: request.url };
@@ -475,6 +481,31 @@ export class ConduitClient {
             args,
             meta: options?.meta,
         });
+    }
+    async preflightFunction(invocation, options) {
+        const args = {
+            name: invocation.name,
+            args: invocation.args,
+        };
+        if (invocation.context) {
+            args.context = invocation.context;
+        }
+        const toolId = options?.toolId ?? deriveToolIdFromFunctionName(invocation.name);
+        const { response, certificate } = await this.submitToolCall({
+            tool_id: toolId,
+            intent: options?.intent ?? "function_call",
+            args,
+            meta: options?.meta,
+        });
+        if ("result" in response) {
+            return { type: "result", response };
+        }
+        const decision = response.decision;
+        return {
+            type: "decision",
+            decision,
+            complete: (resultPayload) => this.completeToolCall(decision.tool_call_id, certificate, resultPayload),
+        };
     }
     async submitIntent(intent, toolId, args, meta) {
         return this.callTool({

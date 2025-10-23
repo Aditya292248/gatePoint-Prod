@@ -4,7 +4,7 @@
 
 ### Step 1: Install Dependencies
 ```bash
-cd ecommerce-agent/web-ui
+cd ecommerce-agent/frontend
 npm install
 ```
 

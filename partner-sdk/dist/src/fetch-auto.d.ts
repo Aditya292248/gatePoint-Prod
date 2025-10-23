@@ -1,2 +1,2 @@
-import "../load-env.js";
+export {};
 //# sourceMappingURL=fetch-auto.d.ts.map

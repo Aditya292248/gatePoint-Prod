@@ -2,9 +2,11 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import OpenAI from "openai";
-import { RefundReason } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+const { RefundReason } = Prisma;
 import { prisma } from "./db.js";
 import { EcommerceService } from "./service.js";
+import "./conduit-function-proxy.js";
 
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : undefined;
 
