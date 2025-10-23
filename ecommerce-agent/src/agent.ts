@@ -1,18 +1,8 @@
-void import("conduit/fetch-auto").catch((error) => {
-  if (process.env.NODE_ENV !== "production") {
-    console.warn("conduit/fetch-auto not available, falling back to native fetch:", error?.message ?? error);
-  }
-});
-
 export interface EcommerceAgentClientOptions {
   /**
    * Base URL of the ecommerce service. Defaults to the local dev server.
    */
   readonly baseUrl?: string;
-  /**
-   * Optional fetch implementation for testing.
-   */
-  readonly fetchImpl?: typeof fetch;
 }
 
 interface RequestOptions extends RequestInit {
@@ -21,13 +11,10 @@ interface RequestOptions extends RequestInit {
 
 export class EcommerceAgent {
   private readonly baseUrl: string;
-  private readonly fetchImpl: typeof fetch;
 
   constructor(options: EcommerceAgentClientOptions = {}) {
     this.baseUrl = options.baseUrl || process.env.ECOMMERCE_API_URL || "http://localhost:3001";
-    this.fetchImpl = options.fetchImpl || globalThis.fetch;
-
-    if (!this.fetchImpl) {
+    if (typeof globalThis.fetch !== "function") {
       throw new Error("A fetch implementation is required. Make sure you're running in Node 18+ or providing a fetch polyfill.");
     }
   }
@@ -38,7 +25,7 @@ export class EcommerceAgent {
 
   private async request<T = any>(path: string, init: RequestOptions = {}): Promise<T> {
     const { skipJson, headers, ...rest } = init;
-    const response = await this.fetchImpl(this.resolve(path), {
+    const response = await fetch(this.resolve(path), {
       ...rest,
       headers: {
         accept: "application/json",
