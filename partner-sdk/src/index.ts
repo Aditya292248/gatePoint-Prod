@@ -34,6 +34,7 @@ export {
   decorateGlobalFetch,
   getOriginalFetch,
   resetConduitFetch,
+  isFetchDecorated,
   ConduitFetchError,
   type ConduitFetchInit,
   type ConduitFetchMetadata,

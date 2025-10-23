@@ -30,4 +30,5 @@ export interface DecorateFetchOptions {
 export declare const decorateGlobalFetch: (options: DecorateFetchOptions) => void;
 export declare const getOriginalFetch: () => typeof fetch | undefined;
 export declare const resetConduitFetch: () => void;
+export declare const isFetchDecorated: () => boolean;
 //# sourceMappingURL=decorator.d.ts.map
