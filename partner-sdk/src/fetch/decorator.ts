@@ -189,6 +189,9 @@ const cloneRequestBody = async (
     try {
       const clone = request.clone();
       const arrayBuffer = await clone.arrayBuffer();
+      if (arrayBuffer.byteLength === 0) {
+        return undefined;
+      }
       return Buffer.from(arrayBuffer);
     } catch {
       return undefined;
