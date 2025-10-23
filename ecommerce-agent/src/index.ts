@@ -1,23 +1,20 @@
 import "dotenv/config";
-import OpenAI from "openai";
-import { prisma } from "./db.js";
 import { EcommerceAgent } from "./agent.js";
 
 async function main() {
-  const openai = process.env.OPENAI_API_KEY
-    ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
-    : undefined;
+  const baseUrl = process.env.ECOMMERCE_API_URL || process.env.ECOMMERCE_AGENT_BASE_URL;
+  const target = baseUrl || "http://localhost:3001";
+  const agent = new EcommerceAgent({ baseUrl });
 
-  const agent = new EcommerceAgent({ prisma, openai });
-  await agent.ready();
-
-  if (!process.env.ECOMMERCE_DATABASE_URL) {
-    console.log("⚠️  ECOMMERCE_DATABASE_URL is not set. Skipping database connectivity check.");
-    return;
+  try {
+    const products = await agent.listProducts();
+    const count = Array.isArray(products) ? products.length : 0;
+    console.log(`🛍️  Connected to ecommerce service at ${target}`);
+    console.log(`📦  Retrieved ${count} product(s)`);
+  } catch (error) {
+    console.error(`⚠️  Unable to reach ecommerce service at ${target}. Start the API server with \`npm run server\`.`);
+    console.error(error instanceof Error ? error.message : error);
   }
-
-  const productCount = await prisma.product.count();
-  console.log(`🛍️  Ecommerce agent initialized with ${productCount} products`);
 }
 
 main().catch((error) => {

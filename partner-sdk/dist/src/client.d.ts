@@ -1,0 +1,240 @@
+import { type RequestInit, type Response } from "node-fetch";
+type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+export declare class ConduitHttpError extends Error {
+    readonly status: number;
+    readonly body: unknown;
+    constructor(status: number, body: unknown, message: string);
+}
+export interface ConduitClientOptions {
+    readonly baseUrl: string;
+    readonly tenantId: string;
+    readonly agentId: string;
+    readonly agentPrivateKey: string;
+    readonly agentPublicKey?: string;
+    readonly tenantApiKey: string;
+    readonly fetchImpl?: FetchLike;
+}
+interface RegisterAgentResponse {
+    agent_id: string;
+}
+interface ChallengeResponse {
+    nonce: string;
+    expires_at: string;
+}
+interface CertificateResponse {
+    certificate: {
+        tenant_id: string;
+        agent_id: string;
+        token_nonce: string;
+        issued_at: string;
+        expires_at: string;
+        subject_pubkey_b64url: string;
+        issuer_pubkey_b64url: string;
+    };
+    signature_b64url: string;
+}
+export interface ToolCallResponse<T = unknown> {
+    result: ToolCallResult<T>;
+}
+export interface ToolCallDecisionHttp {
+    status: "approved";
+    tool_call_id: string;
+    tool_id: string;
+    intent: string | null;
+    execution: {
+        kind: "http";
+        request: {
+            url: string;
+            method: string;
+            headers: Record<string, string>;
+            payload: unknown;
+            timeout_ms: number;
+        };
+    };
+    data: {
+        request: {
+            url: string;
+            method: string;
+            headers: Record<string, string>;
+            payload: unknown;
+            timeout_ms: number;
+        };
+    };
+    metadata: Record<string, unknown> | null;
+}
+export type ToolCallDecision = ToolCallDecisionHttp;
+export type ToolCallSubmissionResponse<T = unknown> = {
+    result: ToolCallResult<T>;
+} | {
+    decision: ToolCallDecision;
+};
+export interface ToolCallRequest {
+    tool_id: string;
+    args?: unknown;
+    meta?: Record<string, unknown>;
+    intent?: string;
+}
+export interface GatewayHttpRequest {
+    url: string;
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
+    headers?: Record<string, string>;
+    payload?: unknown;
+    timeoutMs?: number;
+}
+export interface HttpToolCallData {
+    request: {
+        url: string;
+        method: string;
+        headers: Record<string, string>;
+        payload: unknown;
+        timeout_ms: number;
+    };
+    response: {
+        status: number;
+        status_text: string;
+        headers: Record<string, string>;
+        body: unknown;
+        body_encoding: "json" | "text" | "base64";
+        duration_ms: number;
+    };
+}
+export declare function deriveToolIdFromUrl(url: string): string;
+interface KeyInfo {
+    id: string;
+    pubkeyB64url: string;
+    createdAt: string;
+    isActive: boolean;
+    revokedAt: string | null;
+    revokedBy: string | null;
+    revokedReason: string | null;
+}
+interface ListKeysResponse {
+    keys: KeyInfo[];
+}
+interface RevokeKeyResponse {
+    success: boolean;
+}
+export type PolicyRuleOperator = "equals" | "not_equals" | "in" | "not_in" | "prefix" | "suffix" | "regex" | "exists" | "not_exists" | "greater_than" | "greater_than_or_equal" | "less_than" | "less_than_or_equal" | "length_greater_than" | "length_less_than" | "contains" | "contains_any" | "hostname_in";
+export type PolicyRulePhase = "request" | "response" | "both";
+export type PolicyRuleEffect = "allow" | "deny" | "require_approval" | "redact";
+export interface PolicyRuleRedaction {
+    jsonpath: string;
+    replacement?: unknown;
+}
+export interface PolicyRuleMatchCondition {
+    jsonpath: string;
+    operator: PolicyRuleOperator;
+    value?: unknown;
+    values?: unknown[];
+    flags?: string;
+}
+export interface PolicyRule {
+    id: string;
+    description?: string;
+    phase?: PolicyRulePhase;
+    match: PolicyRuleMatchCondition[];
+    effect: PolicyRuleEffect;
+    reason?: string;
+    redactions?: PolicyRuleRedaction[];
+}
+export interface PolicyScope {
+    tenant_id: string;
+    agent_id?: string;
+    tool_id?: string;
+}
+export type PolicyDefaultEffect = "allow" | "deny" | "require_approval";
+export interface PolicyDocument {
+    policy_id: string;
+    schema_version: string;
+    name: string;
+    description?: string;
+    scope: PolicyScope;
+    default_effect: PolicyDefaultEffect;
+    rules?: PolicyRule[];
+    metadata?: Record<string, unknown>;
+}
+export interface SubmitPolicyResponse {
+    record_id: string;
+    policy_id: string;
+    version: number;
+    is_enabled: boolean;
+    policy_hash: string;
+    name: string;
+    schema_version: string;
+    scope: PolicyScope;
+    created_at: string;
+    updated_at: string;
+}
+export interface PolicyRecord extends SubmitPolicyResponse {
+    description?: string;
+    policy: PolicyDocument;
+}
+export interface ListPoliciesResponse {
+    policies: PolicyRecord[];
+}
+export interface ListPoliciesOptions {
+    policyId?: string;
+    toolId?: string;
+    agentId?: string;
+    includeDisabled?: boolean;
+}
+export interface SubmitPolicyOptions {
+    isEnabled?: boolean;
+}
+export interface ToolCallResult<TData = unknown> {
+    status: string;
+    tool_id: string;
+    executed_at: string;
+    intent: string | null;
+    data: TData;
+    metadata: Record<string, unknown> | null;
+    webhook_delivery: {
+        attempted: boolean;
+        url: string;
+        status_code: number | null;
+        error: string | null;
+    } | null;
+}
+export declare class ConduitClient {
+    readonly options: ConduitClientOptions;
+    private readonly fetchImpl;
+    private accessToken?;
+    private agentCertificate?;
+    private cachedPublicKey?;
+    constructor(options: ConduitClientOptions);
+    private buildUrl;
+    private hasHeader;
+    private prepareHttpRequestBody;
+    private serializeResponseHeaders;
+    private readHttpResponse;
+    private derivePublicKey;
+    private fetchJson;
+    registerAgent(): Promise<RegisterAgentResponse>;
+    private requestChallenge;
+    private signAuthenticationPayload;
+    private verifyChallenge;
+    getAccessToken(): Promise<string>;
+    private shouldRefreshCertificate;
+    private getAgentCertificate;
+    private signRequest;
+    private signedJsonRequest;
+    issueCertificate(subjectPublicKeyB64Url: string, expiresInSeconds?: number): Promise<CertificateResponse>;
+    private completeToolCall;
+    private executeHttpDecision;
+    private executeDecision;
+    callTool<T = unknown>(request: ToolCallRequest): Promise<ToolCallResponse<T>>;
+    callHttp<T = HttpToolCallData>(request: GatewayHttpRequest, options?: {
+        toolId?: string;
+        intent?: string;
+        meta?: Record<string, unknown>;
+    }): Promise<ToolCallResponse<T>>;
+    submitIntent<T = unknown>(intent: string, toolId: string, args?: unknown, meta?: Record<string, unknown>): Promise<ToolCallResponse<T>>;
+    submitPolicy(policy: PolicyDocument, options?: SubmitPolicyOptions): Promise<SubmitPolicyResponse>;
+    listPolicies(options?: ListPoliciesOptions): Promise<ListPoliciesResponse>;
+    setPolicyEnabled(policyRecordId: string, isEnabled: boolean): Promise<PolicyRecord>;
+    listKeys(): Promise<ListKeysResponse>;
+    revokeKey(keyId: string, reason: string): Promise<RevokeKeyResponse>;
+    getChallenge(): Promise<ChallengeResponse>;
+}
+export {};
+//# sourceMappingURL=client.d.ts.map

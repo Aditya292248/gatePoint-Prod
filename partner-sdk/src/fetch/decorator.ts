@@ -43,6 +43,7 @@ export interface DecorateFetchOptions {
 
 interface DecoratorState {
   originalFetch: typeof fetch;
+  decoratedFetch: typeof fetch;
   agentPromise: Promise<ConduitAgent>;
   defaultIntent: string;
   defaultMeta: Record<string, unknown>;
@@ -345,15 +346,7 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
     });
   })();
 
-  const state: DecoratorState = {
-    originalFetch,
-    agentPromise,
-    defaultIntent,
-    defaultMeta,
-    shouldBypass: options.shouldBypass,
-  };
-
-  setState(state);
+  let decoratorState: DecoratorState;
 
   const decorated: typeof fetch = async (input: RequestInfo | URL, init?: ConduitFetchInit) => {
     const signal = init?.signal ?? (isRequestObject(input) ? input.signal : undefined);
@@ -364,16 +357,16 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
 
     const conduitMeta = init?.conduit;
 
-    if (conduitMeta?.bypass || state.shouldBypass?.(input, init)) {
-      return state.originalFetch(input as RequestInfo, init);
+    if (conduitMeta?.bypass || decoratorState.shouldBypass?.(input, init)) {
+      return decoratorState.originalFetch(input as RequestInfo, init);
     }
 
-    const agent = await resolveAgent(state, options);
+    const agent = await resolveAgent(decoratorState, options);
 
     const request = await buildGatewayRequest(input, init);
     const toolId = conduitMeta?.toolId ?? deriveToolIdFromUrl(request.url);
-    const intent = conduitMeta?.intent ?? state.defaultIntent;
-    const meta = { ...state.defaultMeta, ...(request.meta ?? {}) };
+    const intent = conduitMeta?.intent ?? decoratorState.defaultIntent;
+    const meta = { ...decoratorState.defaultMeta, ...(request.meta ?? {}) };
 
     const call = await agent.http<HttpToolCallData>(
       { url: request.url, method: request.method as GatewayHttpRequest["method"], headers: request.headers, payload: request.payload, timeoutMs: request.timeoutMs },
@@ -391,11 +384,42 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
     return buildResponse(call);
   };
 
-  Object.defineProperty(globalThis, "fetch", {
-    value: decorated,
-    configurable: true,
-    writable: true,
-  });
+  decoratorState = {
+    originalFetch,
+    decoratedFetch: decorated,
+    agentPromise,
+    defaultIntent,
+    defaultMeta,
+    shouldBypass: options.shouldBypass,
+  };
+
+  let overrideApplied = false;
+
+  try {
+    Object.defineProperty(globalThis, "fetch", {
+      value: decorated,
+      configurable: true,
+      writable: true,
+    });
+    overrideApplied = globalThis.fetch === decorated;
+  } catch {
+    overrideApplied = false;
+  }
+
+  if (!overrideApplied) {
+    try {
+      (globalThis as Record<string, unknown>).fetch = decorated;
+      overrideApplied = globalThis.fetch === decorated;
+    } catch {
+      overrideApplied = false;
+    }
+  }
+
+  if (!overrideApplied) {
+    throw new Error("Conduit fetch decorator could not override the global fetch implementation.");
+  }
+
+  setState(decoratorState);
 };
 
 export const getOriginalFetch = (): typeof fetch | undefined => getState()?.originalFetch;
@@ -407,11 +431,21 @@ export const resetConduitFetch = (): void => {
     return;
   }
 
-  Object.defineProperty(globalThis, "fetch", {
-    value: state.originalFetch,
-    configurable: true,
-    writable: true,
-  });
+  if (globalThis.fetch === state.decoratedFetch) {
+    Object.defineProperty(globalThis, "fetch", {
+      value: state.originalFetch,
+      configurable: true,
+      writable: true,
+    });
+  } else {
+    (globalThis as Record<string, unknown>).fetch = state.originalFetch;
+  }
 
   setState(undefined);
+};
+
+export const isFetchDecorated = (): boolean => {
+  const state = getState();
+
+  return Boolean(state && globalThis.fetch === state.decoratedFetch);
 };
