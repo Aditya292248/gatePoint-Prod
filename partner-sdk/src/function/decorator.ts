@@ -71,6 +71,33 @@ let functionProxySupportState: FunctionProxySupportState = "unknown";
 let hasLoggedUnsupportedWarning = false;
 let hasLoggedAgentWarning = false;
 
+const shouldLogProxyErrorDetails = (): boolean => {
+  const globalProcess = (globalThis as { process?: { env?: Record<string, string | undefined> } })?.process;
+  const env = globalProcess?.env;
+
+  if (!env) {
+    return false;
+  }
+
+  const flag = env.CONDUIT_DEBUG ?? env.CONDUIT_LOG_LEVEL ?? env.DEBUG;
+
+  if (flag && flag !== "0" && flag.toLowerCase() !== "false") {
+    return true;
+  }
+
+  for (const [key, value] of Object.entries(env)) {
+    if (!value) {
+      continue;
+    }
+
+    if (key.endsWith("_DEBUG") && value !== "0" && value.toLowerCase() !== "false") {
+      return true;
+    }
+  }
+
+  return false;
+};
+
 const sanitizeSegment = (value: string): string =>
   value
     .toLowerCase()
@@ -170,11 +197,11 @@ const disableFunctionProxy = (message: string, error?: unknown): void => {
   if (!hasLoggedUnsupportedWarning) {
     hasLoggedUnsupportedWarning = true;
     const prefix = "[Conduit] Function proxy disabled";
-    if (error) {
-      console.warn(`${prefix}: ${message}`);
+    const suffix = ". Falling back to local execution.";
+    console.warn(`${prefix}: ${message}${suffix}`);
+
+    if (error && shouldLogProxyErrorDetails()) {
       console.warn(error);
-    } else {
-      console.warn(`${prefix}: ${message}`);
     }
   }
 };
