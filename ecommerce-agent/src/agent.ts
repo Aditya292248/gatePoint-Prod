@@ -80,12 +80,12 @@ export class EcommerceAgent {
   }
 
   private getDecoratorState():
-    | { defaultIntent?: string; defaultMeta?: Record<string, unknown>; shouldBypass?: unknown }
+    | { defaultIntent?: string; defaultMeta?: Record<string, unknown> }
     | undefined {
     const state = (globalThis as Record<string | symbol, unknown>)[CONDUIT_DECORATOR_SYMBOL];
 
     return typeof state === "object" && state !== null
-      ? (state as { defaultIntent?: string; defaultMeta?: Record<string, unknown>; shouldBypass?: unknown })
+      ? (state as { defaultIntent?: string; defaultMeta?: Record<string, unknown> })
       : undefined;
   }
 
@@ -97,7 +97,6 @@ export class EcommerceAgent {
       this.debug("Detected Conduit fetch decorator", {
         defaultIntent: state.defaultIntent ?? null,
         defaultMetaKeys: metaKeys,
-        hasBypassRule: Boolean(state.shouldBypass),
       });
     } else {
       this.debug(

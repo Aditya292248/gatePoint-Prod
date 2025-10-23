@@ -9,7 +9,6 @@ import {
 const DEFAULT_INTENT = "http_request";
 
 export interface ConduitFetchMetadata {
-  readonly bypass?: boolean;
   readonly toolId?: string;
   readonly intent?: string;
   readonly meta?: Record<string, unknown>;
@@ -38,7 +37,6 @@ export interface DecorateFetchOptions {
   readonly agentOptions?: ConduitAgentOptions;
   readonly defaultIntent?: string;
   readonly defaultMeta?: Record<string, unknown>;
-  readonly shouldBypass?: (input: RequestInfo | URL, init?: ConduitFetchInit) => boolean;
 }
 
 interface DecoratorState {
@@ -47,7 +45,6 @@ interface DecoratorState {
   agentPromise: Promise<ConduitAgent>;
   defaultIntent: string;
   defaultMeta: Record<string, unknown>;
-  shouldBypass?: (input: RequestInfo | URL, init?: ConduitFetchInit) => boolean;
 }
 
 const globalStateSymbol = Symbol.for("conduit.fetch.decorator");
@@ -360,10 +357,6 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
 
     const conduitMeta = init?.conduit;
 
-    if (conduitMeta?.bypass || decoratorState.shouldBypass?.(input, init)) {
-      return decoratorState.originalFetch(input as RequestInfo, init);
-    }
-
     const agent = await resolveAgent(decoratorState, options);
 
     const request = await buildGatewayRequest(input, init);
@@ -393,7 +386,6 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
     agentPromise,
     defaultIntent,
     defaultMeta,
-    shouldBypass: options.shouldBypass,
   };
 
   let overrideApplied = false;

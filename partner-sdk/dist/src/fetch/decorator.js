@@ -110,6 +110,9 @@ const cloneRequestBody = async (request, init) => {
         try {
             const clone = request.clone();
             const arrayBuffer = await clone.arrayBuffer();
+            if (arrayBuffer.byteLength === 0) {
+                return undefined;
+            }
             return Buffer.from(arrayBuffer);
         }
         catch {
@@ -231,9 +234,6 @@ export const decorateGlobalFetch = (options) => {
             throw new DOMException(signal.reason ?? "The operation was aborted.", "AbortError");
         }
         const conduitMeta = init?.conduit;
-        if (conduitMeta?.bypass || decoratorState.shouldBypass?.(input, init)) {
-            return decoratorState.originalFetch(input, init);
-        }
         const agent = await resolveAgent(decoratorState, options);
         const request = await buildGatewayRequest(input, init);
         const toolId = conduitMeta?.toolId ?? deriveToolIdFromUrl(request.url);
@@ -255,7 +255,6 @@ export const decorateGlobalFetch = (options) => {
         agentPromise,
         defaultIntent,
         defaultMeta,
-        shouldBypass: options.shouldBypass,
     };
     let overrideApplied = false;
     try {

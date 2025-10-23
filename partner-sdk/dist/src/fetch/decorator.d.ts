@@ -1,7 +1,6 @@
 import { ConduitAgent, type ConduitAgentOptions } from "../agent.js";
 import { type HttpToolCallData, type ToolCallResult } from "../client.js";
 export interface ConduitFetchMetadata {
-    readonly bypass?: boolean;
     readonly toolId?: string;
     readonly intent?: string;
     readonly meta?: Record<string, unknown>;
@@ -25,7 +24,6 @@ export interface DecorateFetchOptions {
     readonly agentOptions?: ConduitAgentOptions;
     readonly defaultIntent?: string;
     readonly defaultMeta?: Record<string, unknown>;
-    readonly shouldBypass?: (input: RequestInfo | URL, init?: ConduitFetchInit) => boolean;
 }
 export declare const decorateGlobalFetch: (options: DecorateFetchOptions) => void;
 export declare const getOriginalFetch: () => typeof fetch | undefined;
