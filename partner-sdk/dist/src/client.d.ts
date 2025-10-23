@@ -48,11 +48,15 @@ export interface ToolCallResponse<T = unknown> {
     result: ToolCallResult<T>;
 }
 export type ToolCallDecisionStatus = "approved" | "denied" | "requires_approval";
-export interface ToolCallDecisionHttp {
+interface ToolCallDecisionBase {
     status: ToolCallDecisionStatus;
     tool_call_id: string;
     tool_id: string;
     intent: string | null;
+    metadata: Record<string, unknown> | null;
+    reason?: string | null;
+}
+export interface ToolCallDecisionHttp extends ToolCallDecisionBase {
     execution?: {
         kind: "http";
         request: {
@@ -73,10 +77,23 @@ export interface ToolCallDecisionHttp {
         };
         [key: string]: unknown;
     };
-    metadata: Record<string, unknown> | null;
-    reason?: string | null;
 }
-export type ToolCallDecision = ToolCallDecisionHttp;
+export interface ToolCallDecisionFunction extends ToolCallDecisionBase {
+    execution?: {
+        kind: "function";
+        name: string;
+        args: unknown[];
+    };
+    data: {
+        request: {
+            name: string;
+            args: unknown[];
+            context?: Record<string, unknown> | null;
+        };
+        [key: string]: unknown;
+    };
+}
+export type ToolCallDecision = ToolCallDecisionHttp | ToolCallDecisionFunction;
 export type ToolCallSubmissionResponse<T = unknown> = {
     result: ToolCallResult<T>;
 } | {
@@ -94,6 +111,17 @@ export interface ToolCallCompletionPayload {
     };
     error_code?: string | null;
     error_message?: string | null;
+    function_result?: {
+        name: string;
+        args: unknown[];
+        result?: unknown;
+        duration_ms?: number | null;
+        error?: {
+            name?: string | null;
+            message?: string | null;
+            stack?: string | null;
+        } | null;
+    };
 }
 export interface ToolCallRequest {
     tool_id: string;
@@ -107,6 +135,11 @@ export interface GatewayHttpRequest {
     headers?: Record<string, string>;
     payload?: unknown;
     timeoutMs?: number;
+}
+export interface GatewayFunctionInvocation {
+    name: string;
+    args: unknown[];
+    context?: Record<string, unknown> | null;
 }
 export interface HttpToolCallData {
     request: {
@@ -125,7 +158,24 @@ export interface HttpToolCallData {
         duration_ms: number;
     };
 }
+export interface FunctionToolCallData {
+    request: {
+        name: string;
+        args: unknown[];
+        context?: Record<string, unknown> | null;
+    };
+    response?: {
+        result?: unknown;
+        duration_ms?: number | null;
+        error?: {
+            name?: string | null;
+            message?: string | null;
+            stack?: string | null;
+        } | null;
+    };
+}
 export declare function deriveToolIdFromUrl(url: string): string;
+export declare function deriveToolIdFromFunctionName(name: string): string;
 interface KeyInfo {
     id: string;
     pubkeyB64url: string;
@@ -273,6 +323,18 @@ export declare class ConduitClient {
         intent?: string;
         meta?: Record<string, unknown>;
     }): Promise<ToolCallResponse<T>>;
+    preflightFunction<T = FunctionToolCallData>(invocation: GatewayFunctionInvocation, options?: {
+        toolId?: string;
+        intent?: string;
+        meta?: Record<string, unknown>;
+    }): Promise<{
+        type: "result";
+        response: ToolCallResponse<T>;
+    } | {
+        type: "decision";
+        decision: ToolCallDecisionFunction;
+        complete: (result: ToolCallCompletionPayload) => Promise<ToolCallResponse<T>>;
+    }>;
     submitIntent<T = unknown>(intent: string, toolId: string, args?: unknown, meta?: Record<string, unknown>): Promise<ToolCallResponse<T>>;
     submitPolicy(policy: PolicyDocument, options?: SubmitPolicyOptions): Promise<SubmitPolicyResponse>;
     listPolicies(options?: ListPoliciesOptions): Promise<ListPoliciesResponse>;

@@ -15,8 +15,15 @@ frontend/  # Vite React storefront that talks to the backend API (public bundle)
 
 The backend continues to install the Conduit fetch decorator (via
 `conduit/fetch-auto`) so every credentialed HTTP call originates from the server
-process. The frontend bundle never contains Conduit credentials or decorators;
-it only talks to the backend API at `http://localhost:3001/api`.
+process. Conduit now also wraps the service layer with the
+`createFunctionProxy` helper so Express handlers invoke business logic through a
+gateway-approved function boundary. Provide the standard Conduit environment
+variables (`BASE_URL`, `TENANT_ID`, `AGENT_ID`, `TENANT_API_KEY`, agent key
+material, etc.) when starting the backend so both HTTP calls and in-process
+functions are evaluated by policy.
+
+The frontend bundle never contains Conduit credentials or decorators; it only
+talks to the backend API at `http://localhost:3001/api`.
 
 ## Running locally
 

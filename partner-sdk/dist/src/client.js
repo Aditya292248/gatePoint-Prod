@@ -121,6 +121,20 @@ export function deriveToolIdFromUrl(url) {
     }
     return candidate;
 }
+export function deriveToolIdFromFunctionName(name) {
+    const segments = name
+        .split(/[\.\s/]+/g)
+        .map((segment) => segment
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, ""))
+        .filter(Boolean);
+    const suffix = segments.join("_");
+    if (!suffix) {
+        throw new Error(`Unable to derive tool ID from function name "${name}". Provide options.toolId explicitly.`);
+    }
+    return `fn_${suffix}`;
+}
 export class ConduitClient {
     constructor(options) {
         this.options = options;
@@ -439,10 +453,11 @@ export class ConduitClient {
         if ("result" in response) {
             return { type: "result", response };
         }
+        const decision = response.decision;
         return {
             type: "decision",
-            decision: response.decision,
-            complete: (resultPayload) => this.completeToolCall(response.decision.tool_call_id, certificate, resultPayload),
+            decision,
+            complete: (resultPayload) => this.completeToolCall(decision.tool_call_id, certificate, resultPayload),
         };
     }
     async callHttp(request, options) {
@@ -466,6 +481,31 @@ export class ConduitClient {
             args,
             meta: options?.meta,
         });
+    }
+    async preflightFunction(invocation, options) {
+        const args = {
+            name: invocation.name,
+            args: invocation.args,
+        };
+        if (invocation.context) {
+            args.context = invocation.context;
+        }
+        const toolId = options?.toolId ?? deriveToolIdFromFunctionName(invocation.name);
+        const { response, certificate } = await this.submitToolCall({
+            tool_id: toolId,
+            intent: options?.intent ?? "function_call",
+            args,
+            meta: options?.meta,
+        });
+        if ("result" in response) {
+            return { type: "result", response };
+        }
+        const decision = response.decision;
+        return {
+            type: "decision",
+            decision,
+            complete: (resultPayload) => this.completeToolCall(decision.tool_call_id, certificate, resultPayload),
+        };
     }
     async submitIntent(intent, toolId, args, meta) {
         return this.callTool({

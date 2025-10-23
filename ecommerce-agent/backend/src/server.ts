@@ -6,13 +6,19 @@ import { Prisma } from "@prisma/client";
 const { RefundReason } = Prisma;
 import { prisma } from "./db.js";
 import { EcommerceService } from "./service.js";
+import { createFunctionProxy } from "conduit/function/decorator";
 
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : undefined;
 
-const service = new EcommerceService({
-  prisma,
-  openai,
-});
+const service = createFunctionProxy(
+  new EcommerceService({
+    prisma,
+    openai,
+  }),
+  {
+    namespace: "ecommerce.service",
+  },
+);
 
 await service.ready();
 
