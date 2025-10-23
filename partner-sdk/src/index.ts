@@ -6,6 +6,8 @@ export {
   type ToolCallResult,
   type GatewayHttpRequest,
   type HttpToolCallData,
+  type FunctionToolCallData,
+  type GatewayFunctionInvocation,
   type PolicyDocument,
   type PolicyRecord,
   type PolicyRule,
@@ -20,6 +22,7 @@ export {
   type ListPoliciesOptions,
   type SubmitPolicyOptions,
   ConduitHttpError,
+  deriveToolIdFromFunctionName,
 } from "./client.js";
 export {
   ConduitAgent,
@@ -34,11 +37,18 @@ export {
   decorateGlobalFetch,
   getOriginalFetch,
   resetConduitFetch,
+  isFetchDecorated,
   ConduitFetchError,
   type ConduitFetchInit,
   type ConduitFetchMetadata,
   type ConduitFetchResponse,
 } from "./fetch/decorator.js";
+export {
+  createFunctionProxy,
+  registerFunctionProxy,
+  ConduitFunctionError,
+  type FunctionInvocationOptions,
+} from "./function/decorator.js";
 export {
   generateEd25519KeyPair,
   decodePrivateKey,

@@ -138,6 +138,20 @@ async function promptIntegrationUser() {
       message: 'Path to existing agent project',
       initial: '.',
       validate: (value) => (value && value.trim().length > 0 ? true : 'Project directory is required.'),
+      format: (value) => (value ? value.trim() : ''),
+    },
+    {
+      type: 'text',
+      name: 'agentName',
+      message: 'Agent display name',
+      validate: (value) => (value && value.trim().length > 0 ? true : 'Agent name is required.'),
+      format: (value) => (value ? value.trim() : ''),
+    },
+    {
+      type: 'text',
+      name: 'agentId',
+      message: 'Agent ID (leave blank to create new)',
+      format: (value) => (value ? value.trim() : ''),
     },
     {
       type: 'text',
@@ -188,19 +202,6 @@ async function promptIntegrationUser() {
     },
     {
       type: 'text',
-      name: 'agentId',
-      message: 'Agent ID (from Conduit dashboard)',
-      validate: (value) => (value && value.trim().length > 0 ? true : 'Agent ID is required.'),
-      format: (value) => (value ? value.trim() : ''),
-    },
-    {
-      type: 'text',
-      name: 'agentName',
-      message: 'Agent display name (optional)',
-      format: (value) => (value ? value.trim() : ''),
-    },
-    {
-      type: 'text',
       name: 'keyPath',
       message: 'Where should the private key be stored?',
       initial: '.conduit/agent.ed25519',
@@ -208,22 +209,34 @@ async function promptIntegrationUser() {
     },
     {
       type: 'text',
-      name: 'adapterPath',
-      message: 'Helper module path for Conduit fetch adapter',
-      initial: 'conduit-gateway-adapter.ts',
-      validate: (value) => (value && value.trim().length > 0 ? true : 'Adapter path is required.'),
-    },
-    {
-      type: 'text',
-      name: 'scanDirs',
-      message: 'Directories to scan for fetch() calls (comma separated)',
-      initial: 'src,.',
+      name: 'decoratorTargets',
+      message: 'Files that should import conduit/fetch-auto (comma separated)',
+      initial: 'src/agent.ts',
     },
     {
       type: 'confirm',
       name: 'autoApprove',
       message: 'Auto-approve all modifications?',
       initial: false,
+    },
+    {
+      type: (prev, values) => (values.authMethod === 'pat' ? 'confirm' : null),
+      name: 'shouldGeneratePolicy',
+      message: 'Would you like to generate a guardrail policy now?',
+      initial: true,
+    },
+    {
+      type: (prev, values) => (values.authMethod === 'pat' && values.shouldGeneratePolicy ? 'text' : null),
+      name: 'policyPrompt',
+      message: 'Describe the guardrail policy you want to generate (leave blank to skip)',
+      format: (value) => (value ? value.trim() : ''),
+    },
+    {
+      type: (prev, values) => (values.authMethod === 'pat' && values.shouldGeneratePolicy ? 'text' : null),
+      name: 'policyPath',
+      message: 'Where should the generated policy be saved?',
+      initial: 'policies/agent-policy.json',
+      format: (value) => (value ? value.trim() : ''),
     },
   ];
 
@@ -388,58 +401,23 @@ async function updateEnvFile(projectDir, autoApprove, updates) {
   return changed;
 }
 
-function normalizeScanDirectories(projectDir, answer) {
-  const parts = answer.split(',').map((part) => part.trim()).filter(Boolean);
-
-  if (parts.length === 0) {
-    return [projectDir];
+function parseDecoratorTargets(projectDir, answer) {
+  if (!answer) {
+    return [];
   }
 
-  return parts.map((part) => path.resolve(projectDir, part));
+  return answer
+    .split(/[\n,]/u)
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+    .map((segment) => path.resolve(projectDir, segment));
 }
 
-async function findCandidateFiles(baseDirs) {
-  const files = [];
-  const ignore = new Set(['node_modules', '.git', 'dist', 'build', 'out']);
-  const allowedExtensions = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs']);
+const FETCH_AUTO_IMPORT_PATTERN = /import\s+['"]conduit\/fetch-auto['"];?|from\s+['"]conduit\/fetch-auto['"]/u;
 
-  async function walk(currentDir) {
-    const entries = await fs.readdir(currentDir, { withFileTypes: true });
-
-    for (const entry of entries) {
-      if (entry.isDirectory()) {
-        if (ignore.has(entry.name)) {
-          continue;
-        }
-
-        await walk(path.join(currentDir, entry.name));
-        continue;
-      }
-
-      if (!entry.isFile()) {
-        continue;
-      }
-
-      const ext = path.extname(entry.name);
-
-      if (allowedExtensions.has(ext)) {
-        files.push(path.join(currentDir, entry.name));
-      }
-    }
-  }
-
-  for (const dir of baseDirs) {
-    if (await fs.pathExists(dir)) {
-      await walk(dir);
-    }
-  }
-
-  return files;
-}
-
-function ensureImportStatement(content, importStatement) {
-  if (content.includes(importStatement)) {
-    return content;
+function insertFetchAutoImport(content) {
+  if (FETCH_AUTO_IMPORT_PATTERN.test(content)) {
+    return { changed: false, updated: content };
   }
 
   const lines = content.split(/\r?\n/u);
@@ -451,289 +429,235 @@ function ensureImportStatement(content, importStatement) {
     }
   }
 
+  const statement = "import 'conduit/fetch-auto';";
+
   if (lastImportIndex === -1) {
-    return `${importStatement}\n${content}`;
+    return { changed: true, updated: `${statement}\n${content}` };
   }
 
   const before = lines.slice(0, lastImportIndex + 1);
   const after = lines.slice(lastImportIndex + 1);
-  return `${before.join('\n')}\n${importStatement}\n${after.join('\n')}`;
+  const updated = `${before.join('\n')}\n${statement}\n${after.join('\n')}`;
+
+  return { changed: true, updated };
 }
 
-function replaceFetchCalls(content) {
-  const pattern = /(?<![\w$.])fetch\s*\(/gu;
-  let replacements = 0;
-
-  const updated = content.replace(pattern, () => {
-    replacements += 1;
-    return 'conduitFetch(';
-  });
-
-  return { content: updated, replacements };
-}
-
-async function transformFile(filePath, adapterPath) {
+async function prepareDecoratorImport(filePath) {
   const original = await fs.readFile(filePath, 'utf8');
-
-  if (!original.includes('fetch(')) {
-    return { changed: false };
-  }
-
   const esmCandidate = /\bimport\s+/u.test(original) || /export\s+(?:const|function|class|default)/u.test(original);
 
   if (!esmCandidate) {
     return { changed: false, skipped: true, reason: 'File does not appear to use ES modules.' };
   }
 
-  const { content, replacements } = replaceFetchCalls(original);
+  const { changed, updated } = insertFetchAutoImport(original);
 
-  if (replacements === 0) {
+  if (!changed) {
     return { changed: false };
   }
 
-  const relativeImport = path.relative(path.dirname(filePath), adapterPath).replace(/\\/g, '/');
-  const normalizedImport = relativeImport.startsWith('.') ? relativeImport : `./${relativeImport}`;
-  const importStatement = `import { conduitFetch } from '${normalizedImport.replace(/\.ts$/u, '.js')}';`;
-
-  const updated = ensureImportStatement(content, importStatement);
-
-  return {
-    changed: true,
-    replacements,
-    updated,
-  };
+  return { changed: true, updated };
 }
 
-async function writeAdapterFile(projectDir, adapterPath, autoApprove) {
-  const targetPath = path.resolve(projectDir, adapterPath);
-  const exists = await fs.pathExists(targetPath);
-  const message = exists
-    ? `Overwrite existing adapter at ${adapterPath}?`
-    : `Create adapter helper at ${adapterPath}?`;
+async function applyDecoratorImports(projectDir, targets, autoApprove) {
+  const results = [];
 
-  const approved = await confirmChange(autoApprove, message);
-
-  if (!approved) {
-    return false;
-  }
-
-  const adapterDir = path.dirname(targetPath);
-  await fs.mkdirp(adapterDir);
-
-  const content = `import 'dotenv/config';
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
-import { ConduitAgent } from 'conduit';
-
-let agentPromise;
-
-const requireEnv = (key) => {
-  const value = process.env[key];
-
-  if (!value) {
-    throw new Error(\`Missing required env var: \${key}\`);
-  }
-
-  return value;
-};
-
-const readPrivateKey = async () => {
-  const keyPath = process.env.AGENT_PRIVATE_KEY_PATH;
-
-  if (!keyPath) {
-    throw new Error('Set AGENT_PRIVATE_KEY_PATH in your environment.');
-  }
-
-  const absolute = path.resolve(process.cwd(), keyPath);
-  const contents = await fs.readFile(absolute, 'utf8');
-  return contents.trim();
-};
-
-async function getAgent() {
-  if (!agentPromise) {
-    agentPromise = (async () => {
-      const agent = new ConduitAgent({
-        baseUrl: requireEnv('BASE_URL'),
-        tenantId: requireEnv('TENANT_ID'),
-        agentId: requireEnv('AGENT_ID'),
-        tenantApiKey: requireEnv('TENANT_API_KEY'),
-        agentPrivateKey: await readPrivateKey(),
-      });
-
-      await agent.ready();
-      return agent;
-    })();
-  }
-
-  return agentPromise;
-}
-
-const normalizeHeaders = (init) => {
-  if (!init) {
-    return undefined;
-  }
-
-  if (typeof Headers !== 'undefined' && init instanceof Headers) {
-    const record = {};
-    init.forEach((value, key) => {
-      record[key] = value;
-    });
-    return record;
-  }
-
-  if (Array.isArray(init)) {
-    const record = {};
-    for (const [key, value] of init) {
-      record[key] = value;
-    }
-    return record;
-  }
-
-  if (typeof init === 'object' && init !== null) {
-    return { ...init };
-  }
-
-  return undefined;
-};
-
-const normalizeBody = (body) => {
-  if (body === undefined || body === null) {
-    return undefined;
-  }
-
-  if (typeof body === 'string') {
-    return body;
-  }
-
-  if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
-    return body.toString();
-  }
-
-  throw new Error('Only string request bodies are supported by conduitFetch.');
-};
-
-const buildRequest = (input, init = {}) => {
-  let url;
-
-  if (typeof input === 'string') {
-    url = input;
-  } else if (input instanceof URL) {
-    url = input.toString();
-  } else {
-    throw new Error('Unsupported fetch input. Provide a URL string.');
-  }
-
-  const headers = normalizeHeaders(init.headers);
-  const payload = normalizeBody(init.body);
-
-  const request = { url };
-
-  if (init.method) {
-    request.method = init.method;
-  }
-
-  if (headers) {
-    request.headers = headers;
-  }
-
-  if (payload !== undefined) {
-    request.payload = payload;
-  }
-
-  return request;
-};
-
-const createResponse = (request, result) => {
-  const { response } = result.data;
-  const headersEntries = Object.entries(response.headers ?? {});
-  const headers = typeof Headers !== 'undefined' ? new Headers(headersEntries) : Object.fromEntries(headersEntries);
-  const encoding = response.body_encoding;
-  const body = response.body;
-
-  const decodeText = () => {
-    if (encoding === 'json') {
-      return JSON.stringify(body);
-    }
-
-    if (encoding === 'base64') {
-      return Buffer.from(typeof body === 'string' ? body : '', 'base64').toString('utf8');
-    }
-
-    return typeof body === 'string' ? body : String(body ?? '');
-  };
-
-  const decodeArrayBuffer = () => {
-    if (encoding === 'base64') {
-      return Buffer.from(typeof body === 'string' ? body : '', 'base64');
-    }
-
-    return Buffer.from(decodeText(), 'utf8');
-  };
-
-  return {
-    url: request.url,
-    status: response.status,
-    statusText: response.status_text,
-    ok: response.status >= 200 && response.status < 300,
-    headers,
-    async text() {
-      return decodeText();
-    },
-    async json() {
-      if (encoding === 'json') {
-        return body;
-      }
-
-      return JSON.parse(decodeText());
-    },
-    async arrayBuffer() {
-      return decodeArrayBuffer();
-    },
-  };
-};
-
-export const conduitFetch = async (input, init) => {
-  const agent = await getAgent();
-  const request = buildRequest(input, init);
-  const result = await agent.http(request.url, {
-    method: request.method,
-    headers: request.headers,
-    payload: request.payload,
-  });
-
-  return createResponse(request, result);
-};
-`;
-
-  await fs.writeFile(targetPath, content);
-  return true;
-}
-
-async function applyFileTransforms(files, adapterPath, autoApprove) {
-  const modified = [];
-
-  for (const file of files) {
-    const result = await transformFile(file, adapterPath);
-
-    if (!result.changed) {
-      if (result.skipped) {
-        console.log(chalk.yellow(`Skipping ${path.relative(process.cwd(), file)}: ${result.reason}`));
-      }
+  for (const target of targets) {
+    if (!(await fs.pathExists(target))) {
+      console.log(chalk.yellow(`Skipping missing file ${path.relative(projectDir, target)}`));
       continue;
     }
 
-    const rel = path.relative(process.cwd(), file);
-    const approved = await confirmChange(autoApprove, `Update ${rel} (${result.replacements} fetch calls)?`);
+    const preparation = await prepareDecoratorImport(target);
+    const rel = path.relative(process.cwd(), target);
+
+    if (preparation.skipped) {
+      console.log(chalk.yellow(`Skipping ${rel}: ${preparation.reason}`));
+      continue;
+    }
+
+    if (!preparation.changed) {
+      console.log(chalk.gray(`No changes needed for ${rel}`));
+      continue;
+    }
+
+    const approved = await confirmChange(autoApprove, `Add conduit/fetch-auto import to ${rel}?`);
 
     if (!approved) {
       continue;
     }
 
-    await fs.writeFile(file, result.updated);
-    modified.push({ file, replacements: result.replacements });
+    await fs.writeFile(target, preparation.updated);
+    results.push(target);
   }
 
-  return modified;
+  return results;
+}
+
+async function maybeGeneratePolicy({
+  baseUrl,
+  authMethod,
+  personalAccessToken,
+  tenantId,
+  agentId,
+  projectDir,
+  shouldGeneratePolicy,
+  policyPrompt,
+  policyPath,
+}) {
+  if (authMethod !== 'pat') {
+    console.log(chalk.yellow('\nPolicy generation requires a personal access token. You can create guardrails later from the dashboard.'));
+    return { generated: false, reason: 'no-pat' };
+  }
+
+  if (!personalAccessToken) {
+    console.log(chalk.yellow('Skipping policy generation because no personal access token was provided.'));
+    return { generated: false, reason: 'missing-token' };
+  }
+
+  let wantsPolicy = shouldGeneratePolicy;
+
+  if (typeof wantsPolicy !== 'boolean') {
+    const response = await prompts({
+      type: 'confirm',
+      name: 'shouldGenerate',
+      message: 'Would you like to generate a guardrail policy now?',
+      initial: true,
+    });
+
+    wantsPolicy = Boolean(response.shouldGenerate);
+  }
+
+  if (!wantsPolicy) {
+    console.log(chalk.yellow('Skipping policy generation — not requested.'));
+    return { generated: false, reason: 'declined' };
+  }
+
+  let description = policyPrompt?.trim();
+
+  if (!description) {
+    const response = await prompts({
+      type: 'text',
+      name: 'policyPrompt',
+      message: 'Describe the guardrail policy you want to generate (leave blank to skip)',
+    });
+
+    description = response.policyPrompt?.trim();
+  }
+
+  if (!description) {
+    console.log(chalk.yellow('Skipping policy generation — no description provided.'));
+    return { generated: false, reason: 'no-description' };
+  }
+
+  const defaultPolicyFile = path.join('policies', `${agentId || 'agent'}-policy.json`);
+  let trimmedPolicyPath = policyPath?.trim();
+
+  const normalizePolicyPath = (candidate) => {
+    if (!candidate) {
+      return candidate;
+    }
+
+    if (candidate === 'policies/agent-policy.json') {
+      return defaultPolicyFile;
+    }
+
+    return candidate;
+  };
+
+  trimmedPolicyPath = normalizePolicyPath(trimmedPolicyPath);
+
+  if (!trimmedPolicyPath) {
+    const response = await prompts({
+      type: 'text',
+      name: 'policyPath',
+      message: 'Where should the generated policy be saved?',
+      initial: defaultPolicyFile,
+      validate: (value) => (value && value.trim().length > 0 ? true : 'Please provide a file path.'),
+    });
+
+    trimmedPolicyPath = normalizePolicyPath(response.policyPath?.trim());
+  }
+
+  if (!trimmedPolicyPath) {
+    console.log(chalk.yellow('Skipping policy generation — no file path provided.'));
+    return { generated: false, reason: 'no-path' };
+  }
+
+  const spinner = ora('Generating policy with Conduit').start();
+  const scope = { tenant_id: tenantId, agent_id: agentId };
+  const headers = {
+    'content-type': 'application/json',
+    'x-root-admin-token': personalAccessToken,
+  };
+
+  try {
+    spinner.text = 'Requesting policy from Conduit';
+    const generateResponse = await fetch(new URL('/v1/dashboard/policies/generate', baseUrl), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ description, scope }),
+    });
+
+    if (!generateResponse.ok) {
+      const errorBody = await generateResponse.text();
+      throw new Error(
+        `Policy generation failed: ${generateResponse.status} ${generateResponse.statusText}${errorBody ? ` - ${errorBody}` : ''}`,
+      );
+    }
+
+    const generateResult = await generateResponse.json();
+    const policy = generateResult?.policy;
+
+    if (!policy || typeof policy !== 'object') {
+      throw new Error('Conduit returned an unexpected policy payload.');
+    }
+
+    spinner.text = 'Saving policy locally';
+    const resolvedPolicyPath = path.resolve(projectDir, trimmedPolicyPath);
+    await fs.mkdirp(path.dirname(resolvedPolicyPath));
+    await fs.writeFile(resolvedPolicyPath, `${JSON.stringify(policy, null, 2)}\n`);
+
+    spinner.text = 'Registering policy with Conduit';
+    const createResponse = await fetch(new URL('/v1/dashboard/policies', baseUrl), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ policy, is_enabled: true }),
+    });
+
+    if (!createResponse.ok) {
+      if (createResponse.status === 409) {
+        const identifier = typeof policy.policy_id === 'string' && policy.policy_id.trim().length > 0
+          ? policy.policy_id.trim()
+          : `${agentId}-policy`;
+
+        const updateResponse = await fetch(new URL(`/v1/dashboard/policies/${encodeURIComponent(identifier)}`, baseUrl), {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({ policy }),
+        });
+
+        if (!updateResponse.ok) {
+          const updateBody = await updateResponse.text();
+          throw new Error(
+            `Failed to update existing policy: ${updateResponse.status} ${updateResponse.statusText}${updateBody ? ` - ${updateBody}` : ''}`,
+          );
+        }
+      } else {
+        const createBody = await createResponse.text();
+        throw new Error(
+          `Failed to save policy: ${createResponse.status} ${createResponse.statusText}${createBody ? ` - ${createBody}` : ''}`,
+        );
+      }
+    }
+
+    spinner.succeed('Policy generated and saved');
+    return { generated: true, policyPath: trimmedPolicyPath };
+  } catch (error) {
+    spinner.fail('Policy generation failed');
+    console.error(chalk.yellow(error instanceof Error ? error.message : String(error)));
+    return { generated: false, reason: 'error' };
+  }
 }
 
 async function runNpmInstall(projectDir, autoApprove) {
@@ -764,7 +688,8 @@ async function runNpmInstall(projectDir, autoApprove) {
 
 async function main() {
   const answers = await promptIntegrationUser();
-  const projectDir = path.resolve(process.cwd(), answers.projectDir);
+  const projectDirInput = answers.projectDir ? answers.projectDir.trim() : '';
+  const projectDir = path.resolve(process.cwd(), projectDirInput);
 
   if (!(await fs.pathExists(projectDir))) {
     throw new Error(`Project directory not found: ${projectDir}`);
@@ -845,7 +770,24 @@ async function main() {
     throw error;
   }
 
-  const keyPath = path.resolve(projectDir, answers.keyPath);
+  const defaultKeyFileName = 'agent.ed25519';
+  const keyPathInput = answers.keyPath.trim();
+  let keyPath = path.resolve(projectDir, keyPathInput);
+
+  const endsWithSlash = /[\\/]$/.test(keyPathInput);
+
+  if (endsWithSlash) {
+    keyPath = path.join(keyPath, defaultKeyFileName);
+    console.log(chalk.yellow(`Provided key path appears to be a directory. Using ${path.relative(projectDir, keyPath)} for the private key.`));
+  } else if (await fs.pathExists(keyPath)) {
+    const stats = await fs.stat(keyPath);
+
+    if (stats.isDirectory()) {
+      keyPath = path.join(keyPath, defaultKeyFileName);
+      console.log(chalk.yellow(`Provided key path is a directory. Using ${path.relative(projectDir, keyPath)} for the private key.`));
+    }
+  }
+
   const relativeKeyPath = path.relative(projectDir, keyPath) || path.basename(keyPath);
 
   const wroteKey = await confirmChange(answers.autoApprove, `Write private key to ${relativeKeyPath}?`);
@@ -861,8 +803,8 @@ async function main() {
     ['AGENT_ID', resolvedAgentId],
   ];
 
-  if (resolvedAgentName) {
-    envUpdates.push(['AGENT_NAME', resolvedAgentName]);
+  if (resolvedAgentName ?? answers.agentName) {
+    envUpdates.push(['AGENT_NAME', (resolvedAgentName ?? answers.agentName)]);
   }
 
   if (tenantName) {
@@ -877,11 +819,20 @@ async function main() {
 
   const { changed: depsChanged } = await updatePackageJson(projectDir, answers.autoApprove);
 
-  const adapterCreated = await writeAdapterFile(projectDir, answers.adapterPath, answers.autoApprove);
+  const decoratorTargets = parseDecoratorTargets(projectDir, answers.decoratorTargets ?? '');
+  const modifiedFiles = await applyDecoratorImports(projectDir, decoratorTargets, answers.autoApprove);
 
-  const scanDirs = normalizeScanDirectories(projectDir, answers.scanDirs ?? '');
-  const files = await findCandidateFiles(scanDirs);
-  const modifiedFiles = await applyFileTransforms(files, path.resolve(projectDir, answers.adapterPath), answers.autoApprove);
+  const policyResult = await maybeGeneratePolicy({
+    baseUrl: answers.baseUrl,
+    authMethod: answers.authMethod,
+    personalAccessToken: answers.personalAccessToken,
+    tenantId,
+    agentId: resolvedAgentId,
+    projectDir,
+    shouldGeneratePolicy: answers.shouldGeneratePolicy,
+    policyPrompt: answers.policyPrompt,
+    policyPath: answers.policyPath,
+  });
 
   if (depsChanged) {
     try {
@@ -893,16 +844,13 @@ async function main() {
 
   console.log('\nIntegration summary:');
   console.log(`  Agent ID: ${chalk.cyan(resolvedAgentId)}`);
-  if (resolvedAgentName) {
-    console.log(`  Agent name: ${chalk.cyan(resolvedAgentName)}`);
-  }
+  console.log(`  Agent name: ${chalk.cyan(resolvedAgentName ?? answers.agentName)}`);
   console.log(`  Tenant ID: ${chalk.cyan(tenantId)}`);
-  console.log(`  Adapter module: ${chalk.cyan(answers.adapterPath)}`);
-  console.log(`  Files updated: ${chalk.cyan(String(modifiedFiles.length))}`);
-  if (adapterCreated) {
-    console.log('  Adapter helper created.');
+  console.log(`  Files updated with conduit/fetch-auto: ${chalk.cyan(String(modifiedFiles.length))}`);
+  if (policyResult.generated && policyResult.policyPath) {
+    console.log(`  Policy saved to: ${chalk.cyan(policyResult.policyPath)}`);
   }
-  console.log('  Update your code to import conduitFetch where needed.');
+  console.log('  conduit/fetch-auto now decorates global fetch for policy enforcement.');
 }
 
 main().catch((error) => {

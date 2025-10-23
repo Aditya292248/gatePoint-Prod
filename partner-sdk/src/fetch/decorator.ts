@@ -1,15 +1,18 @@
 import { ConduitAgent, type ConduitAgentOptions } from "../agent.js";
 import {
   deriveToolIdFromUrl,
+  readHttpResponse,
+  serializeResponseHeaders,
   type GatewayHttpRequest,
   type HttpToolCallData,
+  type ToolCallDecisionHttp,
   type ToolCallResult,
+  type ToolCallCompletionPayload,
 } from "../client.js";
 
 const DEFAULT_INTENT = "http_request";
 
 export interface ConduitFetchMetadata {
-  readonly bypass?: boolean;
   readonly toolId?: string;
   readonly intent?: string;
   readonly meta?: Record<string, unknown>;
@@ -19,7 +22,8 @@ export interface ConduitFetchMetadata {
 export type ConduitFetchInit = RequestInit & { conduit?: ConduitFetchMetadata };
 
 export interface ConduitFetchDecision {
-  readonly call: ToolCallResult<HttpToolCallData>;
+  readonly decision?: ToolCallDecisionHttp;
+  readonly call?: ToolCallResult<HttpToolCallData>;
 }
 
 export type ConduitFetchResponse = Response & {
@@ -27,7 +31,11 @@ export type ConduitFetchResponse = Response & {
 };
 
 export class ConduitFetchError extends Error {
-  constructor(message: string, public readonly call?: ToolCallResult<HttpToolCallData>) {
+  constructor(
+    message: string,
+    public readonly call?: ToolCallResult<HttpToolCallData>,
+    public readonly decision?: ToolCallDecisionHttp,
+  ) {
     super(message);
     this.name = "ConduitFetchError";
   }
@@ -38,15 +46,14 @@ export interface DecorateFetchOptions {
   readonly agentOptions?: ConduitAgentOptions;
   readonly defaultIntent?: string;
   readonly defaultMeta?: Record<string, unknown>;
-  readonly shouldBypass?: (input: RequestInfo | URL, init?: ConduitFetchInit) => boolean;
 }
 
 interface DecoratorState {
   originalFetch: typeof fetch;
+  decoratedFetch: typeof fetch;
   agentPromise: Promise<ConduitAgent>;
   defaultIntent: string;
   defaultMeta: Record<string, unknown>;
-  shouldBypass?: (input: RequestInfo | URL, init?: ConduitFetchInit) => boolean;
 }
 
 const globalStateSymbol = Symbol.for("conduit.fetch.decorator");
@@ -188,6 +195,9 @@ const cloneRequestBody = async (
     try {
       const clone = request.clone();
       const arrayBuffer = await clone.arrayBuffer();
+      if (arrayBuffer.byteLength === 0) {
+        return undefined;
+      }
       return Buffer.from(arrayBuffer);
     } catch {
       return undefined;
@@ -268,6 +278,26 @@ const buildGatewayRequest = async (
   };
 };
 
+const attachConduitMetadata = (
+  response: Response,
+  decision?: ToolCallDecisionHttp,
+  call?: ToolCallResult<HttpToolCallData>,
+): ConduitFetchResponse => {
+  const conduitResponse = response as ConduitFetchResponse;
+
+  Object.defineProperty(conduitResponse, "conduit", {
+    value: {
+      ...(decision ? { decision } : {}),
+      ...(call ? { call } : {}),
+    },
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  });
+
+  return conduitResponse;
+};
+
 const buildResponse = (call: ToolCallResult<HttpToolCallData>): ConduitFetchResponse => {
   const response = call.data?.response;
 
@@ -278,20 +308,13 @@ const buildResponse = (call: ToolCallResult<HttpToolCallData>): ConduitFetchResp
   const body = responseBodyFromToolCall(response);
   const headers = new Headers(response.headers);
 
-  const conduitResponse = new Response(body, {
+  const rawResponse = new Response(body, {
     status: response.status || 0,
     statusText: response.status_text || "",
     headers,
-  }) as ConduitFetchResponse;
-
-  Object.defineProperty(conduitResponse, "conduit", {
-    value: { call },
-    enumerable: false,
-    configurable: false,
-    writable: false,
   });
 
-  return conduitResponse;
+  return attachConduitMetadata(rawResponse, undefined, call);
 };
 
 const getState = (): DecoratorState | undefined =>
@@ -345,15 +368,7 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
     });
   })();
 
-  const state: DecoratorState = {
-    originalFetch,
-    agentPromise,
-    defaultIntent,
-    defaultMeta,
-    shouldBypass: options.shouldBypass,
-  };
-
-  setState(state);
+  let decoratorState: DecoratorState;
 
   const decorated: typeof fetch = async (input: RequestInfo | URL, init?: ConduitFetchInit) => {
     const signal = init?.signal ?? (isRequestObject(input) ? input.signal : undefined);
@@ -364,19 +379,22 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
 
     const conduitMeta = init?.conduit;
 
-    if (conduitMeta?.bypass || state.shouldBypass?.(input, init)) {
-      return state.originalFetch(input as RequestInfo, init);
-    }
-
-    const agent = await resolveAgent(state, options);
+    const agent = await resolveAgent(decoratorState, options);
 
     const request = await buildGatewayRequest(input, init);
     const toolId = conduitMeta?.toolId ?? deriveToolIdFromUrl(request.url);
-    const intent = conduitMeta?.intent ?? state.defaultIntent;
-    const meta = { ...state.defaultMeta, ...(request.meta ?? {}) };
+    const intent = conduitMeta?.intent ?? decoratorState.defaultIntent;
+    const meta = { ...decoratorState.defaultMeta, ...(request.meta ?? {}) };
 
-    const call = await agent.http<HttpToolCallData>(
-      { url: request.url, method: request.method as GatewayHttpRequest["method"], headers: request.headers, payload: request.payload, timeoutMs: request.timeoutMs },
+    const client = agent.getClient();
+    const preflight = await client.preflightHttp<HttpToolCallData>(
+      {
+        url: request.url,
+        method: request.method as GatewayHttpRequest["method"],
+        headers: request.headers,
+        payload: request.payload,
+        timeoutMs: request.timeoutMs,
+      },
       {
         toolId,
         intent,
@@ -384,18 +402,140 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
       },
     );
 
-    if (call.status !== "succeeded") {
-      throw new ConduitFetchError(`Tool call did not succeed (status: ${call.status}).`, call);
+    if (preflight.type === "result") {
+      const call = preflight.response.result;
+
+      if (call.status !== "succeeded") {
+        throw new ConduitFetchError(`Tool call did not succeed (status: ${call.status}).`, call);
+      }
+
+      return buildResponse(call);
     }
 
-    return buildResponse(call);
+    const { decision, complete } = preflight;
+
+    if (decision.status === "denied") {
+      const suffix = decision.reason ? `: ${decision.reason}` : ".";
+      throw new ConduitFetchError(`Gateway denied HTTP request${suffix}`, undefined, decision);
+    }
+
+    if (decision.status === "requires_approval") {
+      throw new ConduitFetchError(
+        "Gateway requires approval before executing HTTP request.",
+        undefined,
+        decision,
+      );
+    }
+
+    if (!decision.execution || decision.execution.kind !== "http") {
+      throw new ConduitFetchError(
+        "Gateway did not provide HTTP execution instructions for approved request.",
+        undefined,
+        decision,
+      );
+    }
+
+    const startedAt = Date.now();
+    let upstreamResponse: Response;
+
+    try {
+      upstreamResponse = await decoratorState.originalFetch(input, init);
+    } catch (error) {
+      const durationMs = Date.now() - startedAt;
+      let errorCode = "upstream_error";
+      let errorMessage = error instanceof Error ? error.message : String(error);
+
+      if (error instanceof Error && error.name === "AbortError") {
+        errorCode = "upstream_timeout";
+        const timeoutValue =
+          typeof request.timeoutMs === "number"
+            ? request.timeoutMs
+            : typeof decision.execution.request.timeout_ms === "number"
+            ? decision.execution.request.timeout_ms
+            : undefined;
+        errorMessage =
+          typeof timeoutValue === "number"
+            ? `Request to ${request.url} timed out after ${timeoutValue}ms.`
+            : `Request to ${request.url} timed out.`;
+      }
+
+      await complete({
+        status: "failed",
+        error_code: errorCode,
+        error_message: errorMessage,
+        http_response: {
+          status: 0,
+          status_text: errorMessage,
+          headers: {},
+          body: null,
+          body_encoding: "text",
+          duration_ms: durationMs,
+        },
+      });
+
+      throw error;
+    }
+
+    const responseClone = upstreamResponse.clone();
+    const responseHeaders = serializeResponseHeaders(responseClone.headers);
+    const responseBody = await readHttpResponse(responseClone);
+    const durationMs = Date.now() - startedAt;
+
+    const completionPayload: ToolCallCompletionPayload = {
+      status: upstreamResponse.ok ? "succeeded" : "failed",
+      http_response: {
+        status: upstreamResponse.status,
+        status_text: upstreamResponse.statusText,
+        headers: responseHeaders,
+        body: responseBody.body ?? null,
+        body_encoding: responseBody.encoding,
+        duration_ms: durationMs,
+      },
+      error_code: upstreamResponse.ok ? undefined : `http_status_${upstreamResponse.status}`,
+      error_message: upstreamResponse.ok ? undefined : upstreamResponse.statusText,
+    };
+
+    const completion = await complete(completionPayload);
+    const call = completion.result;
+
+    return attachConduitMetadata(upstreamResponse, decision, call);
   };
 
-  Object.defineProperty(globalThis, "fetch", {
-    value: decorated,
-    configurable: true,
-    writable: true,
-  });
+  decoratorState = {
+    originalFetch,
+    decoratedFetch: decorated,
+    agentPromise,
+    defaultIntent,
+    defaultMeta,
+  };
+
+  let overrideApplied = false;
+
+  try {
+    Object.defineProperty(globalThis, "fetch", {
+      value: decorated,
+      configurable: true,
+      writable: true,
+    });
+    overrideApplied = globalThis.fetch === decorated;
+  } catch {
+    overrideApplied = false;
+  }
+
+  if (!overrideApplied) {
+    try {
+      (globalThis as Record<string, unknown>).fetch = decorated;
+      overrideApplied = globalThis.fetch === decorated;
+    } catch {
+      overrideApplied = false;
+    }
+  }
+
+  if (!overrideApplied) {
+    throw new Error("Conduit fetch decorator could not override the global fetch implementation.");
+  }
+
+  setState(decoratorState);
 };
 
 export const getOriginalFetch = (): typeof fetch | undefined => getState()?.originalFetch;
@@ -407,11 +547,21 @@ export const resetConduitFetch = (): void => {
     return;
   }
 
-  Object.defineProperty(globalThis, "fetch", {
-    value: state.originalFetch,
-    configurable: true,
-    writable: true,
-  });
+  if (globalThis.fetch === state.decoratedFetch) {
+    Object.defineProperty(globalThis, "fetch", {
+      value: state.originalFetch,
+      configurable: true,
+      writable: true,
+    });
+  } else {
+    (globalThis as Record<string, unknown>).fetch = state.originalFetch;
+  }
 
   setState(undefined);
+};
+
+export const isFetchDecorated = (): boolean => {
+  const state = getState();
+
+  return Boolean(state && globalThis.fetch === state.decoratedFetch);
 };

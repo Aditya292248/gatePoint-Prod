@@ -1,5 +1,7 @@
 node_modules/
 dist/
+!partner-sdk/dist/
+!partner-sdk/dist/**
 .env
 
 # Editor directories and files
