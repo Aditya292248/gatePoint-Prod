@@ -31,6 +31,8 @@ edHashes.sha512 = (message) => {
 };
 
 const DEFAULT_BASE_URL = process.env.CONDUIT_BASE_URL ?? 'https://api.conduit.run';
+const FUNCTION_PROXY_DIR = '.conduit';
+const FUNCTION_PROXY_FILENAME_BASE = 'conduit-function-proxy';
 
 function toBase64Url(buffer) {
   return Buffer.from(buffer).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/u, '');
@@ -212,6 +214,12 @@ async function promptIntegrationUser() {
       name: 'decoratorTargets',
       message: 'Files that should import conduit/fetch-auto (comma separated)',
       initial: 'src/agent.ts',
+    },
+    {
+      type: 'text',
+      name: 'functionProxyModules',
+      message: 'Modules exporting classes to register with the function proxy (comma separated)',
+      initial: '',
     },
     {
       type: 'confirm',
@@ -413,6 +421,18 @@ function parseDecoratorTargets(projectDir, answer) {
     .map((segment) => path.resolve(projectDir, segment));
 }
 
+function parseFunctionProxyModules(projectDir, answer) {
+  if (!answer) {
+    return [];
+  }
+
+  return answer
+    .split(/[\n,]/u)
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+    .map((segment) => path.resolve(projectDir, segment));
+}
+
 const FETCH_AUTO_IMPORT_PATTERN = /import\s+['"]conduit\/fetch-auto['"];?|from\s+['"]conduit\/fetch-auto['"]/u;
 
 function insertFetchAutoImport(content) {
@@ -488,6 +508,211 @@ async function applyDecoratorImports(projectDir, targets, autoApprove) {
     }
 
     await fs.writeFile(target, preparation.updated);
+    results.push(target);
+  }
+
+  return results;
+}
+
+function determineFunctionProxyExtension(targets, modulePaths) {
+  const hasTypeScriptTarget = targets.some((target) => /\.[cm]?tsx?$/u.test(target));
+  const hasTypeScriptModule = modulePaths.some((modulePath) => /\.[cm]?tsx?$/u.test(modulePath));
+
+  return hasTypeScriptTarget || hasTypeScriptModule ? 'ts' : 'js';
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function buildFunctionProxyModuleContent({
+  projectDir,
+  outputPath,
+  modulePaths,
+  useTypeScript,
+}) {
+  const importEntries = modulePaths.map((absolute, index) => {
+    const relativeToOutput = path.relative(path.dirname(outputPath), absolute).replace(/\\/g, '/');
+    let importPath = relativeToOutput.startsWith('.') ? relativeToOutput : `./${relativeToOutput}`;
+
+    if (useTypeScript) {
+      importPath = importPath.replace(/\.(cts|mts|tsx?|d\.[^./]+)$/iu, '');
+    }
+
+    const source = path.relative(projectDir, absolute).replace(/\\/g, '/');
+    return {
+      identifier: `Module${index}`,
+      importPath,
+      source,
+    };
+  });
+
+  const lines = [];
+  lines.push("import { registerFunctionProxy } from 'conduit/function/auto';");
+
+  importEntries.forEach(({ identifier, importPath }) => {
+    lines.push(`import * as ${identifier} from '${importPath}';`);
+  });
+
+  lines.push('');
+  lines.push('const modules = [');
+  importEntries.forEach(({ identifier, source }) => {
+    lines.push(`  { module: ${identifier}, source: '${source}' },`);
+  });
+  lines.push('] as const;');
+  lines.push('');
+  lines.push('const registerModuleExports = (module, source) => {');
+  lines.push('  for (const [exportName, exported] of Object.entries(module)) {');
+  lines.push("    if (typeof exported !== 'function') {");
+  lines.push('      continue;');
+  lines.push('    }');
+  lines.push('');
+  lines.push('    const prototype = exported.prototype;');
+  lines.push('');
+  lines.push('    if (!prototype || typeof prototype !== "object") {');
+  lines.push('      continue;');
+  lines.push('    }');
+  lines.push('');
+  lines.push('    const methodNames = Object.getOwnPropertyNames(prototype).filter((name) => name !== "constructor");');
+  lines.push('');
+  lines.push('    if (methodNames.length === 0) {');
+  lines.push('      continue;');
+  lines.push('    }');
+  lines.push('');
+  lines.push('    const namespaceParts = source');
+  lines.push("      .replace(/\\\.[^./]+$/u, '')");
+  lines.push('      .split(/[\\\\/]+/u)');
+  lines.push('      .filter(Boolean);');
+  lines.push('');
+  lines.push("    const exportLabel = exportName === 'default' ? exported.name ?? 'default' : exportName;");
+  lines.push('');
+  lines.push('    if (exportLabel) {');
+  lines.push('      namespaceParts.push(String(exportLabel));');
+  lines.push('    }');
+  lines.push('');
+  lines.push("    const namespace = namespaceParts.join('.')");
+  lines.push('    const options = namespace ? { namespace } : undefined;');
+  lines.push('');
+  lines.push('    registerFunctionProxy(exported, options);');
+  lines.push('  }');
+  lines.push('};');
+  lines.push('');
+  lines.push('for (const entry of modules) {');
+  lines.push('  registerModuleExports(entry.module, entry.source);');
+  lines.push('}');
+  lines.push('');
+
+  return `${lines.join('\n')}\n`;
+}
+
+async function generateFunctionProxyModule({
+  projectDir,
+  modulePaths,
+  autoApprove,
+  targets,
+}) {
+  if (modulePaths.length === 0) {
+    return { generated: false };
+  }
+
+  const uniqueModulePaths = [...new Set(modulePaths)];
+  const extension = determineFunctionProxyExtension(targets, uniqueModulePaths);
+  const fileName = `${FUNCTION_PROXY_FILENAME_BASE}.${extension}`;
+  const outputPath = path.join(projectDir, FUNCTION_PROXY_DIR, fileName);
+
+  const content = buildFunctionProxyModuleContent({
+    projectDir,
+    outputPath,
+    modulePaths: uniqueModulePaths,
+    useTypeScript: extension === 'ts',
+  });
+
+  const relativeOutput = path.relative(projectDir, outputPath).replace(/\\/g, '/');
+  const sources = uniqueModulePaths.map((modulePath) => path.relative(projectDir, modulePath).replace(/\\/g, '/'));
+  const message = `Write function proxy bootstrap to ${relativeOutput} for ${sources.join(', ')}?`;
+
+  const approved = await confirmChange(autoApprove, message);
+
+  if (!approved) {
+    return { generated: false, reason: 'denied', extension };
+  }
+
+  await fs.outputFile(outputPath, content);
+  return {
+    generated: true,
+    outputPath,
+    extension,
+    moduleCount: uniqueModulePaths.length,
+  };
+}
+
+function buildFunctionProxyImportPath(targetPath, modulePath, useTypeScript) {
+  let relative = path.relative(path.dirname(targetPath), modulePath).replace(/\\/g, '/');
+
+  if (!relative.startsWith('.')) {
+    relative = `./${relative}`;
+  }
+
+  if (useTypeScript) {
+    relative = relative.replace(/\.(cts|mts|tsx?|d\.[^./]+)$/iu, '');
+  }
+
+  return relative;
+}
+
+function insertSideEffectImport(content, importPath) {
+  const importPattern = new RegExp(`import\\s+['\"]${escapeRegExp(importPath)}['\"];?`, 'u');
+
+  if (importPattern.test(content)) {
+    return { changed: false, updated: content };
+  }
+
+  const lines = content.split(/\r?\n/u);
+  let lastImportIndex = -1;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    if (/^\s*import\s/u.test(lines[index])) {
+      lastImportIndex = index;
+    }
+  }
+
+  const statement = `import '${importPath}';`;
+
+  if (lastImportIndex === -1) {
+    return { changed: true, updated: `${statement}\n${content}` };
+  }
+
+  const before = lines.slice(0, lastImportIndex + 1);
+  const after = lines.slice(lastImportIndex + 1);
+  const updated = `${before.join('\n')}\n${statement}\n${after.join('\n')}`;
+
+  return { changed: true, updated };
+}
+
+async function applyFunctionProxyImports(projectDir, targets, modulePath, autoApprove, useTypeScript) {
+  const results = [];
+
+  for (const target of targets) {
+    if (!(await fs.pathExists(target))) {
+      continue;
+    }
+
+    const importPath = buildFunctionProxyImportPath(target, modulePath, useTypeScript);
+    const original = await fs.readFile(target, 'utf8');
+    const { changed, updated } = insertSideEffectImport(original, importPath);
+
+    if (!changed) {
+      continue;
+    }
+
+    const rel = path.relative(projectDir, target);
+    const approved = await confirmChange(autoApprove, `Add function proxy bootstrap import to ${rel}?`);
+
+    if (!approved) {
+      continue;
+    }
+
+    await fs.writeFile(target, updated);
     results.push(target);
   }
 
@@ -796,6 +1021,9 @@ async function main() {
     await writePrivateKey(keyPath, keyPair.privateKeyB64Url);
   }
 
+  const decoratorTargets = parseDecoratorTargets(projectDir, answers.decoratorTargets ?? '');
+  const functionProxyModules = parseFunctionProxyModules(projectDir, answers.functionProxyModules ?? '');
+
   const envUpdates = [
     ['BASE_URL', answers.baseUrl],
     ['TENANT_ID', tenantId],
@@ -815,12 +1043,41 @@ async function main() {
     envUpdates.push(['AGENT_PRIVATE_KEY_PATH', relativeKeyPath.startsWith('.') ? relativeKeyPath : `./${relativeKeyPath}`]);
   }
 
+  if (functionProxyModules.length > 0) {
+    envUpdates.push(['CONDUIT_FUNCTION_PROXY', '1']);
+  }
+
   await updateEnvFile(projectDir, answers.autoApprove, envUpdates);
 
   const { changed: depsChanged } = await updatePackageJson(projectDir, answers.autoApprove);
 
-  const decoratorTargets = parseDecoratorTargets(projectDir, answers.decoratorTargets ?? '');
   const modifiedFiles = await applyDecoratorImports(projectDir, decoratorTargets, answers.autoApprove);
+
+  let functionProxyResult = { generated: false };
+  let functionProxyImports = [];
+
+  if (functionProxyModules.length > 0) {
+    functionProxyResult = await generateFunctionProxyModule({
+      projectDir,
+      modulePaths: functionProxyModules,
+      autoApprove: answers.autoApprove,
+      targets: decoratorTargets,
+    });
+
+    if (functionProxyResult.generated) {
+      if (decoratorTargets.length === 0) {
+        console.log(chalk.yellow('Function proxy bootstrap created. Import it in your entrypoint to enable routing.'));
+      } else {
+        functionProxyImports = await applyFunctionProxyImports(
+          projectDir,
+          decoratorTargets,
+          functionProxyResult.outputPath,
+          answers.autoApprove,
+          functionProxyResult.extension === 'ts',
+        );
+      }
+    }
+  }
 
   const policyResult = await maybeGeneratePolicy({
     baseUrl: answers.baseUrl,
@@ -847,10 +1104,23 @@ async function main() {
   console.log(`  Agent name: ${chalk.cyan(resolvedAgentName ?? answers.agentName)}`);
   console.log(`  Tenant ID: ${chalk.cyan(tenantId)}`);
   console.log(`  Files updated with conduit/fetch-auto: ${chalk.cyan(String(modifiedFiles.length))}`);
+  if (functionProxyModules.length > 0) {
+    if (functionProxyResult.generated) {
+      const bootstrapPath = path.relative(projectDir, functionProxyResult.outputPath).replace(/\\/g, '/');
+      console.log(`  Function proxy bootstrap: ${chalk.cyan(bootstrapPath)}`);
+      console.log(`  Modules registered for function proxy: ${chalk.cyan(String(functionProxyResult.moduleCount ?? 0))}`);
+      console.log(`  Files importing function proxy bootstrap: ${chalk.cyan(String(functionProxyImports.length))}`);
+    } else {
+      console.log('  Function proxy bootstrap: skipped (changes not applied).');
+    }
+  }
   if (policyResult.generated && policyResult.policyPath) {
     console.log(`  Policy saved to: ${chalk.cyan(policyResult.policyPath)}`);
   }
   console.log('  conduit/fetch-auto now decorates global fetch for policy enforcement.');
+  if (functionProxyModules.length > 0) {
+    console.log('  Function calls on registered classes now route through Conduit when enabled.');
+  }
 }
 
 main().catch((error) => {
