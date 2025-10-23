@@ -1,4 +1,6 @@
-import { PrismaClient, OrderStatus, DeliveryStatus } from "@prisma/client";
+import { PrismaClient, OrderStatus, Prisma } from "@prisma/client";
+
+const { DeliveryStatus } = Prisma;
 
 const prisma = new PrismaClient();
 

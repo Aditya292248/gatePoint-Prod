@@ -1,5 +1,14 @@
 import { randomUUID } from "crypto";
-import { PrismaClient, OrderStatus, RefundStatus, RefundReason, DeliveryStatus } from "@prisma/client";
+import {
+  PrismaClient,
+  OrderStatus,
+  RefundStatus,
+  RefundReason,
+  Prisma,
+} from "@prisma/client";
+
+type DeliveryStatusValue = Prisma.DeliveryStatus;
+const { DeliveryStatus } = Prisma;
 import { WebClient } from "@slack/web-api";
 import OpenAI from "openai";
 
@@ -444,7 +453,11 @@ export class EcommerceService {
   /**
    * Update delivery status
    */
-  async updateDeliveryStatus(deliveryId: string, status: DeliveryStatus, updatedBy: string = 'system') {
+  async updateDeliveryStatus(
+    deliveryId: string,
+    status: DeliveryStatusValue,
+    updatedBy: string = 'system',
+  ) {
     const delivery = await this.prisma.delivery.update({
       where: { id: deliveryId },
       data: {
@@ -502,7 +515,11 @@ export class EcommerceService {
     return delivery;
   }
 
-  private getDeliveryStatusMessage(status: DeliveryStatus, orderNumber: string, trackingNumber: string): string {
+  private getDeliveryStatusMessage(
+    status: DeliveryStatusValue,
+    orderNumber: string,
+    trackingNumber: string,
+  ): string {
     switch (status) {
       case DeliveryStatus.SHIPPED:
         return `Your order ${orderNumber} has been shipped! Track it with: ${trackingNumber}`;
