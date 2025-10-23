@@ -1,10 +1,6 @@
 {
   "name": "ecommerce-agent-workspace",
   "private": true,
-  "workspaces": [
-    "backend",
-    "frontend"
-  ],
   "scripts": {
     "backend:start": "npm --prefix backend run start",
     "backend:server": "npm --prefix backend run server",

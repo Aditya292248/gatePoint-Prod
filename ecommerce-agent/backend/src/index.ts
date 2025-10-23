@@ -13,7 +13,7 @@ async function main() {
     console.log(`📦  Retrieved ${count} product(s)`);
   } catch (error) {
     console.error(
-      `⚠️  Unable to reach ecommerce service at ${target}. Start the API server with \`npm run backend:server\` (from the workspace root) or \`npm run server\` inside \`backend/\`.`
+      `⚠️  Unable to reach ecommerce service at ${target}. Start the API server with \`npm run backend:server\` (from the ecommerce-agent directory) or \`npm run server\` inside \`backend/\`.`
     );
     console.error(error instanceof Error ? error.message : error);
   }

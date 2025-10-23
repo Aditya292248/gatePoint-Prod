@@ -1,8 +1,10 @@
 # Ecommerce Agent Workspace
 
 This folder now treats the agent backend and the sample storefront as two
-separate packages so it is clear what code ships to end users and what stays on
-trusted infrastructure.
+completely independent packages so it is clear what code ships to end users and
+what stays on trusted infrastructure. Each package owns its own `node_modules`
+tree and build tooling so there is no implicit coupling through an npm
+workspace.
 
 ## Package layout
 
@@ -18,7 +20,15 @@ it only talks to the backend API at `http://localhost:3001/api`.
 
 ## Running locally
 
-From the `ecommerce-agent` directory you can use the workspace scripts:
+Install dependencies separately inside each package:
+
+```bash
+cd backend && npm install
+cd ../frontend && npm install
+```
+
+From the `ecommerce-agent` directory you can use the helper scripts (they just
+proxy into each package):
 
 ```bash
 # Start the trusted agent backend (sets up fetch decoration and Express API)
@@ -29,7 +39,7 @@ npm run frontend:dev
 ```
 
 Database and other backend maintenance commands remain available under the
-`backend:db:*` namespace (generate, push, studio, migrate, seed).
-
-You can also `cd backend` or `cd frontend` and run the original package scripts
-directly if you prefer.
+`backend:db:*` namespace (generate, push, studio, migrate, seed). You can always
+`cd backend` or `cd frontend` and run the original package scripts directly if
+you prefer; the helper scripts simply call `npm --prefix <package>` for
+convenience.
