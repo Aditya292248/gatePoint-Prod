@@ -793,19 +793,48 @@ async function writeProjectFiles(targetDir, projectName, template) {
 
 function installDependencies(targetDir) {
   return new Promise((resolve, reject) => {
-    const child = spawn('npm', ['install'], {
-      cwd: targetDir,
-      stdio: 'inherit',
-    });
+    // Try different package managers in order of preference
+    const packageManagers = ['npm', 'yarn', 'pnpm'];
+    let currentIndex = 0;
 
-    child.on('exit', (code) => {
-      if (code === 0) {
-        resolve();
-      } else {
-        reject(new Error(`npm install exited with code ${code}`));
+    function tryNextPackageManager() {
+      if (currentIndex >= packageManagers.length) {
+        reject(new Error('No package manager found. Please install npm, yarn, or pnpm.'));
+        return;
       }
-    });
-    child.on('error', reject);
+
+      const pm = packageManagers[currentIndex];
+      console.log(`Trying to install dependencies with ${pm}...`);
+      
+      const child = spawn(pm, ['install'], {
+        cwd: targetDir,
+        stdio: 'inherit',
+        shell: true, // Use shell to ensure PATH is available
+      });
+
+      child.on('exit', (code) => {
+        if (code === 0) {
+          console.log(`✓ Dependencies installed successfully with ${pm}`);
+          resolve();
+        } else {
+          console.log(`✗ ${pm} failed with code ${code}, trying next package manager...`);
+          currentIndex++;
+          tryNextPackageManager();
+        }
+      });
+
+      child.on('error', (error) => {
+        if (error.code === 'ENOENT') {
+          console.log(`✗ ${pm} not found, trying next package manager...`);
+          currentIndex++;
+          tryNextPackageManager();
+        } else {
+          reject(error);
+        }
+      });
+    }
+
+    tryNextPackageManager();
   });
 }
 
@@ -925,7 +954,15 @@ async function main() {
     });
 
     spinner.text = 'Installing dependencies';
-    await installDependencies(targetDir);
+    try {
+      await installDependencies(targetDir);
+    } catch (error) {
+      spinner.warn('Dependency installation failed');
+      console.log(chalk.yellow(`\n⚠️  ${error.message}`));
+      console.log(chalk.yellow('You can manually install dependencies later by running:'));
+      console.log(chalk.cyan(`  cd ${path.relative(process.cwd(), targetDir) || '.'}`));
+      console.log(chalk.cyan('  npm install  # or yarn install, or pnpm install'));
+    }
 
     spinner.succeed('Project ready');
 

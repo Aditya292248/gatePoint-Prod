@@ -3329,6 +3329,19 @@ app.get(
   })
 );
 
+// Helper function to check if user has access to a tenant
+async function userHasTenantAccess(userId: string, tenantId: string): Promise<boolean> {
+  const membership = await prisma.tenantMembership.findUnique({
+    where: {
+      tenantId_userId: {
+        tenantId,
+        userId,
+      },
+    },
+  });
+  return Boolean(membership);
+}
+
 // Policy generation endpoint
 app.post(
   "/v1/dashboard/policies/generate",
@@ -3336,16 +3349,44 @@ app.post(
   asyncHandler(async (req, res) => {
     const auth = (req as PortalRequest).portalAuth;
 
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(400, "bad_request", "Tenant session required to generate policies");
+    if (!auth) {
+      throw new HttpError(401, "unauthorized", "Missing authentication");
     }
 
-    const tenantId = auth.tenantId;
     const payload = generatePolicySchema.parse(req.body);
+    const requestedTenantId = payload.scope.tenant_id;
 
-    // Ensure tenant_id matches authenticated tenant
-    if (payload.scope.tenant_id !== tenantId) {
-      throw new HttpError(403, "forbidden", "Cannot generate policies for a different tenant");
+    let tenantId: string;
+
+    if (auth.kind === "session") {
+      // Portal session - use authenticated tenant
+      tenantId = auth.tenantId;
+      
+      // Ensure tenant_id matches authenticated tenant
+      if (requestedTenantId !== tenantId) {
+        throw new HttpError(403, "forbidden", "Cannot generate policies for a different tenant");
+      }
+    } else if (auth.kind === "pat") {
+      // Personal Access Token - validate user has access to requested tenant
+      if (!requestedTenantId) {
+        throw new HttpError(400, "bad_request", "tenant_id required when using Personal Access Token");
+      }
+      
+      const hasAccess = await userHasTenantAccess(auth.userId, requestedTenantId);
+      if (!hasAccess) {
+        throw new HttpError(403, "forbidden", "User not authorized for tenant");
+      }
+      
+      tenantId = requestedTenantId;
+    } else if (auth.kind === "root") {
+      // Root admin token - allow any tenant when explicitly provided
+      if (!requestedTenantId) {
+        throw new HttpError(400, "bad_request", "tenant_id required for root admin");
+      }
+      
+      tenantId = requestedTenantId;
+    } else {
+      throw new HttpError(401, "unauthorized", "Unsupported auth type");
     }
 
     const systemPrompt = `You are a policy generator for an AI agent gateway system. Generate a complete policy document in JSON format based on the user's description.
