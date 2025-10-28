@@ -4,4 +4,3 @@ import "conduit/fetch-auto";
  * routed through Conduit once the decorator is imported.
  */
 export declare const runMinimalHttpAgent: () => Promise<void>;
-//# sourceMappingURL=agent.d.ts.map

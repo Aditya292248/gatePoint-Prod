@@ -24,12 +24,18 @@ const hasHeader = (headers: Record<string, string>, name: string): boolean => {
 export const prepareHttpRequestBody = (
   payload: unknown,
   headers: Record<string, string>,
+  method?: string,
 ): BodyInit | undefined => {
   if (payload === undefined) {
     return undefined;
   }
 
   if (payload === null) {
+    // For GET/HEAD requests, don't send any body
+    if (method === "GET" || method === "HEAD") {
+      return undefined;
+    }
+    
     if (!hasHeader(headers, "content-type")) {
       headers["content-type"] = "application/json";
     }

@@ -126,7 +126,7 @@ export class ConduitAgent {
             if (typeof fetch !== "function") {
                 throw new Error("Global fetch is not available. Provide a fetch implementation when using ConduitAgent.http().");
             }
-            const body = prepareHttpRequestBody(executionRequest.payload, headers);
+            const body = prepareHttpRequestBody(executionRequest.payload, headers, method);
             const response = await fetch(executionRequest.url, {
                 method,
                 headers,

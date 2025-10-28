@@ -59,4 +59,3 @@ export declare class CityBriefingAgent {
     run(city: string, country?: string, webhookUrl?: string): Promise<CityBriefingRunResult>;
     private generateNarrative;
 }
-//# sourceMappingURL=agent.d.ts.map

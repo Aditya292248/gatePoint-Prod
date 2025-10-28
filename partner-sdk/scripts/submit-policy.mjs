@@ -68,9 +68,24 @@ for (let index = 0; index < args.length; index += 1) {
   }
 }
 
+// If no policy path was specified via flags, check for positional argument
+if (policyPath === defaultPolicyPath && args.length > 0) {
+  const firstArg = args[0];
+  if (!firstArg.startsWith("--")) {
+    policyPath = resolve(process.cwd(), firstArg);
+  }
+}
+
 console.log("Using policy document at", policyPath);
 
 const policy = JSON.parse(readFileSync(policyPath, "utf8"));
+
+// Ensure the policy has the correct tenant_id from environment
+const tenantId = requireEnv("TENANT_ID");
+if (policy.scope && policy.scope.tenant_id !== tenantId) {
+  console.log(`Updating policy tenant_id from '${policy.scope.tenant_id}' to '${tenantId}'`);
+  policy.scope.tenant_id = tenantId;
+}
 
 const client = new ConduitClient({
   baseUrl: requireEnv("BASE_URL"),
@@ -93,6 +108,17 @@ const subjectKey = fromBase64Url(certificateState.certificate.subject_pubkey_b64
 console.log("Derived matches certificate subject:", Buffer.from(derivedKey).equals(Buffer.from(subjectKey)));
 console.log("Local signature verify:", await edVerify(signature, bytes, subjectKey));
 
-const response = await client.submitPolicy(policy, { isEnabled: true });
-
-console.log("Policy submitted:", response);
+try {
+  const response = await client.submitPolicy(policy, { isEnabled: true });
+  console.log("Policy submitted successfully:", response);
+} catch (error) {
+  console.error("Failed to submit policy:");
+  console.error("Error:", error.message);
+  if (error.status) {
+    console.error("Status:", error.status);
+  }
+  if (error.body) {
+    console.error("Response body:", JSON.stringify(error.body, null, 2));
+  }
+  process.exit(1);
+}

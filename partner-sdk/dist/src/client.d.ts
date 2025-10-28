@@ -1,7 +1,7 @@
 import { type BodyInit, type RequestInit, type Response } from "node-fetch";
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 export declare const DEFAULT_HTTP_TIMEOUT_MS = 10000;
-export declare const prepareHttpRequestBody: (payload: unknown, headers: Record<string, string>) => BodyInit | undefined;
+export declare const prepareHttpRequestBody: (payload: unknown, headers: Record<string, string>, method?: string) => BodyInit | undefined;
 export declare const serializeResponseHeaders: (headers: Headers) => Record<string, string>;
 export interface HttpResponseLike {
     headers: Headers;
