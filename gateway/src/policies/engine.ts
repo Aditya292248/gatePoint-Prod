@@ -1,5 +1,8 @@
 import { JSONPath } from "jsonpath-plus";
 import { Prisma, ApprovalKind, ApprovalStatus } from "@prisma/client";
+import { readFileSync } from "fs";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
 
 import { prisma } from "../prisma";
 import {
@@ -98,6 +101,12 @@ function hostnameFromValue(value: unknown): string | null {
 
 function matchesCondition(condition: PolicyRuleMatchCondition, payload: Record<string, unknown>): boolean {
   const values = getValues(condition, payload);
+
+  // Debug logging for policy evaluation
+  if (process.env.DEBUG_POLICIES === "true" || condition.jsonpath?.includes("action") || condition.jsonpath?.includes("environment")) {
+    console.log(`[PolicyEngine] Condition check: JSONPath="${condition.jsonpath}", Operator="${condition.operator}", Value=${JSON.stringify(condition.value)}`);
+    console.log(`[PolicyEngine] Extracted values: ${JSON.stringify(values)}`);
+  }
 
   switch (condition.operator) {
     case "exists":
@@ -229,13 +238,36 @@ function evaluateRule(
   const phases = normalizePhase(rule);
 
   if (!phases.includes(context.phase)) {
+    if (process.env.DEBUG_POLICIES === "true") {
+      console.log(`[PolicyEngine] Rule ${rule.id}: Skipping - phase mismatch (rule: ${rule.phase}, context: ${context.phase})`);
+    }
     return undefined;
   }
 
-  const matches = rule.match.every((condition) => matchesCondition(condition, context.payload));
+  // Debug: Log rule evaluation start
+  if (process.env.DEBUG_POLICIES === "true" || rule.match.some(c => c.jsonpath?.includes("action") || c.jsonpath?.includes("environment"))) {
+    console.log(`[PolicyEngine] Evaluating rule: ${rule.id} (${policy.identifier})`);
+    console.log(`[PolicyEngine] Rule effect: ${rule.effect}, Phase: ${rule.phase}`);
+    console.log(`[PolicyEngine] Match conditions: ${rule.match.length}`);
+  }
+
+  const matches = rule.match.every((condition) => {
+    const result = matchesCondition(condition, context.payload);
+    if (process.env.DEBUG_POLICIES === "true" || condition.jsonpath?.includes("action") || condition.jsonpath?.includes("environment")) {
+      console.log(`[PolicyEngine] Condition ${condition.jsonpath} ${condition.operator} ${JSON.stringify(condition.value)}: ${result ? "✓ MATCH" : "✗ NO MATCH"}`);
+    }
+    return result;
+  });
 
   if (!matches) {
+    if (process.env.DEBUG_POLICIES === "true" || rule.match.some(c => c.jsonpath?.includes("action") || c.jsonpath?.includes("environment"))) {
+      console.log(`[PolicyEngine] Rule ${rule.id}: No match - not all conditions satisfied`);
+    }
     return undefined;
+  }
+
+  if (process.env.DEBUG_POLICIES === "true" || rule.match.some(c => c.jsonpath?.includes("action") || c.jsonpath?.includes("environment"))) {
+    console.log(`[PolicyEngine] ✓ Rule ${rule.id} MATCHED! Effect: ${rule.effect}`);
   }
 
   if (rule.effect === "redact") {
@@ -276,11 +308,67 @@ function comparePolicySpecificity(a: LoadedPolicy, b: LoadedPolicy): number {
   return b.version - a.version;
 }
 
+/**
+ * Load system policies that are built into the Gateway.
+ * These policies are always active and apply to all tenants/agents/tools.
+ * System policies are loaded first and have the highest priority.
+ */
+function loadSystemPolicies(): LoadedPolicy[] {
+  const results: LoadedPolicy[] = [];
+
+  try {
+    // Get the directory of this file
+    // In ESM, use import.meta.url; in CommonJS, use __dirname
+    let policyDir: string;
+    if (typeof import.meta !== "undefined" && import.meta.url) {
+      policyDir = dirname(fileURLToPath(import.meta.url));
+    } else {
+      // For CommonJS or fallback
+      // @ts-ignore - __dirname exists in CommonJS
+      policyDir = typeof __dirname !== "undefined" ? __dirname : process.cwd();
+    }
+    
+    const systemPolicyPath = join(policyDir, "system-allow.json");
+    const systemPolicyJson = readFileSync(systemPolicyPath, "utf-8");
+    const systemPolicyDoc = JSON.parse(systemPolicyJson);
+    
+    // Validate against schema
+    const validated = policyDocumentSchema.parse(systemPolicyDoc);
+    const { policy_id, name, default_effect, rules } = validated;
+    
+    // Create a LoadedPolicy for the system policy
+    // System policies are identified by having dbId starting with "system-"
+    results.push({
+      dbId: `system-${policy_id}`,
+      tenantId: "*", // System policies apply to all tenants
+      agentId: null, // System policies apply to all agents
+      toolId: null, // System policies apply to all tools
+      version: 1, // System policies always version 1
+      identifier: policy_id,
+      name: name,
+      defaultEffect: default_effect,
+      ruleSet: rules,
+      document: validated,
+    });
+  } catch (error) {
+    console.error("Failed to load system policies", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+
+  return results;
+}
+
 export async function loadActivePolicies(
   tenantId: string,
   agentId: string,
   toolId: string,
 ): Promise<LoadedPolicy[]> {
+  // System policies are always loaded first and have highest priority
+  // They apply to all tenants/agents/tools
+  const systemPolicies = loadSystemPolicies();
+
+  // Load tenant-specific policies from database
   const policies = await prisma.policy.findMany({
     where: {
       tenantId,
@@ -293,7 +381,7 @@ export async function loadActivePolicies(
     orderBy: [{ createdAt: "desc" }],
   });
 
-  const results: LoadedPolicy[] = [];
+  const results: LoadedPolicy[] = [...systemPolicies]; // Start with system policies
 
   for (const policy of policies) {
     try {
@@ -319,17 +407,37 @@ export async function loadActivePolicies(
     }
   }
 
-  return results.sort(comparePolicySpecificity);
+  // Sort by specificity: system policies first, then by agent/tool specificity
+  return results.sort((a, b) => {
+    // System policies (starting with "system-") always come first
+    const aIsSystem = a.dbId.startsWith("system-");
+    const bIsSystem = b.dbId.startsWith("system-");
+    if (aIsSystem && !bIsSystem) return -1;
+    if (!aIsSystem && bIsSystem) return 1;
+    
+    // For non-system policies or both system, use standard specificity comparison
+    return comparePolicySpecificity(a, b);
+  });
 }
 
 export function evaluatePolicies(
   policies: LoadedPolicy[],
   context: PolicyEvaluationContext,
 ): EvaluationResult {
-  let decision: EvaluationResult["decision"] = { effect: "allow" };
+  // Start with no decision - we'll build it up from policies
+  // If no policies match any rules, we'll apply the most specific policy's default effect
+  let decision: EvaluationResult["decision"] | null = null;
   const redactions: AppliedRedaction[] = [];
 
+  if (process.env.DEBUG_POLICIES === "true") {
+    console.log(`[PolicyEngine] Evaluating ${policies.length} policy(ies) for tool_id="${context.toolId}", phase="${context.phase}"`);
+  }
+
   for (const policy of policies) {
+    if (process.env.DEBUG_POLICIES === "true") {
+      console.log(`[PolicyEngine] Processing policy: ${policy.identifier} (${policy.ruleSet.length} rules, default: ${policy.defaultEffect})`);
+    }
+    
     let matched = false;
 
     for (const rule of policy.ruleSet) {
@@ -348,7 +456,7 @@ export function evaluatePolicies(
       const effect = outcome.effect === "redact" ? "allow" : outcome.effect;
       const reason = outcome.reason ?? `Policy ${policy.identifier} rule ${rule.id} triggered`;
 
-      if (EFFECT_PRIORITY[effect] > EFFECT_PRIORITY[decision.effect]) {
+      if (!decision || EFFECT_PRIORITY[effect] > EFFECT_PRIORITY[decision.effect]) {
         decision = {
           effect,
           reason,
@@ -366,19 +474,33 @@ export function evaluatePolicies(
       const defaultOutcome = applyDefaultEffect(policy);
       const effect = defaultOutcome.effect === "redact" ? "allow" : defaultOutcome.effect;
 
-      if (effect !== "allow" && EFFECT_PRIORITY[effect] >= EFFECT_PRIORITY[decision.effect]) {
-        decision = {
-          effect,
-          reason: defaultOutcome.reason,
-          policy,
-          rule: undefined,
-        };
+      if (effect !== "allow") {
+        if (!decision || EFFECT_PRIORITY[effect] >= EFFECT_PRIORITY[decision.effect]) {
+          decision = {
+            effect,
+            reason: defaultOutcome.reason,
+            policy,
+            rule: undefined,
+          };
 
-        if (effect === "deny") {
-          return { decision, redactions };
+          if (effect === "deny") {
+            return { decision, redactions };
+          }
         }
       }
     }
+  }
+
+  // If no policy rules matched, default to DENY (security-first approach)
+  if (!decision) {
+    decision = { 
+      effect: "deny", 
+      reason: "No matching policy rules found - default deny for security" 
+    };
+  }
+
+  if (process.env.DEBUG_POLICIES === "true") {
+    console.log(`[PolicyEngine] Final decision: ${decision.effect.toUpperCase()}${decision.reason ? ` - ${decision.reason}` : ""}`);
   }
 
   return { decision, redactions };

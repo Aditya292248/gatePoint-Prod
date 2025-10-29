@@ -5408,166 +5408,22 @@ app.patch(
   }),
 );
 
-// Mock AWS endpoint with policy engine enforcement
-app.post("/mock/aws", asyncHandler(async (req, res) => {
-  const { action, environment, instanceIds } = req.body;
-  
-  // Extract tenant and agent IDs (these match the policy scope in database)
-  // If authentication middleware is added later, use req.auth values
-  const tenantId = "0e834d16-14ff-42c6-b005-8979ead57acf";
-  const agentId = "885fcdad-f514-4e91-973e-352991cd333b";
-  const toolId = "aws_command";
-  
-  console.log(`\n[PolicyEngine] Evaluating AWS action: ${action} in ${environment}`);
-  
-  try {
-    // Load policies from database - these are already configured with AWS rules
-    const policies = await loadActivePolicies(tenantId, agentId, toolId);
-    
-    console.log(`[PolicyEngine] Loaded ${policies.length} policy(ies) from database`);
-    
-    // Evaluate policies using the policy engine
-    const evaluation = evaluatePolicies(policies, {
-      tenantId,
-      agentId,
-      toolId,
-      phase: "request",
-      payload: {
-        args: { action, environment, instanceIds },
-        meta: {}
-      }
-    });
-    
-    console.log(`[PolicyEngine] Decision: ${evaluation.decision.effect.toUpperCase()}`);
-    if (evaluation.decision.policy) {
-      console.log(`[PolicyEngine] Policy: ${evaluation.decision.policy.identifier}`);
-    }
-    if (evaluation.decision.rule) {
-      console.log(`[PolicyEngine] Rule: ${evaluation.decision.rule.id}`);
-    }
-    if (evaluation.decision.reason) {
-      console.log(`[PolicyEngine] Reason: ${evaluation.decision.reason}`);
-    }
-    
-    // Handle policy decision - DENY
-    if (evaluation.decision.effect === "deny") {
-      console.log(`⛔ Blocked by policy\n`);
-      
-      await logAuditEventAsync(
-        AUDIT_EVENTS.POLICY_EVALUATE_DENY,
-        {
-          tenantId,
-          agentId,
-          toolId,
-          success: false,
-          errorCode: "policy_denied",
-          metadata: {
-            action,
-            environment,
-            instanceIds,
-            reason: evaluation.decision.reason || "Access denied by policy",
-            policy: evaluation.decision.policy?.identifier,
-            rule: evaluation.decision.rule?.id,
-          }
-        },
-        {}
-      );
-      
-      res.status(403).json({
-        ok: false,
-        reason: evaluation.decision.reason || "Blocked by policy",
-        policy: evaluation.decision.policy?.identifier,
-        rule: evaluation.decision.rule?.id
-      });
-      return;
-    }
-    
-    // Handle policy decision - REQUIRES APPROVAL
-    if (evaluation.decision.effect === "require_approval") {
-      console.log(`⚠️  Requires approval\n`);
-      
-      await logAuditEventAsync(
-        AUDIT_EVENTS.POLICY_EVALUATE_REQUIRE_APPROVAL,
-        {
-          tenantId,
-          agentId,
-          toolId,
-          success: false,
-          metadata: {
-            action,
-            environment,
-            instanceIds,
-            reason: evaluation.decision.reason || "Approval required",
-            policy: evaluation.decision.policy?.identifier,
-            rule: evaluation.decision.rule?.id,
-          }
-        },
-        {}
-      );
-      
-      res.status(202).json({
-        ok: false,
-        reason: evaluation.decision.reason || "Requires approval",
-        policy: evaluation.decision.policy?.identifier,
-        rule: evaluation.decision.rule?.id
-      });
-      return;
-    }
-    
-    // Policy decision - ALLOW
-    console.log(`✅ Allowed by policy\n`);
-    
-    // Log successful policy evaluation
-    await logAuditEventAsync(
-      AUDIT_EVENTS.POLICY_EVALUATE_REQUIRE_APPROVAL, // Note: Consider adding AUDIT_EVENTS.TOOL_CALL_SUCCEEDED in the future
-      {
-        tenantId,
-        agentId,
-        toolId,
-        success: true,
-        metadata: {
-          action,
-          environment,
-          instanceIds,
-          policy: evaluation.decision.policy?.identifier,
-        }
-      },
-      {}
-    );
-    
-    // Return mock AWS success response
-    res.status(200).json({
-      ok: true,
-      result: {
-        action,
-        environment,
-        instanceIds,
-        status: "completed",
-        message: `Successfully executed ${action} on ${instanceIds?.length || 0} instance(s) in ${environment}`
-      }
-    });
-    
-  } catch (error) {
-    console.error(`❌ Policy evaluation error:`, error);
-    
-    // If policy evaluation fails, deny the request for safety
-    res.status(500).json({
-      ok: false,
-      reason: "Policy evaluation failed. Request denied for safety."
-    });
-  }
-}));
-
 app.post(
   "/v1/call",
   authenticateAgent,
   asyncHandler(enforceSignedRequest),
   asyncHandler(async (req, res) => {
+    console.log(`\n[Gateway] /v1/call endpoint hit`);
+    
     if (!req.auth) {
       throw new HttpError(500, "internal_server_error", "Missing authentication context.");
     }
 
+    console.log(`[Gateway] Agent authenticated: tenant=${req.auth.tenantId}, agent=${req.auth.agentId}`);
+
     const payload = toolCallSchema.parse(req.body);
+    
+    console.log(`[Gateway] Tool call received: tool=${payload.tool_id}, intent=${payload.intent || 'none'}`);
 
     if (payload.tenant_id !== req.auth.tenantId || payload.agent_id !== req.auth.agentId) {
       throw new HttpError(400, "identity_mismatch", "Body tenant/agent identifiers must match the authenticated agent.");
@@ -5652,6 +5508,10 @@ app.post(
       meta: (payload.meta ?? null) as Record<string, unknown> | null,
     };
 
+    // Include Gateway route path for system-internal policy matching
+    const path = req.originalUrl?.split("?")[0] || req.path;
+    (evaluationPayload as any).path = path;
+
     let httpRequestRecord: PolicyEvaluationPayload["http_request"] | undefined;
     let functionRequestRecord: PolicyEvaluationPayload["function_request"] | undefined;
 
@@ -5681,6 +5541,17 @@ app.post(
 
     const activePolicies = await loadActivePolicies(req.auth.tenantId, req.auth.agentId, payload.tool_id);
 
+    console.log(`[Gateway] Loaded ${activePolicies.length} active policy(ies)`);
+    
+    // Extract action and environment for AWS commands
+    if (callKind === "http" && httpRequestRecord?.url?.includes("localhost:3002")) {
+      const body = httpRequestRecord.payload as any;
+      if (body?.action) {
+        console.log(`\n[PolicyEngine] Evaluating AWS action: ${body.action} in ${body.environment}`);
+        console.log(`[PolicyEngine] Payload being evaluated:`, JSON.stringify(evaluationPayload, null, 2));
+      }
+    }
+
     const requestEvaluation = evaluatePolicies(activePolicies, {
       tenantId: req.auth.tenantId,
       agentId: req.auth.agentId,
@@ -5688,6 +5559,17 @@ app.post(
       phase: "request",
       payload: evaluationPayload as unknown as Record<string, unknown>,
     });
+    
+    console.log(`[PolicyEngine] Decision: ${requestEvaluation.decision.effect.toUpperCase()}`);
+    if (requestEvaluation.decision.reason) {
+      console.log(`[PolicyEngine] Reason: ${requestEvaluation.decision.reason}`);
+    }
+    if (requestEvaluation.decision.policy) {
+      console.log(`[PolicyEngine] Policy: ${requestEvaluation.decision.policy.identifier}`);
+    }
+    if (requestEvaluation.decision.rule) {
+      console.log(`[PolicyEngine] Rule: ${requestEvaluation.decision.rule.id}`);
+    }
 
     const requestPolicyMetadata = requestEvaluation.decision.policy
       ? {
@@ -6076,11 +5958,18 @@ app.post(
       meta: metadata,
     };
 
+    // Include Gateway route path for system-internal policy matching
+    const path = req.originalUrl?.split("?")[0] || req.path;
+    (evaluationPayload as any).path = path;
+
     if (callKind === "http" && httpRequestRecord) {
       evaluationPayload.http_request = httpRequestRecord;
     } else if (callKind === "function" && functionRequestRecord) {
       evaluationPayload.function_request = functionRequestRecord;
     }
+
+    // Debug: Log payload for /v1/call/complete route
+    console.log("🔍 [Gateway] Policy payload for /v1/call/complete:", JSON.stringify(evaluationPayload, null, 2));
 
     const activePolicies = await loadActivePolicies(toolCall.tenantId, toolCall.agentId, toolCall.toolId);
 

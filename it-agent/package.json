@@ -9,6 +9,7 @@
     "test:keys": "tsx src/test-keys.ts",
     "test:webhooks": "tsx src/test-webhooks.ts",
     "automation": "tsx src/automation-server.ts",
+    "mock:aws": "tsx backend/mock-aws-server.ts",
     "dev": "tsx src/automation-server.ts",
     "run": "node dist/automation-server.js"
   },

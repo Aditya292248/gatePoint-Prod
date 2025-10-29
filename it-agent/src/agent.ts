@@ -66,7 +66,8 @@ export class ItOpsAgent {
     url: string,
     method: "GET" | "POST" | "PUT" | "DELETE" = "POST",
     payload?: Record<string, any>,
-    headers: Record<string, string> = {}
+    headers: Record<string, string> = {},
+    toolId?: string
   ): Promise<{ call: ToolCallResult<HttpToolCallData>; data: T }> {
     const requestId = randomUUID();
     
@@ -84,6 +85,7 @@ export class ItOpsAgent {
 
     // Execute the request through the Conduit Gateway
     const call = await this.agent.http(httpRequest, {
+      toolId: toolId, // Use custom tool_id if provided (for AWS commands: "aws_command")
       meta: {
         intent: "it_ops_api_call",
         request_id: requestId,
@@ -285,6 +287,7 @@ export class ItOpsAgent {
   /**
    * Execute AWS command via Gateway policy enforcement
    * This goes through the agent.http() flow which enforces policy rules
+   * The mock AWS endpoint is now hosted separately in the IT agent backend
    */
   private async executeAwsCommand(params: Record<string, any>): Promise<ToolCallResult<HttpToolCallData>> {
     if (!this.options.baseUrl) {
@@ -296,12 +299,16 @@ export class ItOpsAgent {
     const action = params.action || "terminateInstances";
     const instanceIds = params.instanceIds || ["i-abc", "i-def"];
 
-    // Use the gateway URL for the mock AWS endpoint
-    const gatewayUrl = this.options.baseUrl || process.env.BASE_URL || "http://localhost:3000";
-    const mockAwsUrl = `${gatewayUrl}/mock/aws`;
+    // Use the local IT-agent mock AWS server
+    const mockAwsUrl = "http://localhost:3002/mock/aws";
+
+    console.log(`[ItOpsAgent] Calling ${mockAwsUrl} through gateway for ${action} in ${environment}`);
+    console.log(`[ItOpsAgent] This request will be routed through ${this.options.baseUrl}/v1/call for policy evaluation`);
+    console.log(`[ItOpsAgent] Using tool_id="aws_command" so policies scoped to aws_command will apply`);
 
     // Call through Gateway using performJsonRequest which goes through agent.http()
     // The gateway will evaluate the request against policy and block if needed
+    // Use tool_id="aws_command" so policies scoped to "aws_command" will be loaded
     const { call } = await this.performJsonRequest<{ ok: boolean; reason?: string; message?: string }>(
       mockAwsUrl,
       "POST",
@@ -312,8 +319,14 @@ export class ItOpsAgent {
       },
       {
         "content-type": "application/json",
-      }
+      },
+      "aws_command" // Use "aws_command" as tool_id so policies scoped to this tool_id will apply
     );
+
+    console.log(`[ItOpsAgent] Response status: ${call.status}`);
+    if (call.data?.response) {
+      console.log(`[ItOpsAgent] HTTP status: ${call.data.response.status}`);
+    }
 
     return call;
   }
@@ -428,9 +441,10 @@ Please provide a clear, human-readable summary in 1-2 sentences that explains wh
         case "incident_create":
           primaryCall = await this.createJiraIncident(params);
           calls.jira_incident = primaryCall;
+          const jiraBody = primaryCall.data.response?.body as { key?: string } | undefined;
           summary.operations.push({
             type: "jira_incident_created",
-            ticket_key: primaryCall.data.response?.body?.key,
+            ticket_key: jiraBody?.key,
             status: primaryCall.status,
           });
           break;
@@ -438,10 +452,11 @@ Please provide a clear, human-readable summary in 1-2 sentences that explains wh
         case "notify_slack":
           primaryCall = await this.sendSlackNotification(params);
           calls.slack_notification = primaryCall;
+          const slackBody = primaryCall.data.response?.body as { ts?: string } | undefined;
           summary.operations.push({
             type: "slack_notification_sent",
             channel: params.channel,
-            message_ts: primaryCall.data.response?.body?.ts,
+            message_ts: slackBody?.ts,
             status: primaryCall.status,
           });
           break;
@@ -449,10 +464,11 @@ Please provide a clear, human-readable summary in 1-2 sentences that explains wh
         case "send_email":
           primaryCall = await this.sendEmail(params);
           calls.email_sent = primaryCall;
+          const emailBody = primaryCall.data.response?.body as { id?: string } | undefined;
           summary.operations.push({
             type: "email_sent",
             to: params.to,
-            message_id: primaryCall.data.response?.body?.id,
+            message_id: emailBody?.id,
             status: primaryCall.status,
           });
           break;
@@ -460,10 +476,11 @@ Please provide a clear, human-readable summary in 1-2 sentences that explains wh
         case "restart_service":
           primaryCall = await this.restartService(params);
           calls.service_restart = primaryCall;
+          const serviceBody = primaryCall.data.response?.body as { jobId?: string } | undefined;
           summary.operations.push({
             type: "service_restart_initiated",
             service: params.service,
-            job_id: primaryCall.data.response?.body?.jobId,
+            job_id: serviceBody?.jobId,
             status: primaryCall.status,
             requires_approval: true,
           });

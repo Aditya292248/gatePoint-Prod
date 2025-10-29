@@ -1,0 +1,27 @@
+{
+  "policy_id": "system-internal-allow",
+  "schema_version": "2024-05-01",
+  "name": "System Internal Routes Allow Policy",
+  "scope": {
+    "tenant_id": "*",
+    "agent_id": "*",
+    "tool_id": "*"
+  },
+  "default_effect": "allow",
+  "rules": [
+    {
+      "id": "allow-internal-callbacks",
+      "match": [
+        {
+          "jsonpath": "$.path",
+          "operator": "regex",
+          "value": "^/v1/(call|call/complete|audit|logs)"
+        }
+      ],
+      "phase": "both",
+      "effect": "allow",
+      "reason": "Internal Gateway callbacks and routes are safe system operations.",
+      "description": "Allows internal Gateway routes like /v1/call, /v1/call/complete, /v1/audit, /v1/logs"
+    }
+  ]
+}

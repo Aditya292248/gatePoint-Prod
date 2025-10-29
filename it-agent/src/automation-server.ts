@@ -385,11 +385,21 @@ async function handleSlackMention(event: any) {
   
   console.log(`👋 Bot mentioned by ${user}: ${message}`);
   
-  // Respond to mentions
-  await agent.run('notify_slack', {
-    channel: event.channel,
-    text: `👋 Hi! I'm your IT-Ops automation bot. I can help with:\n• Creating Jira tickets\n• Sending notifications\n• Managing incidents\n\nType "incident" or "urgent" to create a ticket automatically!`
-  });
+  // Check if this is a command (has action verbs like terminate, reboot, etc.)
+  const awsCommandPattern = /(terminate|delete|kill|shutdown|reboot|stop|start)\s+(.*?)\s+(?:servers|instances)/i;
+  const hasCommand = awsCommandPattern.test(message);
+  
+  // Check if this is an incident report
+  const hasIncident = /(incident|urgent|latency|down|broken)/i.test(message);
+  
+  // Only show help if there's no command or incident
+  if (!hasCommand && !hasIncident) {
+    await agent.run('notify_slack', {
+      channel: event.channel,
+      text: `👋 Hi! I'm your IT-Ops automation bot. I can help with:\n• Creating Jira tickets\n• Sending notifications\n• Managing incidents\n\nType "incident" or "urgent" to create a ticket automatically!`
+    });
+  }
+  // Otherwise, let the message handler process the actual command
 }
 
 // Health check endpoint
