@@ -2260,7 +2260,8 @@ app.post(
     let issuedApiKey: string | null = null;
     let issuedApiKeyRecord: { name: string; createdAt: Date; expiresAt: Date | null } | null = null;
 
-    if (payload.issue_api_key !== false) {
+    // Only issue/rotate tenant API key if explicitly requested (default is false)
+    if (payload.issue_api_key === true) {
       const apiKey = generateApiKey();
       const keyHash = await hashApiKey(apiKey);
       const existingKey = tenantRecord.apiKey;
@@ -2290,6 +2291,18 @@ app.post(
         },
       });
 
+      // Structured logging for explicit key rotation during agent setup
+      console.info(JSON.stringify({
+        event: "tenant_api_key_action",
+        action: existingKey ? "rotated" : "issued",
+        tenantId: sanitizeTenantId(tenantId),
+        userId: auth.userId,
+        agentId: resolvedAgentId,
+        explicit: true,
+        source: "agent_setup",
+        timestamp: new Date().toISOString(),
+      }));
+
       logAuditEventAsync(auditEvent, {
         tenantId,
         userId: auth.userId,
@@ -2298,6 +2311,8 @@ app.post(
           expiresAt: apiKeyRecord.expiresAt ? apiKeyRecord.expiresAt.toISOString() : null,
           label,
           rotated: Boolean(existingKey),
+          explicit: true,
+          source: "agent_setup",
         },
       }, auditContext);
 

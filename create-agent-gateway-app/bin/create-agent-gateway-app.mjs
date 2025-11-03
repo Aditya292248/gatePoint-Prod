@@ -318,7 +318,7 @@ async function promptUser(templateChoices, { templateId: presetTemplateId } = {}
     {
       type: (prev, values) => (values.authMethod === 'api-key' ? 'password' : null),
       name: 'tenantApiKey',
-      message: 'Tenant API key (kept local)',
+      message: 'Tenant API key (required; obtain from Gateway dashboard Settings → Tenant API Key)',
       validate: (value) => (value && value.trim().length > 0 ? true : 'Tenant API key is required.'),
     },
     {
@@ -505,7 +505,7 @@ async function registerAgentWithPat({ baseUrl, personalAccessToken, agentId, age
       agent_id: agentId || undefined,
       agent_name: agentName || undefined,
       agent_pubkey_b64url: publicKeyB64Url,
-      issue_api_key: true,
+      issue_api_key: false,
     }),
   });
 
@@ -523,10 +523,38 @@ async function writePrivateKey(filePath, privateKeyB64Url) {
   await fs.outputFile(filePath, `${privateKeyB64Url}\n`, { mode: 0o600 });
 }
 
+async function readExistingEnvKey(envPath) {
+  if (!(await fs.pathExists(envPath))) {
+    return null;
+  }
+
+  try {
+    const contents = await fs.readFile(envPath, 'utf8');
+    const lines = contents.split(/\r?\n/);
+    
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('TENANT_API_KEY=')) {
+        const value = trimmed.slice('TENANT_API_KEY='.length).trim();
+        // Ignore placeholder values
+        if (value && value !== '<generate-in-settings>' && !value.startsWith('<')) {
+          return value;
+        }
+      }
+    }
+  } catch (error) {
+    // If we can't read the file, return null and let it proceed
+    console.warn(chalk.yellow(`Warning: Could not read existing .env file: ${error.message}`));
+  }
+
+  return null;
+}
+
 async function writeEnvFile(targetDir, template, values) {
+  const envPath = path.join(targetDir, '.env');
   const tenantApiKeyLine = values.tenantApiKey && values.tenantApiKey.trim().length > 0
     ? `TENANT_API_KEY=${values.tenantApiKey.trim()}`
-    : 'TENANT_API_KEY=<generate-in-settings>';
+    : 'TENANT_API_KEY=<obtain-from-dashboard>';
 
   const envLines = [
     `BASE_URL=${values.baseUrl}`,
@@ -553,7 +581,7 @@ async function writeEnvFile(targetDir, template, values) {
     envLines.push(`${key}=${value}`);
   }
 
-  await fs.writeFile(path.join(targetDir, '.env'), `${envLines.join('\n')}\n`);
+  await fs.writeFile(envPath, `${envLines.join('\n')}\n`);
 }
 
 async function maybeGeneratePolicy({
@@ -877,6 +905,29 @@ async function main() {
   const providedAgentId = answers.agentId && answers.agentId.length > 0 ? answers.agentId : null;
 
   const targetDir = await ensureTargetDirectory(answers.targetDir);
+  const envPath = path.join(targetDir, '.env');
+
+  // Check for existing TENANT_API_KEY in .env
+  const existingTenantApiKey = await readExistingEnvKey(envPath);
+  
+  // If using PAT auth and no existing key in .env or answers, prompt for it
+  let tenantApiKey = answers.tenantApiKey ? answers.tenantApiKey.trim() : (existingTenantApiKey ?? '');
+  
+  if (answers.authMethod === 'pat' && !tenantApiKey) {
+    const keyPrompt = await prompts({
+      type: 'password',
+      name: 'tenantApiKey',
+      message: 'Enter your Tenant API Key:',
+      validate: (value) => (value && value.trim().length > 0 ? true : 'Tenant API Key is required.'),
+    });
+
+    if (!keyPrompt.tenantApiKey || !keyPrompt.tenantApiKey.trim()) {
+      console.error(chalk.red('❌ Tenant API Key is required to proceed. Please obtain it from your Gateway dashboard (Settings → Tenant API Key).'));
+      process.exit(1);
+    }
+
+    tenantApiKey = keyPrompt.tenantApiKey.trim();
+  }
 
   const spinner = ora('Generating key pair').start();
 
@@ -891,7 +942,6 @@ async function main() {
 
     let tenantId = '';
     let tenantName = answers.tenantName ? answers.tenantName.trim() : '';
-    let tenantApiKey = answers.tenantApiKey ? answers.tenantApiKey.trim() : '';
     let resolvedAgentId = providedAgentId ?? '';
     let resolvedAgentName = answers.agentName && answers.agentName.length > 0 ? answers.agentName : undefined;
 
@@ -908,7 +958,7 @@ async function main() {
       tenantName = setupResult?.tenant?.name ?? tenantName;
       resolvedAgentId = setupResult?.agent?.id ?? resolvedAgentId;
       resolvedAgentName = setupResult?.agent?.name ?? resolvedAgentName;
-      tenantApiKey = setupResult?.tenant_api_key?.api_key ?? tenantApiKey;
+      // tenantApiKey remains the value we prompted for or read from .env
     } else {
       const response = await registerAgent({
         baseUrl: answers.baseUrl,
@@ -977,12 +1027,12 @@ async function main() {
     console.log(`  ${chalk.cyan('npm start')}`);
     console.log('\nConfiguration saved to .env. Your private key is stored at:', chalk.green(keyPath));
     console.log('Template selected:', chalk.cyan(selectedTemplate.title));
-    if (tenantApiKey && tenantApiKey.trim().length > 0) {
-      console.log('Tenant API key saved to your environment file.');
+    if (tenantApiKey && tenantApiKey.trim().length > 0 && tenantApiKey !== '<obtain-from-dashboard>') {
+      console.log(chalk.green('✓ Tenant API key saved to your environment file.'));
     } else {
       console.log(
         chalk.yellow(
-          'Generate a tenant API key from the dashboard Settings page and add it to your .env file before running the agent.',
+          '⚠️  TENANT_API_KEY not set. This CLI requires a valid Tenant API Key from your Gateway dashboard (Settings → Tenant API Key).',
         ),
       );
     }
