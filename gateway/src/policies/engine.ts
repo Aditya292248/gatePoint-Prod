@@ -312,51 +312,15 @@ function comparePolicySpecificity(a: LoadedPolicy, b: LoadedPolicy): number {
  * Load system policies that are built into the Gateway.
  * These policies are always active and apply to all tenants/agents/tools.
  * System policies are loaded first and have the highest priority.
+ * 
+ * NOTE: Internal Gateway routes (like /v1/call, /v1/call/complete) are now handled
+ * by the isInternalGatewayRoute() function in utils/security.ts, so this function
+ * returns an empty array. The system-allow.json file is no longer needed.
  */
 function loadSystemPolicies(): LoadedPolicy[] {
-  const results: LoadedPolicy[] = [];
-
-  try {
-    // Get the directory of this file
-    // In ESM, use import.meta.url; in CommonJS, use __dirname
-    let policyDir: string;
-    if (typeof import.meta !== "undefined" && import.meta.url) {
-      policyDir = dirname(fileURLToPath(import.meta.url));
-    } else {
-      // For CommonJS or fallback
-      // @ts-ignore - __dirname exists in CommonJS
-      policyDir = typeof __dirname !== "undefined" ? __dirname : process.cwd();
-    }
-    
-    const systemPolicyPath = join(policyDir, "system-allow.json");
-    const systemPolicyJson = readFileSync(systemPolicyPath, "utf-8");
-    const systemPolicyDoc = JSON.parse(systemPolicyJson);
-    
-    // Validate against schema
-    const validated = policyDocumentSchema.parse(systemPolicyDoc);
-    const { policy_id, name, default_effect, rules } = validated;
-    
-    // Create a LoadedPolicy for the system policy
-    // System policies are identified by having dbId starting with "system-"
-    results.push({
-      dbId: `system-${policy_id}`,
-      tenantId: "*", // System policies apply to all tenants
-      agentId: null, // System policies apply to all agents
-      toolId: null, // System policies apply to all tools
-      version: 1, // System policies always version 1
-      identifier: policy_id,
-      name: name,
-      defaultEffect: default_effect,
-      ruleSet: rules,
-      document: validated,
-    });
-  } catch (error) {
-    console.error("Failed to load system policies", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-
-  return results;
+  // Internal Gateway routes are now handled by function-based checks
+  // (isInternalGatewayRoute) before policy evaluation, so no system policies needed
+  return [];
 }
 
 export async function loadActivePolicies(

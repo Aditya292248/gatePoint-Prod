@@ -26,7 +26,9 @@ import {
   sanitizeTenantId,
   verifyApiKey,
   validateApiKeyFormat,
-  isApiKeyExpired
+  isApiKeyExpired,
+  isInternalUrl,
+  isInternalGatewayRoute
 } from "./utils/security";
 import { toBase64Url, fromBase64Url, Base64ValidationError } from "./utils/base64";
 import {
@@ -5554,26 +5556,48 @@ app.post(
       evaluationPayload.function_request = functionRequestRecord;
     }
 
-    const activePolicies = await loadActivePolicies(req.auth.tenantId, req.auth.agentId, payload.tool_id);
+    // Check if this is an internal Gateway route or URL call - if so, allow it without policy evaluation
+    let requestEvaluation;
+    if (isInternalGatewayRoute(path)) {
+      console.log(`[Gateway] Internal Gateway route detected: ${path} - allowing without policy evaluation`);
+      requestEvaluation = {
+        decision: {
+          effect: "allow" as const,
+          reason: "Internal Gateway routes are always allowed",
+        },
+        redactions: [],
+      };
+    } else if (callKind === "http" && httpRequestRecord?.url && isInternalUrl(httpRequestRecord.url)) {
+      console.log(`[Gateway] Internal URL detected: ${httpRequestRecord.url} - allowing without policy evaluation`);
+      requestEvaluation = {
+        decision: {
+          effect: "allow" as const,
+          reason: "Internal/localhost URLs are always allowed",
+        },
+        redactions: [],
+      };
+    } else {
+      const activePolicies = await loadActivePolicies(req.auth.tenantId, req.auth.agentId, payload.tool_id);
 
-    console.log(`[Gateway] Loaded ${activePolicies.length} active policy(ies)`);
-    
-    // Extract action and environment for AWS commands
-    if (callKind === "http" && httpRequestRecord?.url?.includes("localhost:3002")) {
-      const body = httpRequestRecord.payload as any;
-      if (body?.action) {
-        console.log(`\n[PolicyEngine] Evaluating AWS action: ${body.action} in ${body.environment}`);
-        console.log(`[PolicyEngine] Payload being evaluated:`, JSON.stringify(evaluationPayload, null, 2));
+      console.log(`[Gateway] Loaded ${activePolicies.length} active policy(ies)`);
+      
+      // Extract action and environment for AWS commands
+      if (callKind === "http" && httpRequestRecord?.url?.includes("localhost:3002")) {
+        const body = httpRequestRecord.payload as any;
+        if (body?.action) {
+          console.log(`\n[PolicyEngine] Evaluating AWS action: ${body.action} in ${body.environment}`);
+          console.log(`[PolicyEngine] Payload being evaluated:`, JSON.stringify(evaluationPayload, null, 2));
+        }
       }
-    }
 
-    const requestEvaluation = evaluatePolicies(activePolicies, {
-      tenantId: req.auth.tenantId,
-      agentId: req.auth.agentId,
-      toolId: payload.tool_id,
-      phase: "request",
-      payload: evaluationPayload as unknown as Record<string, unknown>,
-    });
+      requestEvaluation = evaluatePolicies(activePolicies, {
+        tenantId: req.auth.tenantId,
+        agentId: req.auth.agentId,
+        toolId: payload.tool_id,
+        phase: "request",
+        payload: evaluationPayload as unknown as Record<string, unknown>,
+      });
+    }
     
     console.log(`[PolicyEngine] Decision: ${requestEvaluation.decision.effect.toUpperCase()}`);
     if (requestEvaluation.decision.reason) {
@@ -5977,6 +6001,9 @@ app.post(
     const path = req.originalUrl?.split("?")[0] || req.path;
     (evaluationPayload as any).path = path;
 
+    // Check if this is an internal Gateway route
+    const isInternalRoute = isInternalGatewayRoute(path);
+
     if (callKind === "http" && httpRequestRecord) {
       evaluationPayload.http_request = httpRequestRecord;
     } else if (callKind === "function" && functionRequestRecord) {
@@ -6025,13 +6052,29 @@ app.post(
         http_response: httpResponsePayload,
       };
 
-      const responseEvaluation = evaluatePolicies(activePolicies, {
-        tenantId: toolCall.tenantId,
-        agentId: toolCall.agentId,
-        toolId: toolCall.toolId,
-        phase: "response",
-        payload: responsePayload as unknown as Record<string, unknown>,
-      });
+      // Check if this is an internal Gateway route or URL call - if so, allow it without policy evaluation
+      let responseEvaluation;
+      if (isInternalRoute || (httpRequestRecord?.url && isInternalUrl(httpRequestRecord.url))) {
+        const reason = isInternalRoute 
+          ? "Internal Gateway routes are always allowed"
+          : "Internal/localhost URLs are always allowed";
+        console.log(`[Gateway] ${reason} - allowing response without policy evaluation`);
+        responseEvaluation = {
+          decision: {
+            effect: "allow" as const,
+            reason,
+          },
+          redactions: [],
+        };
+      } else {
+        responseEvaluation = evaluatePolicies(activePolicies, {
+          tenantId: toolCall.tenantId,
+          agentId: toolCall.agentId,
+          toolId: toolCall.toolId,
+          phase: "response",
+          payload: responsePayload as unknown as Record<string, unknown>,
+        });
+      }
 
       const responsePolicyMetadata = responseEvaluation.decision.policy
         ? {
@@ -6160,13 +6203,29 @@ app.post(
         },
       };
 
-      const responseEvaluation = evaluatePolicies(activePolicies, {
-        tenantId: toolCall.tenantId,
-        agentId: toolCall.agentId,
-        toolId: toolCall.toolId,
-        phase: "response",
-        payload: responsePayload as unknown as Record<string, unknown>,
-      });
+      // Check if this is an internal Gateway route or URL call - if so, allow it without policy evaluation
+      let responseEvaluation;
+      if (isInternalRoute || (httpRequestRecord?.url && isInternalUrl(httpRequestRecord.url))) {
+        const reason = isInternalRoute 
+          ? "Internal Gateway routes are always allowed"
+          : "Internal/localhost URLs are always allowed";
+        console.log(`[Gateway] ${reason} - allowing function response without policy evaluation`);
+        responseEvaluation = {
+          decision: {
+            effect: "allow" as const,
+            reason,
+          },
+          redactions: [],
+        };
+      } else {
+        responseEvaluation = evaluatePolicies(activePolicies, {
+          tenantId: toolCall.tenantId,
+          agentId: toolCall.agentId,
+          toolId: toolCall.toolId,
+          phase: "response",
+          payload: responsePayload as unknown as Record<string, unknown>,
+        });
+      }
 
       const responsePolicyMetadata = responseEvaluation.decision.policy
         ? {
