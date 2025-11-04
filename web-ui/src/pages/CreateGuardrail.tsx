@@ -405,7 +405,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
       case 'redact':
         return 'bg-blue-500/10 text-blue-400 border-blue-500';
       default:
-        return 'bg-gray-500/10 text-gray-400 border-gray-500';
+        return 'bg-[#070707]/60 text-gray-300 border-gp-muted/60';
     }
   };
 
@@ -425,7 +425,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
   };
 
   const renderRuleSummary = (rule: PolicyRule, index: number) => (
-    <div key={rule.id} className="bg-gray-800/50 border border-gray-700/50 rounded-xl p-6">
+    <div key={rule.id} className="bg-[#070707]/60 border border-gp-muted/50 rounded-xl p-6">
       <div className="flex items-start gap-4">
         <div className={`p-3 rounded-xl ${getEffectColor(rule.effect)}`}>
           {getEffectIcon(rule.effect)}
@@ -437,7 +437,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
               <span className={`w-2 h-2 rounded-full ${rule.effect === 'allow' ? 'bg-green-400' : rule.effect === 'deny' ? 'bg-red-400' : rule.effect === 'require_approval' ? 'bg-yellow-400' : 'bg-blue-400'}`}></span>
               {rule.effect.toUpperCase()}
             </span>
-            <span className="inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold rounded-full border border-gray-600/50 text-gray-300 bg-gray-700/30">
+            <span className="inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold rounded-full border border-gp-muted/40 text-gray-300 bg-[#2e2e2e]/40">
               <span className="w-2 h-2 rounded-full bg-gray-400"></span>
               {rule.phase}
             </span>
@@ -450,7 +450,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
           <div className="space-y-3 mb-4">
             <p className="text-sm text-gray-400 font-semibold">Match Conditions:</p>
             {rule.match.map((condition, idx) => (
-              <div key={idx} className="text-sm font-mono text-gray-300 bg-gray-900/50 px-4 py-2 rounded-lg border border-gray-700/30">
+              <div key={idx} className="text-sm font-mono text-gray-300 bg-[#0e0e0e]/80 px-4 py-2 rounded-lg border border-gp-muted/60">
                 <span className="text-purple-400">{condition.jsonpath}</span>
                 {' '}
                 <span className="text-gray-500">{condition.operator}</span>
@@ -475,7 +475,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
             <div className="space-y-3">
               <p className="text-sm text-gray-400 font-semibold">Redactions:</p>
               {rule.redactions.map((redaction, idx) => (
-                <div key={idx} className="text-sm font-mono text-gray-300 bg-gray-900/50 px-4 py-2 rounded-lg border border-gray-700/30">
+                <div key={idx} className="text-sm font-mono text-gray-300 bg-[#0e0e0e]/80 px-4 py-2 rounded-lg border border-gp-muted/60">
                   {redaction.jsonpath} → {JSON.stringify(redaction.replacement || '[filtered]')}
                 </div>
               ))}
@@ -505,7 +505,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
         </div>
 
         {/* Agent Context */}
-        <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+        <div className="mb-8 bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-8">
           <div className="mb-6">
             <h2 className="text-2xl font-semibold text-white mb-2">Agent context</h2>
             <p className="text-gray-300">Policies created on this page are automatically scoped to the agent in your URL.</p>
@@ -525,7 +525,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
               We couldn’t load details for this agent. Refresh your agents list or return to the overview.
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900/70 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
               <div>
                 <p className="text-sm text-gray-400">Policy target</p>
                 <h3 className="mt-1 text-xl font-semibold text-white">{selectedAgent.name}</h3>
@@ -552,7 +552,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
 
         {/* Loading Policy State */}
         {loadingPolicy && (
-          <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-12 flex flex-col items-center">
+          <div className="bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-12 flex flex-col items-center">
             <div className="w-16 h-16 rounded-full bg-purple-500/10 flex items-center justify-center mb-6">
               <Loader2 className="w-8 h-8 animate-spin text-purple-500" />
             </div>
@@ -566,7 +566,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
         {/* Generation/Modification Form */}
         {!loadingPolicy && !generatedPolicy && (
           <div className="space-y-8">
-            <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+            <div className="bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-8">
               <div className="mb-6">
                 <h2 className="text-2xl font-semibold text-white mb-3">
                   {existingPolicy ? 'Modify Policy' : 'Describe Policy'}
@@ -585,7 +585,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                   placeholder={existingPolicy 
                     ? "Add approval for orders over $500, change default to deny..."
                     : "Require approval for payments over $1000, block large orders..."}
-                  className="w-full bg-gray-800/50 border border-gray-700/50 text-white p-6 rounded-xl focus:border-purple-500/50 focus:outline-none focus:ring-2 focus:ring-purple-500/20 text-base leading-relaxed resize-none transition-all duration-200"
+                  className="w-full bg-[#070707]/60 border border-gp-muted/50 text-white p-6 rounded-xl focus:border-purple-500/50 focus:outline-none focus:ring-2 focus:ring-purple-500/20 text-base leading-relaxed resize-none transition-all duration-200"
                   rows={8}
                   disabled={isGenerating || isModifying}
                 />
@@ -611,7 +611,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
             </div>
 
             {/* Example Templates */}
-            <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+            <div className="bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-8">
               <div className="mb-6">
                 <h2 className="text-2xl font-semibold text-white mb-3">Examples</h2>
                 <p className="text-gray-300">Click to use as a starting point:</p>
@@ -620,7 +620,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <button
                   onClick={() => handleUseExample(EXAMPLE_ECOMMERCE)}
-                  className="group text-left bg-gray-800/30 border border-gray-700/50 hover:bg-gray-800/50 hover:border-purple-500/50 text-gray-300 p-6 rounded-xl transition-all duration-200 hover:scale-[1.02] hover:shadow-lg"
+                  className="group text-left bg-[#070707]/50 border border-gp-muted/50 hover:bg-[#070707]/60 hover:border-purple-500/50 text-gray-300 p-6 rounded-xl transition-all duration-200 hover:scale-[1.02] hover:shadow-lg"
                   disabled={isGenerating || isModifying}
                 >
                   <div className="flex items-start gap-4">
@@ -636,7 +636,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                 
                 <button
                   onClick={() => handleUseExample(EXAMPLE_CITY_BRIEFING)}
-                  className="group text-left bg-gray-800/30 border border-gray-700/50 hover:bg-gray-800/50 hover:border-purple-500/50 text-gray-300 p-6 rounded-xl transition-all duration-200 hover:scale-[1.02] hover:shadow-lg"
+                  className="group text-left bg-[#070707]/50 border border-gp-muted/50 hover:bg-[#070707]/60 hover:border-purple-500/50 text-gray-300 p-6 rounded-xl transition-all duration-200 hover:scale-[1.02] hover:shadow-lg"
                   disabled={isGenerating || isModifying}
                 >
                   <div className="flex items-start gap-4">
@@ -658,7 +658,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
         {!loadingPolicy && generatedPolicy && (
           <div className="space-y-8">
             {/* Policy Header Card */}
-            <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+            <div className="bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-8">
               {existingPolicy && (
                 <div className="mb-6 p-4 bg-green-500/10 border border-green-500/30 rounded-xl">
                   <div className="flex items-center gap-3">
@@ -677,7 +677,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                   )}
                   
                   <div className="flex flex-wrap gap-3">
-                    <span className="inline-flex items-center gap-2 px-4 py-2 text-sm font-mono rounded-xl border border-gray-700/50 text-gray-300 bg-gray-800/50">
+                    <span className="inline-flex items-center gap-2 px-4 py-2 text-sm font-mono rounded-xl border border-gp-muted/50 text-gray-300 bg-[#070707]/60">
                       <span className="w-2 h-2 rounded-full bg-gray-400"></span>
                       ID: {generatedPolicy.policy_id}
                     </span>
@@ -704,7 +704,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                   className={`flex items-center gap-3 px-6 py-3 rounded-xl font-semibold transition-all duration-200 ${
                     !showEditor
                       ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/25'
-                      : 'bg-gray-800/50 hover:bg-gray-800 text-gray-300 border border-gray-700/50'
+                      : 'bg-[#070707]/60 hover:bg-[#070707] text-gray-300 border border-gp-muted/50'
                   }`}
                 >
                   <List className="w-5 h-5" />
@@ -716,7 +716,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                   className={`flex items-center gap-3 px-6 py-3 rounded-xl font-semibold transition-all duration-200 ${
                     showEditor
                       ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/25'
-                      : 'bg-gray-800/50 hover:bg-gray-800 text-gray-300 border border-gray-700/50'
+                      : 'bg-[#070707]/60 hover:bg-[#070707] text-gray-300 border border-gp-muted/50'
                   }`}
                 >
                   <Code className="w-5 h-5" />
@@ -725,7 +725,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                 
                 <button
                   onClick={handleStartOver}
-                  className="flex items-center gap-3 px-6 py-3 rounded-xl bg-gray-800/50 hover:bg-gray-800 text-gray-300 font-semibold border border-gray-700/50 transition-all duration-200 ml-auto"
+                  className="flex items-center gap-3 px-6 py-3 rounded-xl bg-[#070707]/60 hover:bg-[#070707] text-gray-300 font-semibold border border-gp-muted/50 transition-all duration-200 ml-auto"
                 >
                   <RotateCcw className="w-5 h-5" />
                   Start Over
@@ -735,7 +735,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
 
             {/* Summary View */}
             {!showEditor && (
-              <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+              <div className="bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-8">
                 <div className="mb-6">
                   <h3 className="text-2xl font-semibold text-white mb-3">Policy Rules</h3>
                   <p className="text-gray-300">
@@ -749,7 +749,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                 
                 {generatedPolicy.rules.length === 0 && (
                   <div className="text-center py-12">
-                    <div className="w-16 h-16 rounded-full bg-gray-800 flex items-center justify-center mx-auto mb-4">
+                    <div className="w-16 h-16 rounded-full bg-[#070707] flex items-center justify-center mx-auto mb-4">
                       <Shield className="w-8 h-8 text-gray-500" />
                     </div>
                     <h3 className="text-lg font-medium text-white mb-2">No rules defined</h3>
@@ -760,7 +760,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                 )}
 
                 {/* Save Button Section */}
-                <div className="flex items-center justify-between pt-6 border-t border-gray-800/50">
+                <div className="flex items-center justify-between pt-6 border-t border-gp-muted/60">
                   <div className="flex items-center gap-4">
                     {/* Save Button */}
                     <button
@@ -768,10 +768,10 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                       disabled={isSaving || !generatedPolicy}
                       className={`flex items-center gap-3 px-6 py-3 rounded-xl font-semibold transition-all duration-200 ${
                         isSaving || !generatedPolicy
-                          ? 'bg-gray-700 text-gray-500 cursor-not-allowed'
+                          ? 'bg-[#2e2e2e] text-gray-500 cursor-not-allowed'
                           : hasUnsavedChanges
                           ? 'bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white hover:shadow-lg hover:shadow-purple-500/25'
-                          : 'bg-gray-700 text-gray-400'
+                          : 'bg-[#2e2e2e] text-gray-400'
                       }`}
                     >
                       {isSaving ? (
@@ -831,7 +831,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
 
             {/* JSON Editor View */}
             {showEditor && (
-              <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+              <div className="bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-8">
                 <div className="mb-6">
                   <h3 className="text-2xl font-semibold text-white mb-3">Edit JSON</h3>
                   <p className="text-gray-300">
@@ -839,7 +839,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                   </p>
                 </div>
                 
-                <div className="border border-gray-700/50 rounded-xl overflow-hidden">
+                <div className="border border-gp-muted/50 rounded-xl overflow-hidden">
                   <Editor
                     height="600px"
                     defaultLanguage="json"
@@ -858,7 +858,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                 </div>
 
                 {/* Save Button Section */}
-                <div className="flex items-center justify-between pt-6 border-t border-gray-800/50">
+                <div className="flex items-center justify-between pt-6 border-t border-gp-muted/60">
                   <div className="flex items-center gap-4">
                     {/* Save Button */}
                     <button
@@ -866,10 +866,10 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                       disabled={isSaving || !generatedPolicy}
                       className={`flex items-center gap-3 px-6 py-3 rounded-xl font-semibold transition-all duration-200 ${
                         isSaving || !generatedPolicy
-                          ? 'bg-gray-700 text-gray-500 cursor-not-allowed'
+                          ? 'bg-[#2e2e2e] text-gray-500 cursor-not-allowed'
                           : hasUnsavedChanges
                           ? 'bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white hover:shadow-lg hover:shadow-purple-500/25'
-                          : 'bg-gray-700 text-gray-400'
+                          : 'bg-[#2e2e2e] text-gray-400'
                       }`}
                     >
                       {isSaving ? (

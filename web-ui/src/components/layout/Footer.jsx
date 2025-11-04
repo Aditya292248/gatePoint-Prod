@@ -9,8 +9,8 @@ const Footer = () => {
             <Shield className="h-6 w-6 text-gp-primary" />
           </div>
           <div>
-            <p className="text-lg font-semibold text-white">Gatepoint</p>
-            <p className="text-xs uppercase tracking-[0.3em] text-gray-500">Trusted gateways for AI agents</p>
+            <p className="text-lg font-semibold text-gp-primary">Gatepoint</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-gray-500">Hosted trust layer for AI agents</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-8 gap-y-3 text-sm text-gray-400">

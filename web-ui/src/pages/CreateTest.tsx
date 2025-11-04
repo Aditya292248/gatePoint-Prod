@@ -193,7 +193,7 @@ const CreateTest: React.FC = () => {
       case 'redact':
         return 'bg-blue-500/10 text-blue-400 border-blue-500/20';
       default:
-        return 'bg-gray-500/10 text-gray-400 border-gray-500/20';
+        return 'bg-[#070707]/60 text-gray-300 border-gp-muted/50';
     }
   };
 
@@ -231,14 +231,14 @@ const CreateTest: React.FC = () => {
         </div>
 
         {/* Agent Context */}
-        <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+        <div className="mb-8 bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-8">
           <div className="mb-6">
             <h2 className="text-2xl font-semibold text-white mb-2">Agent context</h2>
             <p className="text-gray-300">Generated scenarios will be scoped to the agent currently selected in your workspace.</p>
           </div>
 
           {loadingAgents ? (
-            <div className="flex items-center justify-center rounded-xl border border-gray-800 bg-gray-900/70 px-4 py-3 text-sm text-gray-400">
+            <div className="flex items-center justify-center rounded-xl border border-gp-muted/60 bg-[#0e0e0e]/90 px-4 py-3 text-sm text-gray-400">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading agent details…
             </div>
           ) : !selectedAgentId ? (
@@ -250,7 +250,7 @@ const CreateTest: React.FC = () => {
               We couldn’t load details for this agent. Refresh or return to the agents overview.
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900/70 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
               <div className="flex items-start gap-4">
                 <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/15">
                   <TestTube className="h-6 w-6 text-blue-400" />
@@ -272,7 +272,7 @@ const CreateTest: React.FC = () => {
 
         {/* Policy Summary */}
         {selectedAgentId && (
-          <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+          <div className="mb-8 bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-8">
             <div className="flex items-center justify-between mb-6">
               <div>
                 <h2 className="text-2xl font-semibold text-white mb-2">Policy Summary</h2>
@@ -282,7 +282,7 @@ const CreateTest: React.FC = () => {
               </div>
               <button
                 onClick={() => setShowPolicyModal(true)}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-700 hover:bg-gray-800 text-gray-300 font-medium transition-colors"
+                className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gp-muted/60 hover:bg-[#070707] text-gray-300 font-medium transition-colors"
               >
                 <Eye className="w-4 h-4" />
                 View Details
@@ -298,7 +298,7 @@ const CreateTest: React.FC = () => {
               </div>
             ) : agentPolicy ? (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-gray-800/30 rounded-xl p-6">
+                <div className="bg-[#070707]/50 rounded-xl p-6">
                   <div className="flex items-center gap-3 mb-3">
                     <div className="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center">
                       <Database className="w-5 h-5 text-purple-400" />
@@ -311,7 +311,7 @@ const CreateTest: React.FC = () => {
                   <p className="text-white font-medium">{agentPolicy.name}</p>
                 </div>
 
-                <div className="bg-gray-800/30 rounded-xl p-6">
+                <div className="bg-[#070707]/50 rounded-xl p-6">
                   <div className="flex items-center gap-3 mb-3">
                     <div className="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center">
                       <Target className="w-5 h-5 text-green-400" />
@@ -324,7 +324,7 @@ const CreateTest: React.FC = () => {
                   <p className="text-white font-medium text-2xl">{agentPolicy.rules?.length || 0}</p>
                 </div>
 
-                <div className="bg-gray-800/30 rounded-xl p-6">
+                <div className="bg-[#070707]/50 rounded-xl p-6">
                   <div className="flex items-center gap-3 mb-3">
                     <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center">
                       <CheckCircle className="w-5 h-5 text-blue-400" />
@@ -342,7 +342,7 @@ const CreateTest: React.FC = () => {
               </div>
             ) : (
               <div className="text-center py-8">
-                <div className="w-16 h-16 rounded-full bg-gray-800 flex items-center justify-center mx-auto mb-4">
+                <div className="w-16 h-16 rounded-full bg-[#070707] flex items-center justify-center mx-auto mb-4">
                   <AlertTriangle className="w-8 h-8 text-gray-500" />
                 </div>
                 <h3 className="text-lg font-medium text-white mb-2">No policy found</h3>
@@ -356,7 +356,7 @@ const CreateTest: React.FC = () => {
 
         {/* Test Generation Form */}
         {selectedAgentId && agentPolicy && (
-          <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+          <div className="mb-8 bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-8">
             <div className="mb-6">
               <h2 className="text-2xl font-semibold text-white mb-3">Generate Test Scenarios</h2>
               <p className="text-gray-300">
@@ -373,7 +373,7 @@ const CreateTest: React.FC = () => {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Example: Test payment limits, URL restrictions, and approval workflows..."
-                  className="w-full bg-gray-800/50 border border-gray-700/50 text-white p-6 rounded-xl focus:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-base leading-relaxed resize-none transition-all duration-200"
+                  className="w-full bg-[#070707]/60 border border-gp-muted/50 text-white p-6 rounded-xl focus:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-base leading-relaxed resize-none transition-all duration-200"
                   rows={4}
                   disabled={isGenerating}
                 />
@@ -384,7 +384,7 @@ const CreateTest: React.FC = () => {
                 <select 
                   value={numTests}
                   onChange={(e) => setNumTests(parseInt(e.target.value))}
-                  className="bg-gray-800/50 border border-gray-700/50 text-white px-4 py-2 rounded-lg focus:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  className="bg-[#070707]/60 border border-gp-muted/50 text-white px-4 py-2 rounded-lg focus:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                   disabled={isGenerating}
                 >
                   {[1,2,3,4,5,6,7,8,9,10].map(n => (
@@ -416,7 +416,7 @@ const CreateTest: React.FC = () => {
 
         {/* Generated Tests */}
         {generatedTests.length > 0 && (
-          <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+          <div className="mb-8 bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-8">
             <div className="mb-6">
               <h2 className="text-2xl font-semibold text-white mb-3">Generated Test Scenarios</h2>
               <p className="text-gray-300">
@@ -426,7 +426,7 @@ const CreateTest: React.FC = () => {
             
             <div className="space-y-4">
               {generatedTests.map((test, index) => (
-                <div key={index} className="bg-gray-800/30 border border-gray-700/50 rounded-xl p-6">
+                <div key={index} className="bg-[#070707]/50 border border-gp-muted/50 rounded-xl p-6">
                   <div className="flex items-start justify-between mb-4">
                     <div className="flex-1">
                       <div className="flex items-center gap-3 mb-2">
@@ -435,7 +435,7 @@ const CreateTest: React.FC = () => {
                           {getEffectIcon(test.expected_effect)}
                           {test.expected_effect.toUpperCase()}
                         </span>
-                        <span className="px-2 py-1 rounded-full text-xs font-medium bg-gray-700/50 text-gray-300 border border-gray-600">
+                        <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#2e2e2e]/60 text-gray-300 border border-gp-muted/50">
                           {test.phase}
                         </span>
                       </div>
@@ -463,7 +463,7 @@ const CreateTest: React.FC = () => {
 
         {/* Saved Tests */}
         {selectedAgentId && (
-          <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-8">
+          <div className="mb-8 bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-8">
             <div className="mb-6">
               <h2 className="text-2xl font-semibold text-white mb-3">Saved Test Scenarios</h2>
               <p className="text-gray-300">
@@ -481,7 +481,7 @@ const CreateTest: React.FC = () => {
             ) : savedTests.length > 0 ? (
               <div className="space-y-4">
                 {savedTests.map((test) => (
-                  <div key={test.id} className="bg-gray-800/30 border border-gray-700/50 rounded-xl p-6">
+                  <div key={test.id} className="bg-[#070707]/50 border border-gp-muted/50 rounded-xl p-6">
                     <div className="flex items-start justify-between mb-4">
                       <div className="flex-1">
                         <div className="flex items-center gap-3 mb-2">
@@ -490,7 +490,7 @@ const CreateTest: React.FC = () => {
                             {getEffectIcon(test.expected_effect)}
                             {test.expected_effect.toUpperCase()}
                           </span>
-                          <span className="px-2 py-1 rounded-full text-xs font-medium bg-gray-700/50 text-gray-300 border border-gray-600">
+                          <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#2e2e2e]/60 text-gray-300 border border-gp-muted/50">
                             {test.phase}
                           </span>
                         </div>
@@ -520,7 +520,7 @@ const CreateTest: React.FC = () => {
               </div>
             ) : (
               <div className="text-center py-8">
-                <div className="w-16 h-16 rounded-full bg-gray-800 flex items-center justify-center mx-auto mb-4">
+                <div className="w-16 h-16 rounded-full bg-[#070707] flex items-center justify-center mx-auto mb-4">
                   <Database className="w-8 h-8 text-gray-500" />
                 </div>
                 <h3 className="text-lg font-medium text-white mb-2">No saved tests</h3>
@@ -550,12 +550,12 @@ const CreateTest: React.FC = () => {
         {/* Policy Details Modal */}
         {showPolicyModal && agentPolicy && (
           <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <div className="bg-gray-900 border border-gray-800 rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-hidden">
-              <div className="flex items-center justify-between p-6 border-b border-gray-800">
+            <div className="bg-[#0e0e0e] border border-gp-muted/60 rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-hidden">
+              <div className="flex items-center justify-between p-6 border-b border-gp-muted/60">
                 <h2 className="text-2xl font-semibold text-white">Policy Details</h2>
                 <button
                   onClick={() => setShowPolicyModal(false)}
-                  className="p-2 rounded-lg hover:bg-gray-800 text-gray-400 hover:text-white transition-colors"
+                  className="p-2 rounded-lg hover:bg-[#070707] text-gray-400 hover:text-white transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -565,7 +565,7 @@ const CreateTest: React.FC = () => {
                 <div className="space-y-6">
                   <div>
                     <h3 className="text-lg font-semibold text-white mb-2">Policy Information</h3>
-                    <div className="bg-gray-800/30 rounded-lg p-4 space-y-2">
+                    <div className="bg-[#070707]/50 rounded-lg p-4 space-y-2">
                       <div className="flex justify-between">
                         <span className="text-gray-400">Name:</span>
                         <span className="text-white">{agentPolicy.name}</span>
@@ -591,7 +591,7 @@ const CreateTest: React.FC = () => {
                   {agentPolicy.description && (
                     <div>
                       <h3 className="text-lg font-semibold text-white mb-2">Description</h3>
-                      <p className="text-gray-300 bg-gray-800/30 rounded-lg p-4">{agentPolicy.description}</p>
+                      <p className="text-gray-300 bg-[#070707]/50 rounded-lg p-4">{agentPolicy.description}</p>
                     </div>
                   )}
 
@@ -599,7 +599,7 @@ const CreateTest: React.FC = () => {
                     <h3 className="text-lg font-semibold text-white mb-2">Policy Rules</h3>
                     <div className="space-y-4">
                       {agentPolicy.rules?.map((rule, index) => (
-                        <div key={rule.id} className="bg-gray-800/30 border border-gray-700/50 rounded-lg p-4">
+                        <div key={rule.id} className="bg-[#070707]/50 border border-gp-muted/50 rounded-lg p-4">
                           <div className="flex items-start gap-3 mb-3">
                             <div className={`p-2 rounded-lg ${getEffectColor(rule.effect)}`}>
                               {getEffectIcon(rule.effect)}
@@ -610,7 +610,7 @@ const CreateTest: React.FC = () => {
                                 <span className={`px-2 py-1 text-xs font-semibold rounded border ${getEffectColor(rule.effect)}`}>
                                   {rule.effect.toUpperCase()}
                                 </span>
-                                <span className="px-2 py-1 text-xs font-semibold rounded border border-gray-600 text-gray-300 bg-gray-700/50">
+                                <span className="px-2 py-1 text-xs font-semibold rounded border border-gp-muted/50 text-gray-300 bg-[#2e2e2e]/60">
                                   {rule.phase}
                                 </span>
                               </div>
@@ -622,7 +622,7 @@ const CreateTest: React.FC = () => {
                               <div className="space-y-1 mb-2">
                                 <p className="text-xs text-gray-400 font-semibold mb-1">Match Conditions:</p>
                                 {rule.match.map((condition, idx) => (
-                                  <div key={idx} className="text-sm font-mono text-gray-300 bg-gray-900 px-3 py-1 rounded">
+                                  <div key={idx} className="text-sm font-mono text-gray-300 bg-[#0e0e0e] px-3 py-1 rounded">
                                     <span className="text-purple-400">{condition.jsonpath}</span>
                                     {' '}
                                     <span className="text-gray-500">{condition.operator}</span>

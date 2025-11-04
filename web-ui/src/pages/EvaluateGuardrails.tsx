@@ -205,9 +205,9 @@ const EvaluateGuardrails: React.FC = () => {
       case 'redact':
         return 'bg-blue-500/10 text-blue-400 border-blue-500/30';
       case 'error':
-        return 'bg-gray-500/10 text-gray-400 border-gray-500/30';
+        return 'bg-[#070707]/60 text-gray-300 border-gp-muted/50';
       default:
-        return 'bg-gray-500/10 text-gray-400 border-gray-500/30';
+        return 'bg-[#070707]/60 text-gray-300 border-gp-muted/50';
     }
   };
 
@@ -249,14 +249,14 @@ const EvaluateGuardrails: React.FC = () => {
         </div>
 
         {/* Agent Context */}
-        <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-6 shadow-2xl">
+        <div className="mb-8 bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-6 shadow-2xl">
           <h2 className="text-2xl font-semibold text-white mb-3">Agent context</h2>
           <p className="text-sm text-gray-400">
             Evaluations run against the agent referenced in this workspace.
           </p>
 
           {loadingAgents ? (
-            <div className="mt-4 flex items-center gap-2 rounded-xl border border-gray-800 bg-gray-900/70 px-4 py-3 text-sm text-gray-400">
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-gp-muted/60 bg-[#0e0e0e]/90 px-4 py-3 text-sm text-gray-400">
               <Loader2 className="h-4 w-4 animate-spin" /> Loading agent details…
             </div>
           ) : !selectedAgentId ? (
@@ -268,7 +268,7 @@ const EvaluateGuardrails: React.FC = () => {
               Agent details are unavailable. Refresh the page or return to the agents overview.
             </div>
           ) : (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900/70 px-5 py-4">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gp-muted/60 bg-[#0e0e0e]/90 px-5 py-4">
               <div>
                 <p className="text-xs uppercase tracking-wide text-gray-500">Agent</p>
                 <h3 className="mt-1 text-lg font-semibold text-white">{selectedAgent.name}</h3>
@@ -301,7 +301,7 @@ const EvaluateGuardrails: React.FC = () => {
         {selectedAgentId && policy && tests.length > 0 && !loadingPolicy && !loadingTests && (
           <div className="mb-8 space-y-4">
             {/* Policy Summary */}
-            <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-6 shadow-2xl">
+            <div className="bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-6 shadow-2xl">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-2xl font-semibold text-white">Active Policy</h2>
                 <Shield className="w-6 h-6 text-purple-400" />
@@ -327,7 +327,7 @@ const EvaluateGuardrails: React.FC = () => {
             </div>
 
             {/* Tests Summary */}
-            <div className="bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-6 shadow-2xl">
+            <div className="bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-6 shadow-2xl">
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-2xl font-semibold text-white mb-1">Test Scenarios</h2>
@@ -336,7 +336,7 @@ const EvaluateGuardrails: React.FC = () => {
                 <button
                   onClick={handleRunAllTests}
                   disabled={isEvaluating || tests.length === 0}
-                  className="bg-purple-600 hover:bg-purple-700 disabled:bg-gray-700 disabled:cursor-not-allowed text-white font-medium px-6 py-3 rounded-xl flex items-center gap-2 transition-all duration-200 shadow-lg hover:shadow-purple-500/20"
+                  className="bg-purple-600 hover:bg-purple-700 disabled:bg-[#2e2e2e] disabled:cursor-not-allowed text-white font-medium px-6 py-3 rounded-xl flex items-center gap-2 transition-all duration-200 shadow-lg hover:shadow-purple-500/20"
                 >
                   {isEvaluating ? (
                     <>
@@ -357,7 +357,7 @@ const EvaluateGuardrails: React.FC = () => {
 
         {/* Evaluation Summary */}
         {evaluationSummary && (
-          <div className="mb-8 bg-gray-900/50 backdrop-blur-sm border border-gray-800/50 rounded-2xl p-6 shadow-2xl">
+          <div className="mb-8 bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-2xl font-semibold text-white">Test Results</h2>
               <button
@@ -371,7 +371,7 @@ const EvaluateGuardrails: React.FC = () => {
 
             {/* Summary Cards */}
             <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
-              <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700">
+              <div className="bg-[#070707]/60 rounded-xl p-4 border border-gp-muted/60">
                 <div className="text-2xl font-bold text-white mb-1">{evaluationSummary.total}</div>
                 <div className="text-sm text-gray-400">Total Tests</div>
               </div>
@@ -383,7 +383,7 @@ const EvaluateGuardrails: React.FC = () => {
                 <div className="text-2xl font-bold text-red-400 mb-1">{evaluationSummary.failed}</div>
                 <div className="text-sm text-red-400">Failed</div>
               </div>
-              <div className="bg-gray-500/10 rounded-xl p-4 border border-gray-500/30">
+              <div className="bg-[#070707]/60 rounded-xl p-4 border border-gp-muted/50">
                 <div className="text-2xl font-bold text-gray-400 mb-1">{evaluationSummary.errors}</div>
                 <div className="text-sm text-gray-400">Errors</div>
               </div>
@@ -400,18 +400,18 @@ const EvaluateGuardrails: React.FC = () => {
                 return (
                   <div
                     key={result.test_id}
-                    className={`bg-gray-800/50 border rounded-xl overflow-hidden transition-all duration-200 ${
+                    className={`bg-[#070707]/60 border rounded-xl overflow-hidden transition-all duration-200 ${
                       result.passed
                         ? 'border-green-500/30'
                         : result.error
-                        ? 'border-gray-500/30'
+                        ? 'border-gp-muted/50'
                         : 'border-red-500/30'
                     }`}
                   >
                     {/* Test Header */}
                     <button
                       onClick={() => toggleResultExpanded(result.test_id)}
-                      className="w-full p-4 flex items-center justify-between hover:bg-gray-700/30 transition-colors"
+                      className="w-full p-4 flex items-center justify-between hover:bg-[#2e2e2e]/40 transition-colors"
                     >
                       <div className="flex items-center gap-3 flex-1 text-left">
                         {result.passed ? (
@@ -444,7 +444,7 @@ const EvaluateGuardrails: React.FC = () => {
 
                     {/* Test Details (Expanded) */}
                     {isExpanded && (
-                      <div className="border-t border-gray-700 p-4 space-y-4 bg-gray-900/50">
+                      <div className="border-t border-gp-muted/60 p-4 space-y-4 bg-[#0e0e0e]/80">
                         {/* Expected vs Actual */}
                         <div className="grid md:grid-cols-2 gap-4">
                           <div>
@@ -477,7 +477,7 @@ const EvaluateGuardrails: React.FC = () => {
                         {result.matched_rule && (
                           <div>
                             <h4 className="text-sm font-medium text-gray-400 mb-2">Matched Rule</h4>
-                            <div className="bg-gray-800 rounded-lg p-3 border border-gray-700">
+                            <div className="bg-[#070707] rounded-lg p-3 border border-gp-muted/60">
                               <p className="text-white font-mono text-sm">
                                 Rule ID: {result.matched_rule.id || 'N/A'}
                               </p>
@@ -491,7 +491,7 @@ const EvaluateGuardrails: React.FC = () => {
                         {/* Mock Data */}
                         <div>
                           <h4 className="text-sm font-medium text-gray-400 mb-2">Test Data</h4>
-                          <pre className="bg-gray-950 rounded-lg p-3 overflow-x-auto text-xs text-gray-300 font-mono border border-gray-700">
+                          <pre className="bg-gp-background rounded-lg p-3 overflow-x-auto text-xs text-gray-300 font-mono border border-gp-muted/60">
                             {JSON.stringify(result.mock_data, null, 2)}
                           </pre>
                         </div>
@@ -514,7 +514,7 @@ const EvaluateGuardrails: React.FC = () => {
 
         {/* Empty State - No Agent Selected */}
         {!selectedAgentId && !loadingAgents && (
-          <div className="text-center py-16 bg-gray-900/30 rounded-2xl border border-gray-800/50">
+          <div className="text-center py-16 bg-[#0e0e0e]/60 rounded-2xl border border-gp-muted/60">
             <Shield className="w-16 h-16 text-gray-600 mx-auto mb-4" />
             <h3 className="text-xl font-medium text-gray-400 mb-2">
               Select an agent to get started
@@ -527,7 +527,7 @@ const EvaluateGuardrails: React.FC = () => {
 
         {/* Empty State - No Tests */}
         {selectedAgentId && policy && tests.length === 0 && !loadingTests && (
-          <div className="text-center py-16 bg-gray-900/30 rounded-2xl border border-gray-800/50">
+          <div className="text-center py-16 bg-[#0e0e0e]/60 rounded-2xl border border-gp-muted/60">
             <FileText className="w-16 h-16 text-gray-600 mx-auto mb-4" />
             <h3 className="text-xl font-medium text-gray-400 mb-2">
               No test scenarios found

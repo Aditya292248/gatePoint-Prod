@@ -19,8 +19,8 @@ const Navbar = ({ onNavigate }) => {
               <Shield className="w-7 h-7 text-gp-primary" />
             </div>
             <div>
-              <div className="text-2xl font-semibold tracking-tight text-white">Gatepoint</div>
-              <div className="text-xs uppercase tracking-[0.3em] text-gp-highlight/80">Trust gateway</div>
+              <div className="text-2xl font-semibold tracking-tight text-gp-primary">Gatepoint</div>
+              <div className="text-xs uppercase tracking-[0.3em] text-gray-400">Agent security platform</div>
             </div>
           </Link>
           <nav className="hidden md:flex items-center gap-2">

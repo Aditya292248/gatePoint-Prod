@@ -21,7 +21,7 @@ const MonitorApplication: React.FC = () => {
         </div>
         {/* Metrics Overview */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
+          <div className="bg-[#0e0e0e] border border-gp-muted/60 rounded-xl p-6">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-400">Total Requests</p>
@@ -32,7 +32,7 @@ const MonitorApplication: React.FC = () => {
             <p className="text-xs text-green-400 mt-2">+12% from last hour</p>
           </div>
 
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
+          <div className="bg-[#0e0e0e] border border-gp-muted/60 rounded-xl p-6">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-400">Active Agents</p>
@@ -43,7 +43,7 @@ const MonitorApplication: React.FC = () => {
             <p className="text-xs text-gray-400 mt-2">All systems operational</p>
           </div>
 
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
+          <div className="bg-[#0e0e0e] border border-gp-muted/60 rounded-xl p-6">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-400">Blocked Requests</p>
@@ -54,7 +54,7 @@ const MonitorApplication: React.FC = () => {
             <p className="text-xs text-yellow-400 mt-2">+3 from last hour</p>
           </div>
 
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
+          <div className="bg-[#0e0e0e] border border-gp-muted/60 rounded-xl p-6">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-400">Avg Response Time</p>
@@ -68,24 +68,24 @@ const MonitorApplication: React.FC = () => {
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* Real-time Activity */}
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
+          <div className="bg-[#0e0e0e] border border-gp-muted/60 rounded-xl p-6">
             <h2 className="text-xl font-semibold text-white mb-4">Real-time Activity</h2>
             <div className="space-y-3">
-              <div className="flex items-center gap-3 p-3 bg-gray-800 rounded-lg">
+              <div className="flex items-center gap-3 p-3 bg-[#070707] rounded-lg">
                 <div className="w-2 h-2 bg-green-400 rounded-full"></div>
                 <div className="flex-1">
                   <p className="text-sm text-white">Email agent processed request</p>
                   <p className="text-xs text-gray-400">2 seconds ago</p>
                 </div>
               </div>
-              <div className="flex items-center gap-3 p-3 bg-gray-800 rounded-lg">
+              <div className="flex items-center gap-3 p-3 bg-[#070707] rounded-lg">
                 <div className="w-2 h-2 bg-yellow-400 rounded-full"></div>
                 <div className="flex-1">
                   <p className="text-sm text-white">Content filter blocked inappropriate request</p>
                   <p className="text-xs text-gray-400">15 seconds ago</p>
                 </div>
               </div>
-              <div className="flex items-center gap-3 p-3 bg-gray-800 rounded-lg">
+              <div className="flex items-center gap-3 p-3 bg-[#070707] rounded-lg">
                 <div className="w-2 h-2 bg-blue-400 rounded-full"></div>
                 <div className="flex-1">
                   <p className="text-sm text-white">Slack integration updated</p>
@@ -96,7 +96,7 @@ const MonitorApplication: React.FC = () => {
           </div>
 
           {/* System Health */}
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
+          <div className="bg-[#0e0e0e] border border-gp-muted/60 rounded-xl p-6">
             <h2 className="text-xl font-semibold text-white mb-4">System Health</h2>
             <div className="space-y-4">
               <div className="flex items-center justify-between">
@@ -132,7 +132,7 @@ const MonitorApplication: React.FC = () => {
         </div>
 
         {/* Performance Chart Placeholder */}
-        <div className="mt-8 bg-gray-900 border border-gray-800 rounded-xl p-6">
+        <div className="mt-8 bg-[#0e0e0e] border border-gp-muted/60 rounded-xl p-6">
           <h2 className="text-xl font-semibold text-white mb-4">Performance Trends</h2>
           <div className="text-center py-12 text-gray-500">
             <Activity className="w-16 h-16 mx-auto mb-4 opacity-20" />

@@ -945,7 +945,7 @@ const ApprovalDashboard = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-950 text-white flex items-center justify-center">
+      <div className="min-h-screen bg-gp-background text-white flex items-center justify-center">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-400 mx-auto mb-4"></div>
           <p className="text-gray-400">Loading dashboard...</p>
@@ -956,7 +956,7 @@ const ApprovalDashboard = () => {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-gray-950 text-white flex items-center justify-center">
+      <div className="min-h-screen bg-gp-background text-white flex items-center justify-center">
         <div className="text-center">
           <div className="text-red-400 mb-4">⚠️ {error}</div>
           <p className="text-gray-400">Please sign in again to continue.</p>
@@ -971,16 +971,16 @@ const ApprovalDashboard = () => {
       <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-12 py-12">
         {/* Summary Row */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-12">
-          <div className="bg-gradient-to-br from-gray-900/95 to-gray-800/95 backdrop-blur-sm border border-gray-700/50 rounded-2xl p-8 shadow-xl shadow-black/20 hover:shadow-2xl hover:shadow-black/30 transition-all duration-300">
+          <div className="bg-gradient-to-br from-[#0e0e0e]/95 to-[#070707]/95 backdrop-blur-sm border border-gp-muted/50 rounded-2xl p-8 shadow-xl shadow-black/20 hover:shadow-2xl hover:shadow-black/30 transition-all duration-300">
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gray-700 to-gray-600 flex items-center justify-center shadow-lg">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gp-primary/30 to-gp-primary/10 flex items-center justify-center shadow-lg">
                   <Activity className="w-5 h-5 text-white" />
                 </div>
                 <h3 className="text-lg font-bold text-white tracking-wide">Activity Summary</h3>
               </div>
               {!summaryLoading && summary.fetchedAt && (
-                <div className="text-xs text-gray-400 bg-gray-800/50 px-3 py-1.5 rounded-lg border border-gray-700/50">
+                <div className="text-xs text-gray-400 bg-[#070707]/60 px-3 py-1.5 rounded-lg border border-gp-muted/50">
                   {new Date(summary.fetchedAt).toLocaleTimeString()}
                 </div>
               )}
@@ -988,7 +988,7 @@ const ApprovalDashboard = () => {
             <p className="text-gray-200 leading-relaxed mb-6 text-base">
               {summaryLoading ? (
                 <span className="flex items-center gap-2">
-                  <div className="w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin"></div>
+                  <div className="w-4 h-4 border-2 border-gp-muted/60 border-t-transparent rounded-full animate-spin"></div>
                   Generating summary...
                 </span>
               ) : (
@@ -1005,13 +1005,13 @@ const ApprovalDashboard = () => {
                   <div className="flex gap-2">
                     <button
                       onClick={() => handleAgentWideReadChange(true)}
-                      className="px-4 py-2 rounded-lg text-sm font-medium bg-gray-700/80 text-white hover:bg-gray-600 transition-all duration-200 border border-gray-600/50 hover:border-gray-500"
+                      className="px-4 py-2 rounded-lg text-sm font-medium bg-[#2e2e2e]/70 text-white transition-all duration-200 border border-gp-muted/40 hover:bg-[#2e2e2e]/90 hover:border-gp-primary/40"
                     >
                       Mark Read
                     </button>
                     <button
                       onClick={() => handleAgentWideReadChange(false)}
-                      className="px-4 py-2 rounded-lg text-sm font-medium bg-gray-800/80 text-gray-300 hover:bg-gray-700 transition-all duration-200 border border-gray-700/50 hover:border-gray-600"
+                      className="px-4 py-2 rounded-lg text-sm font-medium bg-[#070707]/80 text-gray-300 hover:bg-[#2e2e2e] transition-all duration-200 border border-gp-muted/50 hover:border-gp-muted/50"
                     >
                       Mark Unread
                     </button>
@@ -1020,10 +1020,10 @@ const ApprovalDashboard = () => {
               </div>
             )}
           </div>
-          <div className="bg-gradient-to-br from-gray-900/95 to-gray-800/95 backdrop-blur-sm border border-gray-700/50 rounded-2xl p-8 shadow-xl shadow-black/20 hover:shadow-2xl hover:shadow-black/30 transition-all duration-300">
+          <div className="bg-gradient-to-br from-[#0e0e0e]/95 to-[#070707]/95 backdrop-blur-sm border border-gp-muted/50 rounded-2xl p-8 shadow-xl shadow-black/20 hover:shadow-2xl hover:shadow-black/30 transition-all duration-300">
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-600/20 to-orange-500/20 flex items-center justify-center shadow-lg border border-orange-500/30">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gp-primary/25 to-gp-highlight/15 flex items-center justify-center shadow-lg border border-gp-primary/40">
                   <Clock className="w-5 h-5 text-orange-400" />
                 </div>
                 <h3 className="text-lg font-bold text-white tracking-wide">Pending Approvals</h3>

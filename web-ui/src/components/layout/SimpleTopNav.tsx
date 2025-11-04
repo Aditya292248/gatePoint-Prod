@@ -29,7 +29,7 @@ const SimpleTopNav: React.FC = () => {
           onClick={goToDashboard}
           className="flex items-center gap-2 text-left text-white transition hover:text-gp-primary"
         >
-          <span className="text-lg font-semibold">Gatepoint</span>
+          <span className="text-lg font-semibold text-gp-primary">Gatepoint</span>
           <span className="rounded-full border border-gp-primary/30 bg-[#0e0e0e] px-2 py-0.5 text-xs font-medium text-gp-primary">Dashboard</span>
         </button>
         <button

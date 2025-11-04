@@ -77,13 +77,13 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
     user?.displayName?.charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'A';
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white">
+    <div className="min-h-screen bg-gp-background text-white">
       {/* Mobile menu button */}
       <div className="fixed left-4 top-4 z-40 lg:hidden">
         <button
           type="button"
           onClick={() => setIsSidebarOpen((prev) => !prev)}
-          className="rounded-lg border border-gray-800 bg-gray-900 p-2 text-gray-300 hover:bg-gray-800"
+          className="rounded-lg border border-gp-muted/60 bg-[#0e0e0e] p-2 text-gray-300 transition hover:border-gp-primary/40 hover:text-white"
         >
           <Menu className="h-5 w-5" />
         </button>
@@ -92,15 +92,15 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
       <Sidebar isOpen={isSidebarOpen} onToggle={() => setIsSidebarOpen(false)} />
 
       <div className="lg:ml-64">
-        <header className="border-b border-gray-800/60 bg-gray-950/90 backdrop-blur">
+        <header className="border-b border-gp-muted/60 bg-gp-background/90 backdrop-blur">
           <div className="flex items-center justify-between px-6 py-5">
-            <div className="flex flex-wrap items-center gap-2 text-sm text-gray-300">
-              <span className="font-medium text-white">{tenantName}</span>
+            <div className="flex flex-wrap items-center gap-2 text-sm text-gray-400">
+              <span className="font-semibold text-white">{tenantName}</span>
               <ChevronRight className="h-4 w-4 text-gray-600" />
               <button
                 type="button"
                 onClick={() => navigate('/dashboard')}
-                className="font-medium text-gray-400 transition hover:text-white"
+                className="font-medium text-gray-400 transition hover:text-gp-primary"
               >
                 Agents
               </button>
@@ -110,8 +110,8 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
                   type="button"
                   onClick={() => hasAgents && setIsAgentMenuOpen((prev) => !prev)}
                   disabled={!hasAgents}
-                  className={`flex items-center gap-2 rounded-lg border border-gray-800 bg-gray-900 px-3 py-1.5 text-white transition ${
-                    hasAgents ? 'hover:border-gray-700' : 'cursor-not-allowed opacity-60'
+                  className={`flex items-center gap-2 rounded-lg border border-gp-muted/60 bg-[#0e0e0e] px-3 py-1.5 text-white transition ${
+                    hasAgents ? 'hover:border-gp-primary/40' : 'cursor-not-allowed opacity-60'
                   }`}
                 >
                   <span className="font-semibold">
@@ -122,7 +122,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
                   ) : null}
                 </button>
                 {isAgentMenuOpen ? (
-                  <div className="absolute left-0 z-30 mt-2 w-56 overflow-hidden rounded-xl border border-gray-800 bg-gray-950 shadow-xl">
+                  <div className="absolute left-0 z-30 mt-2 w-56 overflow-hidden rounded-xl border border-gp-muted/60 bg-[#070707] shadow-[0_20px_60px_-40px_rgba(0,0,0,0.9)]">
                     {isLoading ? (
                       <div className="px-4 py-3 text-sm text-gray-400">Fetching agents…</div>
                     ) : hasAgents ? (
@@ -131,8 +131,10 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
                           key={agent.id}
                           type="button"
                           onClick={() => handleAgentChange(agent.id)}
-                          className={`block w-full px-4 py-3 text-left text-sm transition hover:bg-gray-900 ${
-                            agent.id === agentId ? 'bg-gray-900 text-white' : 'text-gray-300'
+                          className={`block w-full px-4 py-3 text-left text-sm transition ${
+                            agent.id === agentId
+                              ? 'bg-gp-primary/10 text-white'
+                              : 'text-gray-300 hover:bg-[#0e0e0e]'
                           }`}
                         >
                           <div className="font-semibold">{agent.name}</div>
@@ -151,14 +153,14 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
             <button
               type="button"
               onClick={() => navigate('/settings')}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-800 text-sm font-semibold text-white shadow-lg"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-gp-primary/30 bg-[#0e0e0e] text-sm font-semibold text-white shadow-[0_18px_40px_-28px_rgba(58,140,255,0.8)]"
               aria-label="Open settings"
             >
               {profileInitial}
             </button>
           </div>
         </header>
-        <main className="min-h-screen bg-gray-950 pb-12 pt-8">{children}</main>
+        <main className="min-h-screen bg-gp-background pb-12 pt-8">{children}</main>
       </div>
     </div>
   );

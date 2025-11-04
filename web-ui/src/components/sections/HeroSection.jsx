@@ -11,21 +11,21 @@ const HeroSection = ({ isVisible }) => {
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-28">
         <div className="grid items-center gap-16 lg:grid-cols-[minmax(0,1fr)_400px]">
           <div className="space-y-10">
-            <div className="inline-flex items-center gap-2 rounded-full border border-gp-primary/40 bg-[#0e0e0e]/90 px-4 py-2 text-xs font-semibold uppercase tracking-[0.3em] text-gp-primary">
+            <div className="inline-flex items-center gap-2 rounded-full border border-gp-primary/50 bg-[#0e0e0e]/90 px-4 py-2 text-xs font-semibold uppercase tracking-[0.3em] text-gp-primary">
               <Lock className="h-4 w-4 text-gp-primary" />
-              Verified agent control
+              Hosted agent trust layer
             </div>
             <div>
               <h1 className="text-4xl sm:text-5xl md:text-6xl font-semibold leading-tight text-white">
-                Ship trusted AI gateways with Gatepoint
+                Protect every agent call with <span className="text-gp-primary">Gatepoint</span>
               </h1>
               <p className="mt-6 max-w-2xl text-base sm:text-lg text-gray-300">
-                Authenticate every invocation, enforce production policies, and keep humans in the loop without slowing down delivery. Gatepoint wraps your agents in security from the first commit.
+                Gatepoint is the hosted gateway your agents rely on to reach sensitive tools. Sign invocations with Ed25519, enforce policy decisions in real time, and route reviews to the right humans automatically.
               </p>
             </div>
             <div className="flex flex-col gap-4 sm:flex-row">
-              <button className="group inline-flex items-center justify-center gap-2 rounded-full bg-gp-primary px-8 py-4 text-base font-semibold text-white shadow-[0_20px_40px_-20px_rgba(58,140,255,0.6)] transition-transform hover:-translate-y-0.5">
-                Launch the Gateway
+              <button className="group inline-flex items-center justify-center gap-2 rounded-full bg-gp-primary px-8 py-4 text-base font-semibold text-white shadow-[0_20px_45px_-20px_rgba(58,140,255,0.75)] transition-transform hover:-translate-y-0.5">
+                Run the Gatepoint CLI
                 <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
               </button>
               <button className="inline-flex items-center justify-center gap-2 rounded-full border border-gp-muted/80 bg-[#0e0e0e] px-8 py-4 text-base font-semibold text-white transition-colors hover:border-gp-primary/60">

@@ -186,11 +186,11 @@ const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white">
+    <div className="min-h-screen bg-gp-background text-white">
       <SimpleTopNav />
       <div className="mx-auto max-w-4xl px-6 pb-16 pt-10">
         <div className="flex items-center gap-4">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gray-900 text-xl font-bold text-white">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#0e0e0e] text-xl font-bold text-white">
             {initials}
           </div>
           <div>
@@ -201,10 +201,10 @@ const SettingsPage: React.FC = () => {
           </div>
         </div>
 
-        <section className="mt-10 rounded-2xl border border-gray-800 bg-gray-900/60 p-6">
+        <section className="mt-10 rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/85 p-6">
           <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gray-800 text-gray-200">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#070707] text-gray-200">
                 <Shield className="h-6 w-6" />
               </div>
               <div>
@@ -270,7 +270,7 @@ const SettingsPage: React.FC = () => {
             </div>
           )}
 
-          <div className="mt-6 rounded-xl border border-gray-800 bg-gray-900/60 p-5 text-sm text-gray-300">
+          <div className="mt-6 rounded-xl border border-gp-muted/60 bg-[#0e0e0e]/85 p-5 text-sm text-gray-300">
             {tenantLoading ? (
               <div>Loading tenant credentials…</div>
             ) : tenantInfo ? (
@@ -312,10 +312,10 @@ const SettingsPage: React.FC = () => {
           </div>
         </section>
 
-        <section className="mt-10 rounded-2xl border border-gray-800 bg-gray-900/60 p-6">
+        <section className="mt-10 rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/85 p-6">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gray-800 text-gray-200">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#070707] text-gray-200">
                 <Key className="h-6 w-6" />
               </div>
               <div>
@@ -360,7 +360,7 @@ const SettingsPage: React.FC = () => {
             </div>
           )}
 
-          <div className="mt-6 rounded-xl border border-gray-800 bg-gray-900/60">
+          <div className="mt-6 rounded-xl border border-gp-muted/60 bg-[#0e0e0e]/85">
             {loading ? (
               <div className="p-6 text-sm text-gray-400">Loading personal access tokens…</div>
             ) : tokens.length === 0 ? (
@@ -385,7 +385,7 @@ const SettingsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleCopy(token.prefix, token.id)}
-                      className="inline-flex items-center gap-2 rounded-lg border border-gray-800 px-3 py-2 text-xs font-semibold text-gray-200 transition hover:border-gray-700 hover:text-white"
+                      className="inline-flex items-center gap-2 rounded-lg border border-gp-muted/60 px-3 py-2 text-xs font-semibold text-gray-200 transition hover:border-gp-muted/60 hover:text-white"
                     >
                       {copiedTokenId === token.id ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                       {copiedTokenId === token.id ? 'Copied prefix' : 'Copy prefix'}
