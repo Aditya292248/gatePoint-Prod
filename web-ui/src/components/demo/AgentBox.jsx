@@ -2,10 +2,11 @@ import { Code } from 'lucide-react';
 
 const AgentBox = () => {
   return (
-    <div className="w-56 bg-gray-950 border border-gray-800 rounded-xl p-4 relative z-10">
-      <div className="text-center font-semibold mb-3">AI Agent</div>
-      <div className="bg-gradient-to-br from-blue-600 to-blue-800 rounded-xl p-6 flex items-center justify-center">
-        <Code className="w-12 h-12 text-white" />
+    <div className="w-56 rounded-2xl border border-gp-muted bg-gp-surface/80 p-5 text-center shadow-[0_25px_50px_-25px_rgba(0,0,0,0.5)]">
+      <div className="text-xs uppercase tracking-[0.3em] text-gray-500 mb-2">Agent</div>
+      <div className="text-lg font-semibold text-white mb-4">Policy-Aware Bot</div>
+      <div className="rounded-2xl bg-gradient-to-br from-gp-primary/40 via-transparent to-gp-primary/10 p-6 flex items-center justify-center border border-gp-primary/30">
+        <Code className="w-12 h-12 text-gp-primary" />
       </div>
     </div>
   );

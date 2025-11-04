@@ -249,7 +249,7 @@ const AgentList: React.FC<AgentListProps> = ({
                   <Bot className="w-10 h-10 text-gray-400" />
                 </div>
                 <h3 className="font-bold text-white text-lg mb-2">No agents yet</h3>
-                <p className="text-gray-400 mb-6">Create your first agent to get started with Conduit</p>
+                <p className="text-gray-400 mb-6">Create your first agent to get started with Gatepoint</p>
                 {onCreateAgent && (
                   <button
                     onClick={onCreateAgent}

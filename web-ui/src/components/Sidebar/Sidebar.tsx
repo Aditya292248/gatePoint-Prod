@@ -82,7 +82,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
     <div className="flex h-full flex-col bg-gray-950">
       <div className="flex items-center justify-between border-b border-gray-800 px-6 py-5">
         <div>
-          <div className="text-lg font-semibold text-white">Conduit</div>
+          <div className="text-lg font-semibold text-white">Gatepoint</div>
           <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Agent Workspace</div>
         </div>
         {isMobile ? (

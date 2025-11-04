@@ -7,15 +7,18 @@ const DemoSection = ({ isVisible }) => {
   const [activeDemo, setActiveDemo] = useState('allow');
 
   return (
-    <section 
-      id="demo" 
-      className={`py-24 px-4 scroll-mt-20 transition-all duration-1000 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
+    <section
+      id="demo"
+      className={`py-28 px-4 scroll-mt-20 transition-all duration-1000 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
     >
       <div className="max-w-6xl mx-auto">
         <div className="text-center mb-16">
-          <h2 className="text-4xl font-bold mb-4">See It In Action</h2>
+          <h2 className="text-4xl md:text-5xl font-semibold text-white mb-4">Watch Gatepoint govern every call in real time</h2>
+          <p className="text-gray-400 max-w-3xl mx-auto">
+            Toggle scenarios to see how Gatepoint authenticates the agent, evaluates policies, and routes approvals before your tools execute.
+          </p>
         </div>
-        <div className="grid md:grid-cols-3 gap-4 mb-8">
+        <div className="grid md:grid-cols-3 gap-3 mb-10">
           {Object.entries(demoStates).map(([key, state]) => (
             <DemoStateButton
               key={key}
@@ -26,13 +29,12 @@ const DemoSection = ({ isVisible }) => {
           ))}
         </div>
 
-        {/* Animated Flow Diagram */}
         <FlowDiagram activeDemo={activeDemo} demoStates={demoStates} />
 
-        <div className="mt-12 flex flex-col items-center gap-3">
-          <p className="text-sm text-gray-400">Install the SDK in seconds:</p>
-          <code className="rounded-full border border-gray-700 bg-gray-900 px-4 py-2 text-sm text-gray-200 shadow-[0_12px_24px_-12px_rgba(0,0,0,0.5)]">
-            npm install conduit
+        <div className="mt-14 flex flex-col items-center gap-3">
+          <p className="text-sm uppercase tracking-[0.25em] text-gray-500">cli install</p>
+          <code className="rounded-full border border-gp-muted bg-gp-surface/80 px-5 py-2 text-sm text-gp-highlight shadow-gp-border">
+            npm install gatepoint
           </code>
         </div>
       </div>

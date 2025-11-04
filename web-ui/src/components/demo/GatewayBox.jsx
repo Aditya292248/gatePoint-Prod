@@ -1,15 +1,17 @@
 const GatewayBox = ({ activeDemo, demoStates }) => {
   return (
-    <div className="w-72 bg-gray-950 border border-purple-500/30 rounded-xl p-4 relative z-10">
-      <div className="text-center font-semibold mb-3 bg-gradient-to-r from-purple-400 to-blue-400 bg-clip-text text-transparent">Conduit Gateway</div>
-      <div className="grid grid-cols-2 gap-2 mb-3">
-        <div className="bg-orange-500/10 border border-orange-500/30 rounded px-2 py-1 text-center text-xs text-orange-400 font-semibold">AUTH</div>
-        <div className="bg-blue-500/10 border border-blue-500/30 rounded px-2 py-1 text-center text-xs text-blue-400 font-semibold">POLICY</div>
-        <div className="bg-green-500/10 border border-green-500/30 rounded px-2 py-1 text-center text-xs text-green-400 font-semibold">APPROVAL</div>
-        <div className="bg-purple-500/10 border border-purple-500/30 rounded px-2 py-1 text-center text-xs text-purple-400 font-semibold">AUDIT</div>
+    <div className="w-full lg:w-80 rounded-2xl border border-gp-primary/40 bg-gp-surface/80 p-6 text-center shadow-gp-glow">
+      <div className="text-xs uppercase tracking-[0.3em] text-gp-highlight/80 mb-2">Gatepoint</div>
+      <div className="text-xl font-semibold text-white mb-5">Gateway Orchestrator</div>
+      <div className="grid grid-cols-2 gap-2 mb-5">
+        <div className="rounded-xl border border-gp-primary/40 bg-gp-primary/15 px-3 py-2 text-center text-xs font-semibold text-gp-primary">Auth</div>
+        <div className="rounded-xl border border-gp-muted px-3 py-2 text-center text-xs font-semibold text-gray-300">Policy</div>
+        <div className="rounded-xl border border-gp-muted px-3 py-2 text-center text-xs font-semibold text-gray-300">Approvals</div>
+        <div className="rounded-xl border border-gp-muted px-3 py-2 text-center text-xs font-semibold text-gray-300">Audit</div>
       </div>
-      <div className={`${demoStates[activeDemo].bgColor} border ${activeDemo === 'allow' ? 'border-green-500/50' : activeDemo === 'deny' ? 'border-red-500/50' : 'border-yellow-500/50'} rounded-xl p-3`}>
+      <div className={`${demoStates[activeDemo].bgColor} border ${activeDemo === 'allow' ? 'border-gp-highlight/40' : activeDemo === 'deny' ? 'border-rose-500/40' : 'border-amber-400/40'} rounded-xl p-4 text-left`}>
         <div className={`font-semibold text-sm ${demoStates[activeDemo].color}`}>{demoStates[activeDemo].message}</div>
+        <div className="mt-2 text-xs text-gray-400">{demoStates[activeDemo].detail}</div>
       </div>
     </div>
   );

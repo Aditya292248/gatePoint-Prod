@@ -56,9 +56,9 @@ const DocsPage = () => {
                return (
                  <div className="space-y-8">
                    <div>
-                     <h2 className="text-3xl font-bold text-white mb-4">Conduit Platform</h2>
+                     <h2 className="text-3xl font-bold text-white mb-4">Gatepoint Platform</h2>
                      <p className="text-gray-300 text-lg leading-relaxed">
-                       Build and deploy secure AI agents with Conduit's trust gateway. 
+                       Build and deploy secure AI agents with Gatepoint's trust gateway. 
                        From quick setup to advanced policy management, get everything you need to integrate with confidence.
                      </p>
                    </div>
@@ -149,10 +149,10 @@ const DocsPage = () => {
                          </svg>
                        </div>
 
-                       {/* Conduit Gateway */}
+                       {/* Gatepoint Gateway */}
                        <div className="flex flex-col items-center space-y-4 z-10">
                          <div className="bg-gradient-to-br from-gray-800 to-gray-900 border-2 border-gray-600 p-6 rounded-xl shadow-2xl min-w-[200px]">
-                           <h3 className="text-white font-bold text-center mb-4">Conduit Gateway</h3>
+                           <h3 className="text-white font-bold text-center mb-4">Gatepoint Gateway</h3>
                            <div className="grid grid-cols-2 gap-2 text-xs">
                              <div className="bg-orange-500/20 text-orange-300 px-2 py-1 rounded text-center">AUTH</div>
                              <div className="bg-gray-700/50 text-gray-300 px-2 py-1 rounded text-center">POLICY</div>
@@ -390,7 +390,7 @@ const DocsPage = () => {
                    <div className="mt-12">
                      <div className="text-center mb-8">
                        <h3 className="text-2xl font-bold text-white mb-2">Real-World Protection Scenarios</h3>
-                       <p className="text-gray-300">See how Conduit prevents costly mistakes in production environments</p>
+                       <p className="text-gray-300">See how Gatepoint prevents costly mistakes in production environments</p>
                      </div>
 
                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
@@ -435,7 +435,7 @@ const DocsPage = () => {
                                  <span className="text-white text-xs">❌</span>
                                </div>
                                <div>
-                                 <h6 className="text-red-300 font-semibold text-sm mb-1">Without Conduit</h6>
+                                 <h6 className="text-red-300 font-semibold text-sm mb-1">Without Gatepoint</h6>
                                  <p className="text-gray-300 text-xs">Agent could issue unlimited refunds without oversight</p>
                                </div>
                              </div>
@@ -445,7 +445,7 @@ const DocsPage = () => {
                                  <span className="text-white text-xs">✅</span>
                                </div>
                                <div>
-                                 <h6 className="text-green-300 font-semibold text-sm mb-1">With Conduit</h6>
+                                 <h6 className="text-green-300 font-semibold text-sm mb-1">With Gatepoint</h6>
                                  <p className="text-gray-300 text-xs">Refunds &gt; $500 require human approval</p>
                                </div>
                              </div>
@@ -508,7 +508,7 @@ const DocsPage = () => {
                                  <span className="text-white text-xs">❌</span>
                                </div>
                                <div>
-                                 <h6 className="text-red-300 font-semibold text-sm mb-1">Without Conduit</h6>
+                                 <h6 className="text-red-300 font-semibold text-sm mb-1">Without Gatepoint</h6>
                                  <p className="text-gray-300 text-xs">Agent has 24/7 write access to customer data</p>
                                </div>
                              </div>
@@ -518,7 +518,7 @@ const DocsPage = () => {
                                  <span className="text-white text-xs">✅</span>
                                </div>
                                <div>
-                                 <h6 className="text-blue-300 font-semibold text-sm mb-1">With Conduit</h6>
+                                 <h6 className="text-blue-300 font-semibold text-sm mb-1">With Gatepoint</h6>
                                  <p className="text-gray-300 text-xs">Read-only on weekends, writes require approval</p>
                                </div>
                              </div>
@@ -587,7 +587,7 @@ const DocsPage = () => {
                                  <span className="text-white text-xs">❌</span>
                                </div>
                                <div>
-                                 <h6 className="text-red-300 font-semibold text-sm mb-1">Without Conduit</h6>
+                                 <h6 className="text-red-300 font-semibold text-sm mb-1">Without Gatepoint</h6>
                                  <p className="text-gray-300 text-xs">Agent has unrestricted access to all patient records</p>
                                </div>
                              </div>
@@ -597,7 +597,7 @@ const DocsPage = () => {
                                  <span className="text-white text-xs">✅</span>
                                </div>
                                <div>
-                                 <h6 className="text-blue-300 font-semibold text-sm mb-1">With Conduit</h6>
+                                 <h6 className="text-blue-300 font-semibold text-sm mb-1">With Gatepoint</h6>
                                  <ul className="text-gray-300 text-xs space-y-1 mt-1">
                                    <li>• Access only during business hours (9 AM - 6 PM)</li>
                                    <li>• Can only view records for scheduled appointments</li>
@@ -668,7 +668,7 @@ const DocsPage = () => {
                                  <span className="text-white text-xs">❌</span>
                                </div>
                                <div>
-                                 <h6 className="text-red-300 font-semibold text-sm mb-1">Without Conduit</h6>
+                                 <h6 className="text-red-300 font-semibold text-sm mb-1">Without Gatepoint</h6>
                                  <p className="text-gray-300 text-xs">Agent can access any user's email, phone, address</p>
                                </div>
                              </div>
@@ -678,7 +678,7 @@ const DocsPage = () => {
                                  <span className="text-white text-xs">✅</span>
                                </div>
                                <div>
-                                 <h6 className="text-gray-300 font-semibold text-sm mb-1">With Conduit</h6>
+                                 <h6 className="text-gray-300 font-semibold text-sm mb-1">With Gatepoint</h6>
                                  <ul className="text-gray-300 text-xs space-y-1 mt-1">
                                    <li>• Can only access data for active support tickets</li>
                                    <li>• Cannot bulk export user lists</li>
@@ -714,7 +714,7 @@ const DocsPage = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="bg-gradient-to-br from-gray-800/50 to-gray-900/50 border border-gray-600 p-6 rounded-xl">
                 <h3 className="text-xl font-semibold text-white mb-3">Developer quickstart</h3>
-                <p className="text-gray-300 mb-4">Make your first API request in minutes. Learn the basics of the Conduit platform.</p>
+                <p className="text-gray-300 mb-4">Make your first API request in minutes. Learn the basics of the Gatepoint platform.</p>
                 <button 
                   onClick={() => setActiveSection('quick-start')}
                   className="bg-white text-gray-900 px-4 py-2 rounded-lg font-medium hover:bg-gray-100 transition-colors"
@@ -724,7 +724,7 @@ const DocsPage = () => {
               </div>
 
               <div className="bg-gray-900 border border-gray-700 p-6 rounded-xl">
-                <h3 className="text-xl font-semibold text-white mb-3">Build with Conduit</h3>
+                <h3 className="text-xl font-semibold text-white mb-3">Build with Gatepoint</h3>
                 <p className="text-gray-300 mb-4">Design and version agent workflows with our SDK or use the dashboard for visual management.</p>
                 <div className="flex gap-3">
                   <button 
@@ -750,7 +750,7 @@ const DocsPage = () => {
           <div className="space-y-8">
             <div>
               <h2 className="text-3xl font-bold text-white mb-4">Installation & Setup</h2>
-              <p className="text-gray-300 text-lg">Get started with the Conduit Partner SDK in just a few steps.</p>
+              <p className="text-gray-300 text-lg">Get started with the Gatepoint Partner SDK in just a few steps.</p>
             </div>
 
             <div className="space-y-6">
@@ -758,19 +758,19 @@ const DocsPage = () => {
                 <h3 className="text-xl font-semibold text-white mb-3">Prerequisites</h3>
                 <ul className="list-disc list-inside space-y-2 text-gray-300">
                   <li>Node.js 20+</li>
-                  <li>Access to a Conduit Gateway instance</li>
-                  <li>Tenant credentials from your Conduit administrator</li>
+                  <li>Access to a Gatepoint Gateway instance</li>
+                  <li>Tenant credentials from your Gatepoint administrator</li>
                 </ul>
               </div>
               
               <div>
                 <h3 className="text-xl font-semibold text-white mb-3">Install the SDK</h3>
                 <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg mb-4">
-                  <p className="text-gray-300 mb-2">Install the Conduit Partner SDK:</p>
+                  <p className="text-gray-300 mb-2">Install the Gatepoint Partner SDK:</p>
                   <div className="flex items-center justify-between bg-black/50 p-3 rounded">
-                    <code className="text-green-400">npm install conduit</code>
+                    <code className="text-green-400">npm install gatepoint</code>
                     <button
-                      onClick={() => copyToClipboard('npm install conduit')}
+                      onClick={() => copyToClipboard('npm install gatepoint')}
                       className="text-gray-400 hover:text-white transition-colors"
                     >
                       <Copy className="w-4 h-4" />
@@ -796,7 +796,7 @@ const DocsPage = () => {
                   </div>
                 </div>
                 <p className="text-gray-300 text-sm">
-                  For now, contact your Conduit administrator. Soon you'll be able to sign up and get started instantly through our portal.
+                  For now, contact your Gatepoint administrator. Soon you'll be able to sign up and get started instantly through our portal.
                 </p>
               </div>
 
@@ -805,9 +805,9 @@ const DocsPage = () => {
                 <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg">
                   <p className="text-gray-300 mb-2">Create a <code className="text-blue-400">.env</code> file with minimal configuration:</p>
                   <div className="flex items-center justify-between bg-black/50 p-3 rounded">
-                    <code className="text-blue-400">CONDUIT_AGENT_PRIVATE_KEY</code><code className="text-white">=</code><code className="text-green-400">agent_private_key_b64</code>
+                    <code className="text-blue-400">GATEPOINT_AGENT_PRIVATE_KEY</code><code className="text-white">=</code><code className="text-green-400">agent_private_key_b64</code>
                     <button 
-                      onClick={() => copyToClipboard('CONDUIT_AGENT_PRIVATE_KEY=agent_private_key_b64')}
+                      onClick={() => copyToClipboard('GATEPOINT_AGENT_PRIVATE_KEY=agent_private_key_b64')}
                       className="text-gray-400 hover:text-white transition-colors"
                     >
                       <Copy className="w-4 h-4" />
@@ -829,7 +829,7 @@ const DocsPage = () => {
           <div className="space-y-8">
             <div>
               <h2 className="text-3xl font-bold text-white mb-4">Quick Start</h2>
-              <p className="text-gray-300 text-lg">Get up and running with Conduit in just a few minutes.</p>
+              <p className="text-gray-300 text-lg">Get up and running with Gatepoint in just a few minutes.</p>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -839,11 +839,11 @@ const DocsPage = () => {
                   <div className="flex items-center justify-between px-4 py-2 bg-gray-800 border-b border-gray-700">
                     <span className="text-gray-300 text-sm">javascript</span>
                     <button
-                      onClick={() => copyToClipboard(`import { ConduitAgent } from 'conduit';
+                      onClick={() => copyToClipboard(`import { GatepointAgent } from 'gatepoint';
 
-const agent = new ConduitAgent({
-  baseUrl: process.env.CONDUIT_BASE_URL,
-  agentPrivateKey: process.env.CONDUIT_AGENT_PRIVATE_KEY
+const agent = new GatepointAgent({
+  baseUrl: process.env.GATEPOINT_BASE_URL,
+  agentPrivateKey: process.env.GATEPOINT_AGENT_PRIVATE_KEY
 });
 
 await agent.ready();
@@ -857,10 +857,10 @@ console.log(result);`)}
                   </div>
                   <div className="p-4 overflow-x-auto">
                     <pre className="text-sm text-green-400 whitespace-pre-wrap">
-{`import { ConduitAgent } from 'conduit';
+{`import { GatepointAgent } from 'gatepoint';
 
-const agent = new ConduitAgent({
-  agentPrivateKey: process.env.CONDUIT_AGENT_PRIVATE_KEY
+const agent = new GatepointAgent({
+  agentPrivateKey: process.env.GATEPOINT_AGENT_PRIVATE_KEY
 });
 
 await agent.ready();
@@ -877,17 +877,17 @@ console.log(result);`}
                 <div className="space-y-4">
                   <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">1. Get Credentials</h4>
-                    <p className="text-gray-300 text-sm">Contact your Conduit administrator to obtain your tenant and agent credentials.</p>
+                    <p className="text-gray-300 text-sm">Contact your Gatepoint administrator to obtain your tenant and agent credentials.</p>
                   </div>
                   
                   <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">2. Initialize Agent</h4>
-                    <p className="text-gray-300 text-sm">Create a new ConduitAgent instance with your credentials and call agent.ready().</p>
+                    <p className="text-gray-300 text-sm">Create a new GatepointAgent instance with your credentials and call agent.ready().</p>
                   </div>
                   
                   <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">3. Invoke Tools</h4>
-                    <p className="text-gray-300 text-sm">Use agent.invokeTool() to execute tools and make secure API calls through Conduit.</p>
+                    <p className="text-gray-300 text-sm">Use agent.invokeTool() to execute tools and make secure API calls through Gatepoint.</p>
                   </div>
                   
                   <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-4 rounded-lg">
@@ -971,7 +971,7 @@ console.log(result);`}
                 <div className="space-y-4">
                   <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg">
                     <h4 className="font-semibold text-green-400 mb-2">Step 1: Access the Dashboard</h4>
-                    <p className="text-gray-300 text-sm">Go to the Policy Builder section in your Conduit dashboard</p>
+                    <p className="text-gray-300 text-sm">Go to the Policy Builder section in your Gatepoint dashboard</p>
                   </div>
                   
                   <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg">

@@ -1,37 +1,49 @@
 const CodeExampleSection = ({ isVisible }) => {
   return (
-    <section 
-      id="code" 
-      className={`py-24 px-4 bg-gradient-to-b from-gray-950 to-gray-900 scroll-mt-20 transition-all duration-1000 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
+    <section
+      id="code"
+      className={`py-28 px-4 scroll-mt-20 transition-all duration-1000 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
     >
-      <div className="max-w-5xl mx-auto">
-        <div className="text-center mb-12">
-          <h2 className="text-4xl font-bold mb-3">Secure in <span className="text-gray-200">3 Steps</span></h2>
-          <p className="text-sm text-gray-400 max-w-2xl mx-auto">Stand up an approval-ready agent by instantiating the SDK, letting it register, and invoking your first tool.</p>
+      <div className="max-w-6xl mx-auto">
+        <div className="text-center mb-14">
+          <span className="inline-flex items-center rounded-full border border-gp-muted bg-gp-surface/70 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.35em] text-gp-highlight/80 mb-4">
+            three-step rollout
+          </span>
+          <h2 className="text-4xl md:text-5xl font-semibold text-white mb-4">Ship a secured agent without slowing down delivery</h2>
+          <p className="text-base sm:text-lg text-gray-400 max-w-3xl mx-auto">
+            Initialize the Gatepoint SDK, register your policy-aware agent, and call your first tool invocation while Gatepoint handles cryptography, auditing, and approvals.
+          </p>
         </div>
-        <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
-          <div className="flex items-center gap-2 px-4 py-3 bg-gray-950 border-b border-gray-800">
-            <div className="flex gap-2">
-              <div className="w-3 h-3 rounded-full bg-red-500" />
-              <div className="w-3 h-3 rounded-full bg-yellow-500" />
-              <div className="w-3 h-3 rounded-full bg-green-500" />
+        <div className="relative rounded-3xl border border-gp-muted/80 bg-gradient-to-br from-gp-surface/90 via-gp-surface to-gp-background/60 p-[1px] shadow-[0_40px_120px_-40px_rgba(0,0,0,0.65)]">
+          <div className="rounded-[calc(1.5rem-1px)] bg-gp-surface/95">
+            <div className="flex items-center gap-2 px-6 py-4 border-b border-gp-muted/60">
+              <div className="flex gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-gp-primary/80" />
+                <span className="h-2.5 w-2.5 rounded-full bg-gp-highlight/70" />
+                <span className="h-2.5 w-2.5 rounded-full bg-gp-muted" />
+              </div>
+              <span className="ml-4 text-xs uppercase tracking-[0.3em] text-gray-500">gateway.ts</span>
             </div>
-            <span className="text-sm text-gray-500 ml-4">index.ts</span>
+            <pre className="p-8 text-sm sm:text-base font-mono leading-relaxed text-gp-highlight/90 overflow-x-auto">
+{`import { GatepointAgent } from 'gatepoint';
+
+const agent = new GatepointAgent({
+  baseUrl: 'https://api.gatepoint.io',
+  tenantId: 'gatepoint-tenant',
+  agentId: 'status-bot',
+  tenantApiKey: process.env.GATEPOINT_TENANT_API_KEY!,
+  agentPrivateKey: process.env.GATEPOINT_AGENT_PRIVATE_KEY!
+});
+
+await agent.ready();
+
+const result = await agent.invokeTool('web_search', {
+  query: 'status update for ACME incident #1424'
+});
+
+console.log(result);`}
+            </pre>
           </div>
-          <pre className="p-6 text-sm font-mono overflow-x-auto">
-            <code>
-              <span className="text-gray-300">import</span> &#123; <span className="text-blue-300">ConduitAgent</span> &#125; <span className="text-gray-300">from</span> <span className="text-green-400">'conduit'</span>;{'\n\n'}
-              <span className="text-gray-300">const</span> <span className="text-blue-300">agent</span> = <span className="text-gray-300">new</span> <span className="text-yellow-300">ConduitAgent</span>(&#123;{'\n'}
-              {'  '}<span className="text-blue-300">baseUrl</span>: <span className="text-green-400">'http://localhost:3000'</span>,{'\n'}
-              {'  '}<span className="text-blue-300">tenantId</span>: <span className="text-green-400">'conduit-tenant'</span>,{'\n'}
-              {'  '}<span className="text-blue-300">agentId</span>: <span className="text-green-400">'status-bot'</span>,{'\n'}
-              {'  '}<span className="text-blue-300">tenantApiKey</span>: <span className="text-green-400">'sk_tenant_***'</span>,{'\n'}
-              {'  '}<span className="text-blue-300">agentPrivateKey</span>: <span className="text-green-400">'agent_private_key_b64'</span>{'\n'}
-              &#125;);{'\n'}
-              <span className="text-gray-300">await</span> <span className="text-blue-300">agent</span>.<span className="text-yellow-300">ready</span>();{'\n\n'}
-              <span className="text-gray-300">const</span> <span className="text-blue-300">result</span> = <span className="text-gray-300">await</span> <span className="text-blue-300">agent</span>.<span className="text-yellow-300">invokeTool</span>(<span className="text-green-400">'web_search'</span>);
-            </code>
-          </pre>
         </div>
       </div>
     </section>

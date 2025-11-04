@@ -41,7 +41,7 @@ type SignupFormState = {
 const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [loginForm, setLoginForm] = useState<LoginFormState>(() => ({
-    email: getLocalStorageValue('conduit.portalEmail'),
+    email: getLocalStorageValue('gatepoint.portalEmail'),
     password: '',
   }));
   const [signupForm, setSignupForm] = useState<SignupFormState>({
@@ -85,17 +85,17 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
       setAdminTokenCookie(response.session_token);
 
       if (isBrowser) {
-        window.localStorage.setItem('conduit.portalTenantId', response.tenant_id);
-        window.localStorage.setItem('conduit.portalEmail', response.email);
+        window.localStorage.setItem('gatepoint.portalTenantId', response.tenant_id);
+        window.localStorage.setItem('gatepoint.portalEmail', response.email);
         if (response.tenant_name) {
-          window.localStorage.setItem('conduit.portalTenantName', response.tenant_name);
+          window.localStorage.setItem('gatepoint.portalTenantName', response.tenant_name);
         } else {
-          window.localStorage.removeItem('conduit.portalTenantName');
+          window.localStorage.removeItem('gatepoint.portalTenantName');
         }
         if (response.name) {
-          window.localStorage.setItem('conduit.portalUserName', response.name);
+          window.localStorage.setItem('gatepoint.portalUserName', response.name);
         } else {
-          window.localStorage.removeItem('conduit.portalUserName');
+          window.localStorage.removeItem('gatepoint.portalUserName');
         }
       }
 
@@ -135,17 +135,17 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
       setAdminTokenCookie(response.session_token);
 
       if (isBrowser) {
-        window.localStorage.setItem('conduit.portalTenantId', response.tenant_id);
-        window.localStorage.setItem('conduit.portalEmail', response.email);
+        window.localStorage.setItem('gatepoint.portalTenantId', response.tenant_id);
+        window.localStorage.setItem('gatepoint.portalEmail', response.email);
         if (response.tenant_name) {
-          window.localStorage.setItem('conduit.portalTenantName', response.tenant_name);
+          window.localStorage.setItem('gatepoint.portalTenantName', response.tenant_name);
         } else {
-          window.localStorage.removeItem('conduit.portalTenantName');
+          window.localStorage.removeItem('gatepoint.portalTenantName');
         }
         if (response.name) {
-          window.localStorage.setItem('conduit.portalUserName', response.name);
+          window.localStorage.setItem('gatepoint.portalUserName', response.name);
         } else {
-          window.localStorage.removeItem('conduit.portalUserName');
+          window.localStorage.removeItem('gatepoint.portalUserName');
         }
       }
 
@@ -177,7 +177,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
           <div>
             <h2 className="text-2xl font-bold text-white">Sign up or log in</h2>
             <p className="text-gray-400 mt-1">
-              Access your Conduit workspace to manage agents, issue API keys, and approve tool calls.
+              Access your Gatepoint workspace to manage agents, issue API keys, and approve tool calls.
             </p>
           </div>
           <div className="flex bg-gray-800 rounded-lg p-1">

@@ -87,8 +87,8 @@ const ApprovalDashboard = () => {
   const [isCreatingAgent, setIsCreatingAgent] = useState(false);
   const [createAgentError, setCreateAgentError] = useState('');
   const [tenantContext, setTenantContext] = useState<TenantContext>(() => ({
-    id: getStoredPortalValue('conduit.portalTenantId'),
-    name: getStoredPortalValue('conduit.portalTenantName'),
+    id: getStoredPortalValue('gatepoint.portalTenantId'),
+    name: getStoredPortalValue('gatepoint.portalTenantName'),
   }));
   const [summary, setSummary] = useState<DashboardSummaryState>(() => ({
     activitySummary: '',
@@ -98,14 +98,14 @@ const ApprovalDashboard = () => {
     unreadAgents: 0,
     pendingAgents: 0,
     fetchedAt: '',
-    tenantId: getStoredPortalValue('conduit.portalTenantId'),
-    tenantName: getStoredPortalValue('conduit.portalTenantName'),
+    tenantId: getStoredPortalValue('gatepoint.portalTenantId'),
+    tenantName: getStoredPortalValue('gatepoint.portalTenantName'),
   }));
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [narratingIntentId, setNarratingIntentId] = useState('');
   const [tenantMetadata, setTenantMetadata] = useState<TenantMetadataState>(() => ({
-    id: getStoredPortalValue('conduit.portalTenantId'),
-    name: getStoredPortalValue('conduit.portalTenantName'),
+    id: getStoredPortalValue('gatepoint.portalTenantId'),
+    name: getStoredPortalValue('gatepoint.portalTenantName'),
     hasApiKey: false,
     apiKeyActive: false,
     apiKeyCreatedAt: '',
@@ -226,15 +226,15 @@ const ApprovalDashboard = () => {
 
       if (isBrowser) {
         if (tenantId) {
-          window.localStorage.setItem('conduit.portalTenantId', tenantId);
+          window.localStorage.setItem('gatepoint.portalTenantId', tenantId);
         } else {
-          window.localStorage.removeItem('conduit.portalTenantId');
+          window.localStorage.removeItem('gatepoint.portalTenantId');
         }
 
         if (tenantName) {
-          window.localStorage.setItem('conduit.portalTenantName', tenantName);
+          window.localStorage.setItem('gatepoint.portalTenantName', tenantName);
         } else {
-          window.localStorage.removeItem('conduit.portalTenantName');
+          window.localStorage.removeItem('gatepoint.portalTenantName');
         }
       }
 
@@ -527,8 +527,8 @@ const ApprovalDashboard = () => {
       setSummaryLoading(false);
       stopAudioPlayback();
       if (isBrowser) {
-        window.localStorage.removeItem('conduit.portalTenantId');
-        window.localStorage.removeItem('conduit.portalTenantName');
+        window.localStorage.removeItem('gatepoint.portalTenantId');
+        window.localStorage.removeItem('gatepoint.portalTenantName');
       }
     }
   }, [adminToken, stopAudioPlayback]);
@@ -764,10 +764,10 @@ const ApprovalDashboard = () => {
   );
 
   const welcomeAssistantMessage = useMemo<ChatMessage>(() => ({
-    id: 'conduit-welcome-message',
+    id: 'gatepoint-welcome-message',
     role: 'assistant',
     content:
-      'Welcome back Conduit admin. Would you like to hear about what your AI agents were doing while you were gone? Say "Conduit" when you want me to listen.',
+      'Welcome back Gatepoint admin. Would you like to hear about what your AI agents were doing while you were gone? Say "Gatepoint" when you want me to listen.',
     createdAt: new Date(0).toISOString(),
   }), []);
 
@@ -822,7 +822,7 @@ const ApprovalDashboard = () => {
         return;
       }
 
-      if (!/\bconduit\b/i.test(normalized)) {
+      if (!/\bgatepoint\b/i.test(normalized)) {
         return;
       }
 

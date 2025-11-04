@@ -124,9 +124,9 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
     if (sortedMessages.length === 0) {
       return (
         <div className="bg-gray-800/60 border border-dashed border-gray-700 rounded-lg p-4 text-sm text-gray-300">
-          <p className="font-medium text-gray-200">Welcome back, Conduit admin.</p>
+          <p className="font-medium text-gray-200">Welcome back, Gatepoint admin.</p>
           <p className="mt-2 text-sm text-gray-100">Would you like to hear about what your AI agents were doing while you were gone?</p>
-          <p className="mt-2 text-xs text-gray-400">Say “Conduit” when you speak so I know you're talking to me.</p>
+          <p className="mt-2 text-xs text-gray-400">Say “Gatepoint” when you speak so I know you're talking to me.</p>
         </div>
       );
     }
@@ -135,7 +135,7 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
       <div key={message.id} className={`max-w-[85%] px-4 py-3 rounded-2xl shadow-sm border ${messageContainerClasses(message.role)}`}>
         <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide">
           <span className="font-semibold text-gray-400">
-            {message.role === 'assistant' ? 'Conduit' : message.role === 'user' ? 'You' : 'System'}
+            {message.role === 'assistant' ? 'Gatepoint' : message.role === 'user' ? 'You' : 'System'}
           </span>
           {message.createdAt && <span className="text-gray-500">{formatTimestamp(message.createdAt)}</span>}
         </div>
@@ -156,7 +156,7 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
         <div className="min-w-0 sm:flex-1">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <Bot className="w-4 h-4 text-gray-400" />
-            <span>Conduit Assistant</span>
+            <span>Gatepoint Assistant</span>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
@@ -194,7 +194,7 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
         {isStreaming && (
           <div className="flex items-center gap-2 text-xs text-gray-300">
             <Loader2 className="w-4 h-4 animate-spin" />
-            <span>Conduit is thinking…</span>
+            <span>Gatepoint is thinking…</span>
           </div>
         )}
       </div>
@@ -223,7 +223,7 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
             rows={3}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="Ask Conduit for updates, policies, or specific intents"
+            placeholder="Ask Gatepoint for updates, policies, or specific intents"
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();

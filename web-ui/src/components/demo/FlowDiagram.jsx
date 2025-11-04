@@ -5,14 +5,14 @@ import ToolsBox from './ToolsBox';
 
 const FlowDiagram = ({ activeDemo, demoStates }) => {
   return (
-    <div className="bg-gray-900 border border-gray-800 rounded-xl p-8">
-      <div className="flex items-center justify-center gap-0 relative">
+    <div className="rounded-3xl border border-gp-muted/80 bg-gp-surface/70 p-8 backdrop-blur">
+      <div className="flex flex-col lg:flex-row items-center justify-center gap-8 lg:gap-0 relative">
         {/* Agent Box */}
         <AgentBox />
 
         {/* Static Arrow 1 */}
-        <div className="flex items-center justify-center px-6">
-          <ArrowRight className="w-10 h-10 text-purple-500/40" />
+        <div className="flex items-center justify-center px-6 text-gp-muted">
+          <ArrowRight className="w-10 h-10 text-gp-primary/60" />
         </div>
 
         {/* Gateway Box */}
@@ -20,7 +20,7 @@ const FlowDiagram = ({ activeDemo, demoStates }) => {
 
         {/* Static Arrow 2 - Color changes */}
         <div className="flex items-center justify-center px-6">
-          <ArrowRight className={`w-10 h-10 ${demoStates[activeDemo].color} opacity-40`} />
+          <ArrowRight className={`w-10 h-10 ${demoStates[activeDemo].color} opacity-70`} />
         </div>
 
         {/* Tools Box */}
@@ -28,9 +28,9 @@ const FlowDiagram = ({ activeDemo, demoStates }) => {
       </div>
 
       {/* JSON Response */}
-      <div className="mt-6 bg-gray-950 border border-gray-800 rounded-lg p-4">
-        <div className="text-sm text-gray-500 mb-2">Gateway Response</div>
-        <pre className="text-xs font-mono text-green-400">
+      <div className="mt-8 rounded-2xl border border-gp-muted bg-gp-surface/80 p-5">
+        <div className="text-xs uppercase tracking-[0.3em] text-gray-500 mb-3">Gateway Response</div>
+        <pre className="text-xs sm:text-sm font-mono text-gp-highlight/90">
           {JSON.stringify({
             status: demoStates[activeDemo].status,
             timestamp: new Date().toISOString(),

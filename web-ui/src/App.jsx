@@ -22,7 +22,9 @@ function LandingPage() {
   const visibleSections = useScrollAnimation();
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white scroll-smooth">
+    <div className="min-h-screen bg-gp-background text-white scroll-smooth bg-gp-grid bg-[length:40px_40px] relative">
+      <div className="pointer-events-none absolute inset-0 bg-gp-radial opacity-70" />
+      <div className="relative">
       <Navbar />
       <HeroSection isVisible={visibleSections.hero} />
       <CodeExampleSection isVisible={visibleSections.code} />
@@ -30,6 +32,7 @@ function LandingPage() {
       <FeaturesSection isVisible={visibleSections.features} />
       <CTASection isVisible={visibleSections.cta} />
       <Footer />
+      </div>
     </div>
   );
 }

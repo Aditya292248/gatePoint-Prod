@@ -1,19 +1,18 @@
-const FeatureCard = ({ 
-  icon: Icon, 
-  title, 
-  description, 
-  color, 
-  hoverColor, 
-  bgGradient 
+const FeatureCard = ({
+  icon: Icon,
+  title,
+  description,
+  accent,
+  iconColor
 }) => {
   return (
-    <div className={`group bg-gradient-to-br from-gray-950 to-gray-900 border border-gray-800 rounded-2xl p-8 hover:scale-105 transition-all hover:shadow-2xl relative overflow-hidden ${hoverColor}`}>
-      <div className={`absolute inset-0 bg-gradient-to-br ${bgGradient} to-transparent opacity-0 group-hover:opacity-100 transition-opacity`} />
+    <div className="group relative overflow-hidden rounded-3xl border border-gp-muted bg-gp-surface/60 p-8 transition-all duration-300 hover:-translate-y-1 hover:border-gp-primary/40 hover:shadow-gp-glow">
+      <div className={`pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100 bg-gradient-to-br ${accent}`} />
       <div className="relative">
-        <div className={`w-14 h-14 bg-gradient-to-br ${color} rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform`}>
-          <Icon className="w-7 h-7 text-white" />
+        <div className="mb-6 inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-gp-muted/70 bg-gp-background/80 transition-all duration-300 group-hover:border-gp-primary/40">
+          <Icon className={`h-7 w-7 ${iconColor}`} />
         </div>
-        <h3 className="text-2xl font-bold mb-3 text-white">{title}</h3>
+        <h3 className="text-2xl font-semibold text-white mb-3">{title}</h3>
         <p className="text-gray-400 leading-relaxed">{description}</p>
       </div>
     </div>

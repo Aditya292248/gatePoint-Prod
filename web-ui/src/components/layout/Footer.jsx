@@ -2,24 +2,22 @@ import { Shield } from 'lucide-react';
 
 const Footer = () => {
   return (
-    <footer className="border-t border-gray-800 py-8 px-4 bg-gray-950">
-      <div className="max-w-7xl mx-auto">
-        <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
-              <Shield className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <div className="text-lg font-bold text-white">Conduit</div>
-              <div className="text-xs text-gray-500">Trust Gateway for AI Agents</div>
-            </div>
+    <footer className="border-t border-gp-muted/60 bg-gp-background/95 py-10 px-4">
+      <div className="max-w-7xl mx-auto flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-gp-primary/40 bg-gp-surface/80 shadow-gp-glow">
+            <Shield className="h-6 w-6 text-gp-primary" />
           </div>
-          <div className="flex items-center gap-6 text-sm text-gray-400">
-            <a href="#" className="hover:text-purple-400 transition-colors">Privacy</a>
-            <a href="#" className="hover:text-purple-400 transition-colors">Terms</a>
-            <a href="#" className="hover:text-purple-400 transition-colors">Contact</a>
-            <span>© 2024 Conduit</span>
+          <div>
+            <p className="text-lg font-semibold text-white">Gatepoint</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-gray-500">Trust Gateway for AI Agents</p>
           </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-3 text-sm text-gray-400">
+          <a href="#" className="transition-colors hover:text-gp-highlight">Privacy</a>
+          <a href="#" className="transition-colors hover:text-gp-highlight">Terms</a>
+          <a href="#" className="transition-colors hover:text-gp-highlight">Contact</a>
+          <span className="text-gray-500">© 2024 Gatepoint. All rights reserved.</span>
         </div>
       </div>
     </footer>

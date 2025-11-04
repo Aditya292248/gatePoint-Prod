@@ -187,11 +187,11 @@ const AgentSettingsPage: React.FC = () => {
             </div>
 
             <pre className="mt-6 overflow-x-auto rounded-xl border border-gray-800 bg-gray-950 p-4 text-xs text-gray-300">
-{`BASE_URL=<your-conduit-api-url>
+{`BASE_URL=<your-gatepoint-api-url>
 TENANT_ID=${agent.tenantId}
 TENANT_API_KEY=<tenant-api-key>
 AGENT_ID=${agent.id}
-AGENT_PRIVATE_KEY_PATH=.conduit/agent.ed25519`}
+AGENT_PRIVATE_KEY_PATH=.gatepoint/agent.ed25519`}
             </pre>
             <p className="mt-3 text-xs text-gray-500">
               The SDK reads <code className="font-mono text-[11px] text-gray-300">AGENT_PRIVATE_KEY_PATH</code> to load the Ed25519 key from disk.
