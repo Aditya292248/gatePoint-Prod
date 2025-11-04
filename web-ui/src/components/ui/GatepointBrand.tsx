@@ -1,5 +1,5 @@
 import React from 'react';
-import logo from '../../assets/gatepoint-logo.svg';
+import logo from '../../assets/gatepoint-logo.png';
 
 interface GatepointBrandProps {
   subtitle?: string;
