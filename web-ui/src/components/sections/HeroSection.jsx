@@ -6,8 +6,6 @@ const HeroSection = ({ isVisible }) => {
       id="hero"
       className={`relative overflow-hidden scroll-mt-20 transition-all duration-1000 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
     >
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(58,140,255,0.18),transparent_60%)]" />
-      <div className="absolute inset-0 bg-[linear-gradient(140deg,rgba(58,140,255,0.12),transparent_55%)]" />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-28">
         <div className="grid items-center gap-16 lg:grid-cols-[minmax(0,1fr)_400px]">
           <div className="space-y-10">
@@ -24,7 +22,7 @@ const HeroSection = ({ isVisible }) => {
               </p>
             </div>
             <div className="flex flex-col gap-4 sm:flex-row">
-              <button className="group inline-flex items-center justify-center gap-2 rounded-full bg-gp-primary px-8 py-4 text-base font-semibold text-white shadow-[0_20px_45px_-20px_rgba(58,140,255,0.75)] transition-transform hover:-translate-y-0.5">
+              <button className="group inline-flex items-center justify-center gap-2 rounded-full bg-gp-primary px-8 py-4 text-base font-semibold text-white shadow-[0_20px_45px_-20px_rgba(0,0,0,0.75)] transition-transform hover:-translate-y-0.5">
                 Run the Gatepoint CLI
                 <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
               </button>
@@ -46,7 +44,6 @@ const HeroSection = ({ isVisible }) => {
             </div>
           </div>
           <div className="relative">
-            <div className="absolute inset-0 -translate-x-6 rounded-[32px] bg-gradient-to-br from-gp-primary/20 via-transparent to-transparent blur-3xl" />
             <div className="relative rounded-[28px] border border-gp-primary/30 bg-[#0e0e0e]/90 p-8 shadow-[0_40px_90px_-30px_rgba(0,0,0,0.75)]">
               <div className="flex items-center justify-between">
                 <div>

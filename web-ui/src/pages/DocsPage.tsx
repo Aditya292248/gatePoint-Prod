@@ -364,7 +364,7 @@ const client = new GatepointClient({
         <main className="mx-auto max-w-7xl px-6 py-16">
           <div className="grid gap-10 lg:grid-cols-[280px_minmax(0,1fr)]">
             <aside className="space-y-6">
-              <div className="rounded-3xl border border-gp-primary/20 bg-[#0e0e0e]/95 p-6 shadow-[0_30px_80px_-55px_rgba(58,140,255,0.7)]">
+              <div className="rounded-3xl border border-gp-primary/20 bg-[#0e0e0e]/95 p-6 shadow-[0_30px_80px_-55px_rgba(0,0,0,0.75)]">
                 <h1 className="text-2xl font-semibold text-gp-primary">Gatepoint Documentation</h1>
                 <p className="mt-2 text-sm text-gray-400">
                   Everything you need to connect your agents to the Gatepoint trust layer.
@@ -401,7 +401,7 @@ const client = new GatepointClient({
                               onClick={() => setActiveSection(item.id)}
                               className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left text-sm font-medium transition ${
                                 isActive
-                                  ? 'border-gp-primary/60 bg-gp-primary/10 text-white shadow-[0_15px_40px_-30px_rgba(58,140,255,0.9)]'
+                                  ? 'border-gp-primary/60 bg-gp-primary/10 text-white shadow-[0_15px_40px_-30px_rgba(0,0,0,0.75)]'
                                   : 'border-transparent bg-[#070707] text-gray-400 hover:border-gp-primary/40 hover:text-white'
                               }`}
                             >

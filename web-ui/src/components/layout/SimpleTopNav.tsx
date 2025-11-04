@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { User } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import GatepointBrand from '../ui/GatepointBrand';
 
 const SimpleTopNav: React.FC = () => {
   const navigate = useNavigate();
@@ -27,15 +28,15 @@ const SimpleTopNav: React.FC = () => {
         <button
           type="button"
           onClick={goToDashboard}
-          className="flex items-center gap-2 text-left text-white transition hover:text-gp-primary"
+          className="flex items-center gap-3 text-left text-white transition hover:text-gp-primary"
         >
-          <span className="text-lg font-semibold text-gp-primary">Gatepoint</span>
+          <GatepointBrand compact subtitle="Agent workspace" />
           <span className="rounded-full border border-gp-primary/30 bg-[#0e0e0e] px-2 py-0.5 text-xs font-medium text-gp-primary">Dashboard</span>
         </button>
         <button
           type="button"
           onClick={goToSettings}
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-gp-primary/30 bg-[#0e0e0e] text-sm font-semibold text-white shadow-[0_12px_30px_-20px_rgba(58,140,255,0.8)]"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-gp-primary/30 bg-[#0e0e0e] text-sm font-semibold text-white shadow-[0_12px_30px_-20px_rgba(0,0,0,0.75)]"
           aria-label="Open settings"
         >
           <span className="flex items-center justify-center gap-2">

@@ -9,6 +9,7 @@ import {
   Settings,
   X,
 } from 'lucide-react';
+import GatepointBrand from '../ui/GatepointBrand';
 
 interface SidebarItemProps {
   icon: React.ElementType;
@@ -24,7 +25,7 @@ const SidebarItem: React.FC<SidebarItemProps> = ({ icon: Icon, label, route, isA
     onClick={onClick}
     className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm transition ${
       isActive
-        ? 'border-gp-primary/60 bg-gp-primary/10 text-white shadow-[0_18px_40px_-30px_rgba(58,140,255,0.8)]'
+        ? 'border-gp-primary/60 bg-gp-primary/10 text-white shadow-[0_18px_40px_-30px_rgba(0,0,0,0.75)]'
         : 'border-transparent text-gray-400 hover:border-gp-primary/40 hover:bg-[#0e0e0e] hover:text-white'
     }`}
     title={label}
@@ -85,10 +86,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
   const content = (
     <div className="flex h-full flex-col bg-gp-background">
       <div className="flex items-center justify-between border-b border-gp-muted/60 px-6 py-5">
-        <div>
-          <div className="text-lg font-semibold text-gp-primary">Gatepoint</div>
-          <div className="text-xs font-medium uppercase tracking-wide text-gray-400">Agent workspace</div>
-        </div>
+        <GatepointBrand compact subtitle="Agent workspace" />
         {isMobile ? (
           <button type="button" onClick={onToggle} className="text-gray-400 transition hover:text-gp-primary">
             <X className="h-5 w-5" />
