@@ -4,8 +4,8 @@ export const demoStates = {
   allow: {
     status: 'allowed',
     label: 'Policy pass',
-    color: 'text-gp-highlight',
-    bgColor: 'bg-gp-highlight/10',
+    color: 'text-emerald-400',
+    bgColor: 'bg-emerald-500/10',
     icon: CheckCircle,
     message: 'Policy evaluated: ALLOW',
     detail: 'Agent authenticated, policy permits email to @company.com'

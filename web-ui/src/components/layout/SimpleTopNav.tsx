@@ -22,20 +22,20 @@ const SimpleTopNav: React.FC = () => {
   };
 
   return (
-    <header className="w-full border-b border-gray-800/60 bg-gray-950/80 backdrop-blur">
+    <header className="w-full border-b border-[#1a1a1a] bg-[#070707]/95 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
         <button
           type="button"
           onClick={goToDashboard}
-          className="flex items-center gap-2 text-left text-white transition hover:text-gray-300"
+          className="flex items-center gap-2 text-left text-white transition hover:text-gp-primary"
         >
           <span className="text-lg font-semibold">Gatepoint</span>
-          <span className="rounded-full bg-gray-800 px-2 py-0.5 text-xs font-medium text-gray-300">Dashboard</span>
+          <span className="rounded-full border border-gp-primary/30 bg-[#0e0e0e] px-2 py-0.5 text-xs font-medium text-gp-primary">Dashboard</span>
         </button>
         <button
           type="button"
           onClick={goToSettings}
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-800 text-sm font-semibold text-white shadow-lg"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-gp-primary/30 bg-[#0e0e0e] text-sm font-semibold text-white shadow-[0_12px_30px_-20px_rgba(58,140,255,0.8)]"
           aria-label="Open settings"
         >
           <span className="flex items-center justify-center gap-2">

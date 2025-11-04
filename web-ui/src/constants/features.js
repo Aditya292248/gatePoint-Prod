@@ -7,7 +7,7 @@ export const features = [
     description:
       'Ed25519 signatures ensure only authorized agents can access your tools. No shared secrets to leak.',
     icon: Shield,
-    accent: 'from-gp-primary/40 via-transparent to-gp-primary/5',
+    accent: 'from-gp-primary/35 via-transparent to-gp-primary/5',
     iconColor: 'text-gp-primary'
   },
   {
@@ -16,7 +16,7 @@ export const features = [
     description:
       'Fine-grained access control with declarative policies. Define who can do what, when, and where.',
     icon: Lock,
-    accent: 'from-gp-highlight/40 via-transparent to-gp-highlight/5',
+    accent: 'from-gp-primary/25 via-transparent to-gp-highlight/10',
     iconColor: 'text-gp-highlight'
   },
   {
@@ -25,7 +25,7 @@ export const features = [
     description:
       'Require approval for sensitive operations. Keep humans in the loop for high-impact actions.',
     icon: CheckCircle,
-    accent: 'from-emerald-400/25 via-transparent to-emerald-400/5',
+    accent: 'from-emerald-400/25 via-transparent to-transparent',
     iconColor: 'text-emerald-300'
   },
   {
@@ -34,8 +34,8 @@ export const features = [
     description:
       'Maintain a complete audit trail for every agent action. Inspect what happened, when, and by whom.',
     icon: FileText,
-    accent: 'from-indigo-400/25 via-transparent to-indigo-400/5',
-    iconColor: 'text-indigo-300'
+    accent: 'from-gp-primary/20 via-transparent to-transparent',
+    iconColor: 'text-gp-primary'
   },
   {
     id: 5,
@@ -43,8 +43,8 @@ export const features = [
     description:
       'Ship SDK-backed workflows with first-class TypeScript support, tracing, and observability.',
     icon: Code,
-    accent: 'from-sky-400/25 via-transparent to-sky-400/5',
-    iconColor: 'text-sky-300'
+    accent: 'from-gp-highlight/25 via-transparent to-transparent',
+    iconColor: 'text-gp-highlight'
   },
   {
     id: 6,
@@ -52,7 +52,7 @@ export const features = [
     description:
       'Monitor agent activity live. Trigger alerts when policies are violated or anomalies detected.',
     icon: AlertCircle,
-    accent: 'from-amber-400/25 via-transparent to-amber-400/5',
+    accent: 'from-amber-400/25 via-transparent to-transparent',
     iconColor: 'text-amber-300'
   }
 ];

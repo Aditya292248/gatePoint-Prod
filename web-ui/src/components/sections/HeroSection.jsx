@@ -1,4 +1,4 @@
-import { Lock, ArrowRight, FileText } from 'lucide-react';
+import { ArrowRight, FileText, Lock, ShieldCheck, Zap } from 'lucide-react';
 
 const HeroSection = ({ isVisible }) => {
   return (
@@ -6,29 +6,89 @@ const HeroSection = ({ isVisible }) => {
       id="hero"
       className={`relative overflow-hidden scroll-mt-20 transition-all duration-1000 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
     >
-      <div className="absolute inset-0">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(58,140,255,0.2),transparent_55%)]" />
-        <div className="absolute inset-0 bg-[linear-gradient(160deg,rgba(58,140,255,0.12),transparent_35%),linear-gradient(20deg,rgba(108,229,232,0.08),transparent_45%)]" />
-      </div>
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-32">
-        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-gp-primary/30 bg-gp-surface/80 backdrop-blur-sm text-gp-highlight/90 text-sm font-medium mb-10">
-          <Lock className="w-4 h-4" />
-          Gatepoint ships with Ed25519-secured agents
-        </div>
-        <h1 className="text-4xl sm:text-6xl md:text-7xl font-semibold leading-tight tracking-tight text-white mb-6">
-          Gatepoint is how teams ship trusted AI gateways
-        </h1>
-        <p className="text-lg sm:text-xl text-gray-300 max-w-2xl mx-auto md:mx-0 mb-12 leading-relaxed">
-          Authenticate every invocation, apply enforceable policies, and keep humans in the loop—without slowing down your agents. Gatepoint wraps your AI workflows in production-grade security from day one.
-        </p>
-        <div className="flex flex-col sm:flex-row gap-4">
-          <button className="group inline-flex items-center justify-center gap-2 rounded-full bg-gp-primary px-8 py-4 text-lg font-semibold text-white shadow-gp-glow transition-all hover:-translate-y-0.5 hover:bg-gp-primary/90">
-            Launch the Gateway <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
-          </button>
-          <button className="inline-flex items-center justify-center gap-2 rounded-full border border-gp-muted bg-gp-surface/90 px-8 py-4 text-lg font-semibold text-white transition-all hover:border-gp-primary/60 hover:shadow-gp-border">
-            <FileText className="w-5 h-5 text-gp-highlight" />
-            Explore the Docs
-          </button>
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(58,140,255,0.18),transparent_60%)]" />
+      <div className="absolute inset-0 bg-[linear-gradient(140deg,rgba(58,140,255,0.12),transparent_55%)]" />
+      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-28">
+        <div className="grid items-center gap-16 lg:grid-cols-[minmax(0,1fr)_400px]">
+          <div className="space-y-10">
+            <div className="inline-flex items-center gap-2 rounded-full border border-gp-primary/40 bg-[#0e0e0e]/90 px-4 py-2 text-xs font-semibold uppercase tracking-[0.3em] text-gp-primary">
+              <Lock className="h-4 w-4 text-gp-primary" />
+              Verified agent control
+            </div>
+            <div>
+              <h1 className="text-4xl sm:text-5xl md:text-6xl font-semibold leading-tight text-white">
+                Ship trusted AI gateways with Gatepoint
+              </h1>
+              <p className="mt-6 max-w-2xl text-base sm:text-lg text-gray-300">
+                Authenticate every invocation, enforce production policies, and keep humans in the loop without slowing down delivery. Gatepoint wraps your agents in security from the first commit.
+              </p>
+            </div>
+            <div className="flex flex-col gap-4 sm:flex-row">
+              <button className="group inline-flex items-center justify-center gap-2 rounded-full bg-gp-primary px-8 py-4 text-base font-semibold text-white shadow-[0_20px_40px_-20px_rgba(58,140,255,0.6)] transition-transform hover:-translate-y-0.5">
+                Launch the Gateway
+                <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
+              </button>
+              <button className="inline-flex items-center justify-center gap-2 rounded-full border border-gp-muted/80 bg-[#0e0e0e] px-8 py-4 text-base font-semibold text-white transition-colors hover:border-gp-primary/60">
+                <FileText className="h-5 w-5 text-gp-highlight" />
+                Explore the docs
+              </button>
+            </div>
+            <div className="grid gap-6 sm:grid-cols-3">
+              {[{ icon: ShieldCheck, label: 'Policy outcomes', value: '99.4% automated' }, { icon: Zap, label: 'Decision latency', value: '5 ms median' }, { icon: ArrowRight, label: 'Integrations shipped', value: '12 in production' }].map(({ icon: Icon, label, value }) => (
+                <div key={label} className="rounded-2xl border border-gp-muted/80 bg-[#0e0e0e]/90 px-5 py-4">
+                  <div className="flex items-center gap-2 text-xs uppercase tracking-[0.25em] text-gray-500">
+                    <Icon className="h-4 w-4 text-gp-primary" />
+                    {label}
+                  </div>
+                  <div className="mt-3 text-lg font-semibold text-white">{value}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="relative">
+            <div className="absolute inset-0 -translate-x-6 rounded-[32px] bg-gradient-to-br from-gp-primary/20 via-transparent to-transparent blur-3xl" />
+            <div className="relative rounded-[28px] border border-gp-primary/30 bg-[#0e0e0e]/90 p-8 shadow-[0_40px_90px_-30px_rgba(0,0,0,0.75)]">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.3em] text-gray-500">Realtime policy feed</p>
+                  <p className="mt-2 text-lg font-semibold text-white">gateway.gatepoint.io</p>
+                </div>
+                <span className="rounded-full border border-gp-primary/40 bg-gp-primary/20 px-3 py-1 text-xs font-medium text-gp-primary">Live</span>
+              </div>
+              <div className="mt-8 space-y-4">
+                {[{
+                  badge: 'ALLOW',
+                  message: 'Policy evaluated: ALLOW',
+                  detail: 'Agent authenticated, policy permits email to @company.com',
+                  color: 'text-emerald-400',
+                  border: 'border-emerald-400/40',
+                  bg: 'bg-emerald-500/10'
+                }, {
+                  badge: 'DENY',
+                  message: 'Policy evaluated: DENY',
+                  detail: 'External domain not in allowlist',
+                  color: 'text-rose-400',
+                  border: 'border-rose-500/40',
+                  bg: 'bg-rose-500/10'
+                }, {
+                  badge: 'REVIEW',
+                  message: 'Requires human approval',
+                  detail: 'High-risk operation flagged for review',
+                  color: 'text-amber-300',
+                  border: 'border-amber-400/40',
+                  bg: 'bg-amber-500/10'
+                }].map(({ badge, message, detail, color, border, bg }) => (
+                  <div key={badge} className={`rounded-2xl border ${border} ${bg} p-5`}> 
+                    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-white/70">
+                      <span className={`inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-1 text-[10px] tracking-[0.3em] ${color}`}>{badge}</span>
+                      <span className={`${color}`}>{message}</span>
+                    </div>
+                    <p className="mt-3 text-sm text-gray-300">{detail}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

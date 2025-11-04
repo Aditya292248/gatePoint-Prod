@@ -64,11 +64,11 @@ const DocsPage = () => {
                    </div>
 
                    {/* Animated Architecture Diagram */}
-                   <div className="relative bg-gradient-to-r from-gray-900 to-gray-800 rounded-xl p-8 overflow-hidden">
+                   <div className="relative bg-gradient-to-r from-[#0e0e0e] to-[#1a1a1a] rounded-xl p-8 overflow-hidden">
                      <div className="flex items-center justify-between">
                        {/* Your AI App */}
                        <div className="flex flex-col items-center space-y-4">
-                         <div className="bg-gradient-to-br from-gray-700 to-gray-800 p-4 rounded-xl shadow-lg border border-gray-600">
+                         <div className="bg-gradient-to-br from-gray-700 to-[#1a1a1a] p-4 rounded-xl shadow-lg border border-[#2e2e2e]">
                            <div className="w-16 h-16 bg-white/20 rounded-lg flex items-center justify-center">
                              <div className="w-8 h-8 bg-white rounded-full"></div>
                            </div>
@@ -151,13 +151,13 @@ const DocsPage = () => {
 
                        {/* Gatepoint Gateway */}
                        <div className="flex flex-col items-center space-y-4 z-10">
-                         <div className="bg-gradient-to-br from-gray-800 to-gray-900 border-2 border-gray-600 p-6 rounded-xl shadow-2xl min-w-[200px]">
+                         <div className="bg-gradient-to-br from-[#1a1a1a] to-[#0e0e0e] border-2 border-[#2e2e2e] p-6 rounded-xl shadow-2xl min-w-[200px]">
                            <h3 className="text-white font-bold text-center mb-4">Gatepoint Gateway</h3>
                            <div className="grid grid-cols-2 gap-2 text-xs">
                              <div className="bg-orange-500/20 text-orange-300 px-2 py-1 rounded text-center">AUTH</div>
-                             <div className="bg-gray-700/50 text-gray-300 px-2 py-1 rounded text-center">POLICY</div>
+                             <div className="bg-[#2e2e2e]/50 text-gray-300 px-2 py-1 rounded text-center">POLICY</div>
                              <div className="bg-green-500/20 text-green-300 px-2 py-1 rounded text-center">APPROVAL</div>
-                             <div className="bg-blue-500/20 text-blue-300 px-2 py-1 rounded text-center">AUDIT</div>
+                             <div className="bg-gp-primary/20 text-gp-highlight px-2 py-1 rounded text-center">AUDIT</div>
                              <div className="bg-green-500/20 text-green-300 px-2 py-1 rounded text-center col-span-2 text-center">Policy evaluated: ALLOW</div>
                            </div>
                          </div>
@@ -166,22 +166,22 @@ const DocsPage = () => {
                        {/* Tools */}
                        <div className="flex flex-col items-center space-y-4">
                          <div className="grid grid-cols-3 gap-3">
-                           <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center shadow-lg border border-gray-200">
+                           <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center shadow-lg border border-[#2e2e2e]">
                              <AppIcon appName="gmail" className="w-6 h-6" />
                            </div>
-                           <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center shadow-lg border border-gray-200">
+                           <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center shadow-lg border border-[#2e2e2e]">
                              <AppIcon appName="slack" className="w-6 h-6" />
                            </div>
-                           <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center shadow-lg border border-gray-200">
+                           <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center shadow-lg border border-[#2e2e2e]">
                              <AppIcon appName="jira" className="w-6 h-6" />
                            </div>
-                           <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center shadow-lg border border-gray-200">
+                           <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center shadow-lg border border-[#2e2e2e]">
                              <AppIcon appName="salesforce" className="w-6 h-6" />
                            </div>
-                           <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center shadow-lg border border-gray-200">
+                           <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center shadow-lg border border-[#2e2e2e]">
                              <AppIcon appName="google-drive" className="w-6 h-6" />
                            </div>
-                           <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center shadow-lg border border-gray-200">
+                           <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center shadow-lg border border-[#2e2e2e]">
                              <AppIcon appName="notion" className="w-6 h-6" />
                            </div>
                          </div>
@@ -191,7 +191,7 @@ const DocsPage = () => {
                    </div>
 
                    {/* AI Agent Protection Layer Animation */}
-                   <div className="relative bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 rounded-xl p-8 overflow-hidden mt-8 border border-gray-700">
+                   <div className="relative bg-gradient-to-br from-[#0e0e0e] via-gray-800 to-[#0e0e0e] rounded-xl p-8 overflow-hidden mt-8 border border-[#2e2e2e]">
                      {/* Animated background grid */}
                      <div className="absolute inset-0 opacity-10">
                        <div className="absolute inset-0" style={{
@@ -206,7 +206,7 @@ const DocsPage = () => {
 
                      <div className="relative z-10">
                        <div className="text-center mb-12">
-                         <div className="inline-flex items-center gap-2 px-4 py-2 bg-gray-800/50 border border-gray-700 rounded-full mb-4">
+                         <div className="inline-flex items-center gap-2 px-4 py-2 bg-[#1a1a1a]/50 border border-[#2e2e2e] rounded-full mb-4">
                            <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
                            <span className="text-sm text-gray-300 font-medium">ACTIVE PROTECTION</span>
                          </div>
@@ -262,15 +262,15 @@ const DocsPage = () => {
                            </div>
                            
                            {/* Middle energy rings */}
-                           <div className="absolute inset-8 w-24 h-24 border-2 border-blue-500/40 rounded-full">
-                             <div className="absolute inset-2 border border-cyan-500/30 rounded-full animate-pulse"></div>
-                             <div className="absolute inset-4 border border-gray-700 rounded-full animate-pulse" style={{animationDelay: '1s'}}></div>
-                             <div className="absolute top-1 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-gradient-to-r from-blue-500 to-cyan-500 rounded-full animate-ping"></div>
+                           <div className="absolute inset-8 w-24 h-24 border-2 border-gp-primary/40 rounded-full">
+                             <div className="absolute inset-2 border border-gp-highlight/30 rounded-full animate-pulse"></div>
+                             <div className="absolute inset-4 border border-[#2e2e2e] rounded-full animate-pulse" style={{animationDelay: '1s'}}></div>
+                             <div className="absolute top-1 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-gradient-to-r from-gp-primary to-gp-highlight rounded-full animate-ping"></div>
                            </div>
 
                            {/* Central shield with glow effect */}
-                           <div className="relative w-20 h-20 bg-gradient-to-br from-gray-600 via-gray-700 to-gray-800 rounded-xl flex items-center justify-center shadow-2xl">
-                             <div className="absolute inset-0 bg-gradient-to-br from-gray-600 via-gray-700 to-gray-800 rounded-xl blur-lg opacity-50 animate-pulse"></div>
+                           <div className="relative w-20 h-20 bg-gradient-to-br from-gray-600 via-gray-700 to-[#1a1a1a] rounded-xl flex items-center justify-center shadow-2xl">
+                             <div className="absolute inset-0 bg-gradient-to-br from-gray-600 via-gray-700 to-[#1a1a1a] rounded-xl blur-lg opacity-50 animate-pulse"></div>
                              <svg className="relative w-10 h-10 text-white drop-shadow-lg" fill="currentColor" viewBox="0 0 24 24">
                                <path d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.6 14.8,10V11.5C15.4,11.5 16,12.4 16,13V16C16,16.6 15.6,17 15,17H9C8.4,17 8,16.6 8,16V13C8,12.4 8.4,11.5 9,11.5V10C9,8.6 10.6,7 12,7M12,8.2C11.2,8.2 10.2,9.2 10.2,10V11.5H13.8V10C13.8,9.2 12.8,8.2 12,8.2Z"/>
                              </svg>
@@ -291,8 +291,8 @@ const DocsPage = () => {
                              </svg>
                            </div>
                            
-                           <div className="absolute top-1/2 -left-6 w-6 h-6 bg-gradient-to-br from-cyan-500 to-blue-600 rounded-full flex items-center justify-center shadow-lg animate-bounce" style={{animationDelay: '1s'}}>
-                             <div className="absolute inset-0 bg-gradient-to-br from-cyan-500 to-blue-600 rounded-full blur-sm opacity-50"></div>
+                           <div className="absolute top-1/2 -left-6 w-6 h-6 bg-gradient-to-br from-gp-highlight to-gp-primary rounded-full flex items-center justify-center shadow-lg animate-bounce" style={{animationDelay: '1s'}}>
+                             <div className="absolute inset-0 bg-gradient-to-br from-gp-highlight to-gp-primary rounded-full blur-sm opacity-50"></div>
                              <svg className="relative w-3 h-3 text-white" fill="currentColor" viewBox="0 0 24 24">
                                <path d="M12,2A2,2 0 0,1 14,4C14,4.74 13.6,5.39 13,5.73V7H14A7,7 0 0,1 21,14H22A1,1 0 0,1 23,15V18A1,1 0 0,1 22,19H21V20A2,2 0 0,1 19,22H5A2,2 0 0,1 3,20V19H2A1,1 0 0,1 1,18V15A1,1 0 0,1 2,14H3A7,7 0 0,1 10,7H11V5.73C10.4,5.39 10,4.74 10,4A2,2 0 0,1 12,2M7.5,13A2.5,2.5 0 0,0 5,15.5A2.5,2.5 0 0,0 7.5,18A2.5,2.5 0 0,0 10,15.5A2.5,2.5 0 0,0 7.5,13M16.5,13A2.5,2.5 0 0,0 14,15.5A2.5,2.5 0 0,0 16.5,18A2.5,2.5 0 0,0 19,15.5A2.5,2.5 0 0,0 16.5,13Z"/>
                              </svg>
@@ -309,7 +309,7 @@ const DocsPage = () => {
 
                        {/* Enhanced Protection Features with hover effects */}
                        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                         <div className="group text-center p-6 rounded-xl bg-gradient-to-br from-gray-800/50 to-gray-900/50 border border-green-500/20 hover:border-green-500/40 transition-all duration-300 hover:scale-105 hover:shadow-lg hover:shadow-green-500/20">
+                         <div className="group text-center p-6 rounded-xl bg-gradient-to-br from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-green-500/20 hover:border-green-500/40 transition-all duration-300 hover:scale-105 hover:shadow-lg hover:shadow-green-500/20">
                            <div className="relative w-16 h-16 bg-gradient-to-br from-green-500 to-emerald-600 rounded-xl flex items-center justify-center mx-auto mb-4 shadow-lg group-hover:shadow-green-500/30 transition-all duration-300">
                              <div className="absolute inset-0 bg-gradient-to-br from-green-500 to-emerald-600 rounded-xl blur-md opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
                              <svg className="relative w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24">
@@ -326,24 +326,24 @@ const DocsPage = () => {
                            </div>
                          </div>
                          
-                         <div className="group text-center p-6 rounded-xl bg-gradient-to-br from-gray-800/50 to-gray-900/50 border border-blue-500/20 hover:border-blue-500/40 transition-all duration-300 hover:scale-105 hover:shadow-lg hover:shadow-blue-500/20">
-                           <div className="relative w-16 h-16 bg-gradient-to-br from-blue-500 to-cyan-600 rounded-xl flex items-center justify-center mx-auto mb-4 shadow-lg group-hover:shadow-blue-500/30 transition-all duration-300">
-                             <div className="absolute inset-0 bg-gradient-to-br from-blue-500 to-cyan-600 rounded-xl blur-md opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
+                         <div className="group text-center p-6 rounded-xl bg-gradient-to-br from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-gp-primary/25 hover:border-gp-primary/40 transition-all duration-300 hover:scale-105 hover:shadow-lg hover:shadow-gp-primary/20">
+                           <div className="relative w-16 h-16 bg-gradient-to-br from-gp-primary to-gp-highlight rounded-xl flex items-center justify-center mx-auto mb-4 shadow-lg group-hover:shadow-gp-primary/30 transition-all duration-300">
+                             <div className="absolute inset-0 bg-gradient-to-br from-gp-primary to-gp-highlight rounded-xl blur-md opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
                              <svg className="relative w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24">
                                <path d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4M12,6A6,6 0 0,0 6,12A6,6 0 0,0 12,18A6,6 0 0,0 18,12A6,6 0 0,0 12,6M12,8A4,4 0 0,1 16,12A4,4 0 0,1 12,16A4,4 0 0,1 8,12A4,4 0 0,1 12,8Z"/>
                              </svg>
                            </div>
-                           <h4 className="text-white font-bold mb-3 text-lg group-hover:text-blue-400 transition-colors duration-300">Policy Engine</h4>
+                           <h4 className="text-white font-bold mb-3 text-lg group-hover:text-gp-primary transition-colors duration-300">Policy Engine</h4>
                            <p className="text-gray-300 text-sm leading-relaxed group-hover:text-gray-200 transition-colors duration-300">
                              Fine-grained access control with declarative policies that adapt to your security requirements
                            </p>
-                           <div className="mt-3 flex items-center justify-center gap-2 text-xs text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                             <div className="w-2 h-2 bg-blue-400 rounded-full animate-pulse"></div>
+                           <div className="mt-3 flex items-center justify-center gap-2 text-xs text-gp-primary opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                             <div className="w-2 h-2 bg-gp-primary rounded-full animate-pulse"></div>
                              <span>REAL-TIME MONITORING</span>
                            </div>
                          </div>
                          
-                         <div className="group text-center p-6 rounded-xl bg-gradient-to-br from-gray-800/50 to-gray-900/50 border border-gray-700 hover:border-gray-600 transition-all duration-300 hover:scale-105 hover:shadow-lg hover:shadow-gray-900/50">
+                         <div className="group text-center p-6 rounded-xl bg-gradient-to-br from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-[#2e2e2e] hover:border-[#2e2e2e] transition-all duration-300 hover:scale-105 hover:shadow-lg hover:shadow-gray-900/50">
                            <div className="relative w-16 h-16 bg-gradient-to-br from-gray-600 to-gray-700 rounded-xl flex items-center justify-center mx-auto mb-4 shadow-lg group-hover:shadow-gray-900/50 transition-all duration-300">
                              <div className="absolute inset-0 bg-gradient-to-br from-gray-600 to-gray-700 rounded-xl blur-md opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
                              <svg className="relative w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24">
@@ -365,16 +365,16 @@ const DocsPage = () => {
                      {/* Enhanced background effects */}
                      <div className="absolute inset-0 pointer-events-none overflow-hidden">
                        {/* Floating energy orbs */}
-                       <div className="absolute top-16 left-16 w-3 h-3 bg-gray-400 rounded-full opacity-60 animate-pulse shadow-lg shadow-gray-700/50"></div>
-                       <div className="absolute top-32 right-24 w-2 h-2 bg-blue-400 rounded-full opacity-40 animate-ping shadow-lg shadow-blue-400/50"></div>
-                       <div className="absolute bottom-32 left-24 w-2.5 h-2.5 bg-cyan-400 rounded-full opacity-50 animate-bounce shadow-lg shadow-cyan-400/50"></div>
+                       <div className="absolute top-16 left-16 w-3 h-3 bg-gray-400 rounded-full opacity-60 animate-pulse shadow-lg shadow-[#1a1a1a]/40"></div>
+                       <div className="absolute top-32 right-24 w-2 h-2 bg-gp-primary rounded-full opacity-40 animate-ping shadow-lg shadow-gp-primary/40"></div>
+                       <div className="absolute bottom-32 left-24 w-2.5 h-2.5 bg-gp-highlight rounded-full opacity-50 animate-bounce shadow-lg shadow-gp-highlight/40"></div>
                        <div className="absolute bottom-16 right-16 w-2 h-2 bg-green-400 rounded-full opacity-60 animate-pulse shadow-lg shadow-green-400/50" style={{animationDelay: '2s'}}></div>
                        <div className="absolute top-1/2 left-8 w-1.5 h-1.5 bg-pink-400 rounded-full opacity-40 animate-ping shadow-lg shadow-pink-400/50" style={{animationDelay: '1s'}}></div>
                        <div className="absolute top-1/3 right-8 w-2 h-2 bg-orange-400 rounded-full opacity-50 animate-bounce shadow-lg shadow-orange-400/50" style={{animationDelay: '3s'}}></div>
                        
                        {/* Energy streams */}
                        <div className="absolute top-20 left-1/4 w-px h-20 bg-gradient-to-b from-transparent via-purple-400/30 to-transparent animate-pulse"></div>
-                       <div className="absolute bottom-20 right-1/4 w-px h-20 bg-gradient-to-b from-transparent via-blue-400/30 to-transparent animate-pulse" style={{animationDelay: '1s'}}></div>
+                       <div className="absolute bottom-20 right-1/4 w-px h-20 bg-gradient-to-b from-transparent via-gp-primary/30 to-transparent animate-pulse" style={{animationDelay: '1s'}}></div>
                      </div>
 
                      {/* Add CSS animation for grid movement */}
@@ -395,7 +395,7 @@ const DocsPage = () => {
 
                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
                        {/* Card 1: Financial Operations */}
-                       <div className="group relative bg-gradient-to-br from-gray-800/80 to-gray-900/80 rounded-xl p-6 border border-green-500/20 hover:border-green-500/40 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-green-500/20 overflow-hidden">
+                       <div className="group relative bg-gradient-to-br from-[#1a1a1a]/80 to-[#0e0e0e]/80 rounded-xl p-6 border border-green-500/20 hover:border-green-500/40 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-green-500/20 overflow-hidden">
                          {/* Animated background pattern */}
                          <div className="absolute inset-0 opacity-5">
                            <div className="absolute inset-0" style={{
@@ -420,7 +420,7 @@ const DocsPage = () => {
                            </div>
 
                            {/* Scenario */}
-                           <div className="mb-4 p-4 bg-gray-900/50 rounded-lg border border-gray-700/50">
+                           <div className="mb-4 p-4 bg-[#0e0e0e]/50 rounded-lg border border-[#2e2e2e]/50">
                              <h5 className="text-green-300 font-semibold mb-2 flex items-center gap-2">
                                <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
                                Scenario
@@ -468,7 +468,7 @@ const DocsPage = () => {
                        </div>
 
                        {/* Card 2: Data Access */}
-                       <div className="group relative bg-gradient-to-br from-gray-800/80 to-gray-900/80 rounded-xl p-6 border border-blue-500/20 hover:border-blue-500/40 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-blue-500/20 overflow-hidden">
+                       <div className="group relative bg-gradient-to-br from-[#1a1a1a]/80 to-[#0e0e0e]/80 rounded-xl p-6 border border-gp-primary/25 hover:border-gp-primary/40 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-gp-primary/20 overflow-hidden">
                          {/* Animated background pattern */}
                          <div className="absolute inset-0 opacity-5">
                            <div className="absolute inset-0" style={{
@@ -480,22 +480,22 @@ const DocsPage = () => {
                          <div className="relative z-10">
                            {/* Header with animated icon */}
                            <div className="flex items-center gap-4 mb-4">
-                             <div className="relative w-12 h-12 bg-gradient-to-br from-blue-500 to-cyan-600 rounded-lg flex items-center justify-center shadow-lg group-hover:shadow-blue-500/30 transition-all duration-300">
-                               <div className="absolute inset-0 bg-gradient-to-br from-blue-500 to-cyan-600 rounded-lg blur-sm opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
+                             <div className="relative w-12 h-12 bg-gradient-to-br from-gp-primary to-gp-highlight rounded-lg flex items-center justify-center shadow-lg group-hover:shadow-gp-primary/30 transition-all duration-300">
+                               <div className="absolute inset-0 bg-gradient-to-br from-gp-primary to-gp-highlight rounded-lg blur-sm opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
                                <svg className="relative w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24">
                                  <path d="M10 4H4c-1.11 0-2 .89-2 2v12c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2h-8l-2-2z"/>
                                </svg>
                              </div>
                              <div>
-                               <h4 className="text-white font-bold text-lg group-hover:text-blue-400 transition-colors duration-300">Data Access</h4>
+                               <h4 className="text-white font-bold text-lg group-hover:text-gp-primary transition-colors duration-300">Data Access</h4>
                                <p className="text-gray-400 text-sm">Database Protection</p>
                              </div>
                            </div>
 
                            {/* Scenario */}
-                           <div className="mb-4 p-4 bg-gray-900/50 rounded-lg border border-gray-700/50">
-                             <h5 className="text-blue-300 font-semibold mb-2 flex items-center gap-2">
-                               <div className="w-2 h-2 bg-blue-400 rounded-full animate-pulse"></div>
+                           <div className="mb-4 p-4 bg-[#0e0e0e]/50 rounded-lg border border-[#2e2e2e]/50">
+                             <h5 className="text-gp-highlight font-semibold mb-2 flex items-center gap-2">
+                               <div className="w-2 h-2 bg-gp-primary rounded-full animate-pulse"></div>
                                Scenario
                              </h5>
                              <p className="text-gray-300 text-sm">AI agent queries customer database for analytics</p>
@@ -513,22 +513,22 @@ const DocsPage = () => {
                                </div>
                              </div>
 
-                             <div className="flex items-start gap-3 p-3 bg-blue-900/20 border border-blue-500/30 rounded-lg group-hover:bg-blue-900/30 transition-colors duration-300">
-                               <div className="w-6 h-6 bg-blue-500 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
+                             <div className="flex items-start gap-3 p-3 bg-gp-primary/10 border border-gp-primary/35 rounded-lg group-hover:bg-gp-primary/15 transition-colors duration-300">
+                               <div className="w-6 h-6 bg-gp-primary rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
                                  <span className="text-white text-xs">✅</span>
                                </div>
                                <div>
-                                 <h6 className="text-blue-300 font-semibold text-sm mb-1">With Gatepoint</h6>
+                                 <h6 className="text-gp-highlight font-semibold text-sm mb-1">With Gatepoint</h6>
                                  <p className="text-gray-300 text-xs">Read-only on weekends, writes require approval</p>
                                </div>
                              </div>
                            </div>
 
                            {/* Result with animation */}
-                           <div className="p-4 bg-gradient-to-r from-blue-900/30 to-cyan-900/30 border border-blue-500/40 rounded-lg">
+                           <div className="p-4 bg-gradient-to-r from-gp-primary/20 to-gp-highlight/20 border border-gp-primary/40 rounded-lg">
                              <div className="flex items-center justify-between">
                                <div>
-                                 <h6 className="text-blue-300 font-bold text-sm mb-1">Result</h6>
+                                 <h6 className="text-gp-highlight font-bold text-sm mb-1">Result</h6>
                                  <p className="text-white font-bold text-lg">Zero Accidents</p>
                                  <p className="text-gray-300 text-xs">data deletions prevented</p>
                                </div>
@@ -544,7 +544,7 @@ const DocsPage = () => {
                      {/* Additional Scenario Cards */}
                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                        {/* Card 3: Patient Records Access */}
-                       <div className="group relative bg-gradient-to-br from-gray-800/80 to-gray-900/80 rounded-xl p-6 border border-blue-500/20 hover:border-blue-500/40 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-blue-500/20 overflow-hidden">
+                       <div className="group relative bg-gradient-to-br from-[#1a1a1a]/80 to-[#0e0e0e]/80 rounded-xl p-6 border border-gp-primary/25 hover:border-gp-primary/40 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-gp-primary/20 overflow-hidden">
                          {/* Animated background pattern */}
                          <div className="absolute inset-0 opacity-5">
                            <div className="absolute inset-0" style={{
@@ -556,14 +556,14 @@ const DocsPage = () => {
                          <div className="relative z-10">
                            {/* Header with animated icon */}
                            <div className="flex items-center gap-4 mb-4">
-                             <div className="relative w-12 h-12 bg-gradient-to-br from-blue-500 to-teal-600 rounded-lg flex items-center justify-center shadow-lg group-hover:shadow-blue-500/30 transition-all duration-300">
-                               <div className="absolute inset-0 bg-gradient-to-br from-blue-500 to-teal-600 rounded-lg blur-sm opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
+                             <div className="relative w-12 h-12 bg-gradient-to-br from-gp-primary to-gp-highlight rounded-lg flex items-center justify-center shadow-lg group-hover:shadow-gp-primary/30 transition-all duration-300">
+                               <div className="absolute inset-0 bg-gradient-to-br from-gp-primary to-gp-highlight rounded-lg blur-sm opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
                                <svg className="relative w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24">
                                  <path d="M19 8h-2v3h-3v2h3v3h2v-3h3v-2h-3V8zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9H9V9h10v2z"/>
                                </svg>
                              </div>
                              <div>
-                               <h4 className="text-white font-bold text-lg group-hover:text-blue-400 transition-colors duration-300">Patient Records Access</h4>
+                               <h4 className="text-white font-bold text-lg group-hover:text-gp-primary transition-colors duration-300">Patient Records Access</h4>
                                <div className="flex items-center gap-2">
                                  <p className="text-gray-400 text-sm">Epic EHR Integration</p>
                                  <div className="px-2 py-1 bg-green-900/30 border border-green-500/30 rounded text-xs text-green-300">HIPAA Compliant</div>
@@ -572,9 +572,9 @@ const DocsPage = () => {
                            </div>
 
                            {/* Scenario */}
-                           <div className="mb-4 p-4 bg-gray-900/50 rounded-lg border border-gray-700/50">
-                             <h5 className="text-blue-300 font-semibold mb-2 flex items-center gap-2">
-                               <div className="w-2 h-2 bg-blue-400 rounded-full animate-pulse"></div>
+                           <div className="mb-4 p-4 bg-[#0e0e0e]/50 rounded-lg border border-[#2e2e2e]/50">
+                             <h5 className="text-gp-highlight font-semibold mb-2 flex items-center gap-2">
+                               <div className="w-2 h-2 bg-gp-primary rounded-full animate-pulse"></div>
                                Scenario
                              </h5>
                              <p className="text-gray-300 text-sm">AI medical assistant queries patient history for treatment recommendations</p>
@@ -592,12 +592,12 @@ const DocsPage = () => {
                                </div>
                              </div>
 
-                             <div className="flex items-start gap-3 p-3 bg-blue-900/20 border border-blue-500/30 rounded-lg group-hover:bg-blue-900/30 transition-colors duration-300">
-                               <div className="w-6 h-6 bg-blue-500 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
+                             <div className="flex items-start gap-3 p-3 bg-gp-primary/10 border border-gp-primary/35 rounded-lg group-hover:bg-gp-primary/15 transition-colors duration-300">
+                               <div className="w-6 h-6 bg-gp-primary rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
                                  <span className="text-white text-xs">✅</span>
                                </div>
                                <div>
-                                 <h6 className="text-blue-300 font-semibold text-sm mb-1">With Gatepoint</h6>
+                                 <h6 className="text-gp-highlight font-semibold text-sm mb-1">With Gatepoint</h6>
                                  <ul className="text-gray-300 text-xs space-y-1 mt-1">
                                    <li>• Access only during business hours (9 AM - 6 PM)</li>
                                    <li>• Can only view records for scheduled appointments</li>
@@ -609,10 +609,10 @@ const DocsPage = () => {
                            </div>
 
                            {/* Result with animation */}
-                           <div className="p-4 bg-gradient-to-r from-blue-900/30 to-teal-900/30 border border-blue-500/40 rounded-lg">
+                           <div className="p-4 bg-gradient-to-r from-gp-primary/20 to-gp-highlight/20 border border-gp-primary/40 rounded-lg">
                              <div className="flex items-center justify-between">
                                <div>
-                                 <h6 className="text-blue-300 font-bold text-sm mb-1">Result</h6>
+                                 <h6 className="text-gp-highlight font-bold text-sm mb-1">Result</h6>
                                  <p className="text-white font-bold text-lg">Zero Unauthorized Access</p>
                                  <p className="text-gray-300 text-xs">audit-ready logs for HIPAA compliance</p>
                                </div>
@@ -625,7 +625,7 @@ const DocsPage = () => {
                        </div>
 
                        {/* Card 4: Personal Data & Privacy */}
-                       <div className="group relative bg-gradient-to-br from-gray-800/80 to-gray-900/80 rounded-xl p-6 border border-gray-700 hover:border-gray-600 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-gray-900/50 overflow-hidden">
+                       <div className="group relative bg-gradient-to-br from-[#1a1a1a]/80 to-[#0e0e0e]/80 rounded-xl p-6 border border-[#2e2e2e] hover:border-[#2e2e2e] transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-gray-900/50 overflow-hidden">
                          {/* Animated background pattern */}
                          <div className="absolute inset-0 opacity-5">
                            <div className="absolute inset-0" style={{
@@ -647,13 +647,13 @@ const DocsPage = () => {
                                <h4 className="text-white font-bold text-lg group-hover:text-gray-300 transition-colors duration-300">Personal Data & Privacy</h4>
                                <div className="flex items-center gap-2">
                                  <p className="text-gray-400 text-sm">Customer Service Integration</p>
-                                 <div className="px-2 py-1 bg-gray-800/60 border border-gray-600 rounded text-xs text-gray-300">GDPR Compliant</div>
+                                 <div className="px-2 py-1 bg-[#1a1a1a]/60 border border-[#2e2e2e] rounded text-xs text-gray-300">GDPR Compliant</div>
                                </div>
                              </div>
                            </div>
 
                            {/* Scenario */}
-                           <div className="mb-4 p-4 bg-gray-900/50 rounded-lg border border-gray-700/50">
+                           <div className="mb-4 p-4 bg-[#0e0e0e]/50 rounded-lg border border-[#2e2e2e]/50">
                              <h5 className="text-gray-300 font-semibold mb-2 flex items-center gap-2">
                                <div className="w-2 h-2 bg-gray-400 rounded-full animate-pulse"></div>
                                Scenario
@@ -673,7 +673,7 @@ const DocsPage = () => {
                                </div>
                              </div>
 
-                             <div className="flex items-start gap-3 p-3 bg-gray-800/50 border border-gray-600 rounded-lg group-hover:bg-gray-800/60 transition-colors duration-300">
+                             <div className="flex items-start gap-3 p-3 bg-[#1a1a1a]/50 border border-[#2e2e2e] rounded-lg group-hover:bg-[#0e0e0e]/60 transition-colors duration-300">
                                <div className="w-6 h-6 bg-gray-500 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
                                  <span className="text-white text-xs">✅</span>
                                </div>
@@ -691,7 +691,7 @@ const DocsPage = () => {
                            </div>
 
                            {/* Result with animation */}
-                           <div className="p-4 bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 rounded-lg">
+                           <div className="p-4 bg-gradient-to-r from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-[#2e2e2e] rounded-lg">
                              <div className="flex items-center justify-between">
                                <div>
                                  <h6 className="text-gray-300 font-bold text-sm mb-1">Result</h6>
@@ -712,30 +712,30 @@ const DocsPage = () => {
                    <div style={{marginTop: '5.5rem'}}></div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="bg-gradient-to-br from-gray-800/50 to-gray-900/50 border border-gray-600 p-6 rounded-xl">
+              <div className="bg-gradient-to-br from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-[#2e2e2e] p-6 rounded-xl">
                 <h3 className="text-xl font-semibold text-white mb-3">Developer quickstart</h3>
                 <p className="text-gray-300 mb-4">Make your first API request in minutes. Learn the basics of the Gatepoint platform.</p>
                 <button 
                   onClick={() => setActiveSection('quick-start')}
-                  className="bg-white text-gray-900 px-4 py-2 rounded-lg font-medium hover:bg-gray-100 transition-colors"
+                  className="bg-gp-primary text-white px-4 py-2 rounded-lg font-medium hover:bg-gp-primary/80 transition-colors"
                 >
                   Get started
                 </button>
               </div>
 
-              <div className="bg-gray-900 border border-gray-700 p-6 rounded-xl">
+              <div className="bg-[#0e0e0e] border border-[#2e2e2e] p-6 rounded-xl">
                 <h3 className="text-xl font-semibold text-white mb-3">Build with Gatepoint</h3>
                 <p className="text-gray-300 mb-4">Design and version agent workflows with our SDK or use the dashboard for visual management.</p>
                 <div className="flex gap-3">
                   <button 
                     onClick={() => setActiveSection('partner-sdk')}
-                    className="bg-gray-800 text-white px-4 py-2 rounded-lg font-medium hover:bg-gray-700 transition-colors"
+                    className="bg-[#1a1a1a] text-white px-4 py-2 rounded-lg font-medium hover:bg-[#2e2e2e] transition-colors"
                   >
                     + Deploy
                   </button>
                   <button 
                     onClick={() => setActiveSection('policy-management')}
-                    className="bg-gray-800 text-white px-4 py-2 rounded-lg font-medium hover:bg-gray-700 transition-colors"
+                    className="bg-[#1a1a1a] text-white px-4 py-2 rounded-lg font-medium hover:bg-[#2e2e2e] transition-colors"
                   >
                     + Optimize
                   </button>
@@ -765,7 +765,7 @@ const DocsPage = () => {
               
               <div>
                 <h3 className="text-xl font-semibold text-white mb-3">Install the SDK</h3>
-                <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg mb-4">
+                <div className="bg-[#0e0e0e] border border-[#2e2e2e] p-4 rounded-lg mb-4">
                   <p className="text-gray-300 mb-2">Install the Gatepoint Partner SDK:</p>
                   <div className="flex items-center justify-between bg-black/50 p-3 rounded">
                     <code className="text-green-400">npm install gatepoint</code>
@@ -781,16 +781,16 @@ const DocsPage = () => {
 
               <div>
                 <h3 className="text-xl font-semibold text-white mb-3">Get Your Credentials</h3>
-                <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-6 rounded-lg mb-4">
+                <div className="bg-gradient-to-r from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-[#2e2e2e] p-6 rounded-lg mb-4">
                   <h4 className="font-semibold text-white mb-3">Required Credentials</h4>
                   <div className="space-y-3">
                     <div className="flex items-center space-x-3">
-                      <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
-                      <span className="text-gray-300"><code className="text-blue-400">agentPrivateKey</code> - Your agent's private key (auto-generated)</span>
+                      <div className="w-2 h-2 bg-gp-primary rounded-full"></div>
+                      <span className="text-gray-300"><code className="text-gp-primary">agentPrivateKey</code> - Your agent's private key (auto-generated)</span>
                     </div>
                   </div>
-                  <div className="mt-4 p-3 bg-blue-900/20 border border-blue-500/30 rounded-lg">
-                    <p className="text-blue-200 text-sm">
+                  <div className="mt-4 p-3 bg-gp-primary/10 border border-gp-primary/35 rounded-lg">
+                    <p className="text-gp-highlight/80 text-sm">
                       <strong>Coming Soon:</strong> Login/signup portal will manage tenant ID, tenant API key, and agent ID automatically.
                     </p>
                   </div>
@@ -802,10 +802,10 @@ const DocsPage = () => {
 
               <div>
                 <h3 className="text-xl font-semibold text-white mb-3">Environment Variables (Simplified)</h3>
-                <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg">
-                  <p className="text-gray-300 mb-2">Create a <code className="text-blue-400">.env</code> file with minimal configuration:</p>
+                <div className="bg-[#0e0e0e] border border-[#2e2e2e] p-4 rounded-lg">
+                  <p className="text-gray-300 mb-2">Create a <code className="text-gp-primary">.env</code> file with minimal configuration:</p>
                   <div className="flex items-center justify-between bg-black/50 p-3 rounded">
-                    <code className="text-blue-400">GATEPOINT_AGENT_PRIVATE_KEY</code><code className="text-white">=</code><code className="text-green-400">agent_private_key_b64</code>
+                    <code className="text-gp-primary">GATEPOINT_AGENT_PRIVATE_KEY</code><code className="text-white">=</code><code className="text-green-400">agent_private_key_b64</code>
                     <button 
                       onClick={() => copyToClipboard('GATEPOINT_AGENT_PRIVATE_KEY=agent_private_key_b64')}
                       className="text-gray-400 hover:text-white transition-colors"
@@ -835,8 +835,8 @@ const DocsPage = () => {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
               <div>
                 <h3 className="text-xl font-semibold text-white mb-4">Partner SDK Quick Start</h3>
-                <div className="bg-gray-900 border border-gray-700 rounded-lg overflow-hidden">
-                  <div className="flex items-center justify-between px-4 py-2 bg-gray-800 border-b border-gray-700">
+                <div className="bg-[#0e0e0e] border border-[#2e2e2e] rounded-lg overflow-hidden">
+                  <div className="flex items-center justify-between px-4 py-2 bg-[#1a1a1a] border-b border-[#2e2e2e]">
                     <span className="text-gray-300 text-sm">javascript</span>
                     <button
                       onClick={() => copyToClipboard(`import { GatepointAgent } from 'gatepoint';
@@ -875,22 +875,22 @@ console.log(result);`}
               <div>
                 <h3 className="text-xl font-semibold text-white mb-4">Next Steps</h3>
                 <div className="space-y-4">
-                  <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-4 rounded-lg">
+                  <div className="bg-gradient-to-r from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-[#2e2e2e] p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">1. Get Credentials</h4>
                     <p className="text-gray-300 text-sm">Contact your Gatepoint administrator to obtain your tenant and agent credentials.</p>
                   </div>
                   
-                  <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-4 rounded-lg">
+                  <div className="bg-gradient-to-r from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-[#2e2e2e] p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">2. Initialize Agent</h4>
                     <p className="text-gray-300 text-sm">Create a new GatepointAgent instance with your credentials and call agent.ready().</p>
                   </div>
                   
-                  <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-4 rounded-lg">
+                  <div className="bg-gradient-to-r from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-[#2e2e2e] p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">3. Invoke Tools</h4>
                     <p className="text-gray-300 text-sm">Use agent.invokeTool() to execute tools and make secure API calls through Gatepoint.</p>
                   </div>
                   
-                  <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-4 rounded-lg">
+                  <div className="bg-gradient-to-r from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-[#2e2e2e] p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">4. Handle Responses</h4>
                     <p className="text-gray-300 text-sm">Process the results from your tool invocations and build your application logic.</p>
                   </div>
@@ -909,22 +909,22 @@ console.log(result);`}
             </div>
 
             <div className="space-y-6">
-              <div className="bg-gradient-to-r from-gray-800/50 to-gray-900/50 border border-gray-600 p-6 rounded-xl">
+              <div className="bg-gradient-to-r from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-[#2e2e2e] p-6 rounded-xl">
                 <h3 className="text-xl font-semibold text-white mb-3">AI-Powered Policy Creation</h3>
                 <p className="text-gray-300 mb-4">
                   No more manual JSON editing! Simply describe your security requirements in natural language, 
                   and our AI will generate the complete policy configuration for you.
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="bg-gray-900/50 p-4 rounded-lg">
+                  <div className="bg-[#0e0e0e]/50 p-4 rounded-lg">
                     <h4 className="font-semibold text-green-400 mb-2">1. Describe Rules</h4>
                     <p className="text-gray-300 text-sm">"Block requests to unknown domains" or "Require approval for large data exports"</p>
                   </div>
-                  <div className="bg-gray-900/50 p-4 rounded-lg">
-                    <h4 className="font-semibold text-blue-400 mb-2">2. AI Generates</h4>
+                  <div className="bg-[#0e0e0e]/50 p-4 rounded-lg">
+                    <h4 className="font-semibold text-gp-primary mb-2">2. AI Generates</h4>
                     <p className="text-gray-300 text-sm">Our LLM creates the complete policy JSON with all the technical details</p>
                   </div>
-                  <div className="bg-gray-900/50 p-4 rounded-lg">
+                  <div className="bg-[#0e0e0e]/50 p-4 rounded-lg">
                     <h4 className="font-semibold text-gray-300 mb-2">3. Auto-Deploy</h4>
                     <p className="text-gray-300 text-sm">Policy is automatically saved to our server and activated immediately</p>
                   </div>
@@ -934,7 +934,7 @@ console.log(result);`}
               <div>
                 <h3 className="text-xl font-semibold text-white mb-3">Example Policy Rules</h3>
                 <div className="space-y-4">
-                  <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg">
+                  <div className="bg-[#0e0e0e] border border-[#2e2e2e] p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">Data Protection</h4>
                     <p className="text-gray-300 text-sm mb-2">Example rules you can describe:</p>
                     <ul className="list-disc list-inside space-y-1 text-gray-300 text-sm">
@@ -944,7 +944,7 @@ console.log(result);`}
                     </ul>
                   </div>
 
-                  <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg">
+                  <div className="bg-[#0e0e0e] border border-[#2e2e2e] p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">Access Control</h4>
                     <p className="text-gray-300 text-sm mb-2">Example rules you can describe:</p>
                     <ul className="list-disc list-inside space-y-1 text-gray-300 text-sm">
@@ -954,7 +954,7 @@ console.log(result);`}
                     </ul>
                   </div>
 
-                  <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg">
+                  <div className="bg-[#0e0e0e] border border-[#2e2e2e] p-4 rounded-lg">
                     <h4 className="font-semibold text-white mb-2">Rate Limiting</h4>
                     <p className="text-gray-300 text-sm mb-2">Example rules you can describe:</p>
                     <ul className="list-disc list-inside space-y-1 text-gray-300 text-sm">
@@ -969,17 +969,17 @@ console.log(result);`}
               <div>
                 <h3 className="text-xl font-semibold text-white mb-3">How It Works</h3>
                 <div className="space-y-4">
-                  <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg">
+                  <div className="bg-[#0e0e0e] border border-[#2e2e2e] p-4 rounded-lg">
                     <h4 className="font-semibold text-green-400 mb-2">Step 1: Access the Dashboard</h4>
                     <p className="text-gray-300 text-sm">Go to the Policy Builder section in your Gatepoint dashboard</p>
                   </div>
                   
-                  <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg">
-                    <h4 className="font-semibold text-blue-400 mb-2">Step 2: Describe Your Rules</h4>
+                  <div className="bg-[#0e0e0e] border border-[#2e2e2e] p-4 rounded-lg">
+                    <h4 className="font-semibold text-gp-primary mb-2">Step 2: Describe Your Rules</h4>
                     <p className="text-gray-300 text-sm">Type your security requirements in plain English using our chat interface</p>
                   </div>
                   
-                  <div className="bg-gray-900 border border-gray-700 p-4 rounded-lg">
+                  <div className="bg-[#0e0e0e] border border-[#2e2e2e] p-4 rounded-lg">
                     <h4 className="font-semibold text-gray-300 mb-2">Step 3: Review & Deploy</h4>
                     <p className="text-gray-300 text-sm">Review the generated policy, make adjustments if needed, and deploy with one click</p>
                   </div>
@@ -988,8 +988,8 @@ console.log(result);`}
 
               <div>
                 <h3 className="text-xl font-semibold text-white mb-3">Sample Policy (Generated by AI)</h3>
-                <div className="bg-gray-900 border border-gray-700 rounded-lg overflow-hidden">
-                  <div className="flex items-center justify-between px-4 py-2 bg-gray-800 border-b border-gray-700">
+                <div className="bg-[#0e0e0e] border border-[#2e2e2e] rounded-lg overflow-hidden">
+                  <div className="flex items-center justify-between px-4 py-2 bg-[#1a1a1a] border-b border-[#2e2e2e]">
                     <span className="text-gray-300 text-sm">city-briefing-policy.json</span>
                     <button 
                       onClick={() => copyToClipboard(`{
@@ -1108,15 +1108,15 @@ console.log(result);`}
   };
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white">
+    <div className="min-h-screen bg-[#070707] text-white">
       {/* Navbar */}
       <Navbar />
       
       <div className="flex">
         {/* Sidebar */}
-        <div className="w-80 bg-gray-900 border-r border-gray-800 flex flex-col">
+        <div className="w-80 bg-[#0e0e0e]/95 border-r border-[#1a1a1a] flex flex-col">
         {/* Search */}
-        <div className="p-4 border-b border-gray-800">
+        <div className="p-4 border-b border-[#1a1a1a]">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
@@ -1124,7 +1124,7 @@ console.log(result);`}
               placeholder="Search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:border-transparent"
+              className="w-full pl-10 pr-4 py-2 bg-[#1a1a1a] border border-[#2e2e2e] rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-gp-primary focus:border-transparent"
             />
             <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
               <span className="text-xs text-gray-500">CTRL K</span>
@@ -1135,7 +1135,7 @@ console.log(result);`}
         {/* Navigation */}
         <div className="flex-1 overflow-y-auto">
           {navigationItems.map((category, categoryIndex) => (
-            <div key={category.category} className="border-b border-gray-800">
+            <div key={category.category} className="border-b border-[#1a1a1a]">
               <div className="px-4 py-3">
                 <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">
                   {category.category}
@@ -1150,8 +1150,8 @@ console.log(result);`}
                     <button
                       key={item.id}
                       onClick={() => setActiveSection(item.id)}
-                      className={`w-full px-4 py-2 flex items-center space-x-3 text-left hover:bg-gray-800 transition-colors ${
-                        isActive ? 'bg-gray-800 text-white border-r-2 border-gray-500' : 'text-gray-300'
+                      className={`w-full px-4 py-2 flex items-center space-x-3 text-left hover:bg-[#0e0e0e] transition-colors ${
+                        isActive ? 'bg-[#0e0e0e] text-white border-r-2 border-gp-primary' : 'text-gray-400 hover:text-white'
                       }`}
                     >
                       <Icon className="w-4 h-4 flex-shrink-0" />
