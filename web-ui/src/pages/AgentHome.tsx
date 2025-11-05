@@ -208,7 +208,7 @@ const AgentHome: React.FC = () => {
           </div>
 
           <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
-            <Compass className="h-8 w-8 text-gp-highlight" />
+            <Compass className="h-8 w-8 text-gp-primary" />
             <h2 className="mt-4 text-lg font-semibold text-white">Test</h2>
             <p className="mt-2 text-sm text-gray-400">
               Generate test scenarios and evaluate guardrail performance before shipping updates.
@@ -216,7 +216,7 @@ const AgentHome: React.FC = () => {
             <button
               type="button"
               onClick={() => goTo('/tests/create')}
-              className="mt-4 flex items-center gap-2 text-sm font-semibold text-gp-highlight hover:text-white"
+              className="mt-4 flex items-center gap-2 text-sm font-semibold text-gp-primary hover:text-gp-highlight"
             >
               Create tests <ArrowRight className="h-4 w-4" />
             </button>

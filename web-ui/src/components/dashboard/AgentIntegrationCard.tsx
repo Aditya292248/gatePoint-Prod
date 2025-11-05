@@ -82,7 +82,7 @@ const IntegrationField: React.FC<IntegrationFieldProps> = ({ label, value, place
         type="button"
         className={`flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors ${
           showCopy
-            ? 'border-purple-500/40 bg-purple-500/10 text-purple-200 hover:bg-purple-500/20'
+            ? 'border-gp-primary/40 bg-gp-primary/10 text-gp-primary hover:bg-gp-primary/20 hover:text-white'
             : 'border-gray-800 bg-gray-900 text-gray-500 cursor-not-allowed'
         }`}
         onClick={() => showCopy && onCopy(value, label)}

@@ -1,12 +1,23 @@
 import { Shield } from 'lucide-react';
 import { features } from '../../constants/features';
+import { useSectionProgress } from '../../hooks/useSectionProgress';
 import FeatureCard from '../ui/FeatureCard';
 
 const FeaturesSection = ({ isVisible }) => {
+  const progress = useSectionProgress('features');
+  const expandedCount = Math.min(
+    features.length,
+    Math.max(1, Math.ceil(progress * features.length)),
+  );
+  const activeIndex = Math.min(
+    features.length - 1,
+    Math.floor(progress * features.length),
+  );
+
   return (
     <section
       id="features"
-      className={`relative py-32 px-4 transition-all duration-700 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
+      className={`relative px-4 py-24 transition-all duration-700 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
     >
       <div className="relative mx-auto max-w-7xl">
         <div className="mb-16 text-center">
@@ -22,7 +33,7 @@ const FeaturesSection = ({ isVisible }) => {
           </p>
         </div>
 
-        <div className="grid auto-rows-[1fr] gap-6 md:grid-cols-12">
+        <div className="grid auto-rows-[minmax(220px,auto)] gap-6 md:grid-cols-12">
           {features.map((feature, index) => {
             const layoutClasses = [
               'md:col-span-12 xl:col-span-6',
@@ -43,6 +54,8 @@ const FeaturesSection = ({ isVisible }) => {
                 iconColor={feature.iconColor}
                 className={className}
                 isVisible={isVisible}
+                isExpanded={index < expandedCount}
+                isActive={index === activeIndex}
                 style={{ transitionDelay: `${index * 90}ms` }}
               />
             );

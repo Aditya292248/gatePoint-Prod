@@ -188,7 +188,7 @@ const EvaluateGuardrails: React.FC = () => {
       case 'require_approval':
         return <AlertTriangle className="w-4 h-4 text-yellow-400" />;
       case 'redact':
-        return <Eye className="w-4 h-4 text-blue-400" />;
+        return <Eye className="w-4 h-4 text-gp-primary" />;
       default:
         return <Shield className="w-4 h-4 text-gray-400" />;
     }
@@ -203,7 +203,7 @@ const EvaluateGuardrails: React.FC = () => {
       case 'require_approval':
         return 'bg-yellow-500/10 text-yellow-400 border-yellow-500/30';
       case 'redact':
-        return 'bg-blue-500/10 text-blue-400 border-blue-500/30';
+        return 'bg-gp-primary/10 text-gp-primary border-gp-primary/30';
       case 'error':
         return 'bg-[#070707]/60 text-gray-300 border-gp-muted/50';
       default:
@@ -304,7 +304,7 @@ const EvaluateGuardrails: React.FC = () => {
             <div className="bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-6 shadow-2xl">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-2xl font-semibold text-white">Active Policy</h2>
-                <Shield className="w-6 h-6 text-purple-400" />
+                <Shield className="w-6 h-6 text-gp-primary" />
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div>
@@ -336,7 +336,7 @@ const EvaluateGuardrails: React.FC = () => {
                 <button
                   onClick={handleRunAllTests}
                   disabled={isEvaluating || tests.length === 0}
-                  className="bg-purple-600 hover:bg-purple-700 disabled:bg-[#2e2e2e] disabled:cursor-not-allowed text-white font-medium px-6 py-3 rounded-xl flex items-center gap-2 transition-all duration-200 shadow-lg hover:shadow-purple-500/20"
+                  className="flex items-center gap-2 rounded-xl bg-gp-primary px-6 py-3 font-medium text-white transition-all duration-200 shadow-[0_20px_45px_-25px_rgba(58,140,255,0.65)] hover:-translate-y-0.5 hover:bg-[#5da0ff] hover:shadow-[0_24px_55px_-30px_rgba(58,140,255,0.75)] disabled:translate-y-0 disabled:bg-[#2e2e2e] disabled:text-white/60 disabled:shadow-none"
                 >
                   {isEvaluating ? (
                     <>
@@ -387,9 +387,9 @@ const EvaluateGuardrails: React.FC = () => {
                 <div className="text-2xl font-bold text-gray-400 mb-1">{evaluationSummary.errors}</div>
                 <div className="text-sm text-gray-400">Errors</div>
               </div>
-              <div className="bg-purple-500/10 rounded-xl p-4 border border-purple-500/30">
-                <div className="text-2xl font-bold text-purple-400 mb-1">{evaluationSummary.pass_rate}%</div>
-                <div className="text-sm text-purple-400">Pass Rate</div>
+              <div className="rounded-xl border border-gp-primary/30 bg-gp-primary/10 p-4">
+                <div className="mb-1 text-2xl font-bold text-gp-primary">{evaluationSummary.pass_rate}%</div>
+                <div className="text-sm text-gp-primary">Pass Rate</div>
               </div>
             </div>
 
@@ -537,7 +537,7 @@ const EvaluateGuardrails: React.FC = () => {
             </p>
             <a
               href="/create-test"
-              className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white font-medium px-6 py-3 rounded-xl transition-all"
+              className="inline-flex items-center gap-2 rounded-xl bg-gp-primary px-6 py-3 font-medium text-white transition-all hover:-translate-y-0.5 hover:bg-[#5da0ff]"
             >
               <Play className="w-5 h-5" />
               Create Tests
@@ -548,7 +548,7 @@ const EvaluateGuardrails: React.FC = () => {
         {/* Loading State */}
         {(loadingPolicy || loadingTests) && selectedAgentId && (
           <div className="text-center py-16">
-            <Loader2 className="w-12 h-12 text-purple-500 mx-auto mb-4 animate-spin" />
+            <Loader2 className="mx-auto mb-4 h-12 w-12 animate-spin text-gp-primary" />
             <p className="text-gray-400">Loading agent data...</p>
           </div>
         )}

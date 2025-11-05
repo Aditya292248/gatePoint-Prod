@@ -50,18 +50,23 @@ const CodeExampleSection = ({ isVisible }) => {
         waits.push({ timeout, resolve });
       });
 
-    const typeLine = (text, { prefix = '' } = {}) =>
+    const typeLine = (text, { prefix = '', targetIndex = null, base = '' } = {}) =>
       new Promise((resolve) => {
         if (isCancelled) {
           resolve();
           return;
         }
 
-        let linePosition = -1;
-        setTerminalLines((prev) => {
-          linePosition = prev.length;
-          return [...prev, prefix];
-        });
+        let linePosition = targetIndex;
+
+        if (linePosition === null) {
+          setTerminalLines((prev) => {
+            linePosition = prev.length;
+            return [...prev, prefix];
+          });
+        }
+
+        const resolvedPrefix = linePosition === targetIndex ? base : prefix;
         setActiveLine(linePosition);
 
         let charIndex = 0;
@@ -73,7 +78,7 @@ const CodeExampleSection = ({ isVisible }) => {
           }
 
           charIndex += 1;
-          const nextContent = `${prefix}${text.slice(0, charIndex)}`;
+          const nextContent = `${resolvedPrefix}${text.slice(0, charIndex)}`;
           setTerminalLines((prev) =>
             prev.map((line, idx) => (idx === linePosition ? nextContent : line)),
           );
@@ -113,10 +118,14 @@ const CodeExampleSection = ({ isVisible }) => {
       pushLine('');
 
       for (const prompt of prompts) {
-        pushLine(`? ${prompt.question}`);
-        await wait(260);
-        await typeLine(prompt.answer, { prefix: '› ' });
-        await wait(200);
+        const questionIndex = pushLine(`? ${prompt.question} `, { activate: true });
+        await wait(240);
+        await typeLine(prompt.answer, {
+          targetIndex: questionIndex,
+          base: `? ${prompt.question} `,
+        });
+        await wait(180);
+        setActiveLine(null);
       }
 
       pushLine('✔ Agent workspace scaffolded.');
@@ -135,10 +144,10 @@ const CodeExampleSection = ({ isVisible }) => {
   return (
     <section
       id="code"
-      className={`py-32 px-4 scroll-mt-24 transition-all duration-700 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
+      className={`px-4 py-24 scroll-mt-24 transition-all duration-700 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
     >
       <div className="mx-auto grid max-w-6xl items-start gap-12 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-8 lg:sticky lg:top-24">
+        <div className="space-y-8">
           <span className="inline-flex w-fit items-center gap-2 rounded-full bg-white/5 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.35em] text-white/70">
             Launch in minutes
           </span>
@@ -150,7 +159,7 @@ const CodeExampleSection = ({ isVisible }) => {
               Ship your first Gateway-protected workflow with a single command. Gatepoint provisions keys, scaffolds policies, and walks your team through reviews automatically.
             </p>
           </div>
-          <div className="rounded-3xl border border-gp-neutral-border bg-gp-surface/80 p-8 shadow-[0_40px_120px_-60px_rgba(0,0,0,0.75)]">
+          <div className="rounded-3xl border border-gp-neutral-border bg-gp-surface/85 p-8 shadow-[0_40px_120px_-60px_rgba(0,0,0,0.75)]">
             <div className="flex items-center justify-between pb-6">
               <div>
                 <p className="text-xs uppercase tracking-[0.3em] text-white/60">Gatepoint CLI</p>
@@ -158,7 +167,7 @@ const CodeExampleSection = ({ isVisible }) => {
               </div>
               <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-medium text-white/80">npx</span>
             </div>
-            <div className="mt-6 rounded-2xl border border-gp-neutral-border bg-black/70 p-6 font-mono text-sm leading-relaxed text-white/90">
+            <div className="mt-6 rounded-2xl border border-gp-neutral-border bg-black/80 p-6 font-mono text-sm leading-relaxed text-white/90">
               <div className="space-y-1" aria-live="polite">
                 {terminalLines.length === 0 ? (
                   <div className="text-white/40">$ npx gatepoint create-agent</div>

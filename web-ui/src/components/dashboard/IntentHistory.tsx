@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, X, FileText, Eye, EyeOff, Volume2, Loader2, ChevronDown, ChevronUp, Copy, Clock, User, Mail, Globe, Settings } from 'lucide-react';
+import { Check, X, FileText, Eye, EyeOff, Volume2, Loader2, ChevronDown, ChevronUp, Copy, Clock, User, Mail, Globe, Settings, Bot } from 'lucide-react';
 
 const formatJson = (value) => {
   try {
@@ -186,12 +186,39 @@ const toNarrationSnippet = (value, maxLength = 100) => {
   }
 };
 
+const emojiPrefixRegex = /^[\u{1F300}-\u{1FAFF}]\s*/u;
+
+const getNarrationContext = (value) => {
+  const normalized = (value ?? '').trim();
+  if (!normalized) {
+    return { normalized: '', sanitized: '', isAiNarration: false };
+  }
+
+  const hasEmojiPrefix = emojiPrefixRegex.test(normalized);
+  const sanitized = normalized.replace(emojiPrefixRegex, '').trim();
+  const lower = sanitized.toLowerCase();
+  const isAiNarration =
+    hasEmojiPrefix ||
+    lower.startsWith('ai ') ||
+    lower.startsWith('ai:') ||
+    lower.startsWith('ai business') ||
+    lower.startsWith('ai summary');
+
+  return {
+    normalized,
+    sanitized,
+    isAiNarration,
+  };
+};
+
 // Business View Component
 const BusinessView = ({ intent }) => {
   const businessContext = extractBusinessContext(intent.args, intent.response, intent.intent, intent.toolId);
   const [showMore, setShowMore] = React.useState({});
   const [narrationData, setNarrationData] = React.useState(null);
+  const narrationContext = React.useMemo(() => getNarrationContext(narrationData), [narrationData]);
   const [loading, setLoading] = React.useState(false);
+  const narrationContext = React.useMemo(() => getNarrationContext(narrationData), [narrationData]);
 
   const toggleShowMore = (section) => {
     setShowMore(prev => ({ ...prev, [section]: !prev[section] }));
@@ -358,9 +385,10 @@ Please analyze the actual data and provide specific insights about what happened
   // Generate narration-style summary using backend data or fallback to frontend
   const generateNarrationSummary = () => {
     // If we have backend narration data, use it
-    if (narrationData) {
+    if (narrationContext.normalized) {
       // Parse the narration text to extract structured information
-      const lines = narrationData.split('. ');
+      const baseText = narrationContext.sanitized || narrationContext.normalized;
+      const lines = baseText.split('. ');
       const summaryParts: Array<{label: string, value: string}> = [];
       
       // Extract main description (usually first line)
@@ -509,13 +537,17 @@ Please analyze the actual data and provide specific insights about what happened
     <div className="bg-gray-50/5 border border-gray-200/20 rounded-lg p-4 space-y-4">
       {/* Narration Summary - Same info as Explain Intent */}
       <div className="bg-gray-900/20 border border-gray-500/30 rounded-lg p-4">
-        <div className="flex items-center gap-2 mb-3">
-          <Volume2 className="w-4 h-4 text-gray-400" />
+        <div className="mb-3 flex items-center gap-2">
+          {narrationContext.isAiNarration ? (
+            <Bot className="h-4 w-4 text-gp-primary" />
+          ) : (
+            <Volume2 className="h-4 w-4 text-gray-400" />
+          )}
           <h4 className="text-sm font-semibold text-gray-300">
-            {narrationData && narrationData.startsWith('🤖') ? 'AI Business Summary' : 'Intent Summary'}
+            {narrationContext.isAiNarration ? 'AI Business Summary' : 'Intent Summary'}
           </h4>
           <span className="text-xs text-gray-400/70">
-            {narrationData && narrationData.startsWith('🤖') ? '(Powered by GPT-4o-mini)' : '(Template-based)'}
+            {narrationContext.isAiNarration ? '(Powered by GPT-4o-mini)' : '(Template-based)'}
           </span>
           {loading && (
             <div className="flex items-center gap-1">
@@ -532,9 +564,9 @@ Please analyze the actual data and provide specific insights about what happened
               <div className="h-4 bg-gray-600/30 rounded w-4/5"></div>
             </div>
           </div>
-        ) : narrationData ? (
-          <div className="text-sm text-gray-100 leading-relaxed">
-            {narrationData}
+        ) : narrationContext.normalized ? (
+          <div className="text-sm leading-relaxed text-gray-100">
+            {narrationContext.sanitized || narrationContext.normalized}
           </div>
         ) : (
           <div className="text-sm text-gray-100 leading-relaxed">
@@ -1165,7 +1197,7 @@ Please analyze the actual data and provide specific insights about what happened
             <Eye className="w-5 h-5 text-gray-400" />
             <h3 className="text-lg font-semibold text-white">Business View</h3>
             <span className="text-sm text-gray-400">({intent.intent || intent.toolId})</span>
-            {narrationData && narrationData.startsWith('🤖') && (
+            {narrationContext.isAiNarration && (
               <span className="text-xs text-gray-400/70">(Powered by GPT-4o-mini)</span>
             )}
           </div>
@@ -1184,7 +1216,7 @@ Please analyze the actual data and provide specific insights about what happened
             <div className="flex items-center gap-2 mb-3">
               <Volume2 className="w-4 h-4 text-gray-400" />
               <h4 className="text-sm font-semibold text-gray-300">
-                {narrationData && narrationData.startsWith('🤖') ? 'AI Business Summary' : 'Intent Summary'}
+                {narrationContext.isAiNarration ? 'AI Business Summary' : 'Intent Summary'}
               </h4>
               {loading && (
                 <div className="flex items-center gap-1">
@@ -1201,9 +1233,9 @@ Please analyze the actual data and provide specific insights about what happened
                   <div className="h-4 bg-gray-600/30 rounded w-4/5"></div>
                 </div>
               </div>
-            ) : narrationData ? (
-              <div className="text-sm text-gray-100 leading-relaxed">
-                {narrationData}
+            ) : narrationContext.normalized ? (
+              <div className="text-sm leading-relaxed text-gray-100">
+                {narrationContext.sanitized || narrationContext.normalized}
               </div>
             ) : (
               <div className="text-sm text-gray-500">Loading summary...</div>

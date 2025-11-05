@@ -13,7 +13,9 @@ import {
   Loader2,
   Save,
   Database,
-  AlertCircle
+  AlertCircle,
+  ShoppingBag,
+  Building2
 } from 'lucide-react';
 import Editor from '@monaco-editor/react';
 import DashboardLayout from '../components/layout/DashboardLayout';
@@ -167,9 +169,9 @@ const CreateGuardrail: React.FC = () => {
         
         if (policy) {
           // Policy exists for this agent
-          console.log('🔍 Backend response:', response);
-          console.log('🔍 Policy ID from backend:', response.policy.policy_id);
-          console.log('🔍 Policy ID from policy document:', policy.policy_id);
+          console.log('Backend response:', response);
+          console.log('Policy ID from backend:', response.policy.policy_id);
+          console.log('Policy ID from policy document:', policy.policy_id);
           setExistingPolicy(policy);
           setGeneratedPolicy(policy);
           setPolicyJson(normalizePolicy(policy));
@@ -177,7 +179,7 @@ const CreateGuardrail: React.FC = () => {
           // Use the policy_id from the policy document itself (more reliable)
           // Handle case where policy_id might be corrupted with version (e.g., "refund-agent-guardrails:1")
           const cleanPolicyId = policy.policy_id.split(':')[0];
-          console.log('🔍 Cleaned Policy ID:', cleanPolicyId);
+          console.log('Cleaned Policy ID:', cleanPolicyId);
           setCurrentPolicyId(cleanPolicyId);
           setShowEditor(false);
         } else {
@@ -341,19 +343,19 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
     try {
       if (policyExists) {
         // UPDATE existing policy
-        console.log('💾 Updating existing policy...');
-        console.log('🔍 Current Policy ID:', currentPolicyId);
-        console.log('🔍 Generated Policy ID:', generatedPolicy.policy_id);
+        console.log('Updating existing policy...');
+        console.log('Current Policy ID:', currentPolicyId);
+        console.log('Generated Policy ID:', generatedPolicy.policy_id);
         // Ensure we use a clean policy ID (remove any version suffix)
         const cleanPolicyId = currentPolicyId.split(':')[0];
-        console.log('🔍 Final Policy ID for update:', cleanPolicyId);
+        console.log('Final Policy ID for update:', cleanPolicyId);
         await dashboardApi.updatePolicy(cleanPolicyId, generatedPolicy);
         setSaveSuccess('Policy updated successfully!');
         // Update existingPolicy to current (for future diffs)
         setExistingPolicy({ ...generatedPolicy });
       } else {
         // CREATE new policy
-        console.log('💾 Creating new policy...');
+        console.log('Creating new policy...');
         await dashboardApi.createPolicy(generatedPolicy);
         setSaveSuccess('Policy created successfully!');
         // Mark as existing now
@@ -403,7 +405,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
       case 'require_approval':
         return 'bg-yellow-500/10 text-yellow-400 border-yellow-500';
       case 'redact':
-        return 'bg-blue-500/10 text-blue-400 border-blue-500';
+        return 'bg-gp-primary/10 text-gp-primary border-gp-primary/40';
       default:
         return 'bg-[#070707]/60 text-gray-300 border-gp-muted/60';
     }
@@ -418,7 +420,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
       case 'require_approval':
         return <AlertTriangle className="w-5 h-5" />;
       case 'redact':
-        return <Eye className="w-5 h-5" />;
+        return <Eye className="w-5 h-5 text-gp-primary" />;
       default:
         return <Shield className="w-5 h-5" />;
     }
@@ -433,8 +435,8 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
         <div className="flex-1">
           <div className="flex items-center gap-3 mb-3">
             <span className="text-sm font-mono text-gray-400">#{index + 1}</span>
-            <span className={`inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold rounded-full border ${getEffectColor(rule.effect)}`}>
-              <span className={`w-2 h-2 rounded-full ${rule.effect === 'allow' ? 'bg-green-400' : rule.effect === 'deny' ? 'bg-red-400' : rule.effect === 'require_approval' ? 'bg-yellow-400' : 'bg-blue-400'}`}></span>
+            <span className={`inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold rounded-full border ${getEffectColor(rule.effect)} bg-[#080808]/60`}>
+              <span className={`w-2 h-2 rounded-full ${rule.effect === 'allow' ? 'bg-green-400' : rule.effect === 'deny' ? 'bg-red-400' : rule.effect === 'require_approval' ? 'bg-yellow-400' : 'bg-gp-primary'}`}></span>
               {rule.effect.toUpperCase()}
             </span>
             <span className="inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold rounded-full border border-gp-muted/40 text-gray-300 bg-[#2e2e2e]/40">
@@ -451,7 +453,7 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
             <p className="text-sm text-gray-400 font-semibold">Match Conditions:</p>
             {rule.match.map((condition, idx) => (
               <div key={idx} className="text-sm font-mono text-gray-300 bg-[#0e0e0e]/80 px-4 py-2 rounded-lg border border-gp-muted/60">
-                <span className="text-purple-400">{condition.jsonpath}</span>
+                <span className="text-gp-primary">{condition.jsonpath}</span>
                 {' '}
                 <span className="text-gray-500">{condition.operator}</span>
                 {' '}
@@ -491,16 +493,11 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
       <div className="max-w-6xl mx-auto px-4 py-8">
         {/* Page Header */}
         <div className="mb-12">
-          <div className="flex items-start gap-6">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-purple-600 via-purple-700 to-blue-600 flex items-center justify-center shadow-lg shadow-purple-500/25">
-              <Shield className="w-8 h-8 text-white" />
-            </div>
-            <div className="flex-1">
-              <h1 className="text-4xl font-bold text-white mb-3 tracking-tight">Create Guardrail Policy</h1>
-              <p className="text-lg text-gray-300 leading-relaxed max-w-2xl">
-                Generate AI policies from natural language
-              </p>
-            </div>
+          <div className="max-w-3xl">
+            <h1 className="text-4xl font-bold text-white mb-3 tracking-tight">Create Guardrail Policy</h1>
+            <p className="text-lg text-gray-300 leading-relaxed">
+              Generate AI policies from natural language
+            </p>
           </div>
         </div>
 
@@ -553,8 +550,8 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
         {/* Loading Policy State */}
         {loadingPolicy && (
           <div className="bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-12 flex flex-col items-center">
-            <div className="w-16 h-16 rounded-full bg-purple-500/10 flex items-center justify-center mb-6">
-              <Loader2 className="w-8 h-8 animate-spin text-purple-500" />
+            <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-full border border-gp-primary/30 bg-gp-primary/10">
+              <Loader2 className="h-8 w-8 animate-spin text-gp-primary" />
             </div>
             <h3 className="text-lg font-medium text-white mb-2">Loading Policy</h3>
             <p className="text-gray-400 text-center">
@@ -582,18 +579,18 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                 <textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder={existingPolicy 
+                  placeholder={existingPolicy
                     ? "Add approval for orders over $500, change default to deny..."
                     : "Require approval for payments over $1000, block large orders..."}
-                  className="w-full bg-[#070707]/60 border border-gp-muted/50 text-white p-6 rounded-xl focus:border-purple-500/50 focus:outline-none focus:ring-2 focus:ring-purple-500/20 text-base leading-relaxed resize-none transition-all duration-200"
+                  className="w-full bg-[#070707]/60 border border-gp-muted/50 text-white p-6 rounded-xl focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25 text-base leading-relaxed resize-none transition-all duration-200"
                   rows={8}
                   disabled={isGenerating || isModifying}
                 />
-                
+
                 <button
                   onClick={existingPolicy ? handleModifyWithAI : handleGenerate}
                   disabled={isGenerating || isModifying || !description.trim() || !tenantId || !selectedAgentId}
-                  className="w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 disabled:from-gray-700 disabled:to-gray-700 disabled:cursor-not-allowed text-white px-8 py-4 rounded-xl font-semibold text-lg flex items-center justify-center gap-3 transition-all duration-200 hover:shadow-lg hover:shadow-purple-500/25"
+                  className="w-full rounded-xl bg-gradient-to-r from-gp-primary to-[#2fb2ff] px-8 py-4 text-lg font-semibold text-white shadow-[0_32px_90px_-55px_rgba(58,140,255,0.7)] transition-all duration-200 hover:-translate-y-0.5 hover:from-[#4b97ff] hover:to-[#4cc9ff] hover:shadow-[0_42px_110px_-60px_rgba(58,140,255,0.75)] disabled:translate-y-0 disabled:from-gray-700 disabled:to-gray-700 disabled:cursor-not-allowed"
                 >
                   {(isGenerating || isModifying) ? (
                     <>
@@ -620,32 +617,32 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <button
                   onClick={() => handleUseExample(EXAMPLE_ECOMMERCE)}
-                  className="group text-left bg-[#070707]/50 border border-gp-muted/50 hover:bg-[#070707]/60 hover:border-purple-500/50 text-gray-300 p-6 rounded-xl transition-all duration-200 hover:scale-[1.02] hover:shadow-lg"
+                  className="group rounded-xl border border-gp-muted/50 bg-[#070707]/55 p-6 text-left text-gray-300 transition-all duration-200 hover:-translate-y-1 hover:border-gp-primary/50 hover:bg-[#070707]/70 hover:shadow-[0_28px_70px_-45px_rgba(58,140,255,0.55)]"
                   disabled={isGenerating || isModifying}
                 >
                   <div className="flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-xl bg-green-500/10 flex items-center justify-center">
-                      <span className="text-2xl">🛍️</span>
+                    <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-green-500/30 bg-green-500/10">
+                      <ShoppingBag className="h-6 w-6 text-green-400" />
                     </div>
                     <div className="flex-1">
-                      <h3 className="text-lg font-semibold text-white mb-2 group-hover:text-green-400 transition-colors">Ecommerce</h3>
-                      <p className="text-gray-400 text-sm">Payment limits, order validation, fraud prevention</p>
+                      <h3 className="mb-2 text-lg font-semibold text-white transition-colors group-hover:text-green-300">Ecommerce</h3>
+                      <p className="text-sm text-gray-400">Payment limits, order validation, fraud prevention</p>
                     </div>
                   </div>
                 </button>
                 
                 <button
                   onClick={() => handleUseExample(EXAMPLE_CITY_BRIEFING)}
-                  className="group text-left bg-[#070707]/50 border border-gp-muted/50 hover:bg-[#070707]/60 hover:border-purple-500/50 text-gray-300 p-6 rounded-xl transition-all duration-200 hover:scale-[1.02] hover:shadow-lg"
+                  className="group rounded-xl border border-gp-muted/50 bg-[#070707]/55 p-6 text-left text-gray-300 transition-all duration-200 hover:-translate-y-1 hover:border-gp-primary/50 hover:bg-[#070707]/70 hover:shadow-[0_28px_70px_-45px_rgba(58,140,255,0.55)]"
                   disabled={isGenerating || isModifying}
                 >
                   <div className="flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center">
-                      <span className="text-2xl">🌆</span>
+                    <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-gp-primary/30 bg-gp-primary/10">
+                      <Building2 className="h-6 w-6 text-gp-primary" />
                     </div>
                     <div className="flex-1">
-                      <h3 className="text-lg font-semibold text-white mb-2 group-hover:text-blue-400 transition-colors">City Briefing</h3>
-                      <p className="text-gray-400 text-sm">API restrictions, data redactions, approval workflows</p>
+                      <h3 className="mb-2 text-lg font-semibold text-white transition-colors group-hover:text-gp-primary">City Briefing</h3>
+                      <p className="text-sm text-gray-400">API restrictions, data redactions, approval workflows</p>
                     </div>
                   </div>
                 </button>
@@ -685,12 +682,12 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                       <span className={`w-2 h-2 rounded-full ${generatedPolicy.default_effect === 'allow' ? 'bg-green-400' : generatedPolicy.default_effect === 'deny' ? 'bg-red-400' : 'bg-yellow-400'}`}></span>
                       Default: {generatedPolicy.default_effect.toUpperCase()}
                     </span>
-                    <span className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl border border-blue-500/30 text-blue-400 bg-blue-500/10">
-                      <span className="w-2 h-2 rounded-full bg-blue-400"></span>
+                    <span className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl border border-gp-primary/30 bg-gp-primary/10 text-gp-primary">
+                      <span className="w-2 h-2 rounded-full bg-gp-primary"></span>
                       {generatedPolicy.rules.length} {generatedPolicy.rules.length === 1 ? 'Rule' : 'Rules'}
                     </span>
-                    <span className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl border border-purple-500/30 text-purple-400 bg-purple-500/10">
-                      <span className="w-2 h-2 rounded-full bg-purple-400"></span>
+                    <span className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl border border-gp-primary/30 bg-gp-primary/10 text-gp-primary">
+                      <span className="w-2 h-2 rounded-full bg-gp-primary"></span>
                       Agent: {agents.find(a => a.id === generatedPolicy.scope.agent_id)?.name ||
                         generatedPolicy.scope.agent_id}
                     </span>
@@ -701,10 +698,10 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
               <div className="flex gap-4">
                 <button
                   onClick={() => setShowEditor(false)}
-                  className={`flex items-center gap-3 px-6 py-3 rounded-xl font-semibold transition-all duration-200 ${
+                  className={`flex items-center gap-3 rounded-xl px-6 py-3 font-semibold transition-all duration-200 ${
                     !showEditor
-                      ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/25'
-                      : 'bg-[#070707]/60 hover:bg-[#070707] text-gray-300 border border-gp-muted/50'
+                      ? 'bg-gp-primary text-white shadow-[0_30px_70px_-40px_rgba(58,140,255,0.65)]'
+                      : 'border border-gp-muted/50 bg-[#070707]/60 text-gray-300 hover:bg-[#070707]'
                   }`}
                 >
                   <List className="w-5 h-5" />
@@ -713,10 +710,10 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                 
                 <button
                   onClick={() => setShowEditor(true)}
-                  className={`flex items-center gap-3 px-6 py-3 rounded-xl font-semibold transition-all duration-200 ${
+                  className={`flex items-center gap-3 rounded-xl px-6 py-3 font-semibold transition-all duration-200 ${
                     showEditor
-                      ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/25'
-                      : 'bg-[#070707]/60 hover:bg-[#070707] text-gray-300 border border-gp-muted/50'
+                      ? 'bg-gp-primary text-white shadow-[0_30px_70px_-40px_rgba(58,140,255,0.65)]'
+                      : 'border border-gp-muted/50 bg-[#070707]/60 text-gray-300 hover:bg-[#070707]'
                   }`}
                 >
                   <Code className="w-5 h-5" />
@@ -766,11 +763,11 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                     <button
                       onClick={handleSave}
                       disabled={isSaving || !generatedPolicy}
-                      className={`flex items-center gap-3 px-6 py-3 rounded-xl font-semibold transition-all duration-200 ${
+                      className={`flex items-center gap-3 rounded-xl px-6 py-3 font-semibold transition-all duration-200 ${
                         isSaving || !generatedPolicy
-                          ? 'bg-[#2e2e2e] text-gray-500 cursor-not-allowed'
+                          ? 'cursor-not-allowed bg-[#2e2e2e] text-gray-500'
                           : hasUnsavedChanges
-                          ? 'bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white hover:shadow-lg hover:shadow-purple-500/25'
+                          ? 'bg-gradient-to-r from-gp-primary to-[#2fb2ff] text-white shadow-[0_30px_80px_-50px_rgba(58,140,255,0.7)] hover:-translate-y-0.5 hover:from-[#4b97ff] hover:to-[#4cc9ff] hover:shadow-[0_40px_110px_-60px_rgba(58,140,255,0.75)]'
                           : 'bg-[#2e2e2e] text-gray-400'
                       }`}
                     >
@@ -864,11 +861,11 @@ Return the COMPLETE modified policy as valid JSON. Maintain the same structure a
                     <button
                       onClick={handleSave}
                       disabled={isSaving || !generatedPolicy}
-                      className={`flex items-center gap-3 px-6 py-3 rounded-xl font-semibold transition-all duration-200 ${
+                      className={`flex items-center gap-3 rounded-xl px-6 py-3 font-semibold transition-all duration-200 ${
                         isSaving || !generatedPolicy
-                          ? 'bg-[#2e2e2e] text-gray-500 cursor-not-allowed'
+                          ? 'cursor-not-allowed bg-[#2e2e2e] text-gray-500'
                           : hasUnsavedChanges
-                          ? 'bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white hover:shadow-lg hover:shadow-purple-500/25'
+                          ? 'bg-gradient-to-r from-gp-primary to-[#2fb2ff] text-white shadow-[0_30px_80px_-50px_rgba(58,140,255,0.7)] hover:-translate-y-0.5 hover:from-[#4b97ff] hover:to-[#4cc9ff] hover:shadow-[0_40px_110px_-60px_rgba(58,140,255,0.75)]'
                           : 'bg-[#2e2e2e] text-gray-400'
                       }`}
                     >

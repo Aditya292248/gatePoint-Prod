@@ -119,10 +119,10 @@ const AgentSettingsPage: React.FC = () => {
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-5xl px-6 pb-16">
-        <header className="border-b border-gp-muted/60 pb-6">
+      <div className="mx-auto max-w-6xl px-6 py-8">
+        <header className="rounded-3xl border border-gp-neutral-border bg-[#0e0e0e]/95 p-8 shadow-[0_35px_90px_-60px_rgba(0,0,0,0.75)]">
           <h1 className="text-3xl font-semibold text-white">Agent settings</h1>
-          <p className="mt-2 text-sm text-gray-400">
+          <p className="mt-2 max-w-2xl text-sm text-gray-400">
             Manage credentials, integrations, and lifecycle actions for <span className="font-semibold text-white">{agent.name || agent.id}</span>.
           </p>
         </header>
@@ -179,7 +179,7 @@ const AgentSettingsPage: React.FC = () => {
 
           <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/85 p-6">
             <div className="flex items-center gap-3">
-              <FileText className="h-6 w-6 text-blue-400" />
+              <FileText className="h-6 w-6 text-gp-primary" />
               <div>
                 <h2 className="text-lg font-semibold text-white">Environment template</h2>
                 <p className="text-sm text-gray-400">Reference values to connect this agent with the partner SDK.</p>

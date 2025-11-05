@@ -9,14 +9,16 @@ const DemoSection = ({ isVisible }) => {
   return (
     <section
       id="demo"
-      className={`py-32 px-4 scroll-mt-24 transition-all duration-700 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
+      className={`px-4 py-24 scroll-mt-24 transition-all duration-700 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto flex max-w-6xl flex-col justify-center">
         <div className="mb-16 text-center">
           <span className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/5 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.3em] text-white/70">
             Realtime simulator
           </span>
-          <h2 className="mb-4 text-4xl md:text-5xl font-semibold text-white">Watch Gatepoint govern every call in real time</h2>
+          <h2 className="mb-4 text-4xl md:text-5xl font-semibold text-white">
+            Watch Gatepoint govern every call in real time
+          </h2>
           <p className="mx-auto max-w-3xl text-base sm:text-lg text-white/70">
             Toggle scenarios to see how Gatepoint authenticates the agent, evaluates policies, and routes approvals before your tools execute.
           </p>
@@ -36,7 +38,7 @@ const DemoSection = ({ isVisible }) => {
 
         <div className="mt-14 flex flex-col items-center gap-3">
           <p className="text-sm uppercase tracking-[0.25em] text-white/60">get started</p>
-          <code className="rounded-full border border-gp-neutral-border bg-black/70 px-5 py-2 text-sm font-mono text-white/80">
+          <code className="rounded-full border border-gp-primary/60 bg-gp-primary/10 px-5 py-2 text-sm font-mono text-white">
             npx gatepoint create-agent
           </code>
         </div>

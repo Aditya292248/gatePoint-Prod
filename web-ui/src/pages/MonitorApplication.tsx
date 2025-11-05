@@ -9,15 +9,8 @@ const MonitorApplication: React.FC = () => {
       <div className="max-w-7xl mx-auto px-6 py-8">
         {/* Page Header */}
         <div className="mb-8">
-          <div className="flex items-center gap-4 mb-4">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
-              <Activity className="w-7 h-7 text-white" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-bold text-white">Monitor Application</h1>
-              <p className="text-gray-400 mt-1">Real-time monitoring and analytics for your AI applications</p>
-            </div>
-          </div>
+          <h1 className="text-3xl font-bold text-white">Monitor Application</h1>
+          <p className="mt-2 text-gray-400">Real-time monitoring and analytics for your AI applications</p>
         </div>
         {/* Metrics Overview */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
@@ -38,7 +31,7 @@ const MonitorApplication: React.FC = () => {
                 <p className="text-sm text-gray-400">Active Agents</p>
                 <p className="text-2xl font-bold text-white">8</p>
               </div>
-              <Users className="w-8 h-8 text-blue-400" />
+              <Users className="w-8 h-8 text-gp-primary" />
             </div>
             <p className="text-xs text-gray-400 mt-2">All systems operational</p>
           </div>
@@ -60,7 +53,7 @@ const MonitorApplication: React.FC = () => {
                 <p className="text-sm text-gray-400">Avg Response Time</p>
                 <p className="text-2xl font-bold text-white">245ms</p>
               </div>
-              <Clock className="w-8 h-8 text-purple-400" />
+              <Clock className="w-8 h-8 text-gp-primary" />
             </div>
             <p className="text-xs text-green-400 mt-2">-15ms improvement</p>
           </div>
@@ -86,7 +79,7 @@ const MonitorApplication: React.FC = () => {
                 </div>
               </div>
               <div className="flex items-center gap-3 p-3 bg-[#070707] rounded-lg">
-                <div className="w-2 h-2 bg-blue-400 rounded-full"></div>
+              <div className="h-2 w-2 rounded-full bg-gp-primary"></div>
                 <div className="flex-1">
                   <p className="text-sm text-white">Slack integration updated</p>
                   <p className="text-xs text-gray-400">1 minute ago</p>

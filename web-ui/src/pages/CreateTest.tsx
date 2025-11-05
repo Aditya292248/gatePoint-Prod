@@ -191,7 +191,7 @@ const CreateTest: React.FC = () => {
       case 'require_approval':
         return 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20';
       case 'redact':
-        return 'bg-blue-500/10 text-blue-400 border-blue-500/20';
+        return 'bg-gp-primary/10 text-gp-primary border-gp-primary/30';
       default:
         return 'bg-[#070707]/60 text-gray-300 border-gp-muted/50';
     }
@@ -206,7 +206,7 @@ const CreateTest: React.FC = () => {
       case 'require_approval':
         return <AlertTriangle className="w-4 h-4" />;
       case 'redact':
-        return <Eye className="w-4 h-4" />;
+        return <Eye className="w-4 h-4 text-gp-primary" />;
       default:
         return <Target className="w-4 h-4" />;
     }
@@ -217,16 +217,11 @@ const CreateTest: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Page Header */}
         <div className="mb-8">
-          <div className="flex items-start gap-6">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-600 via-blue-700 to-purple-600 flex items-center justify-center shadow-lg shadow-blue-500/25">
-              <TestTube className="w-8 h-8 text-white" />
-            </div>
-            <div className="flex-1">
-              <h1 className="text-4xl font-bold text-white mb-3 tracking-tight">Create Test Scenarios</h1>
-              <p className="text-lg text-gray-300 leading-relaxed max-w-2xl">
-                Generate AI-powered test scenarios to validate your agent policies
-              </p>
-            </div>
+          <div className="max-w-3xl">
+            <h1 className="text-4xl font-bold text-white mb-3 tracking-tight">Create Test Scenarios</h1>
+            <p className="text-lg text-gray-300 leading-relaxed">
+              Generate AI-powered test scenarios to validate your agent policies
+            </p>
           </div>
         </div>
 
@@ -251,9 +246,9 @@ const CreateTest: React.FC = () => {
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
-              <div className="flex items-start gap-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/15">
-                  <TestTube className="h-6 w-6 text-blue-400" />
+                <div className="flex items-start gap-4">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gp-primary/10">
+                    <TestTube className="h-6 w-6 text-gp-primary" />
                 </div>
                 <div>
                   <p className="text-xs uppercase tracking-wide text-gray-500">Agent</p>
@@ -298,10 +293,10 @@ const CreateTest: React.FC = () => {
               </div>
             ) : agentPolicy ? (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-[#070707]/50 rounded-xl p-6">
-                  <div className="flex items-center gap-3 mb-3">
-                    <div className="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                      <Database className="w-5 h-5 text-purple-400" />
+                <div className="rounded-xl bg-[#070707]/50 p-6">
+                  <div className="mb-3 flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-gp-primary/30 bg-gp-primary/10">
+                      <Database className="h-5 w-5 text-gp-primary" />
                     </div>
                     <div>
                       <h3 className="text-white font-semibold">Policy Name</h3>
@@ -326,8 +321,8 @@ const CreateTest: React.FC = () => {
 
                 <div className="bg-[#070707]/50 rounded-xl p-6">
                   <div className="flex items-center gap-3 mb-3">
-                    <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center">
-                      <CheckCircle className="w-5 h-5 text-blue-400" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-gp-primary/30 bg-gp-primary/10">
+                      <CheckCircle className="h-5 w-5 text-gp-primary" />
                     </div>
                     <div>
                       <h3 className="text-white font-semibold">Default Effect</h3>
@@ -373,7 +368,7 @@ const CreateTest: React.FC = () => {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Example: Test payment limits, URL restrictions, and approval workflows..."
-                  className="w-full bg-[#070707]/60 border border-gp-muted/50 text-white p-6 rounded-xl focus:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-base leading-relaxed resize-none transition-all duration-200"
+                className="w-full rounded-xl border border-gp-muted/50 bg-[#070707]/60 p-6 text-base leading-relaxed text-white transition-all duration-200 focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
                   rows={4}
                   disabled={isGenerating}
                 />
@@ -384,7 +379,7 @@ const CreateTest: React.FC = () => {
                 <select 
                   value={numTests}
                   onChange={(e) => setNumTests(parseInt(e.target.value))}
-                  className="bg-[#070707]/60 border border-gp-muted/50 text-white px-4 py-2 rounded-lg focus:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  className="rounded-lg border border-gp-muted/50 bg-[#070707]/60 px-4 py-2 text-white transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
                   disabled={isGenerating}
                 >
                   {[1,2,3,4,5,6,7,8,9,10].map(n => (
@@ -396,7 +391,7 @@ const CreateTest: React.FC = () => {
               <button
                 onClick={handleGenerateTests}
                 disabled={isGenerating || !description.trim()}
-                className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 disabled:from-gray-700 disabled:to-gray-700 disabled:cursor-not-allowed text-white px-8 py-4 rounded-xl font-semibold text-lg flex items-center justify-center gap-3 transition-all duration-200 hover:shadow-lg hover:shadow-blue-500/25"
+                className="flex w-full items-center justify-center gap-3 rounded-xl bg-gradient-to-r from-gp-primary to-[#2fb2ff] px-8 py-4 text-lg font-semibold text-white shadow-[0_32px_90px_-55px_rgba(58,140,255,0.7)] transition-all duration-200 hover:-translate-y-0.5 hover:from-[#4b97ff] hover:to-[#4cc9ff] hover:shadow-[0_42px_110px_-60px_rgba(58,140,255,0.75)] disabled:translate-y-0 disabled:from-gray-700 disabled:to-gray-700 disabled:cursor-not-allowed"
               >
                 {isGenerating ? (
                   <>
@@ -623,7 +618,7 @@ const CreateTest: React.FC = () => {
                                 <p className="text-xs text-gray-400 font-semibold mb-1">Match Conditions:</p>
                                 {rule.match.map((condition, idx) => (
                                   <div key={idx} className="text-sm font-mono text-gray-300 bg-[#0e0e0e] px-3 py-1 rounded">
-                                    <span className="text-purple-400">{condition.jsonpath}</span>
+                                    <span className="text-gp-primary">{condition.jsonpath}</span>
                                     {' '}
                                     <span className="text-gray-500">{condition.operator}</span>
                                     {' '}
