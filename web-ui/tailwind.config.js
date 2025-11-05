@@ -23,7 +23,7 @@ export default {
         'gp-border': '0 0 0 1px rgba(255, 255, 255, 0.08)'
       },
       backgroundImage: {
-        'gp-grid': 'linear-gradient(90deg, rgba(46,46,46,0.2) 1px, transparent 0), linear-gradient(180deg, rgba(46,46,46,0.2) 1px, transparent 0)'
+        'gp-grid': 'linear-gradient(90deg, rgba(46,46,46,0.32) 1px, transparent 0), linear-gradient(180deg, rgba(46,46,46,0.32) 1px, transparent 0)'
       }
     },
   },

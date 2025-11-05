@@ -40,6 +40,96 @@ const navigationItems = [
   },
 ];
 
+const StepItem: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
+  <div className="flex items-start gap-3">
+    <div className="mt-1 h-2 w-2 rounded-full bg-gp-primary" />
+    <div>
+      <p className="text-sm font-semibold text-white">{title}</p>
+      <p className="text-sm text-gray-400">{children}</p>
+    </div>
+  </div>
+);
+
+const InfoCard: React.FC<{ title: string; items: string[] }> = ({ title, items }) => (
+  <article className="rounded-2xl border border-gp-neutral-border bg-[#0c0c0c] p-6">
+    <h3 className="text-base font-semibold text-white">{title}</h3>
+    <ul className="mt-4 space-y-3 text-sm text-gray-300">
+      {items.map((item) => (
+        <li key={item} className="flex items-start gap-3">
+          <span className="mt-2 inline-flex h-2 w-2 rounded-full bg-gp-primary" />
+          <span className="text-gray-400">{item}</span>
+        </li>
+      ))}
+    </ul>
+  </article>
+);
+
+const SecurityCard: React.FC<{ title: string; copy: string }> = ({ title, copy }) => (
+  <div className="rounded-2xl border border-gp-neutral-border bg-[#0c0c0c] p-6">
+    <h3 className="text-base font-semibold text-white">{title}</h3>
+    <p className="mt-2 text-sm text-gray-400">{copy}</p>
+  </div>
+);
+
+const ExampleCard: React.FC<{ title: string; description: string; highlights: string[] }> = ({
+  title,
+  description,
+  highlights,
+}) => (
+  <article className="rounded-2xl border border-gp-neutral-border bg-[#0c0c0c] p-6">
+    <div className="flex items-start justify-between gap-4">
+      <div>
+        <h3 className="text-lg font-semibold text-white">{title}</h3>
+        <p className="mt-2 text-sm text-gray-400">{description}</p>
+      </div>
+      <span className="rounded-full border border-gp-primary/40 bg-gp-primary/10 px-3 py-1 text-xs font-medium text-gp-primary">
+        Playbook
+      </span>
+    </div>
+    <ul className="mt-4 space-y-2 text-sm text-gray-300">
+      {highlights.map((item) => (
+        <li key={item} className="flex items-start gap-2">
+          <span className="mt-2 h-2 w-2 rounded-full bg-gp-primary" />
+          <span className="text-gray-400">{item}</span>
+        </li>
+      ))}
+    </ul>
+  </article>
+);
+
+const CodeSnippet: React.FC<{ code: string; language?: string }> = ({ code, language = 'bash' }) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch (error) {
+      console.error('Failed to copy snippet', error);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-gp-neutral-border bg-black/80">
+      <div className="flex items-center justify-between border-b border-white/10 px-4 py-2 text-xs text-gray-400">
+        <span className="uppercase tracking-[0.2em]">{language}</span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-2 py-1 text-xs font-medium text-white transition hover:border-gp-primary/50 hover:text-gp-primary"
+        >
+          {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <pre className="overflow-x-auto px-4 py-4 text-sm text-white/90">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+};
+
 const docsContent: Record<string, { title: string; description?: string; content: React.ReactNode }> = {
   'getting-started': {
     title: 'Gatepoint Platform',
@@ -385,92 +475,6 @@ const DocsPage = () => {
           </div>
         </main>
       </div>
-    </div>
-  );
-};
-
-const StepItem: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <div className="flex items-start gap-3">
-    <div className="mt-1 h-2 w-2 rounded-full bg-gp-primary" />
-    <div>
-      <p className="text-sm font-semibold text-white">{title}</p>
-      <p className="text-sm text-gray-400">{children}</p>
-    </div>
-  </div>
-);
-
-const InfoCard: React.FC<{ title: string; items: string[] }> = ({ title, items }) => (
-  <article className="rounded-2xl border border-gp-neutral-border bg-[#0c0c0c] p-6">
-    <h3 className="text-base font-semibold text-white">{title}</h3>
-    <ul className="mt-4 space-y-3 text-sm text-gray-300">
-      {items.map((item) => (
-        <li key={item} className="flex items-start gap-3">
-          <span className="mt-2 inline-flex h-2 w-2 rounded-full bg-gp-primary" />
-          <span className="text-gray-400">{item}</span>
-        </li>
-      ))}
-    </ul>
-  </article>
-);
-
-const SecurityCard: React.FC<{ title: string; copy: string }> = ({ title, copy }) => (
-  <div className="rounded-2xl border border-gp-neutral-border bg-[#0c0c0c] p-6">
-    <h3 className="text-base font-semibold text-white">{title}</h3>
-    <p className="mt-2 text-sm text-gray-400">{copy}</p>
-  </div>
-);
-
-const ExampleCard: React.FC<{ title: string; description: string; highlights: string[] }> = ({ title, description, highlights }) => (
-  <article className="rounded-2xl border border-gp-neutral-border bg-[#0c0c0c] p-6">
-    <div className="flex items-start justify-between gap-4">
-      <div>
-        <h3 className="text-lg font-semibold text-white">{title}</h3>
-        <p className="mt-2 text-sm text-gray-400">{description}</p>
-      </div>
-      <span className="rounded-full border border-gp-primary/40 bg-gp-primary/10 px-3 py-1 text-xs font-medium text-gp-primary">
-        Playbook
-      </span>
-    </div>
-    <ul className="mt-4 space-y-2 text-sm text-gray-300">
-      {highlights.map((item) => (
-        <li key={item} className="flex items-start gap-2">
-          <span className="mt-2 h-2 w-2 rounded-full bg-gp-primary" />
-          <span className="text-gray-400">{item}</span>
-        </li>
-      ))}
-    </ul>
-  </article>
-);
-
-const CodeSnippet: React.FC<{ code: string; language?: string }> = ({ code, language = 'bash' }) => {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch (error) {
-      console.error('Failed to copy snippet', error);
-    }
-  };
-
-  return (
-    <div className="rounded-2xl border border-gp-neutral-border bg-black/80">
-      <div className="flex items-center justify-between border-b border-white/10 px-4 py-2 text-xs text-gray-400">
-        <span className="uppercase tracking-[0.2em]">{language}</span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-2 py-1 text-xs font-medium text-white transition hover:border-gp-primary/50 hover:text-gp-primary"
-        >
-          {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-      </div>
-      <pre className="overflow-x-auto px-4 py-4 text-sm text-white/90">
-        <code>{code}</code>
-      </pre>
     </div>
   );
 };
