@@ -123,7 +123,7 @@ ${
         </div>
 
         {isCreatePanelOpen && (
-          <div className="mt-6 rounded-2xl border border-gp-primary/35 bg-[#0e0e0e]/90 p-6">
+          <div className="mt-6 rounded-2xl border border-gp-neutral-border bg-[#0e0e0e]/90 p-6">
             <div className="flex items-start justify-between gap-4">
               <div className="flex-1">
                 <h2 className="text-lg font-semibold text-white">Create a new agent</h2>

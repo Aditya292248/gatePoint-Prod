@@ -96,7 +96,8 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
       <nav className="flex-1 space-y-2 px-4 py-6">
         {items.map((item) => {
           const isActive =
-            location.pathname === item.route || location.pathname.startsWith(`${item.route}/`);
+            location.pathname === item.route ||
+            (item.route !== basePath && location.pathname.startsWith(`${item.route}/`));
 
           return (
             <SidebarItem

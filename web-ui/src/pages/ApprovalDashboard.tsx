@@ -1023,7 +1023,7 @@ const ApprovalDashboard = () => {
           <div className="bg-gradient-to-br from-[#0e0e0e]/95 to-[#070707]/95 backdrop-blur-sm border border-gp-muted/50 rounded-2xl p-8 shadow-xl shadow-black/20 hover:shadow-2xl hover:shadow-black/30 transition-all duration-300">
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gp-primary/25 to-gp-highlight/15 flex items-center justify-center shadow-lg border border-gp-primary/40">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gp-primary/25 to-gp-highlight/15 flex items-center justify-center shadow-lg border border-white/20">
                   <Clock className="w-5 h-5 text-orange-400" />
                 </div>
                 <h3 className="text-lg font-bold text-white tracking-wide">Pending Approvals</h3>

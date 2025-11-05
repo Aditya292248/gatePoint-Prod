@@ -5,6 +5,7 @@ import HeroSection from './components/sections/HeroSection';
 import CodeExampleSection from './components/sections/CodeExampleSection';
 import DemoSection from './components/sections/DemoSection';
 import FeaturesSection from './components/sections/FeaturesSection';
+import UseCasesSection from './components/sections/UseCasesSection';
 import CTASection from './components/sections/CTASection';
 import Footer from './components/layout/Footer';
 import SettingsPage from './pages/SettingsPage';
@@ -22,17 +23,15 @@ function LandingPage() {
   const visibleSections = useScrollAnimation();
 
   return (
-    <div className="min-h-screen bg-gp-background text-white scroll-smooth bg-gp-grid bg-[length:40px_40px] relative">
-      <div className="pointer-events-none absolute inset-0 bg-gp-radial opacity-70" />
-      <div className="relative">
+    <div className="relative min-h-screen scroll-smooth bg-gp-background bg-gp-grid bg-[length:120px_120px] text-white">
       <Navbar />
       <HeroSection isVisible={visibleSections.hero} />
       <CodeExampleSection isVisible={visibleSections.code} />
       <DemoSection isVisible={visibleSections.demo} />
       <FeaturesSection isVisible={visibleSections.features} />
+      <UseCasesSection isVisible={visibleSections.usecases} />
       <CTASection isVisible={visibleSections.cta} />
       <Footer />
-      </div>
     </div>
   );
 }

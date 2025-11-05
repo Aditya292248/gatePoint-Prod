@@ -262,7 +262,7 @@ const DocsPage = () => {
                            </div>
                            
                            {/* Middle energy rings */}
-                           <div className="absolute inset-8 w-24 h-24 border-2 border-gp-primary/40 rounded-full">
+                           <div className="absolute inset-8 w-24 h-24 border-2 border-white/20 rounded-full">
                              <div className="absolute inset-2 border border-gp-highlight/30 rounded-full animate-pulse"></div>
                              <div className="absolute inset-4 border border-[#2e2e2e] rounded-full animate-pulse" style={{animationDelay: '1s'}}></div>
                              <div className="absolute top-1 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-gradient-to-r from-gp-primary to-gp-highlight rounded-full animate-ping"></div>
@@ -326,7 +326,7 @@ const DocsPage = () => {
                            </div>
                          </div>
                          
-                         <div className="group text-center p-6 rounded-xl bg-gradient-to-br from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-gp-primary/25 hover:border-gp-primary/40 transition-all duration-300 hover:scale-105 hover:shadow-lg hover:shadow-gp-primary/20">
+                         <div className="group text-center p-6 rounded-xl bg-gradient-to-br from-[#1a1a1a]/50 to-[#0e0e0e]/50 border border-white/15 hover:border-white/20 transition-all duration-300 hover:scale-105 hover:shadow-lg hover:shadow-gp-primary/20">
                            <div className="relative w-16 h-16 bg-gradient-to-br from-gp-primary to-gp-highlight rounded-xl flex items-center justify-center mx-auto mb-4 shadow-lg group-hover:shadow-gp-primary/30 transition-all duration-300">
                              <div className="absolute inset-0 bg-gradient-to-br from-gp-primary to-gp-highlight rounded-xl blur-md opacity-50 group-hover:opacity-75 transition-opacity duration-300"></div>
                              <svg className="relative w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24">
@@ -468,7 +468,7 @@ const DocsPage = () => {
                        </div>
 
                        {/* Card 2: Data Access */}
-                       <div className="group relative bg-gradient-to-br from-[#1a1a1a]/80 to-[#0e0e0e]/80 rounded-xl p-6 border border-gp-primary/25 hover:border-gp-primary/40 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-gp-primary/20 overflow-hidden">
+                       <div className="group relative bg-gradient-to-br from-[#1a1a1a]/80 to-[#0e0e0e]/80 rounded-xl p-6 border border-white/15 hover:border-white/20 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-gp-primary/20 overflow-hidden">
                          {/* Animated background pattern */}
                          <div className="absolute inset-0 opacity-5">
                            <div className="absolute inset-0" style={{
@@ -513,7 +513,7 @@ const DocsPage = () => {
                                </div>
                              </div>
 
-                             <div className="flex items-start gap-3 p-3 bg-gp-primary/10 border border-gp-primary/35 rounded-lg group-hover:bg-gp-primary/15 transition-colors duration-300">
+                             <div className="flex items-start gap-3 p-3 bg-gp-primary/10 border border-white/20 rounded-lg group-hover:bg-gp-primary/15 transition-colors duration-300">
                                <div className="w-6 h-6 bg-gp-primary rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
                                  <span className="text-white text-xs">✅</span>
                                </div>
@@ -525,7 +525,7 @@ const DocsPage = () => {
                            </div>
 
                            {/* Result with animation */}
-                           <div className="p-4 bg-gradient-to-r from-gp-primary/20 to-gp-highlight/20 border border-gp-primary/40 rounded-lg">
+                           <div className="p-4 bg-gradient-to-r from-gp-primary/20 to-gp-highlight/20 border border-white/20 rounded-lg">
                              <div className="flex items-center justify-between">
                                <div>
                                  <h6 className="text-gp-highlight font-bold text-sm mb-1">Result</h6>
@@ -544,7 +544,7 @@ const DocsPage = () => {
                      {/* Additional Scenario Cards */}
                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                        {/* Card 3: Patient Records Access */}
-                       <div className="group relative bg-gradient-to-br from-[#1a1a1a]/80 to-[#0e0e0e]/80 rounded-xl p-6 border border-gp-primary/25 hover:border-gp-primary/40 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-gp-primary/20 overflow-hidden">
+                       <div className="group relative bg-gradient-to-br from-[#1a1a1a]/80 to-[#0e0e0e]/80 rounded-xl p-6 border border-white/15 hover:border-white/20 transition-all duration-500 hover:scale-105 hover:shadow-2xl hover:shadow-gp-primary/20 overflow-hidden">
                          {/* Animated background pattern */}
                          <div className="absolute inset-0 opacity-5">
                            <div className="absolute inset-0" style={{
@@ -592,7 +592,7 @@ const DocsPage = () => {
                                </div>
                              </div>
 
-                             <div className="flex items-start gap-3 p-3 bg-gp-primary/10 border border-gp-primary/35 rounded-lg group-hover:bg-gp-primary/15 transition-colors duration-300">
+                             <div className="flex items-start gap-3 p-3 bg-gp-primary/10 border border-white/20 rounded-lg group-hover:bg-gp-primary/15 transition-colors duration-300">
                                <div className="w-6 h-6 bg-gp-primary rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
                                  <span className="text-white text-xs">✅</span>
                                </div>
@@ -609,7 +609,7 @@ const DocsPage = () => {
                            </div>
 
                            {/* Result with animation */}
-                           <div className="p-4 bg-gradient-to-r from-gp-primary/20 to-gp-highlight/20 border border-gp-primary/40 rounded-lg">
+                           <div className="p-4 bg-gradient-to-r from-gp-primary/20 to-gp-highlight/20 border border-white/20 rounded-lg">
                              <div className="flex items-center justify-between">
                                <div>
                                  <h6 className="text-gp-highlight font-bold text-sm mb-1">Result</h6>
@@ -789,7 +789,7 @@ const DocsPage = () => {
                       <span className="text-gray-300"><code className="text-gp-primary">agentPrivateKey</code> - Your agent's private key (auto-generated)</span>
                     </div>
                   </div>
-                  <div className="mt-4 p-3 bg-gp-primary/10 border border-gp-primary/35 rounded-lg">
+                  <div className="mt-4 p-3 bg-gp-primary/10 border border-white/20 rounded-lg">
                     <p className="text-gp-highlight/80 text-sm">
                       <strong>Coming Soon:</strong> Login/signup portal will manage tenant ID, tenant API key, and agent ID automatically.
                     </p>
@@ -1151,7 +1151,7 @@ console.log(result);`}
                       key={item.id}
                       onClick={() => setActiveSection(item.id)}
                       className={`w-full px-4 py-2 flex items-center space-x-3 text-left hover:bg-[#0e0e0e] transition-colors ${
-                        isActive ? 'bg-[#0e0e0e] text-white border-r-2 border-gp-primary' : 'text-gray-400 hover:text-white'
+                        isActive ? 'bg-[#0e0e0e] text-white border-r-2 border-white/30' : 'text-gray-400 hover:text-white'
                       }`}
                     >
                       <Icon className="w-4 h-4 flex-shrink-0" />

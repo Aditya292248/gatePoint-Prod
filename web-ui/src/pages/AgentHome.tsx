@@ -166,7 +166,7 @@ const AgentHome: React.FC = () => {
   return (
     <DashboardLayout>
       <div className="mx-auto max-w-6xl px-6">
-        <div className="flex flex-col gap-4 rounded-3xl border border-gp-primary/25 bg-[#0e0e0e]/95 p-8 shadow-[0_35px_90px_-60px_rgba(0,0,0,0.75)]">
+        <div className="flex flex-col gap-4 rounded-3xl border border-gp-neutral-border bg-[#0e0e0e]/95 p-8 shadow-[0_35px_90px_-60px_rgba(0,0,0,0.75)]">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h1 className="text-3xl font-bold text-white">{agent?.name || agent?.id || 'Agent overview'}</h1>

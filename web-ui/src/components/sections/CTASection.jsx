@@ -5,51 +5,51 @@ const CTASection = ({ isVisible }) => {
   return (
     <section
       id="cta"
-      className={`relative overflow-hidden py-32 px-4 transition-all duration-1000 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
+      className={`relative overflow-hidden py-32 px-4 transition-all duration-700 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
     >
-      <div className="relative mx-auto flex max-w-5xl flex-col items-center text-center rounded-[36px] border border-gp-primary/25 bg-[#0e0e0e]/95 px-10 py-20 shadow-[0_45px_120px_-55px_rgba(0,0,0,0.85)]">
-        <div className="inline-flex items-center gap-3 rounded-full border border-gp-primary/30 bg-[#070707] px-5 py-2 text-sm font-medium text-gp-primary">
+      <div className="relative mx-auto flex max-w-5xl flex-col items-center text-center rounded-[36px] border border-gp-neutral-border bg-gp-surface/90 px-10 py-20 shadow-[0_45px_120px_-55px_rgba(0,0,0,0.85)]">
+        <div className="inline-flex items-center gap-3 rounded-full bg-white/5 px-5 py-2 text-sm font-medium text-white/70">
           <span className="inline-flex h-2.5 w-2.5 rounded-full bg-gp-primary" />
           Production ready today
         </div>
 
-        <h2 className="mt-8 text-4xl md:text-5xl font-semibold text-white leading-tight">
+        <h2 className="mt-8 text-4xl md:text-5xl font-semibold leading-tight text-white">
           Ready to put Gatepoint in front of your agents?
         </h2>
-        <p className="mt-6 max-w-2xl text-lg text-gray-300">
+        <p className="mt-6 max-w-2xl text-lg text-white/70">
           Join teams who deploy Gatepoint to authenticate every call, enforce guardrails, and prove compliance to stakeholders.
         </p>
 
         <div className="mt-12 flex flex-col gap-4 sm:flex-row">
-          <button className="group inline-flex items-center justify-center gap-2 rounded-full bg-gp-primary px-10 py-4 text-lg font-semibold text-white shadow-[0_25px_60px_-35px_rgba(0,0,0,0.8)] transition-transform hover:-translate-y-0.5">
+          <button className="group inline-flex items-center justify-center gap-2 rounded-full bg-white px-10 py-4 text-lg font-semibold text-black shadow-[0_25px_60px_-35px_rgba(0,0,0,0.8)] transition-transform hover:-translate-y-0.5">
             <Github className="h-5 w-5" />
             View on GitHub
             <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
           </button>
           <Link
             to="/docs"
-            className="inline-flex items-center justify-center gap-2 rounded-full border border-gp-muted/80 bg-[#070707] px-10 py-4 text-lg font-semibold text-white transition-colors hover:border-gp-primary/50"
+            className="inline-flex items-center justify-center gap-2 rounded-full border border-gp-neutral-border bg-black/70 px-10 py-4 text-lg font-semibold text-white transition-colors hover:border-white/30"
           >
-            <FileText className="h-5 w-5 text-gp-highlight" />
+            <FileText className="h-5 w-5 text-white/70" />
             Explore the docs
           </Link>
         </div>
 
         <div className="mt-14 grid w-full gap-6 border-t border-gp-muted/60 pt-8 text-left sm:grid-cols-3">
           <div>
-            <div className="text-sm uppercase tracking-[0.25em] text-gray-500">Latency</div>
+            <div className="text-sm uppercase tracking-[0.25em] text-white/60">Latency</div>
             <div className="mt-2 text-3xl font-semibold text-white">5 ms</div>
-            <p className="mt-1 text-sm text-gray-400">Average decision latency per request</p>
+            <p className="mt-1 text-sm text-white/60">Average decision latency per request</p>
           </div>
           <div>
-            <div className="text-sm uppercase tracking-[0.25em] text-gray-500">Availability</div>
+            <div className="text-sm uppercase tracking-[0.25em] text-white/60">Availability</div>
             <div className="mt-2 text-3xl font-semibold text-white">99.99%</div>
-            <p className="mt-1 text-sm text-gray-400">Managed clusters across 3 regions</p>
+            <p className="mt-1 text-sm text-white/60">Managed clusters across 3 regions</p>
           </div>
           <div>
-            <div className="text-sm uppercase tracking-[0.25em] text-gray-500">Time to deploy</div>
+            <div className="text-sm uppercase tracking-[0.25em] text-white/60">Time to deploy</div>
             <div className="mt-2 text-3xl font-semibold text-white">5 min</div>
-            <p className="mt-1 text-sm text-gray-400">From install to first approved tool call</p>
+            <p className="mt-1 text-sm text-white/60">From install to first approved tool call</p>
           </div>
         </div>
       </div>
