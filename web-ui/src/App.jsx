@@ -26,7 +26,7 @@ function LandingPage() {
     <div className="relative min-h-screen scroll-smooth bg-gp-background text-white">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gp-grid bg-[length:220px_220px]"
+        className="pointer-events-none absolute inset-0 bg-gp-grid bg-[length:120px_120px]"
       />
       <div className="relative z-10 flex min-h-screen flex-col">
         <Navbar />
