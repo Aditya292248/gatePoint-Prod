@@ -82,7 +82,7 @@ const AgentSettingsPage: React.FC = () => {
     return (
       <DashboardLayout>
         <div className="flex min-h-[60vh] items-center justify-center">
-          <div className="flex items-center gap-3 rounded-xl border border-gray-800 bg-gray-900/60 px-4 py-3 text-sm text-gray-400">
+          <div className="flex items-center gap-3 rounded-xl border border-gp-muted/60 bg-[#0e0e0e]/85 px-4 py-3 text-sm text-gray-400">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading agent details…
           </div>
         </div>
@@ -119,10 +119,10 @@ const AgentSettingsPage: React.FC = () => {
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-5xl px-6 pb-16">
-        <header className="border-b border-gray-800 pb-6">
+      <div className="mx-auto max-w-6xl px-6 py-8">
+        <header className="rounded-3xl border border-gp-neutral-border bg-[#0e0e0e]/95 p-8 shadow-[0_35px_90px_-60px_rgba(0,0,0,0.75)]">
           <h1 className="text-3xl font-semibold text-white">Agent settings</h1>
-          <p className="mt-2 text-sm text-gray-400">
+          <p className="mt-2 max-w-2xl text-sm text-gray-400">
             Manage credentials, integrations, and lifecycle actions for <span className="font-semibold text-white">{agent.name || agent.id}</span>.
           </p>
         </header>
@@ -134,7 +134,7 @@ const AgentSettingsPage: React.FC = () => {
         )}
 
         <section className="mt-10 grid gap-6 lg:grid-cols-2">
-          <div className="rounded-2xl border border-gray-800 bg-gray-900/60 p-6">
+          <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/85 p-6">
             <div className="flex items-center gap-3">
               <KeyRound className="h-6 w-6 text-emerald-400" />
               <div>
@@ -152,7 +152,7 @@ const AgentSettingsPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleCopy(agent.id, 'agent-id')}
-                  className="inline-flex items-center gap-2 rounded-lg border border-gray-800 px-3 py-2 text-xs font-semibold text-gray-200 transition hover:border-gray-700 hover:text-white"
+                  className="inline-flex items-center gap-2 rounded-lg border border-gp-muted/60 px-3 py-2 text-xs font-semibold text-gray-200 transition hover:border-gp-muted/60 hover:text-white"
                 >
                   {copiedField === 'agent-id' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                   {copiedField === 'agent-id' ? 'Copied' : 'Copy'}
@@ -177,21 +177,21 @@ const AgentSettingsPage: React.FC = () => {
             </dl>
           </div>
 
-          <div className="rounded-2xl border border-gray-800 bg-gray-900/60 p-6">
+          <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/85 p-6">
             <div className="flex items-center gap-3">
-              <FileText className="h-6 w-6 text-blue-400" />
+              <FileText className="h-6 w-6 text-gp-primary" />
               <div>
                 <h2 className="text-lg font-semibold text-white">Environment template</h2>
                 <p className="text-sm text-gray-400">Reference values to connect this agent with the partner SDK.</p>
               </div>
             </div>
 
-            <pre className="mt-6 overflow-x-auto rounded-xl border border-gray-800 bg-gray-950 p-4 text-xs text-gray-300">
-{`BASE_URL=<your-conduit-api-url>
+            <pre className="mt-6 overflow-x-auto rounded-xl border border-gp-muted/60 bg-gp-background p-4 text-xs text-gray-300">
+{`BASE_URL=<your-gatepoint-api-url>
 TENANT_ID=${agent.tenantId}
 TENANT_API_KEY=<tenant-api-key>
 AGENT_ID=${agent.id}
-AGENT_PRIVATE_KEY_PATH=.conduit/agent.ed25519`}
+AGENT_PRIVATE_KEY_PATH=.gatepoint/agent.ed25519`}
             </pre>
             <p className="mt-3 text-xs text-gray-500">
               The SDK reads <code className="font-mono text-[11px] text-gray-300">AGENT_PRIVATE_KEY_PATH</code> to load the Ed25519 key from disk.

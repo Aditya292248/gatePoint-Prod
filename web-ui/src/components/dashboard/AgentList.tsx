@@ -249,7 +249,7 @@ const AgentList: React.FC<AgentListProps> = ({
                   <Bot className="w-10 h-10 text-gray-400" />
                 </div>
                 <h3 className="font-bold text-white text-lg mb-2">No agents yet</h3>
-                <p className="text-gray-400 mb-6">Create your first agent to get started with Conduit</p>
+                <p className="text-gray-400 mb-6">Create your first agent to get started with Gatepoint</p>
                 {onCreateAgent && (
                   <button
                     onClick={onCreateAgent}
@@ -317,8 +317,8 @@ const AgentList: React.FC<AgentListProps> = ({
         <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-gray-900/30 backdrop-blur-sm border border-gray-800/30 rounded-xl p-4">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-blue-500/20 flex items-center justify-center">
-                <Users className="w-4 h-4 text-blue-400" />
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gp-primary/10">
+                <Users className="w-4 h-4 text-gp-primary" />
               </div>
               <div>
                 <div className="text-lg font-bold text-white">{agents.length}</div>

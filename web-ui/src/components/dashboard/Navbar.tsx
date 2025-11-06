@@ -20,7 +20,7 @@ const DashboardNavbar: React.FC<DashboardNavbarProps> = ({ tenantId, tenantName,
               <Shield className="w-7 h-7 text-white" />
             </div>
             <div>
-              <div className="text-2xl font-bold text-white tracking-tight">Conduit</div>
+              <div className="text-2xl font-bold text-white tracking-tight">Gatepoint</div>
               <div className="text-xs text-gray-400 font-medium tracking-wide uppercase">Approval Dashboard</div>
             </div>
           </div>

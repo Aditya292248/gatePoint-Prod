@@ -1,6 +1,6 @@
-# Conduit Web UI
+# Gatepoint Web UI
 
-A modern React landing page for Conduit - Trust Gateway for AI Agents.
+A modern React landing page for Gatepoint — the Trust Gateway for AI Agents.
 
 ## 🚀 Quick Start
 
@@ -12,7 +12,7 @@ A modern React landing page for Conduit - Trust Gateway for AI Agents.
 
 1. **Install dependencies:**
    ```bash
-   cd conduit/web-ui
+   cd web-ui
    npm install
    ```
 
@@ -85,7 +85,7 @@ web-ui/
 ### Demo Components
 - `FlowDiagram` - Interactive agent → gateway → tools flow
 - `AgentBox` - AI Agent visualization
-- `GatewayBox` - Conduit Gateway with policy states
+- `GatewayBox` - Gatepoint gateway with policy states
 - `ToolsBox` - Grid of external tool icons
 
 ## 🎯 Custom Hooks
@@ -142,4 +142,4 @@ The app builds to static files that can be deployed to any static hosting servic
 
 ## 📄 License
 
-Open source - see main Conduit project for license details.
+Open source - see main Gatepoint project for license details.

@@ -52,10 +52,10 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const buildInitialUser = (): AuthUser | null => {
-  const email = getLocalStorageValue('conduit.portalEmail');
-  const tenantId = getLocalStorageValue('conduit.portalTenantId');
-  const tenantName = getLocalStorageValue('conduit.portalTenantName');
-  const storedName = getLocalStorageValue('conduit.portalUserName');
+  const email = getLocalStorageValue('gatepoint.portalEmail');
+  const tenantId = getLocalStorageValue('gatepoint.portalTenantId');
+  const tenantName = getLocalStorageValue('gatepoint.portalTenantName');
+  const storedName = getLocalStorageValue('gatepoint.portalUserName');
 
   if (!email && !tenantId && !tenantName && !storedName) {
     return null;
@@ -95,20 +95,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const metadata = await dashboardApi.getTenantMetadata();
       const updatedUser: AuthUser = {
-        email: getLocalStorageValue('conduit.portalEmail'),
+        email: getLocalStorageValue('gatepoint.portalEmail'),
         tenantId: metadata.tenant.id,
         tenantName: metadata.tenant.name,
         displayName:
-          getLocalStorageValue('conduit.portalUserName') ||
-          getLocalStorageValue('conduit.portalEmail') ||
+          getLocalStorageValue('gatepoint.portalUserName') ||
+          getLocalStorageValue('gatepoint.portalEmail') ||
           metadata.tenant.name,
       };
 
       setUser(updatedUser);
 
       if (isBrowser) {
-        window.localStorage.setItem('conduit.portalTenantId', metadata.tenant.id);
-        window.localStorage.setItem('conduit.portalTenantName', metadata.tenant.name);
+        window.localStorage.setItem('gatepoint.portalTenantId', metadata.tenant.id);
+        window.localStorage.setItem('gatepoint.portalTenantName', metadata.tenant.name);
       }
     } catch (error) {
       console.error('Failed to refresh user profile', error);
@@ -142,14 +142,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLoading(false);
 
     if (isBrowser) {
-      window.localStorage.setItem('conduit.portalTenantId', session.tenantId);
-      window.localStorage.setItem('conduit.portalTenantName', session.tenantName ?? '');
-      window.localStorage.setItem('conduit.portalEmail', session.email);
+      window.localStorage.setItem('gatepoint.portalTenantId', session.tenantId);
+      window.localStorage.setItem('gatepoint.portalTenantName', session.tenantName ?? '');
+      window.localStorage.setItem('gatepoint.portalEmail', session.email);
 
       if (session.name?.trim()) {
-        window.localStorage.setItem('conduit.portalUserName', session.name.trim());
+        window.localStorage.setItem('gatepoint.portalUserName', session.name.trim());
       } else {
-        window.localStorage.removeItem('conduit.portalUserName');
+        window.localStorage.removeItem('gatepoint.portalUserName');
       }
     }
   }, []);
@@ -170,10 +170,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoading(false);
 
       if (isBrowser) {
-        window.localStorage.removeItem('conduit.portalTenantId');
-        window.localStorage.removeItem('conduit.portalTenantName');
-        window.localStorage.removeItem('conduit.portalEmail');
-        window.localStorage.removeItem('conduit.portalUserName');
+        window.localStorage.removeItem('gatepoint.portalTenantId');
+        window.localStorage.removeItem('gatepoint.portalTenantName');
+        window.localStorage.removeItem('gatepoint.portalEmail');
+        window.localStorage.removeItem('gatepoint.portalUserName');
       }
     }
   }, []);

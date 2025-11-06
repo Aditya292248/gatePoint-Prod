@@ -115,7 +115,7 @@ const toChatMessage = (
   };
 };
 
-const SYSTEM_ERROR_MESSAGE = 'Conduit assistant encountered an error. Please try again.';
+const SYSTEM_ERROR_MESSAGE = 'Gatepoint assistant encountered an error. Please try again.';
 
 const useDashboardAssistantChat = ({
   enabled,

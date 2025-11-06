@@ -1,20 +1,35 @@
-const FeatureCard = ({ 
-  icon: Icon, 
-  title, 
-  description, 
-  color, 
-  hoverColor, 
-  bgGradient 
+const FeatureCard = ({
+  icon: Icon,
+  title,
+  description,
+  iconColor,
+  className = '',
+  style,
+  isVisible,
+  isExpanded = false,
+  isActive = false,
 }) => {
   return (
-    <div className={`group bg-gradient-to-br from-gray-950 to-gray-900 border border-gray-800 rounded-2xl p-8 hover:scale-105 transition-all hover:shadow-2xl relative overflow-hidden ${hoverColor}`}>
-      <div className={`absolute inset-0 bg-gradient-to-br ${bgGradient} to-transparent opacity-0 group-hover:opacity-100 transition-opacity`} />
+    <div
+      className={`group relative flex h-full flex-col overflow-hidden rounded-3xl border p-8 transition-all duration-700 ${
+        isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'
+      } ${
+        isExpanded
+          ? 'md:row-span-2 lg:scale-100'
+          : 'md:row-span-1 lg:scale-[0.97] lg:opacity-70'
+      } ${
+        isActive
+          ? 'border-gp-primary/70 bg-gp-surface/95 shadow-[0_45px_140px_-70px_rgba(58,140,255,0.75)]'
+          : 'border-gp-neutral-border bg-gp-surface/70'
+      } hover:border-gp-primary/60 hover:bg-gp-surface/90 ${className}`}
+      style={style}
+    >
       <div className="relative">
-        <div className={`w-14 h-14 bg-gradient-to-br ${color} rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform`}>
-          <Icon className="w-7 h-7 text-white" />
+        <div className="mb-6 inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-white/15 bg-white/5 transition-all duration-300 group-hover:border-white/25 group-hover:bg-white/10">
+          <Icon className={`h-7 w-7 transition-colors duration-300 ${isActive ? 'text-gp-primary' : iconColor}`} />
         </div>
-        <h3 className="text-2xl font-bold mb-3 text-white">{title}</h3>
-        <p className="text-gray-400 leading-relaxed">{description}</p>
+        <h3 className="mb-3 text-2xl font-semibold text-white">{title}</h3>
+        <p className="leading-relaxed text-white/70">{description}</p>
       </div>
     </div>
   );

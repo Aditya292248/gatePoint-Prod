@@ -37,8 +37,8 @@ const ToolList = ({ tools, selectedTool, onSelect }) => {
               </div>
               <div className="flex items-center gap-3">
                 {tool.unread > 0 && (
-                  <span className="flex items-center gap-1.5 text-xs text-blue-300 bg-blue-500/20 px-2.5 py-1 rounded-full border border-blue-500/30 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-blue-400"></div>
+                  <span className="flex items-center gap-1.5 rounded-full border border-gp-primary/30 bg-gp-primary/10 px-2.5 py-1 text-xs font-medium text-gp-primary">
+                    <div className="h-1.5 w-1.5 rounded-full bg-gp-primary"></div>
                     {tool.unread}
                   </span>
                 )}

@@ -45,7 +45,7 @@ const statusStyles = (status?: string) => {
     case 'pending':
       return 'bg-amber-500/10 text-amber-300 border border-amber-500/30';
     default:
-      return 'bg-gray-800 text-gray-300 border border-gray-700';
+      return 'bg-[#0e0e0e] text-gray-300 border border-gp-muted/60';
   }
 };
 
@@ -166,7 +166,7 @@ const AgentHome: React.FC = () => {
   return (
     <DashboardLayout>
       <div className="mx-auto max-w-6xl px-6">
-        <div className="flex flex-col gap-4 rounded-3xl border border-gray-800 bg-gradient-to-br from-gray-950 via-gray-900 to-gray-950 p-8">
+        <div className="flex flex-col gap-4 rounded-3xl border border-gp-neutral-border bg-[#0e0e0e]/95 p-8 shadow-[0_35px_90px_-60px_rgba(0,0,0,0.75)]">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h1 className="text-3xl font-bold text-white">{agent?.name || agent?.id || 'Agent overview'}</h1>
@@ -174,13 +174,13 @@ const AgentHome: React.FC = () => {
                 Monitor guardrail status, review recent activity, and quickly jump into guardrail creation or testing workflows.
               </p>
             </div>
-            <Sparkles className="hidden h-12 w-12 text-emerald-400 md:block" />
+            <Sparkles className="hidden h-12 w-12 text-gp-primary md:block" />
           </div>
         </div>
 
         <div className="mt-10 grid gap-6 md:grid-cols-3">
-          <div className="rounded-2xl border border-gray-800 bg-gray-900/60 p-6">
-            <ShieldCheck className="h-8 w-8 text-emerald-400" />
+          <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
+            <ShieldCheck className="h-8 w-8 text-gp-primary" />
             <h2 className="mt-4 text-lg font-semibold text-white">Guardrails</h2>
             <p className="mt-2 text-sm text-gray-400">
               Review current guardrails and deploy updates with approval-based workflows.
@@ -188,27 +188,27 @@ const AgentHome: React.FC = () => {
             <button
               type="button"
               onClick={() => goTo('/guardrails/create')}
-              className="mt-4 flex items-center gap-2 text-sm font-semibold text-emerald-400 hover:text-emerald-300"
+              className="mt-4 flex items-center gap-2 text-sm font-semibold text-gp-primary hover:text-gp-highlight"
             >
               Create guardrail <ArrowRight className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="rounded-2xl border border-gray-800 bg-gray-900/60 p-6">
-            <Activity className="h-8 w-8 text-blue-400" />
+          <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
+            <Activity className="h-8 w-8 text-gp-primary" />
             <h2 className="mt-4 text-lg font-semibold text-white">Monitor</h2>
             <p className="mt-2 text-sm text-gray-400">Track approvals, denials, and request health for your agent.</p>
             <button
               type="button"
               onClick={() => goTo('/monitor')}
-              className="mt-4 flex items-center gap-2 text-sm font-semibold text-blue-400 hover:text-blue-300"
+              className="mt-4 flex items-center gap-2 text-sm font-semibold text-gp-primary hover:text-gp-highlight"
             >
               View dashboard <ArrowRight className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="rounded-2xl border border-gray-800 bg-gray-900/60 p-6">
-            <Compass className="h-8 w-8 text-purple-400" />
+          <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
+            <Compass className="h-8 w-8 text-gp-primary" />
             <h2 className="mt-4 text-lg font-semibold text-white">Test</h2>
             <p className="mt-2 text-sm text-gray-400">
               Generate test scenarios and evaluate guardrail performance before shipping updates.
@@ -216,7 +216,7 @@ const AgentHome: React.FC = () => {
             <button
               type="button"
               onClick={() => goTo('/tests/create')}
-              className="mt-4 flex items-center gap-2 text-sm font-semibold text-purple-400 hover:text-purple-300"
+              className="mt-4 flex items-center gap-2 text-sm font-semibold text-gp-primary hover:text-gp-highlight"
             >
               Create tests <ArrowRight className="h-4 w-4" />
             </button>
@@ -224,7 +224,7 @@ const AgentHome: React.FC = () => {
         </div>
 
         <section className="mt-12 grid gap-6 lg:grid-cols-2">
-          <div className="rounded-2xl border border-gray-800 bg-gray-900/60 p-6">
+          <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-semibold text-white">Activity Summary</h2>
@@ -235,7 +235,7 @@ const AgentHome: React.FC = () => {
             </div>
             <div className="mt-4 text-sm text-gray-300">
               {summaryLoading ? (
-                <p className="text-gray-400">Loading activity…</p>
+                <p className="text-gray-500">Loading activity…</p>
               ) : summary ? (
                 <>
                   <p className="text-gray-200">{summary.activitySummary || 'No recent activity yet.'}</p>
@@ -249,20 +249,20 @@ const AgentHome: React.FC = () => {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-gray-800 bg-gray-900/60 p-6">
+          <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
             <h2 className="text-lg font-semibold text-white">Pending Approvals</h2>
             <div className="mt-4 text-sm text-gray-300">
               {summaryLoading ? (
-                <p className="text-gray-400">Loading approvals…</p>
+                <p className="text-gray-500">Loading approvals…</p>
               ) : summary ? (
                 <>
                   <p className="text-gray-200">{summary.approvalSummary || 'No actions require your approval right now.'}</p>
                   <div className="mt-4 grid grid-cols-2 gap-4 text-xs">
-                    <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4">
+                    <div className="rounded-xl border border-gp-muted/60 bg-[#070707] p-4">
                       <p className="text-[11px] uppercase tracking-wide text-gray-500">Pending</p>
                       <p className="mt-1 text-lg font-semibold text-white">{summary.pendingCount}</p>
                     </div>
-                    <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4">
+                    <div className="rounded-xl border border-gp-muted/60 bg-[#070707] p-4">
                       <p className="text-[11px] uppercase tracking-wide text-gray-500">Agents affected</p>
                       <p className="mt-1 text-lg font-semibold text-white">{summary.pendingAgents}</p>
                     </div>
@@ -282,13 +282,13 @@ const AgentHome: React.FC = () => {
           </div>
           <div className="mt-4">
             {intentsLoading ? (
-              <div className="rounded-2xl border border-gray-800 bg-gray-900/40 p-6 text-sm text-gray-400">
+              <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/70 p-6 text-sm text-gray-400">
                 Loading intents…
               </div>
             ) : intentsError ? (
               <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-6 text-sm text-red-200">{intentsError}</div>
             ) : intents.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-gray-800 bg-gray-900/40 p-6 text-sm text-gray-400">
+              <div className="rounded-2xl border border-dashed border-gp-muted/60 bg-[#0e0e0e]/70 p-6 text-sm text-gray-400">
                 No agent activity since your last visit.
               </div>
             ) : (
@@ -300,7 +300,7 @@ const AgentHome: React.FC = () => {
                   return (
                     <div
                       key={intent.id}
-                      className={`rounded-2xl border border-gray-800 bg-gray-900/60 p-5 ${intent.read ? 'opacity-80' : ''}`}
+                      className={`rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-5 ${intent.read ? 'opacity-80' : ''}`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>

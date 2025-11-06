@@ -1,42 +1,65 @@
 import { Shield } from 'lucide-react';
 import { features } from '../../constants/features';
+import { useSectionProgress } from '../../hooks/useSectionProgress';
 import FeatureCard from '../ui/FeatureCard';
 
 const FeaturesSection = ({ isVisible }) => {
+  const progress = useSectionProgress('features');
+  const expandedCount = Math.min(
+    features.length,
+    Math.max(1, Math.ceil(progress * features.length)),
+  );
+  const activeIndex = Math.min(
+    features.length - 1,
+    Math.floor(progress * features.length),
+  );
+
   return (
-    <section 
-      id="features" 
-      className={`py-24 px-4 bg-gray-900 relative overflow-hidden transition-all duration-1000 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
+    <section
+      id="features"
+      className={`relative px-4 py-24 transition-all duration-700 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
     >
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(55,65,81,0.3),transparent_70%)]" />
-      
-      <div className="max-w-7xl mx-auto relative">
-        <div className="text-center mb-16">
-          <div className="inline-block mb-4">
-            <div className="flex items-center gap-2 px-4 py-2 bg-gray-800/50 border border-gray-700 rounded-full">
-              <Shield className="w-4 h-4 text-gray-300" />
-              <span className="text-sm text-gray-300 font-semibold">Enterprise Ready</span>
-            </div>
+      <div className="relative mx-auto max-w-7xl">
+        <div className="mb-16 text-center">
+          <div className="inline-flex items-center gap-2 rounded-full bg-white/5 px-4 py-2 text-sm font-medium text-white/70">
+            <Shield className="h-4 w-4" />
+            Enterprise-grade trust controls
           </div>
-          <h2 className="text-5xl font-bold mb-4 bg-gradient-to-r from-white via-gray-200 to-gray-400 bg-clip-text text-transparent">
-            Built for Enterprise Security
+          <h2 className="mt-6 text-4xl md:text-5xl font-semibold text-white">
+            Everything you need to govern AI in production
           </h2>
-          <p className="text-xl text-gray-400">Everything you need to safely deploy AI agents in production</p>
+          <p className="mt-4 text-lg text-white/70">
+            Gatepoint layers security, observability, and human oversight directly into your agent workflows.
+          </p>
         </div>
-        
-        {/* Features Grid - 2 rows, 3 columns */}
-        <div className="grid grid-cols-3 gap-6">
-          {features.map((feature) => (
-            <FeatureCard
-              key={feature.id}
-              icon={feature.icon}
-              title={feature.title}
-              description={feature.description}
-              color={feature.color}
-              hoverColor={feature.hoverColor}
-              bgGradient={feature.bgGradient}
-            />
-          ))}
+
+        <div className="grid auto-rows-[minmax(220px,auto)] gap-6 md:grid-cols-12">
+          {features.map((feature, index) => {
+            const layoutClasses = [
+              'md:col-span-12 xl:col-span-6',
+              'md:col-span-12 xl:col-span-6',
+              'md:col-span-6 xl:col-span-4',
+              'md:col-span-6 xl:col-span-4',
+              'md:col-span-6 xl:col-span-4',
+              'md:col-span-12 xl:col-span-8'
+            ];
+            const className = layoutClasses[index] || 'md:col-span-6 xl:col-span-4';
+
+            return (
+              <FeatureCard
+                key={feature.id}
+                icon={feature.icon}
+                title={feature.title}
+                description={feature.description}
+                iconColor={feature.iconColor}
+                className={className}
+                isVisible={isVisible}
+                isExpanded={index < expandedCount}
+                isActive={index === activeIndex}
+                style={{ transitionDelay: `${index * 90}ms` }}
+              />
+            );
+          })}
         </div>
       </div>
     </section>
