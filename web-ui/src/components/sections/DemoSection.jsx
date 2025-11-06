@@ -9,19 +9,21 @@ const DemoSection = ({ isVisible }) => {
   return (
     <section
       id="demo"
-      className={`py-28 px-4 scroll-mt-20 transition-all duration-1000 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
+      className={`px-4 py-24 scroll-mt-24 transition-all duration-700 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
     >
-      <div className="max-w-6xl mx-auto">
-        <div className="text-center mb-16">
-          <span className="inline-flex items-center rounded-full border border-gp-primary/30 bg-[#0e0e0e]/90 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.3em] text-gp-primary mb-4">
-            realtime simulator
+      <div className="mx-auto flex max-w-6xl flex-col justify-center">
+        <div className="mb-16 text-center">
+          <span className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/5 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.3em] text-white/70">
+            Realtime simulator
           </span>
-          <h2 className="text-4xl md:text-5xl font-semibold text-white mb-4">Watch Gatepoint govern every call in real time</h2>
-          <p className="text-gray-400 max-w-3xl mx-auto">
+          <h2 className="mb-4 text-4xl md:text-5xl font-semibold text-white">
+            Watch Gatepoint govern every call in real time
+          </h2>
+          <p className="mx-auto max-w-3xl text-base sm:text-lg text-white/70">
             Toggle scenarios to see how Gatepoint authenticates the agent, evaluates policies, and routes approvals before your tools execute.
           </p>
         </div>
-        <div className="grid md:grid-cols-3 gap-3 mb-10">
+        <div className="mb-10 grid gap-3 md:grid-cols-3">
           {Object.entries(demoStates).map(([key, state]) => (
             <DemoStateButton
               key={key}
@@ -35,8 +37,8 @@ const DemoSection = ({ isVisible }) => {
         <FlowDiagram activeDemo={activeDemo} demoStates={demoStates} />
 
         <div className="mt-14 flex flex-col items-center gap-3">
-          <p className="text-sm uppercase tracking-[0.25em] text-gray-500">get started</p>
-          <code className="rounded-full border border-gp-primary/40 bg-[#0e0e0e]/90 px-5 py-2 text-sm text-gp-primary">
+          <p className="text-sm uppercase tracking-[0.25em] text-white/60">get started</p>
+          <code className="rounded-full border border-gp-primary/60 bg-gp-primary/10 px-5 py-2 text-sm font-mono text-white">
             npx gatepoint create-agent
           </code>
         </div>

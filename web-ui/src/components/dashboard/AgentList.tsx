@@ -317,8 +317,8 @@ const AgentList: React.FC<AgentListProps> = ({
         <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-gray-900/30 backdrop-blur-sm border border-gray-800/30 rounded-xl p-4">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-blue-500/20 flex items-center justify-center">
-                <Users className="w-4 h-4 text-blue-400" />
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gp-primary/10">
+                <Users className="w-4 h-4 text-gp-primary" />
               </div>
               <div>
                 <div className="text-lg font-bold text-white">{agents.length}</div>

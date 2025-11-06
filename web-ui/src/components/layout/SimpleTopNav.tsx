@@ -23,20 +23,20 @@ const SimpleTopNav: React.FC = () => {
   };
 
   return (
-    <header className="w-full border-b border-[#1a1a1a] bg-[#070707]/95 backdrop-blur">
+    <header className="w-full border-b border-white/10 bg-gp-background/95 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
         <button
           type="button"
           onClick={goToDashboard}
-          className="flex items-center gap-3 text-left text-white transition hover:text-gp-primary"
+          className="flex items-center gap-3 text-left text-white transition hover:text-white/80"
         >
           <GatepointBrand compact subtitle="Agent workspace" />
-          <span className="rounded-full border border-gp-primary/30 bg-[#0e0e0e] px-2 py-0.5 text-xs font-medium text-gp-primary">Dashboard</span>
+          <span className="rounded-full border border-white/15 bg-gp-surface px-2 py-0.5 text-xs font-medium text-white/70">Dashboard</span>
         </button>
         <button
           type="button"
           onClick={goToSettings}
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-gp-primary/30 bg-[#0e0e0e] text-sm font-semibold text-white shadow-[0_12px_30px_-20px_rgba(0,0,0,0.75)]"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-gp-surface text-sm font-semibold text-white shadow-[0_12px_30px_-20px_rgba(0,0,0,0.75)]"
           aria-label="Open settings"
         >
           <span className="flex items-center justify-center gap-2">

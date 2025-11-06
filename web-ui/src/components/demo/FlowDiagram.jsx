@@ -5,14 +5,14 @@ import ToolsBox from './ToolsBox';
 
 const FlowDiagram = ({ activeDemo, demoStates }) => {
   return (
-    <div className="rounded-3xl border border-gp-muted/70 bg-[#0e0e0e]/90 p-8 shadow-[0_30px_80px_-40px_rgba(0,0,0,0.7)]">
-      <div className="flex flex-col lg:flex-row items-center justify-center gap-8 lg:gap-0 relative">
+    <div className="rounded-3xl border border-gp-neutral-border bg-gp-surface/80 p-8 shadow-[0_30px_80px_-40px_rgba(0,0,0,0.7)]">
+      <div className="relative flex flex-col items-center justify-center gap-8 lg:flex-row lg:gap-0">
         {/* Agent Box */}
         <AgentBox />
 
         {/* Static Arrow 1 */}
-        <div className="flex items-center justify-center px-6 text-gp-muted">
-          <ArrowRight className="w-10 h-10 text-gp-primary" />
+        <div className="flex items-center justify-center px-6 text-white/40">
+          <ArrowRight className="h-10 w-10" />
         </div>
 
         {/* Gateway Box */}
@@ -28,9 +28,9 @@ const FlowDiagram = ({ activeDemo, demoStates }) => {
       </div>
 
       {/* JSON Response */}
-      <div className="mt-8 rounded-2xl border border-gp-muted/70 bg-[#070707] p-5">
-        <div className="text-xs uppercase tracking-[0.3em] text-gray-500 mb-3">Gateway response</div>
-        <pre className="text-xs sm:text-sm font-mono text-gp-highlight/90">
+      <div className="mt-8 rounded-2xl border border-gp-neutral-border bg-black/70 p-5">
+        <div className="mb-3 text-xs uppercase tracking-[0.3em] text-white/60">Gateway response</div>
+        <pre className="text-xs sm:text-sm font-mono text-white/80">
           {JSON.stringify({
             status: demoStates[activeDemo].status,
             timestamp: new Date().toISOString(),

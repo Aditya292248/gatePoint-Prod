@@ -166,7 +166,7 @@ const AgentHome: React.FC = () => {
   return (
     <DashboardLayout>
       <div className="mx-auto max-w-6xl px-6">
-        <div className="flex flex-col gap-4 rounded-3xl border border-gp-primary/25 bg-[#0e0e0e]/95 p-8 shadow-[0_35px_90px_-60px_rgba(0,0,0,0.75)]">
+        <div className="flex flex-col gap-4 rounded-3xl border border-gp-neutral-border bg-[#0e0e0e]/95 p-8 shadow-[0_35px_90px_-60px_rgba(0,0,0,0.75)]">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h1 className="text-3xl font-bold text-white">{agent?.name || agent?.id || 'Agent overview'}</h1>
@@ -208,7 +208,7 @@ const AgentHome: React.FC = () => {
           </div>
 
           <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
-            <Compass className="h-8 w-8 text-gp-highlight" />
+            <Compass className="h-8 w-8 text-gp-primary" />
             <h2 className="mt-4 text-lg font-semibold text-white">Test</h2>
             <p className="mt-2 text-sm text-gray-400">
               Generate test scenarios and evaluate guardrail performance before shipping updates.
@@ -216,7 +216,7 @@ const AgentHome: React.FC = () => {
             <button
               type="button"
               onClick={() => goTo('/tests/create')}
-              className="mt-4 flex items-center gap-2 text-sm font-semibold text-gp-highlight hover:text-white"
+              className="mt-4 flex items-center gap-2 text-sm font-semibold text-gp-primary hover:text-gp-highlight"
             >
               Create tests <ArrowRight className="h-4 w-4" />
             </button>

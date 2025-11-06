@@ -171,21 +171,23 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white flex items-center justify-center px-4 py-10">
-      <div className="w-full max-w-2xl bg-gray-900 border border-gray-800 rounded-2xl shadow-2xl p-8 md:p-10">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
+    <div className="flex min-h-screen items-center justify-center bg-gp-background px-4 py-10 text-white">
+      <div className="w-full max-w-2xl rounded-3xl border border-gp-neutral-border bg-[#0e0e0e]/90 p-8 shadow-[0_35px_90px_-60px_rgba(0,0,0,0.75)] md:p-10">
+        <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 className="text-2xl font-bold text-white">Sign up or log in</h2>
             <p className="text-gray-400 mt-1">
               Access your Gatepoint workspace to manage agents, issue API keys, and approve tool calls.
             </p>
           </div>
-          <div className="flex bg-gray-800 rounded-lg p-1">
+          <div className="flex items-center gap-2 rounded-full border border-gp-neutral-border bg-[#131313] p-1">
             <button
               type="button"
               onClick={() => toggleMode('login')}
-              className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${
-                mode === 'login' ? 'bg-gray-600 text-white' : 'text-gray-300 hover:text-white'
+              className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                mode === 'login'
+                  ? 'bg-gp-primary text-white shadow-[0_20px_45px_-25px_rgba(58,140,255,0.6)]'
+                  : 'text-gray-300 hover:text-white'
               }`}
             >
               Sign in
@@ -193,8 +195,10 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
             <button
               type="button"
               onClick={() => toggleMode('signup')}
-              className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${
-                mode === 'signup' ? 'bg-gray-600 text-white' : 'text-gray-300 hover:text-white'
+              className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                mode === 'signup'
+                  ? 'bg-gp-primary text-white shadow-[0_20px_45px_-25px_rgba(58,140,255,0.6)]'
+                  : 'text-gray-300 hover:text-white'
               }`}
             >
               Create tenant
@@ -230,7 +234,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
                 }
                 placeholder="you@example.com"
                 autoComplete="email"
-                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
+                className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
                 required
               />
             </div>
@@ -249,7 +253,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
                 }
                 placeholder="Enter your password"
                 autoComplete="current-password"
-                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
+                className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
                 required
               />
             </div>
@@ -257,7 +261,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
             <button
               type="submit"
               disabled={!canSubmit || isSubmitting}
-              className="w-full px-4 py-3 bg-gray-600 hover:bg-gray-700 disabled:bg-gray-700 disabled:cursor-not-allowed rounded-lg text-white font-semibold transition-colors"
+              className="w-full rounded-xl bg-gp-primary px-4 py-3 font-semibold text-white transition-all hover:-translate-y-0.5 hover:bg-[#5da0ff] disabled:translate-y-0 disabled:bg-[#2e2e2e] disabled:text-white/60 disabled:cursor-not-allowed"
             >
               {isSubmitting ? 'Signing in…' : 'Sign in'}
             </button>
@@ -277,32 +281,32 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
                     setSignupForm((prev) => ({ ...prev, tenantName: event.target.value }))
                   }
                   placeholder="Acme Support"
-                  className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
-                  required
-                />
-                <p className="mt-2 text-xs text-gray-500">
-                  We'll create a unique workspace ID for you automatically.
-                </p>
-              </div>
-
-              <div>
-                <label htmlFor="ownerName" className="block text-sm font-medium text-gray-300 mb-2">
-                  Your name (optional)
-                </label>
-                <input
-                  id="ownerName"
-                  name="ownerName"
-                  value={signupForm.name}
-                  onChange={(event) =>
-                    setSignupForm((prev) => ({ ...prev, name: event.target.value }))
-                  }
-                  placeholder="Ada Lovelace"
-                  className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
-                />
-              </div>
+                className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
+                required
+              />
+              <p className="mt-2 text-xs text-gray-500">
+                We'll create a unique workspace ID for you automatically.
+              </p>
             </div>
 
             <div>
+              <label htmlFor="ownerName" className="block text-sm font-medium text-gray-300 mb-2">
+                Your name (optional)
+              </label>
+              <input
+                id="ownerName"
+                name="ownerName"
+                value={signupForm.name}
+                onChange={(event) =>
+                  setSignupForm((prev) => ({ ...prev, name: event.target.value }))
+                }
+                placeholder="Ada Lovelace"
+                className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
+              />
+            </div>
+          </div>
+
+          <div>
               <label htmlFor="signupEmail" className="block text-sm font-medium text-gray-300 mb-2">
                 Email
               </label>
@@ -316,7 +320,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
                 }
                 placeholder="founder@acme.com"
                 autoComplete="email"
-                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
+                className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
                 required
               />
             </div>
@@ -335,7 +339,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
                 }
                 placeholder="Create a password (min. 8 characters)"
                 autoComplete="new-password"
-                className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
+                className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
                 required
               />
             </div>
@@ -343,7 +347,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
             <button
               type="submit"
               disabled={!canSubmit || isSubmitting}
-              className="w-full px-4 py-3 bg-gray-600 hover:bg-gray-700 disabled:bg-gray-700 disabled:cursor-not-allowed rounded-lg text-white font-semibold transition-colors"
+              className="w-full rounded-xl bg-gp-primary px-4 py-3 font-semibold text-white transition-all hover:-translate-y-0.5 hover:bg-[#5da0ff] disabled:translate-y-0 disabled:bg-[#2e2e2e] disabled:text-white/60 disabled:cursor-not-allowed"
             >
               {isSubmitting ? 'Creating tenant…' : 'Create workspace'}
             </button>
