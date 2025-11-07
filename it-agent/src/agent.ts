@@ -95,7 +95,25 @@ export class ItOpsAgent {
 
     // Validate the response
     if (call.status !== "succeeded") {
-      throw new Error(`API call failed: ${call.data.response?.status_text || "Unknown error"}`);
+      const statusText = call.data.response?.status_text || "Unknown error";
+      const statusCode = call.data.response?.status;
+      const responseBody = call.data.response?.body;
+      
+      // Provide more detailed error messages
+      let errorMessage = `API call failed: ${statusText}`;
+      if (statusCode === 401 || statusCode === 403) {
+        errorMessage += ` (Unauthorized - check credentials)`;
+        if (responseBody && typeof responseBody === 'object') {
+          const errorDetails = (responseBody as any).errorMessages || (responseBody as any).errors;
+          if (errorDetails) {
+            errorMessage += ` - ${JSON.stringify(errorDetails)}`;
+          }
+        }
+      } else if (statusCode) {
+        errorMessage += ` (HTTP ${statusCode})`;
+      }
+      
+      throw new Error(errorMessage);
     }
 
     const response = call.data.response;
@@ -146,8 +164,18 @@ export class ItOpsAgent {
    */
   private async createJiraIncident(params: Record<string, any>): Promise<ToolCallResult<HttpToolCallData>> {
     if (!this.options.jiraApiUrl || !this.options.jiraEmail || !this.options.jiraApiToken) {
-      throw new Error("Jira configuration missing: jiraApiUrl, jiraEmail, or jiraApiToken");
+      const missing = [];
+      if (!this.options.jiraApiUrl) missing.push("JIRA_API_URL");
+      if (!this.options.jiraEmail) missing.push("JIRA_EMAIL");
+      if (!this.options.jiraApiToken) missing.push("JIRA_API_TOKEN");
+      throw new Error(`Jira configuration missing in .env: ${missing.join(", ")}`);
     }
+    
+    // Log Jira configuration (without sensitive data)
+    console.log(`[ItOpsAgent] Creating Jira ticket with:`);
+    console.log(`  - URL: ${this.options.jiraApiUrl}`);
+    console.log(`  - Email: ${this.options.jiraEmail}`);
+    console.log(`  - Project: ${params.project || "OPS"}`);
 
     const jiraUrl = `${this.options.jiraApiUrl}/rest/api/3/issue`;
     const authHeader = Buffer.from(`${this.options.jiraEmail}:${this.options.jiraApiToken}`).toString("base64");

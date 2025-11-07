@@ -1,8 +1,5 @@
 import { JSONPath } from "jsonpath-plus";
 import { Prisma, ApprovalKind, ApprovalStatus } from "@prisma/client";
-import { readFileSync } from "fs";
-import { fileURLToPath } from "url";
-import { dirname, join } from "path";
 
 import { prisma } from "../prisma";
 import {
@@ -308,31 +305,14 @@ function comparePolicySpecificity(a: LoadedPolicy, b: LoadedPolicy): number {
   return b.version - a.version;
 }
 
-/**
- * Load system policies that are built into the Gateway.
- * These policies are always active and apply to all tenants/agents/tools.
- * System policies are loaded first and have the highest priority.
- * 
- * NOTE: Internal Gateway routes (like /v1/call, /v1/call/complete) are now handled
- * by the isInternalGatewayRoute() function in utils/security.ts, so this function
- * returns an empty array. The system-allow.json file is no longer needed.
- */
-function loadSystemPolicies(): LoadedPolicy[] {
-  // Internal Gateway routes are now handled by function-based checks
-  // (isInternalGatewayRoute) before policy evaluation, so no system policies needed
-  return [];
-}
-
 export async function loadActivePolicies(
   tenantId: string,
   agentId: string,
   toolId: string,
 ): Promise<LoadedPolicy[]> {
-  // System policies are always loaded first and have highest priority
-  // They apply to all tenants/agents/tools
-  const systemPolicies = loadSystemPolicies();
-
   // Load tenant-specific policies from database
+  // Note: Internal Gateway routes are handled by isInternalGatewayRoute() 
+  // in utils/security.ts before policy evaluation, so no system policies needed
   const policies = await prisma.policy.findMany({
     where: {
       tenantId,
@@ -345,7 +325,7 @@ export async function loadActivePolicies(
     orderBy: [{ createdAt: "desc" }],
   });
 
-  const results: LoadedPolicy[] = [...systemPolicies]; // Start with system policies
+  const results: LoadedPolicy[] = []; // Start with empty array (no system policies)
 
   for (const policy of policies) {
     try {
@@ -371,17 +351,8 @@ export async function loadActivePolicies(
     }
   }
 
-  // Sort by specificity: system policies first, then by agent/tool specificity
-  return results.sort((a, b) => {
-    // System policies (starting with "system-") always come first
-    const aIsSystem = a.dbId.startsWith("system-");
-    const bIsSystem = b.dbId.startsWith("system-");
-    if (aIsSystem && !bIsSystem) return -1;
-    if (!aIsSystem && bIsSystem) return 1;
-    
-    // For non-system policies or both system, use standard specificity comparison
-    return comparePolicySpecificity(a, b);
-  });
+  // Sort by specificity (agent/tool specificity)
+  return results.sort((a, b) => comparePolicySpecificity(a, b));
 }
 
 export function evaluatePolicies(
@@ -392,6 +363,8 @@ export function evaluatePolicies(
   // If no policies match any rules, we'll apply the most specific policy's default effect
   let decision: EvaluationResult["decision"] | null = null;
   const redactions: AppliedRedaction[] = [];
+  // Track the most specific policy with default_effect: "allow" in case no rules match
+  let mostSpecificAllowPolicy: LoadedPolicy | null = null;
 
   if (process.env.DEBUG_POLICIES === "true") {
     console.log(`[PolicyEngine] Evaluating ${policies.length} policy(ies) for tool_id="${context.toolId}", phase="${context.phase}"`);
@@ -451,16 +424,32 @@ export function evaluatePolicies(
             return { decision, redactions };
           }
         }
+      } else {
+        // Track policies with default_effect: "allow" for fallback decision
+        if (!mostSpecificAllowPolicy) {
+          mostSpecificAllowPolicy = policy;
+        }
       }
     }
   }
 
-  // If no policy rules matched, default to DENY (security-first approach)
+  // If no decision was made, use the most specific policy's default effect, or deny if no policies
   if (!decision) {
-    decision = { 
-      effect: "deny", 
-      reason: "No matching policy rules found - default deny for security" 
-    };
+    if (mostSpecificAllowPolicy) {
+      const defaultOutcome = applyDefaultEffect(mostSpecificAllowPolicy);
+      decision = {
+        effect: defaultOutcome.effect === "redact" ? "allow" : defaultOutcome.effect,
+        reason: defaultOutcome.reason,
+        policy: mostSpecificAllowPolicy,
+        rule: undefined,
+      };
+    } else {
+      // No policies or all policies had deny defaults - default to deny (security-first)
+      decision = { 
+        effect: "deny", 
+        reason: "No matching policy rules found and no allow default - default deny for security" 
+      };
+    }
   }
 
   if (process.env.DEBUG_POLICIES === "true") {

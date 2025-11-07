@@ -6,8 +6,14 @@ import { promises as fs } from 'node:fs';
 const app = express();
 app.use(express.json());
 
-// Root GET endpoint for health check
+// Root GET endpoint for health check and ngrok verification
 app.get('/', (req, res) => {
+  // Handle ngrok verification challenge
+  if (req.query.challenge) {
+    console.log('🔐 Ngrok challenge received, responding with:', req.query.challenge);
+    return res.send(req.query.challenge);
+  }
+  
   res.json({ 
     status: 'online', 
     timestamp: new Date().toISOString(),
