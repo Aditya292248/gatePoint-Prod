@@ -26,7 +26,8 @@ import {
   sanitizeTenantId,
   verifyApiKey,
   validateApiKeyFormat,
-  isApiKeyExpired
+  isApiKeyExpired,
+  isInternalUrl
 } from "./utils/security";
 import { toBase64Url, fromBase64Url, Base64ValidationError } from "./utils/base64";
 import {
@@ -782,12 +783,17 @@ function hasHeader(headers: Record<string, string>, name: string): boolean {
   return Object.keys(headers).some((key) => key.toLowerCase() === target);
 }
 
-function serializePayload(payload: unknown, headers: Record<string, string>): BodyInit | undefined {
+function serializePayload(payload: unknown, headers: Record<string, string>, method?: string): BodyInit | undefined {
   if (payload === undefined) {
     return undefined;
   }
 
   if (payload === null) {
+    // For GET/HEAD requests, don't send any body
+    if (method === "GET" || method === "HEAD") {
+      return undefined;
+    }
+    
     if (!hasHeader(headers, "content-type")) {
       headers["content-type"] = "application/json";
     }
@@ -2255,7 +2261,8 @@ app.post(
     let issuedApiKey: string | null = null;
     let issuedApiKeyRecord: { name: string; createdAt: Date; expiresAt: Date | null } | null = null;
 
-    if (payload.issue_api_key !== false) {
+    // Only issue/rotate tenant API key if explicitly requested (default is false)
+    if (payload.issue_api_key === true) {
       const apiKey = generateApiKey();
       const keyHash = await hashApiKey(apiKey);
       const existingKey = tenantRecord.apiKey;
@@ -2285,6 +2292,18 @@ app.post(
         },
       });
 
+      // Structured logging for explicit key rotation during agent setup
+      console.info(JSON.stringify({
+        event: "tenant_api_key_action",
+        action: existingKey ? "rotated" : "issued",
+        tenantId: sanitizeTenantId(tenantId),
+        userId: auth.userId,
+        agentId: resolvedAgentId,
+        explicit: true,
+        source: "agent_setup",
+        timestamp: new Date().toISOString(),
+      }));
+
       logAuditEventAsync(auditEvent, {
         tenantId,
         userId: auth.userId,
@@ -2293,6 +2312,8 @@ app.post(
           expiresAt: apiKeyRecord.expiresAt ? apiKeyRecord.expiresAt.toISOString() : null,
           label,
           rotated: Boolean(existingKey),
+          explicit: true,
+          source: "agent_setup",
         },
       }, auditContext);
 
@@ -3329,6 +3350,19 @@ app.get(
   })
 );
 
+// Helper function to check if user has access to a tenant
+async function userHasTenantAccess(userId: string, tenantId: string): Promise<boolean> {
+  const membership = await prisma.tenantMembership.findUnique({
+    where: {
+      tenantId_userId: {
+        tenantId,
+        userId,
+      },
+    },
+  });
+  return Boolean(membership);
+}
+
 // Policy generation endpoint
 app.post(
   "/v1/dashboard/policies/generate",
@@ -3336,16 +3370,44 @@ app.post(
   asyncHandler(async (req, res) => {
     const auth = (req as PortalRequest).portalAuth;
 
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(400, "bad_request", "Tenant session required to generate policies");
+    if (!auth) {
+      throw new HttpError(401, "unauthorized", "Missing authentication");
     }
 
-    const tenantId = auth.tenantId;
     const payload = generatePolicySchema.parse(req.body);
+    const requestedTenantId = payload.scope.tenant_id;
 
-    // Ensure tenant_id matches authenticated tenant
-    if (payload.scope.tenant_id !== tenantId) {
-      throw new HttpError(403, "forbidden", "Cannot generate policies for a different tenant");
+    let tenantId: string;
+
+    if (auth.kind === "session") {
+      // Portal session - use authenticated tenant
+      tenantId = auth.tenantId;
+      
+      // Ensure tenant_id matches authenticated tenant
+      if (requestedTenantId !== tenantId) {
+        throw new HttpError(403, "forbidden", "Cannot generate policies for a different tenant");
+      }
+    } else if (auth.kind === "pat") {
+      // Personal Access Token - validate user has access to requested tenant
+      if (!requestedTenantId) {
+        throw new HttpError(400, "bad_request", "tenant_id required when using Personal Access Token");
+      }
+      
+      const hasAccess = await userHasTenantAccess(auth.userId, requestedTenantId);
+      if (!hasAccess) {
+        throw new HttpError(403, "forbidden", "User not authorized for tenant");
+      }
+      
+      tenantId = requestedTenantId;
+    } else if (auth.kind === "root") {
+      // Root admin token - allow any tenant when explicitly provided
+      if (!requestedTenantId) {
+        throw new HttpError(400, "bad_request", "tenant_id required for root admin");
+      }
+      
+      tenantId = requestedTenantId;
+    } else {
+      throw new HttpError(401, "unauthorized", "Unsupported auth type");
     }
 
     const systemPrompt = `You are a policy generator for an AI agent gateway system. Generate a complete policy document in JSON format based on the user's description.
@@ -5367,11 +5429,17 @@ app.post(
   authenticateAgent,
   asyncHandler(enforceSignedRequest),
   asyncHandler(async (req, res) => {
+    console.log(`\n[Gateway] /v1/call endpoint hit`);
+    
     if (!req.auth) {
       throw new HttpError(500, "internal_server_error", "Missing authentication context.");
     }
 
+    console.log(`[Gateway] Agent authenticated: tenant=${req.auth.tenantId}, agent=${req.auth.agentId}`);
+
     const payload = toolCallSchema.parse(req.body);
+    
+    console.log(`[Gateway] Tool call received: tool=${payload.tool_id}, intent=${payload.intent || 'none'}`);
 
     if (payload.tenant_id !== req.auth.tenantId || payload.agent_id !== req.auth.agentId) {
       throw new HttpError(400, "identity_mismatch", "Body tenant/agent identifiers must match the authenticated agent.");
@@ -5405,8 +5473,8 @@ app.post(
     } else {
       httpArgs = httpCallArgsSchema.parse(argsObject);
       requestHeaders = normalizeRequestHeaders(httpArgs.headers);
-      serializePayload(httpArgs.payload, requestHeaders);
       method = httpArgs.method ?? "GET";
+      serializePayload(httpArgs.payload, requestHeaders, method);
       timeoutMs = httpArgs.timeout_ms ?? DEFAULT_HTTP_TIMEOUT_MS;
     }
     const auditContext = extractAuditContext(req);
@@ -5483,7 +5551,20 @@ app.post(
       evaluationPayload.function_request = functionRequestRecord;
     }
 
+    // All agent requests go through policy evaluation
+    // This includes internal URLs (localhost) so environment-based restrictions (production vs staging) can be enforced
     const activePolicies = await loadActivePolicies(req.auth.tenantId, req.auth.agentId, payload.tool_id);
+
+    console.log(`[Gateway] Loaded ${activePolicies.length} active policy(ies)`);
+    
+    // Extract action and environment for AWS commands
+    if (callKind === "http" && httpRequestRecord?.url?.includes("localhost:3002")) {
+      const body = httpRequestRecord.payload as any;
+      if (body?.action) {
+        console.log(`\n[PolicyEngine] Evaluating AWS action: ${body.action} in ${body.environment}`);
+        console.log(`[PolicyEngine] Payload being evaluated:`, JSON.stringify(evaluationPayload, null, 2));
+      }
+    }
 
     const requestEvaluation = evaluatePolicies(activePolicies, {
       tenantId: req.auth.tenantId,
@@ -5492,6 +5573,17 @@ app.post(
       phase: "request",
       payload: evaluationPayload as unknown as Record<string, unknown>,
     });
+    
+    console.log(`[PolicyEngine] Decision: ${requestEvaluation.decision.effect.toUpperCase()}`);
+    if (requestEvaluation.decision.reason) {
+      console.log(`[PolicyEngine] Reason: ${requestEvaluation.decision.reason}`);
+    }
+    if (requestEvaluation.decision.policy) {
+      console.log(`[PolicyEngine] Policy: ${requestEvaluation.decision.policy.identifier}`);
+    }
+    if (requestEvaluation.decision.rule) {
+      console.log(`[PolicyEngine] Rule: ${requestEvaluation.decision.rule.id}`);
+    }
 
     const requestPolicyMetadata = requestEvaluation.decision.policy
       ? {
@@ -5886,6 +5978,9 @@ app.post(
       evaluationPayload.function_request = functionRequestRecord;
     }
 
+    // Debug: Log payload for /v1/call/complete route
+    console.log("🔍 [Gateway] Policy payload for /v1/call/complete:", JSON.stringify(evaluationPayload, null, 2));
+
     const activePolicies = await loadActivePolicies(toolCall.tenantId, toolCall.agentId, toolCall.toolId);
 
     const httpResponsePayload =
@@ -5925,6 +6020,7 @@ app.post(
         http_response: httpResponsePayload,
       };
 
+      // All responses go through policy evaluation for environment checks and redactions
       const responseEvaluation = evaluatePolicies(activePolicies, {
         tenantId: toolCall.tenantId,
         agentId: toolCall.agentId,
@@ -6060,6 +6156,7 @@ app.post(
         },
       };
 
+      // All function responses go through policy evaluation for environment checks and redactions
       const responseEvaluation = evaluatePolicies(activePolicies, {
         tenantId: toolCall.tenantId,
         agentId: toolCall.agentId,

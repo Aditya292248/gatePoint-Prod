@@ -115,3 +115,63 @@ export function isApiKeyExpired(expiresAt: Date | null): boolean {
   
   return expiresAt < new Date();
 }
+
+/**
+ * Check if a URL is an internal/localhost address that should be allowed without policy evaluation.
+ * This includes localhost, 127.0.0.1, private IP ranges (RFC 1918), and internal domains.
+ */
+export function isInternalUrl(url: string): boolean {
+  try {
+    const urlObj = new URL(url);
+    const hostname = urlObj.hostname.toLowerCase();
+
+    // Check for localhost
+    if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') {
+      return true;
+    }
+
+    // Check for private IP ranges (RFC 1918)
+    // 10.0.0.0/8
+    if (/^10\./.test(hostname)) {
+      return true;
+    }
+    // 192.168.0.0/16
+    if (/^192\.168\./.test(hostname)) {
+      return true;
+    }
+    // 172.16.0.0/12
+    if (/^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostname)) {
+      return true;
+    }
+
+    // Check for internal domain patterns
+    const internalDomainPatterns = [
+      /\.local$/,
+      /\.internal$/,
+      /\.lan$/,
+      /\.corp$/,
+      /\.company$/,
+      /\.localdomain$/,
+    ];
+
+    for (const pattern of internalDomainPatterns) {
+      if (pattern.test(hostname)) {
+        return true;
+      }
+    }
+
+    return false;
+  } catch {
+    // If URL parsing fails, assume it's not internal
+    return false;
+  }
+}
+
+/**
+ * Check if a Gateway API route path is an internal system route that should always be allowed.
+ * These are Gateway's own API endpoints that agents call (not external HTTP URLs).
+ */
+export function isInternalGatewayRoute(path: string): boolean {
+  // Match internal Gateway routes: /v1/call, /v1/call/complete, /v1/audit, /v1/logs
+  return /^\/v1\/(call|call\/complete|audit|logs)/.test(path);
+}

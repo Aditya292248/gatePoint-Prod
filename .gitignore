@@ -8,3 +8,7 @@ dist/
 .vscode/
 .idea/
 .DS_Store
+
+
+agent.ed25519
+**/agent.ed25519

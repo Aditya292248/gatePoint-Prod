@@ -1,0 +1,28 @@
+{
+  "name": "it-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "test": "tsx src/test.ts",
+    "test:keys": "tsx src/test-keys.ts",
+    "test:webhooks": "tsx src/test-webhooks.ts",
+    "automation": "tsx src/automation-server.ts",
+    "mock:aws": "tsx backend/mock-aws-server.ts",
+    "dev": "tsx src/automation-server.ts",
+    "run": "node dist/automation-server.js"
+  },
+  "dependencies": {
+    "@types/express": "^5.0.4",
+    "conduit": "file:../partner-sdk",
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0",
+    "openai": "^6.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.12.7",
+    "tsx": "^4.20.0",
+    "typescript": "^5.4.0"
+  }
+}

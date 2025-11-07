@@ -37,4 +37,3 @@ export declare class EcommerceAgent {
      */
     buyProduct(productId: string, buyerEmail: string, productApiBase?: string, insightsWebhookUrl?: string): Promise<PurchaseResult>;
 }
-//# sourceMappingURL=agent.d.ts.map

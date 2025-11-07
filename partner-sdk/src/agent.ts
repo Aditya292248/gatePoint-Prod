@@ -221,7 +221,7 @@ export class ConduitAgent {
         );
       }
 
-      const body = prepareHttpRequestBody(executionRequest.payload, headers);
+      const body = prepareHttpRequestBody(executionRequest.payload, headers, method);
       const response = await fetch(executionRequest.url, {
         method,
         headers,

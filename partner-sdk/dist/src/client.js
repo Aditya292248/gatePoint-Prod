@@ -12,11 +12,15 @@ const hasHeader = (headers, name) => {
     const target = name.toLowerCase();
     return Object.keys(headers).some((key) => key.toLowerCase() === target);
 };
-export const prepareHttpRequestBody = (payload, headers) => {
+export const prepareHttpRequestBody = (payload, headers, method) => {
     if (payload === undefined) {
         return undefined;
     }
     if (payload === null) {
+        // For GET/HEAD requests, don't send any body
+        if (method === "GET" || method === "HEAD") {
+            return undefined;
+        }
         if (!hasHeader(headers, "content-type")) {
             headers["content-type"] = "application/json";
         }
