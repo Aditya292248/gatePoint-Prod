@@ -18,6 +18,7 @@ import { z, ZodError } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 
 import { env, port } from "./env";
+import { HttpError } from "./lib/errors";
 import { prisma } from "./prisma";
 import {
   generateApiKey,
@@ -63,6 +64,7 @@ import {
 } from "./services/elevenLabsConversation";
 import { loadPolicyDocuments } from "./utils/policyLoader";
 import { sendWebhook } from "./utils/webhook";
+import { assertCanDecideApprovals } from "./utils/authz";
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
@@ -93,18 +95,6 @@ const DEFAULT_PAT_SCOPES = [
 ] as const;
 
 type AsyncHandler = (req: Request, res: ExpressResponse, next: NextFunction) => Promise<void>;
-
-class HttpError extends Error {
-  constructor(
-    public readonly status: number,
-    public readonly code: string,
-    message: string,
-    public readonly details?: unknown,
-  ) {
-    super(message);
-    this.name = "HttpError";
-  }
-}
 
 function asyncHandler(fn: AsyncHandler) {
   return (req: Request, res: ExpressResponse, next: NextFunction): void => {
@@ -3095,6 +3085,7 @@ app.post(
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const { callId } = req.params;
+    assertCanDecideApprovals((req as PortalRequest).portalAuth);
     const tenantScope = getTenantScope(req);
 
     const toolCall = await prisma.$transaction(async (tx) => {
@@ -3156,6 +3147,7 @@ app.post(
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const { callId } = req.params;
+    assertCanDecideApprovals((req as PortalRequest).portalAuth);
     const tenantScope = getTenantScope(req);
 
     const toolCall = await prisma.$transaction(async (tx) => {
