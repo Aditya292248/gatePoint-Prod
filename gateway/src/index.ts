@@ -64,8 +64,9 @@ import {
 } from "./services/elevenLabsConversation";
 import { loadPolicyDocuments } from "./utils/policyLoader";
 import { sendWebhook } from "./utils/webhook";
-import { assertCanDecideApprovals } from "./utils/authz";
+import { assertCanDecideApprovals, assertCanEditPolicies } from "./utils/authz";
 import { assertToolCallDecidable, decidedByUserId, DECIDABLE_TOOL_CALL_STATUS } from "./utils/decision";
+import { latestEnabledPolicyQuery } from "./utils/policyUpdate";
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
@@ -3743,6 +3744,8 @@ app.put(
       throw new HttpError(400, 'bad_request', 'Tenant session required');
     }
 
+    assertCanEditPolicies(auth);
+
     const { policyId } = req.params;
     const { policy } = req.body;
 
@@ -3759,49 +3762,53 @@ app.put(
       throw new HttpError(400, 'bad_request', 'Policy ID mismatch');
     }
 
-    // Find existing policy for this agent
-    const existingPolicy = await prisma.policy.findFirst({
-      where: {
-        tenantId: auth.tenantId,
-        agentId: validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id,
-        isEnabled: true,
-      },
-      orderBy: {
-        version: 'desc', // Get latest version
-      },
-    });
+    const agentId = validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id;
 
-    if (!existingPolicy) {
-      throw new HttpError(404, 'not_found', 'Policy not found for this agent. Use create endpoint for new policies.');
-    }
+    const { existingPolicy, updatedPolicy } = await prisma
+      .$transaction(async (tx) => {
+        const existing = await tx.policy.findFirst(latestEnabledPolicyQuery(auth.tenantId, policyId));
 
-    // Disable old version
-    await prisma.policy.update({
-      where: { id: existingPolicy.id },
-      data: { isEnabled: false },
-    });
+        if (!existing) {
+          throw new HttpError(404, 'not_found', 'Policy not found for this tenant. Use create endpoint for new policies.');
+        }
 
-    // Create new version
-    const updatedPolicy = await prisma.policy.create({
-      data: {
-        policyIdentifier: validatedPolicy.policy_id,
-        version: existingPolicy.version + 1, // Increment version
-        tenantId: auth.tenantId,
-        agentId: validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id,
-        toolId: validatedPolicy.scope.tool_id === '*' ? null : validatedPolicy.scope.tool_id,
-        name: validatedPolicy.name,
-        description: validatedPolicy.description,
-        schemaVersion: validatedPolicy.schema_version,
-        policyJson: validatedPolicy as any,
-        isEnabled: true,
-      },
-    });
+        // Disable old version
+        await tx.policy.update({
+          where: { id: existing.id },
+          data: { isEnabled: false },
+        });
+
+        // Create new version
+        const created = await tx.policy.create({
+          data: {
+            policyIdentifier: validatedPolicy.policy_id,
+            version: existing.version + 1, // Increment version
+            tenantId: auth.tenantId,
+            agentId,
+            toolId: validatedPolicy.scope.tool_id === '*' ? null : validatedPolicy.scope.tool_id,
+            name: validatedPolicy.name,
+            description: validatedPolicy.description,
+            schemaVersion: validatedPolicy.schema_version,
+            policyJson: validatedPolicy as any,
+            isEnabled: true,
+          },
+        });
+
+        return { existingPolicy: existing, updatedPolicy: created };
+      })
+      .catch((error: unknown) => {
+        // A concurrent update already wrote the next version (or the enabled row).
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          throw new HttpError(409, 'conflict', 'Policy was updated concurrently. Reload and try again.');
+        }
+        throw error;
+      });
 
     // Log audit event
     await prisma.auditLog.create({
       data: {
         tenantId: auth.tenantId,
-        agentId: validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id,
+        agentId,
         eventType: 'POLICY_UPDATED',
         success: true,
         metadata: {
