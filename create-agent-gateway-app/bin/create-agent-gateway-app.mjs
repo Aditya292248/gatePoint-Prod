@@ -3,7 +3,6 @@
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 
 import chalk from 'chalk';
 import fs from 'fs-extra';
@@ -12,10 +11,8 @@ import ora from 'ora';
 import prompts from 'prompts';
 import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed25519';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const SDK_EXAMPLES_DIR = path.resolve(__dirname, '../partner-sdk/examples/with-conduit');
+import { ensureGitignore } from '../lib/gitignore.mjs';
+import { partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
 
 // Patch noble to use Node's sha512 implementation when generating keys.
 edHashes.sha512 = (message) => {
@@ -77,12 +74,14 @@ async function readExampleDescription(exampleDir) {
   return null;
 }
 
-async function loadSdkTemplates() {
-  if (!(await fs.pathExists(SDK_EXAMPLES_DIR))) {
+async function loadSdkTemplates(partnerSdkRoot) {
+  const sdkExamplesDir = path.join(partnerSdkRoot, 'examples/with-conduit');
+
+  if (!(await fs.pathExists(sdkExamplesDir))) {
     return [];
   }
 
-  const entries = await fs.readdir(SDK_EXAMPLES_DIR, { withFileTypes: true });
+  const entries = await fs.readdir(sdkExamplesDir, { withFileTypes: true });
   const templates = [];
 
   for (const entry of entries) {
@@ -90,7 +89,7 @@ async function loadSdkTemplates() {
       continue;
     }
 
-    const exampleDir = path.join(SDK_EXAMPLES_DIR, entry.name);
+    const exampleDir = path.join(sdkExamplesDir, entry.name);
     const agentPath = path.join(exampleDir, 'agent.ts');
     const runPath = path.join(exampleDir, 'run.ts');
 
@@ -234,8 +233,8 @@ function resolveTemplateId(input, templateChoices) {
   return null;
 }
 
-async function loadTemplates() {
-  const sdkTemplatesMeta = await loadSdkTemplates();
+async function loadTemplates(partnerSdkRoot) {
+  const sdkTemplatesMeta = await loadSdkTemplates(partnerSdkRoot);
   const sdkTemplates = sdkTemplatesMeta.map(createSdkTemplate);
 
   const baseTemplate = {
@@ -751,14 +750,8 @@ async function maybeGeneratePolicy({
   }
 }
 
-async function writeProjectFiles(targetDir, projectName, template) {
-  const partnerSdkRoot = path.resolve(__dirname, '../partner-sdk');
-  let partnerSdkSpecifier = '^0.1.0';
-
-  if (await fs.pathExists(path.join(partnerSdkRoot, 'package.json'))) {
-    const relative = path.relative(targetDir, partnerSdkRoot).replace(/\\/g, '/');
-    partnerSdkSpecifier = `file:${relative || '.'}`;
-  }
+async function writeProjectFiles(targetDir, projectName, template, partnerSdkRoot) {
+  const partnerSdkSpecifier = partnerSdkDependency(partnerSdkRoot, targetDir);
 
   const packageJson = {
     name: sanitizeAgentId(projectName) || 'conduit-agent',
@@ -886,7 +879,16 @@ function parseCliArgs(argv) {
 
 async function main() {
   const cliArgs = parseCliArgs(process.argv.slice(2));
-  const templates = await loadTemplates();
+
+  let partnerSdkRoot;
+  try {
+    partnerSdkRoot = await resolvePartnerSdkRoot();
+  } catch (error) {
+    console.error(chalk.red(error instanceof Error ? error.message : String(error))); // eslint-disable-line no-console
+    process.exit(1);
+  }
+
+  const templates = await loadTemplates(partnerSdkRoot);
   const resolvedCliTemplateId = resolveTemplateId(cliArgs.templateId, templates);
 
   if (cliArgs.templateId && !resolvedCliTemplateId) {
@@ -989,7 +991,8 @@ async function main() {
 
     spinner.text = 'Scaffolding project files';
     await fs.mkdirp(path.join(targetDir, 'src'));
-    await writeProjectFiles(targetDir, answers.projectName, selectedTemplate);
+    await writeProjectFiles(targetDir, answers.projectName, selectedTemplate, partnerSdkRoot);
+    await ensureGitignore(targetDir, keyPath);
 
     spinner.text = 'Writing environment file';
     await writeEnvFile(targetDir, selectedTemplate, {
