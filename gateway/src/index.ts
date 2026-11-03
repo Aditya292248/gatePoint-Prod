@@ -62,7 +62,6 @@ import {
   DashboardAssistantContext,
   ConversationMessage,
 } from "./services/elevenLabsConversation";
-import { loadPolicyDocuments } from "./utils/policyLoader";
 import { sendWebhook } from "./utils/webhook";
 import { assertCanDecideApprovals, assertCanEditPolicies } from "./utils/authz";
 import { assertToolCallDecidable, decidedByUserId, DECIDABLE_TOOL_CALL_STATUS } from "./utils/decision";
@@ -2889,7 +2888,7 @@ app.post(
           message: serializeDashboardAssistantMessage(userMessageRecord),
         });
 
-        const [conversationHistory, recentToolCalls, recentApprovals, policyDocuments] =
+        const [conversationHistory, recentToolCalls, recentApprovals] =
           await Promise.all([
             prisma.dashboardAssistantMessage.findMany({
               where: { conversationId: conversation.id },
@@ -2907,7 +2906,6 @@ app.post(
               take: 25,
               include: { agent: true },
             }),
-            loadPolicyDocuments(),
           ]);
 
         const context: DashboardAssistantContext = {
@@ -2933,12 +2931,7 @@ app.post(
             createdAt: approval.createdAt.toISOString(),
             reason: approval.reason,
           })),
-          policies: policyDocuments.map((doc) => ({
-            identifier: doc.identifier,
-            name: doc.name,
-            description: doc.description,
-            file: doc.file,
-          })),
+          policies: [],
         } satisfies DashboardAssistantContext;
 
         const conversationMessages: ConversationMessage[] = conversationHistory.map((message) => ({

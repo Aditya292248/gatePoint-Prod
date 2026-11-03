@@ -54,14 +54,10 @@ cd partner-sdk
 npm run register-agent
 ```
 
-## Submit the policy
+## Configure the policy
 
-The policy JSON lives at `../../policies/city-briefing-policy.json`. Submit it
-after registration:
-
-```bash
-npm run submit-policy
-```
+Policies live in the gateway database. After registration, create or edit the
+agent's policy from the dashboard.
 
 ## Run the agent
 

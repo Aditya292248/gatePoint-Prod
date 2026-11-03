@@ -221,8 +221,7 @@ All helpers canonicalize and sign the policy document automatically using the ag
 
 ### Example: city briefing agent guardrails
 
-The sample policy at [`policies/city-briefing-policy.json`](policies/city-briefing-policy.json) demonstrates how to lock the
-city briefing agent to the public APIs it expects and sanitize risky outputs:
+A policy for the city briefing agent can lock it to the public APIs it expects and sanitize risky outputs:
 
 - Default effect is `deny`, so only the documented hosts (`nominatim.openstreetmap.org`, `api.open-meteo.com`,
   `api.sunrise-sunset.org`, and `webhook.site`) are explicitly allowed.
