@@ -65,6 +65,7 @@ import {
 import { loadPolicyDocuments } from "./utils/policyLoader";
 import { sendWebhook } from "./utils/webhook";
 import { assertCanDecideApprovals } from "./utils/authz";
+import { assertToolCallDecidable, decidedByUserId, DECIDABLE_TOOL_CALL_STATUS } from "./utils/decision";
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
@@ -3085,26 +3086,31 @@ app.post(
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const { callId } = req.params;
-    assertCanDecideApprovals((req as PortalRequest).portalAuth);
+    const auth = (req as PortalRequest).portalAuth;
+    assertCanDecideApprovals(auth);
     const tenantScope = getTenantScope(req);
 
     const toolCall = await prisma.$transaction(async (tx) => {
-      const existing = await tx.toolCall.findUnique({ where: { id: callId } });
-
-      if (!existing || (tenantScope && existing.tenantId !== tenantScope)) {
-        throw new HttpError(404, "tool_call_not_found", "Tool call not found for this tenant.");
-      }
-
-      const updated = await tx.toolCall.update({
-        where: { id: callId },
+      const decidedAt = new Date();
+      const { count } = await tx.toolCall.updateMany({
+        where: {
+          id: callId,
+          status: DECIDABLE_TOOL_CALL_STATUS,
+          ...(tenantScope ? { tenantId: tenantScope } : {}),
+        },
         data: {
-          status: 'SUCCEEDED',
-          completedAt: new Date(),
-          readAt: new Date(),
+          status: ToolCallStatus.SUCCEEDED,
+          completedAt: decidedAt,
+          readAt: decidedAt,
           errorCode: null,
           errorMessage: null,
-        }
+        },
       });
+
+      if (count === 0) {
+        assertToolCallDecidable(await tx.toolCall.findUnique({ where: { id: callId } }), tenantScope);
+        throw new HttpError(409, "already_decided", "Tool call has already been decided.");
+      }
 
       await tx.approval.updateMany({
         where: {
@@ -3114,10 +3120,12 @@ app.post(
         },
         data: {
           status: ApprovalStatus.APPROVED,
+          decidedByUserId: decidedByUserId(auth),
+          decidedAt,
         },
       });
 
-      return updated;
+      return tx.toolCall.findUniqueOrThrow({ where: { id: callId } });
     });
 
     // Send webhook notification asynchronously
@@ -3147,26 +3155,31 @@ app.post(
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const { callId } = req.params;
-    assertCanDecideApprovals((req as PortalRequest).portalAuth);
+    const auth = (req as PortalRequest).portalAuth;
+    assertCanDecideApprovals(auth);
     const tenantScope = getTenantScope(req);
 
     const toolCall = await prisma.$transaction(async (tx) => {
-      const existing = await tx.toolCall.findUnique({ where: { id: callId } });
-
-      if (!existing || (tenantScope && existing.tenantId !== tenantScope)) {
-        throw new HttpError(404, "tool_call_not_found", "Tool call not found for this tenant.");
-      }
-
-      const updated = await tx.toolCall.update({
-        where: { id: callId },
+      const decidedAt = new Date();
+      const { count } = await tx.toolCall.updateMany({
+        where: {
+          id: callId,
+          status: DECIDABLE_TOOL_CALL_STATUS,
+          ...(tenantScope ? { tenantId: tenantScope } : {}),
+        },
         data: {
-          status: 'FAILED',
-          completedAt: new Date(),
+          status: ToolCallStatus.FAILED,
+          completedAt: decidedAt,
           errorCode: 'denied_by_admin',
           errorMessage: 'Denied by admin',
-          readAt: new Date(),
-        }
+          readAt: decidedAt,
+        },
       });
+
+      if (count === 0) {
+        assertToolCallDecidable(await tx.toolCall.findUnique({ where: { id: callId } }), tenantScope);
+        throw new HttpError(409, "already_decided", "Tool call has already been decided.");
+      }
 
       await tx.approval.updateMany({
         where: {
@@ -3176,10 +3189,12 @@ app.post(
         },
         data: {
           status: ApprovalStatus.DENIED,
+          decidedByUserId: decidedByUserId(auth),
+          decidedAt,
         },
       });
 
-      return updated;
+      return tx.toolCall.findUniqueOrThrow({ where: { id: callId } });
     });
 
     // Send webhook notification asynchronously
