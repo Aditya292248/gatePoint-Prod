@@ -12,6 +12,8 @@ import ora from 'ora';
 import prompts from 'prompts';
 import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed25519';
 
+import { partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -267,18 +269,7 @@ async function confirmChange(autoApprove, message) {
   return Boolean(response.confirm);
 }
 
-async function resolvePartnerSdkSpecifier(projectDir) {
-  const partnerSdkRoot = path.resolve(__dirname, '../partner-sdk');
-
-  if (await fs.pathExists(path.join(partnerSdkRoot, 'package.json'))) {
-    const relative = path.relative(projectDir, partnerSdkRoot).replace(/\\/g, '/');
-    return `file:${relative || '.'}`;
-  }
-
-  return '^0.1.0';
-}
-
-async function updatePackageJson(projectDir, autoApprove) {
+async function updatePackageJson(projectDir, autoApprove, partnerSdkRoot) {
   const packagePath = path.join(projectDir, 'package.json');
 
   if (!(await fs.pathExists(packagePath))) {
@@ -291,7 +282,7 @@ async function updatePackageJson(projectDir, autoApprove) {
   const desiredDependencies = {
     '@noble/ed25519': '^3.0.0',
     dotenv: '^16.4.5',
-    conduit: await resolvePartnerSdkSpecifier(projectDir),
+    conduit: partnerSdkDependency(partnerSdkRoot, projectDir),
   };
 
   const missingDeps = Object.entries(desiredDependencies).filter(([name, version]) => {
@@ -893,9 +884,10 @@ async function runNpmInstall(projectDir, autoApprove) {
   }
 
   await new Promise((resolve, reject) => {
-    const child = spawn('npm', ['install'], {
+    const child = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install'], {
       cwd: projectDir,
       stdio: 'inherit',
+      shell: process.platform === 'win32',
     });
 
     child.on('exit', (code) => {
@@ -912,6 +904,7 @@ async function runNpmInstall(projectDir, autoApprove) {
 }
 
 async function main() {
+  const partnerSdkRoot = await resolvePartnerSdkRoot();
   const answers = await promptIntegrationUser();
   const projectDirInput = answers.projectDir ? answers.projectDir.trim() : '';
   const projectDir = path.resolve(process.cwd(), projectDirInput);
@@ -1049,7 +1042,7 @@ async function main() {
 
   await updateEnvFile(projectDir, answers.autoApprove, envUpdates);
 
-  const { changed: depsChanged } = await updatePackageJson(projectDir, answers.autoApprove);
+  const { changed: depsChanged } = await updatePackageJson(projectDir, answers.autoApprove, partnerSdkRoot);
 
   const modifiedFiles = await applyDecoratorImports(projectDir, decoratorTargets, answers.autoApprove);
 
