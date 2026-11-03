@@ -3,6 +3,9 @@ dist/
 !partner-sdk/dist/
 !partner-sdk/dist/**
 .env
+.env.*
+!.env.example
+*.local
 
 # Editor directories and files
 .vscode/
@@ -10,5 +13,5 @@ dist/
 .DS_Store
 
 
-agent.ed25519
-**/agent.ed25519
+# Agent private keys
+*.ed25519

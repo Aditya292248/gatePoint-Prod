@@ -27,6 +27,22 @@ support function tooling.
 The frontend bundle never contains Conduit credentials or decorators; it only
 talks to the backend API at `http://localhost:3001/api`.
 
+## Agent key
+
+The repository does not ship an agent private key. Generate your own Ed25519
+key pair with the partner SDK helper (run `npm install` in `partner-sdk/` first):
+
+```bash
+cd ../partner-sdk && node generate-keys.mjs
+```
+
+Register the printed `AGENT_PUBLIC_KEY_B64URL` with the gateway, then give the
+backend the private half, either inline as `AGENT_PRIVATE_KEY_B64URL` or saved
+to a file referenced by `AGENT_PRIVATE_KEY_PATH`. The path is resolved from the
+backend's working directory (`backend/`), so for a key saved as
+`backend/agent.ed25519` set `AGENT_PRIVATE_KEY_PATH=./agent.ed25519`. Key files
+(`*.ed25519`) and `.env` files are git-ignored; never commit them.
+
 ## Running locally
 
 Install dependencies separately inside each package:
