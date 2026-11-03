@@ -86,6 +86,18 @@ const policyRuleMatchConditionSchema = z
         path: ["value"],
       });
     }
+
+    if (val.operator === "regex" && typeof val.value === "string") {
+      try {
+        new RegExp(val.value, val.flags ?? "");
+      } catch (error) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `regex pattern does not compile: ${error instanceof Error ? error.message : String(error)}`,
+          path: ["value"],
+        });
+      }
+    }
   });
 
 const policyRuleRedactionSchema = z.object({
