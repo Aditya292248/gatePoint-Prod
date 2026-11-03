@@ -3,7 +3,6 @@
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 
 import chalk from 'chalk';
 import fs from 'fs-extra';
@@ -13,9 +12,6 @@ import prompts from 'prompts';
 import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed25519';
 
 import { partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 // Patch noble to use Node's sha512 implementation when generating keys.
 edHashes.sha512 = (message) => {

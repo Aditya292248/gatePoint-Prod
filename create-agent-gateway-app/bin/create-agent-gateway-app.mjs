@@ -3,7 +3,6 @@
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 
 import chalk from 'chalk';
 import fs from 'fs-extra';
@@ -12,10 +11,8 @@ import ora from 'ora';
 import prompts from 'prompts';
 import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed25519';
 
+import { ensureGitignore } from '../lib/gitignore.mjs';
 import { partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 // Patch noble to use Node's sha512 implementation when generating keys.
 edHashes.sha512 = (message) => {
@@ -806,12 +803,6 @@ async function writeProjectFiles(targetDir, projectName, template, partnerSdkRoo
   await fs.writeJson(path.join(targetDir, 'package.json'), packageJson, { spaces: 2 });
   await fs.writeJson(path.join(targetDir, 'tsconfig.json'), tsconfig, { spaces: 2 });
 
-  // Keep the generated agent key and .env (tenant API key) out of version control.
-  const gitignorePath = path.join(targetDir, '.gitignore');
-  if (!(await fs.pathExists(gitignorePath))) {
-    await fs.outputFile(gitignorePath, 'node_modules/\ndist/\n.env\n.env.*\n!.env.example\n*.ed25519\n');
-  }
-
   if (typeof template.writeSourceFiles === 'function') {
     await template.writeSourceFiles(targetDir);
   } else {
@@ -1001,6 +992,7 @@ async function main() {
     spinner.text = 'Scaffolding project files';
     await fs.mkdirp(path.join(targetDir, 'src'));
     await writeProjectFiles(targetDir, answers.projectName, selectedTemplate, partnerSdkRoot);
+    await ensureGitignore(targetDir, keyPath);
 
     spinner.text = 'Writing environment file';
     await writeEnvFile(targetDir, selectedTemplate, {
