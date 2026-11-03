@@ -5570,15 +5570,6 @@ app.post(
     const activePolicies = await loadActivePolicies(req.auth.tenantId, req.auth.agentId, payload.tool_id);
 
     console.log(`[Gateway] Loaded ${activePolicies.length} active policy(ies)`);
-    
-    // Extract action and environment for AWS commands
-    if (callKind === "http" && httpRequestRecord?.url?.includes("localhost:3002")) {
-      const body = httpRequestRecord.payload as any;
-      if (body?.action) {
-        console.log(`\n[PolicyEngine] Evaluating AWS action: ${body.action} in ${body.environment}`);
-        console.log(`[PolicyEngine] Payload being evaluated:`, JSON.stringify(evaluationPayload, null, 2));
-      }
-    }
 
     const requestEvaluation = evaluatePolicies(activePolicies, {
       tenantId: req.auth.tenantId,
