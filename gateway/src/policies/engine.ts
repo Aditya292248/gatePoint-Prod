@@ -11,7 +11,7 @@ import {
   policyDocumentSchema,
 } from "./types";
 
-interface LoadedPolicy {
+export interface LoadedPolicy {
   dbId: string;
   tenantId: string;
   agentId: string | null;
@@ -21,10 +21,23 @@ interface LoadedPolicy {
   name: string;
   defaultEffect: "allow" | "deny" | "require_approval";
   ruleSet: PolicyDocument["rules"];
-  document: PolicyDocument;
+  document: PolicyDocument | null;
+  // Set when the stored policyJson failed validation; evaluation then fails closed.
+  invalidReason?: string;
 }
 
-interface PolicyEvaluationContext {
+export interface StoredPolicyRow {
+  id: string;
+  tenantId: string;
+  agentId: string | null;
+  toolId: string | null;
+  version: number;
+  policyIdentifier: string;
+  name: string;
+  policyJson: unknown;
+}
+
+export interface PolicyEvaluationContext {
   tenantId: string;
   agentId: string;
   toolId: string;
@@ -32,7 +45,7 @@ interface PolicyEvaluationContext {
   payload: Record<string, unknown>;
 }
 
-interface EvaluationResult {
+export interface EvaluationResult {
   decision: {
     effect: "allow" | "deny" | "require_approval";
     reason?: string;
@@ -47,6 +60,8 @@ const EFFECT_PRIORITY: Record<"allow" | "deny" | "require_approval", number> = {
   require_approval: 1,
   deny: 2,
 };
+
+class InvalidRegexError extends Error {}
 
 function normalizePhase(rule: PolicyRule): ("request" | "response")[] {
   if (rule.phase === "both") {
@@ -156,12 +171,13 @@ function matchesCondition(condition: PolicyRuleMatchCondition, payload: Record<s
       const pattern = typeof condition.value === "string" ? condition.value : "";
       const flags = condition.flags ?? "";
 
+      let regex: RegExp;
       try {
-        const regex = new RegExp(pattern, flags);
-        return values.some((value) => typeof value === "string" && regex.test(value));
-      } catch {
-        return false;
+        regex = new RegExp(pattern, flags);
+      } catch (error) {
+        throw new InvalidRegexError(error instanceof Error ? error.message : String(error));
       }
+      return values.some((value) => typeof value === "string" && regex.test(value));
     }
     case "greater_than":
       return values.some((value) => {
@@ -313,7 +329,7 @@ export async function loadActivePolicies(
   // Load tenant-specific policies from database
   // Note: Internal Gateway routes are handled by isInternalGatewayRoute() 
   // in utils/security.ts before policy evaluation, so no system policies needed
-  const policies = await prisma.policy.findMany({
+  const rows = await prisma.policy.findMany({
     where: {
       tenantId,
       isEnabled: true,
@@ -325,31 +341,43 @@ export async function loadActivePolicies(
     orderBy: [{ createdAt: "desc" }],
   });
 
-  const results: LoadedPolicy[] = []; // Start with empty array (no system policies)
+  return toLoadedPolicies(rows);
+}
 
-  for (const policy of policies) {
-    try {
-      const validated = policyDocumentSchema.parse(policy.policyJson as unknown);
-      const { policy_id, name, default_effect, rules } = validated;
-      results.push({
-        dbId: policy.id,
-        tenantId: policy.tenantId,
-        agentId: policy.agentId ?? null,
-        toolId: policy.toolId ?? null,
-        version: policy.version,
-        identifier: policy.policyIdentifier || policy_id,
-        name: policy.name || name,
-        defaultEffect: default_effect,
-        ruleSet: rules,
-        document: validated,
-      });
-    } catch (error) {
-      console.error("Failed to parse policy document", {
-        policyId: policy.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
+// Pure parse step: invalid documents are kept as marked entries, never skipped.
+export function toLoadedPolicies(rows: StoredPolicyRow[]): LoadedPolicy[] {
+  const results: LoadedPolicy[] = rows.map((row) => {
+    const base = {
+      dbId: row.id,
+      tenantId: row.tenantId,
+      agentId: row.agentId ?? null,
+      toolId: row.toolId ?? null,
+      version: row.version,
+    };
+    const parsed = policyDocumentSchema.safeParse(row.policyJson);
+
+    if (!parsed.success) {
+      return {
+        ...base,
+        identifier: row.policyIdentifier || row.id,
+        name: row.name,
+        defaultEffect: "deny",
+        ruleSet: [],
+        document: null,
+        invalidReason: parsed.error.message,
+      };
     }
-  }
+
+    const { policy_id, name, default_effect, rules } = parsed.data;
+    return {
+      ...base,
+      identifier: row.policyIdentifier || policy_id,
+      name: row.name || name,
+      defaultEffect: default_effect,
+      ruleSet: rules,
+      document: parsed.data,
+    };
+  });
 
   // Sort by specificity (agent/tool specificity)
   return results.sort((a, b) => comparePolicySpecificity(a, b));
@@ -366,6 +394,26 @@ export function evaluatePolicies(
   // Track the most specific policy with default_effect: "allow" in case no rules match
   let mostSpecificAllowPolicy: LoadedPolicy | null = null;
 
+  const invalidPolicies = policies.filter((policy) => policy.invalidReason !== undefined);
+  if (invalidPolicies.length > 0) {
+    const [first] = invalidPolicies;
+    console.error("[PolicyEngine] Denying: stored policy failed validation", {
+      tenantId: context.tenantId,
+      toolId: context.toolId,
+      phase: context.phase,
+      invalid: invalidPolicies.map((policy) => ({
+        policyId: policy.dbId,
+        identifier: policy.identifier,
+        version: policy.version,
+        error: policy.invalidReason,
+      })),
+    });
+    return {
+      decision: { effect: "deny", reason: `policy_invalid:${first.identifier}`, policy: first },
+      redactions: [],
+    };
+  }
+
   if (process.env.DEBUG_POLICIES === "true") {
     console.log(`[PolicyEngine] Evaluating ${policies.length} policy(ies) for tool_id="${context.toolId}", phase="${context.phase}"`);
   }
@@ -378,7 +426,24 @@ export function evaluatePolicies(
     let matched = false;
 
     for (const rule of policy.ruleSet) {
-      const outcome = evaluateRule(rule, policy, context);
+      let outcome: ReturnType<typeof evaluateRule>;
+      try {
+        outcome = evaluateRule(rule, policy, context);
+      } catch (error) {
+        if (!(error instanceof InvalidRegexError)) {
+          throw error;
+        }
+        console.error("[PolicyEngine] Denying: rule has an invalid regex", {
+          policyId: policy.dbId,
+          identifier: policy.identifier,
+          ruleId: rule.id,
+          error: error.message,
+        });
+        return {
+          decision: { effect: "deny", reason: `regex_invalid:${rule.id}`, policy, rule },
+          redactions: [],
+        };
+      }
       if (!outcome) {
         continue;
       }
