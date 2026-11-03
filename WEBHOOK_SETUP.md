@@ -1,103 +1,40 @@
-# Gateway Webhook Setup Guide
+# Gateway Webhooks
 
-## Overview
+The gateway can POST a notification to one URL whenever a pending tool call is approved or denied. Use it to let your own backend react to approval decisions without polling.
 
-The Gateway now supports sending webhook notifications to agent backends when approvals/denials occur. This enables automatic database updates and real-time processing.
+## Configuration
 
-## Architecture
-
-```
-┌─────────────────────────────┐
-│  Dashboard (Frontend)       │
-│  Port: 5173                 │
-│  User approves/denies       │
-└──────────┬──────────────────┘
-           │ HTTP POST
-           ↓
-┌─────────────────────────────┐
-│  Gateway (Backend)          │
-│  Port: 3000                 │
-│  Updates approval status    │
-│  Sends webhook →            │
-└──────────┬──────────────────┘
-           │ HTTP POST (webhook)
-           ↓
-┌─────────────────────────────┐
-│  Ecommerce Agent (Backend)  │
-│  Port: 3001                 │
-│  Receives webhook           │
-│  Updates database           │
-└─────────────────────────────┘
-```
-
-## Gateway Setup
-
-### 1. Add Webhook Environment Variables
-
-The Gateway needs to know where to send webhook notifications. Add these to your Gateway's `.env` file:
-
-**File: `conduit/gateway/.env`**
+Set these in the gateway's `.env`:
 
 ```bash
-# ... existing environment variables ...
-
-# Webhook Configuration
-WEBHOOK_URL=http://localhost:3001/api/webhooks/gateway
+WEBHOOK_URL=https://your-backend.example.com/webhooks/gateway
 WEBHOOK_SECRET=your-secure-webhook-secret-here
 ```
 
-**Environment Variables:**
+- `WEBHOOK_URL` (optional): where the gateway sends notifications. If it is unset, no webhooks are sent.
+- `WEBHOOK_SECRET` (optional, recommended): when set, each request carries an `X-Webhook-Signature` header so the receiver can verify it came from the gateway.
 
-- `WEBHOOK_URL` - The URL where the Gateway will POST webhook notifications (required)
-- `WEBHOOK_SECRET` - A secret key for HMAC signature verification (optional but recommended)
+Generate a secret with `openssl rand -base64 32`.
 
-### 2. Generate a Webhook Secret
+## Events
 
-For security, generate a strong random secret:
+| Event | Sent when |
+| --- | --- |
+| `approval.approved` | A pending tool call is approved |
+| `approval.denied` | A pending tool call is denied |
 
-```bash
-# On Windows PowerShell:
-$bytes = New-Object byte[] 32
-[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-[Convert]::ToBase64String($bytes)
+Delivery is fire-and-forget: the gateway makes a single attempt and logs failures without retrying.
 
-# On Linux/Mac:
-openssl rand -base64 32
+## Request
+
+```
+POST <WEBHOOK_URL>
+Content-Type: application/json
+User-Agent: Conduit-Gateway/1.0
+X-Webhook-Signature: <hex HMAC-SHA256 of the raw body>   (only if WEBHOOK_SECRET is set)
 ```
 
-Add the generated secret to **both**:
-- `conduit/gateway/.env` as `WEBHOOK_SECRET`
-- `conduit/ecommerce-agent/.env` as `WEBHOOK_SECRET`
-
-### 3. Restart the Gateway
-
-```bash
-cd conduit/gateway
-npm run dev
-```
-
-The Gateway will now send webhook notifications when approvals/denials occur.
-
-## Ecommerce Agent Setup
-
-The ecommerce agent already has the webhook endpoint configured and ready to receive notifications.
-
-### Environment Variables
-
-**File: `conduit/ecommerce-agent/.env`**
-
-```bash
-# ... existing environment variables ...
-
-# Webhook Security (must match Gateway's WEBHOOK_SECRET)
-WEBHOOK_SECRET=your-secure-webhook-secret-here
-```
-
-## Webhook Event Format
-
-The Gateway sends webhook notifications in the following format:
-
-### Approval Event
+Body:
 
 ```json
 {
@@ -105,195 +42,33 @@ The Gateway sends webhook notifications in the following format:
   "timestamp": "2025-10-13T10:30:45.123Z",
   "data": {
     "toolCallId": "abc123",
-    "tenantId": "06f36e7b-0dc7-47e5-8db0-eb36932330be",
-    "agentId": "ecommerce-agent",
-    "toolId": "process_refund",
+    "tenantId": "<tenant id>",
+    "agentId": "<agent id>",
+    "toolId": "<tool id>",
     "status": "SUCCEEDED",
-    "args": {
-      "customerId": "cust_123",
-      "orderId": "order_456",
-      "amount": 99.99
-    },
-    "result": {
-      "refundId": "ref_789"
-    }
+    "args": {},
+    "meta": {},
+    "result": {}
   }
 }
 ```
 
-### Denial Event
+`args`, `meta` and `result` are the tool call's stored arguments, metadata and response, and may be `null`.
 
-```json
-{
-  "event": "approval.denied",
-  "timestamp": "2025-10-13T10:30:45.123Z",
-  "data": {
-    "toolCallId": "abc123",
-    "tenantId": "06f36e7b-0dc7-47e5-8db0-eb36932330be",
-    "agentId": "ecommerce-agent",
-    "toolId": "place_order",
-    "status": "FAILED",
-    "args": {
-      "customerId": "cust_123",
-      "items": [...]
-    }
-  }
+## Verifying the signature
+
+Compute the HMAC over the raw request body, not a re-serialized object, and compare in constant time:
+
+```ts
+import { createHmac, timingSafeEqual } from "crypto";
+
+function isValidSignature(rawBody: string, header: string | undefined, secret: string): boolean {
+  if (!header) return false;
+  const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
+  const a = Buffer.from(expected, "hex");
+  const b = Buffer.from(header, "hex");
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 ```
 
-## Security
-
-### HMAC Signature Verification
-
-When `WEBHOOK_SECRET` is configured, the Gateway includes an HMAC signature in the `X-Webhook-Signature` header:
-
-```
-X-Webhook-Signature: a1b2c3d4e5f6...
-```
-
-The ecommerce agent automatically verifies this signature to ensure the webhook came from your Gateway.
-
-**Signature Algorithm:**
-```
-HMAC-SHA256(webhook_body, WEBHOOK_SECRET)
-```
-
-## Testing
-
-### 1. Start All Services
-
-```bash
-# Terminal 1: Gateway
-cd conduit/gateway
-npm run dev
-
-# Terminal 2: Ecommerce Agent Backend
-cd conduit/ecommerce-agent/backend
-npm run server
-
-# Terminal 3: Ecommerce Frontend
-cd conduit/ecommerce-agent/frontend
-npm run dev
-```
-
-### 2. Trigger an Approval
-
-1. Visit the ecommerce site: http://localhost:5174
-2. Add items to cart (over $100 to require approval)
-3. Place an order
-4. Visit the Gateway dashboard: http://localhost:5173
-5. Approve or deny the pending order
-
-### 3. Check Logs
-
-**Gateway logs should show:**
-```
-[Webhook] Sending approval.approved notification for tool call abc123
-[Webhook] Successfully sent approval.approved notification
-```
-
-**Agent logs should show:**
-```
-[Webhook] Received approval.approved event for tool call abc123
-[Webhook] Verified signature
-[Database] Updated order ord_abc123 to status: CONFIRMED
-[Webhook] Successfully processed webhook
-```
-
-## Troubleshooting
-
-### Webhook not being sent
-
-**Check Gateway logs:**
-```
-[Webhook] No WEBHOOK_URL configured, skipping notification
-```
-
-**Solution:** Add `WEBHOOK_URL` to `conduit/gateway/.env` and restart.
-
-### Webhook failing to deliver
-
-**Gateway logs show:**
-```
-[Webhook] Failed to send notification: 404 Not Found
-```
-
-**Solutions:**
-1. Verify the ecommerce agent is running on port 3001
-2. Check the `WEBHOOK_URL` is correct: `http://localhost:3001/api/webhooks/gateway`
-3. Ensure the webhook endpoint exists in `conduit/ecommerce-agent/backend/src/server.ts`
-
-### Signature verification failing
-
-**Agent logs show:**
-```
-[Webhook] Invalid signature
-```
-
-**Solutions:**
-1. Ensure `WEBHOOK_SECRET` is **identical** in both `.env` files
-2. Regenerate a new secret and update both files
-3. Restart both Gateway and Agent
-
-### Database not updating
-
-**Agent logs show:**
-```
-[Webhook] Successfully processed webhook
-```
-
-**But database shows old status:**
-
-**Solutions:**
-1. Check the Prisma schema is up to date: `npm run prisma:generate`
-2. Verify database connection: Check `ECOMMERCE_DATABASE_URL` in `.env`
-3. Check for database errors in logs
-
-## Development vs Production
-
-### Development (localhost)
-
-```bash
-# Gateway .env
-WEBHOOK_URL=http://localhost:3001/api/webhooks/gateway
-
-# Agent .env
-PORT=3001
-```
-
-### Production (deployed)
-
-```bash
-# Gateway .env
-WEBHOOK_URL=https://your-agent-domain.com/api/webhooks/gateway
-
-# Agent .env
-PORT=3001
-```
-
-**Important:** In production, always use HTTPS and configure `WEBHOOK_SECRET` for security!
-
-## Summary
-
-✅ **Gateway Changes:**
-- Added `WEBHOOK_URL` and `WEBHOOK_SECRET` environment variables
-- Sends POST requests to agent backend on approval/denial
-- Includes HMAC signature for verification
-
-✅ **Agent Changes:**
-- Webhook endpoint at `/api/webhooks/gateway`
-- Verifies HMAC signature
-- Updates database automatically
-- Handles both refund and order approvals
-
-✅ **Security:**
-- HMAC signature verification
-- Prevents unauthorized webhook calls
-- Protects against replay attacks
-
----
-
-**Ready to test!** 🚀
-
-Follow the testing steps above to verify end-to-end webhook delivery and database updates.
-
+Reject requests whose signature does not match.
