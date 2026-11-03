@@ -65,17 +65,12 @@ npm run register-agent
 The script respects `CONDUIT_ENV_FILE` and writes the generated credentials back
 into your environment file.
 
-## Submit the policy
+## Configure the policy
 
-The example ships with a policy document at
-[`../../policies/smart-home-automation.json`](../../policies/smart-home-automation.json).
-It restricts each mock API call to the documented host, enforces off-peak
-charging for the Tesla, and requires approval for high-value cleaning jobs.
-Submit the policy once the agent has been registered:
-
-```bash
-npm run submit-policy -- --policy ../../policies/smart-home-automation.json
-```
+Policies live in the gateway database. Once the agent has been registered,
+create its policy from the dashboard. A suitable policy restricts each mock API
+call to the documented host, enforces off-peak charging for the Tesla, and
+requires approval for high-value cleaning jobs.
 
 ## Run the workflow from the CLI
 
