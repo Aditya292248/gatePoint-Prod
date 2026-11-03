@@ -17,7 +17,7 @@ The demo includes a complete fake storefront with:
 
 ## 🛡️ Security Policy
 
-The `ecommerce.json` policy implements enterprise-grade security:
+A policy for this demo, created from the dashboard, should enforce:
 - **Default Deny** - All operations blocked unless explicitly allowed
 - **Local Catalog Access** - Only allows product lookups from localhost
 - **Payment Limits** - Auto-approves ≤ $100, requires approval > $100
