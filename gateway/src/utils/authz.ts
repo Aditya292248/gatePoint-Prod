@@ -19,3 +19,11 @@ export function assertCanDecideApprovals(auth: AuthContext | undefined): void {
 
   throw new HttpError(403, "insufficient_role", "Only reviewers or administrators can approve or deny tool calls.");
 }
+
+export function assertCanEditPolicies(auth: AuthContext | undefined): void {
+  if ((auth?.kind === "session" || auth?.kind === "pat") && auth.role === MembershipRole.ADMIN) {
+    return;
+  }
+
+  throw new HttpError(403, "insufficient_role", "Only administrators can edit policies.");
+}
