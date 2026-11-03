@@ -105,6 +105,8 @@ model Policy {
   @@index([tenantId, toolId])
   @@index([tenantId, policyIdentifier])
   @@unique([tenantId, policyIdentifier, version])
+  // Raw-SQL partial unique index "Policy_tenantId_policyIdentifier_enabled_key" (one enabled
+  // version per identifier) lives in migration 20261103120000; keep it out of generated DROPs.
 }
 
 model Approval {

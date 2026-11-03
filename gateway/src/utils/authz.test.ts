@@ -2,7 +2,7 @@ import { MembershipRole } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 
 import { HttpError } from "../lib/errors";
-import { assertCanDecideApprovals } from "./authz";
+import { assertCanDecideApprovals, assertCanEditPolicies } from "./authz";
 
 const base = { tenantId: "tenant-1", userId: "user-1" };
 const viewerSession = { ...base, kind: "session" as const, role: MembershipRole.VIEWER };
@@ -18,7 +18,7 @@ function expectForbidden(fn: () => void): void {
     expect((error as HttpError).code).toBe("insufficient_role");
     return;
   }
-  throw new Error("expected assertCanDecideApprovals to throw");
+  throw new Error("expected the role check to throw");
 }
 
 describe("assertCanDecideApprovals", () => {
@@ -48,5 +48,33 @@ describe("assertCanDecideApprovals", () => {
 
   it("allows the root token", () => {
     expect(() => assertCanDecideApprovals({ kind: "root" })).not.toThrow();
+  });
+});
+
+describe("assertCanEditPolicies", () => {
+  it("rejects a VIEWER session", () => {
+    expectForbidden(() => assertCanEditPolicies(viewerSession));
+  });
+
+  it("rejects a REVIEWER personal access token", () => {
+    expectForbidden(() =>
+      assertCanEditPolicies({ ...pat, role: MembershipRole.REVIEWER }),
+    );
+  });
+
+  it("rejects a missing auth context", () => {
+    expectForbidden(() => assertCanEditPolicies(undefined));
+  });
+
+  it("allows an ADMIN session", () => {
+    expect(() =>
+      assertCanEditPolicies({ ...base, kind: "session", role: MembershipRole.ADMIN }),
+    ).not.toThrow();
+  });
+
+  it("allows an ADMIN personal access token", () => {
+    expect(() =>
+      assertCanEditPolicies({ ...pat, role: MembershipRole.ADMIN }),
+    ).not.toThrow();
   });
 });
