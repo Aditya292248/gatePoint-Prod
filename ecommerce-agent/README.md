@@ -38,9 +38,10 @@ cd ../partner-sdk && node generate-keys.mjs
 
 Register the printed `AGENT_PUBLIC_KEY_B64URL` with the gateway, then give the
 backend the private half, either inline as `AGENT_PRIVATE_KEY_B64URL` or saved
-to a file referenced by `AGENT_PRIVATE_KEY_PATH` (for example
-`backend/agent.ed25519`). Key files (`*.ed25519`) and `.env` files are
-git-ignored; never commit them.
+to a file referenced by `AGENT_PRIVATE_KEY_PATH`. The path is resolved from the
+backend's working directory (`backend/`), so for a key saved as
+`backend/agent.ed25519` set `AGENT_PRIVATE_KEY_PATH=./agent.ed25519`. Key files
+(`*.ed25519`) and `.env` files are git-ignored; never commit them.
 
 ## Running locally
 

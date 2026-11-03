@@ -7,6 +7,9 @@
     "create-agent-gateway-app": "./bin/create-agent-gateway-app.mjs",
     "conduit-integrate-agent": "./bin/conduit-integrate-agent.mjs"
   },
+  "scripts": {
+    "test": "node --test"
+  },
   "dependencies": {
     "@noble/ed25519": "^3.0.0",
     "chalk": "^5.3.0",

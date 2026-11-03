@@ -1,7 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-import fs from 'fs-extra';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -11,19 +10,29 @@ const PARTNER_SDK_PACKAGE_NAME = 'conduit';
 
 export const PARTNER_SDK_DIR_ENV = 'CONDUIT_SDK_DIR';
 
+async function readPackageJson(dir) {
+  try {
+    return JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+// The monorepo root package.json is also named `conduit`, so match on more than the name:
+// the SDK is the publishable (non-private) package with an `exports` map.
+function isPartnerSdkPackage(pkg) {
+  return Boolean(pkg && pkg.name === PARTNER_SDK_PACKAGE_NAME && !pkg.private && pkg.exports?.['.']);
+}
+
 // Locates the local partner SDK checkout. The SDK's npm name (`conduit`) belongs to an
 // unrelated package on the public registry, so there is deliberately no registry fallback:
 // if the local SDK cannot be found we fail instead of emitting a bare `conduit` dependency.
-export async function resolvePartnerSdkRoot() {
-  const override = process.env[PARTNER_SDK_DIR_ENV];
+export async function resolvePartnerSdkRoot(env = process.env) {
+  const override = env[PARTNER_SDK_DIR_ENV];
   const sdkRoot = override ? path.resolve(override) : DEFAULT_PARTNER_SDK_ROOT;
-  const packagePath = path.join(sdkRoot, 'package.json');
 
-  if (await fs.pathExists(packagePath)) {
-    const sdkPackage = await fs.readJson(packagePath);
-    if (sdkPackage.name === PARTNER_SDK_PACKAGE_NAME) {
-      return sdkRoot;
-    }
+  if (isPartnerSdkPackage(await readPackageJson(sdkRoot))) {
+    return sdkRoot;
   }
 
   throw new Error(
