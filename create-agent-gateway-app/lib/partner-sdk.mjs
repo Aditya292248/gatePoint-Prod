@@ -50,7 +50,8 @@ export async function resolvePartnerSdkRoot(env = process.env) {
 // `conduit` import cannot be resolved.
 export async function assertPartnerSdkBuilt(sdkRoot) {
   const pkg = await readPackageJson(sdkRoot);
-  const entry = pkg?.exports?.['.']?.import ?? pkg?.main;
+  const rootExport = pkg?.exports?.['.'];
+  const entry = (typeof rootExport === 'string' ? rootExport : rootExport?.import) ?? pkg?.main ?? 'index.js';
   try {
     await access(path.join(sdkRoot, entry));
   } catch {

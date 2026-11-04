@@ -20,7 +20,7 @@ RUN pnpm --filter @conduit/gateway generate && pnpm --filter @conduit/gateway bu
 # Production dependencies only, in a standalone node_modules for the runtime stage,
 # then the Prisma client generated into it with the build stage's Prisma CLI.
 RUN pnpm --filter @conduit/gateway deploy --prod --legacy /out \
-  && cp -r gateway/prisma /out/prisma \
+  && rm -rf /out/prisma && cp -r gateway/prisma /out/prisma \
   && gateway/node_modules/.bin/prisma generate --schema /out/prisma/schema.prisma
 # The Prisma CLI (schema setup at startup) and tsx (see CMD) are dev dependencies.
 # Record their locked versions so the runtime stage can install just those globally.
