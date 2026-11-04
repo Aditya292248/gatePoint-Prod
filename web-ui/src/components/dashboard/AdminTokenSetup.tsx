@@ -1,6 +1,5 @@
 import React, { FormEvent, useMemo, useState } from 'react';
 import { authApi } from '../../services/authApi';
-import { setAdminTokenCookie } from '../../utils/adminToken';
 
 const isBrowser = typeof window !== 'undefined';
 
@@ -13,7 +12,6 @@ const getLocalStorageValue = (key: string) => {
 };
 
 export type AdminAuthSession = {
-  sessionToken: string;
   tenantId: string;
   tenantName?: string | null;
   email: string;
@@ -82,8 +80,6 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
         password: loginForm.password,
       });
 
-      setAdminTokenCookie(response.session_token);
-
       if (isBrowser) {
         window.localStorage.setItem('gatepoint.portalTenantId', response.tenant_id);
         window.localStorage.setItem('gatepoint.portalEmail', response.email);
@@ -101,7 +97,6 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
 
       setSuccess(`Signed in to ${response.tenant_name}`);
       onAuthSuccess({
-        sessionToken: response.session_token,
         tenantId: response.tenant_id,
         tenantName: response.tenant_name,
         email: response.email,
@@ -132,8 +127,6 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
         name: signupForm.name.trim() || undefined,
       });
 
-      setAdminTokenCookie(response.session_token);
-
       if (isBrowser) {
         window.localStorage.setItem('gatepoint.portalTenantId', response.tenant_id);
         window.localStorage.setItem('gatepoint.portalEmail', response.email);
@@ -151,7 +144,6 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
 
       setSuccess(`Welcome to ${response.tenant_name}! Your workspace is ready.`);
       onAuthSuccess({
-        sessionToken: response.session_token,
         tenantId: response.tenant_id,
         tenantName: response.tenant_name,
         email: response.email,

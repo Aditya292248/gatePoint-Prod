@@ -20,6 +20,7 @@ const envSchema = z.object({
   TRUST_PROXY: z.string().optional(),
   RATE_LIMIT_PORTAL_AUTH_PER_MIN: z.string().optional(),
   RATE_LIMIT_AGENT_AUTH_PER_MIN: z.string().optional(),
+  COOKIE_SECURE: z.string().optional(),
 });
 
 export const env = envSchema.parse(process.env);
@@ -36,6 +37,11 @@ export const CORS_CREDENTIALS = true;
 export const corsOrigins = parseCorsOrigins(env.CORS_ORIGINS, { credentials: CORS_CREDENTIALS });
 
 export const trustProxy = parseTrustProxy(env.TRUST_PROXY);
+
+// Force the Secure attribute on portal cookies even when the request looks like plain
+// HTTP (e.g. TLS terminated by a proxy that TRUST_PROXY does not cover). HTTPS requests
+// always get Secure. Default false so local http dev works.
+export const cookieSecure = env.COOKIE_SECURE?.trim().toLowerCase() === "true";
 
 // Client IPs (as Express reports req.ip, so TRUST_PROXY applies) allowed to use ROOT_ADMIN_TOKEN.
 // Empty means no restriction.

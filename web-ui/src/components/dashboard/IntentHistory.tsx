@@ -1,4 +1,5 @@
 import React from 'react';
+import { csrfHeaders } from '../../utils/adminToken';
 import { Check, X, FileText, Eye, EyeOff, Volume2, Loader2, ChevronDown, ChevronUp, Copy, Clock, User, Mail, Globe, Settings, Bot } from 'lucide-react';
 
 const formatJson = (value) => {
@@ -238,12 +239,10 @@ const BusinessView = ({ intent }) => {
       
       const testResponse = await fetch(`http://localhost:3000/v1/dashboard/assistant/chat`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          'X-Root-Admin-Token': document.cookie
-            .split('; ')
-            .find(row => row.startsWith('adminToken='))
-            ?.split('=')[1] || ''
+          ...csrfHeaders('POST'),
         },
         body: JSON.stringify({
           message: simpleTest,
@@ -296,12 +295,10 @@ Please analyze the actual data and provide specific insights about what happened
             
             const detailedResponse = await fetch(`http://localhost:3000/v1/dashboard/assistant/chat`, {
               method: 'POST',
+              credentials: 'include',
               headers: {
                 'Content-Type': 'application/json',
-                'X-Root-Admin-Token': document.cookie
-                  .split('; ')
-                  .find(row => row.startsWith('adminToken='))
-                  ?.split('=')[1] || ''
+                ...csrfHeaders('POST'),
               },
               body: JSON.stringify({
                 message: detailedMessage,
@@ -363,12 +360,10 @@ Please analyze the actual data and provide specific insights about what happened
     try {
       const response = await fetch(`http://localhost:3000/v1/dashboard/tool-calls/${intent.id}/narrate`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          'X-Root-Admin-Token': document.cookie
-            .split('; ')
-            .find(row => row.startsWith('adminToken='))
-            ?.split('=')[1] || ''
+          ...csrfHeaders('POST'),
         },
         body: JSON.stringify({})
       });
@@ -1006,12 +1001,10 @@ const BusinessViewModal = ({ intent, isOpen, onClose }) => {
       
       const testResponse = await fetch(`http://localhost:3000/v1/dashboard/assistant/chat`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          'X-Root-Admin-Token': document.cookie
-            .split('; ')
-            .find(row => row.startsWith('adminToken='))
-            ?.split('=')[1] || ''
+          ...csrfHeaders('POST'),
         },
         body: JSON.stringify({
           message: simpleTest,
@@ -1061,12 +1054,10 @@ Please analyze the actual data and provide specific insights about what happened
             
             const detailedResponse = await fetch(`http://localhost:3000/v1/dashboard/assistant/chat`, {
               method: 'POST',
+              credentials: 'include',
               headers: {
                 'Content-Type': 'application/json',
-                'X-Root-Admin-Token': document.cookie
-                  .split('; ')
-                  .find(row => row.startsWith('adminToken='))
-                  ?.split('=')[1] || ''
+                ...csrfHeaders('POST'),
               },
               body: JSON.stringify({
                 message: detailedMessage,
@@ -1128,12 +1119,10 @@ Please analyze the actual data and provide specific insights about what happened
     try {
       const response = await fetch(`http://localhost:3000/v1/dashboard/tool-calls/${intent.id}/narrate`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          'X-Root-Admin-Token': document.cookie
-            .split('; ')
-            .find(row => row.startsWith('adminToken='))
-            ?.split('=')[1] || ''
+          ...csrfHeaders('POST'),
         },
         body: JSON.stringify({})
       });

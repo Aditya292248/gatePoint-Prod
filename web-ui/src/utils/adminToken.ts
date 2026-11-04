@@ -1,73 +1,36 @@
-const ADMIN_TOKEN_COOKIE = 'adminToken';
-const DEFAULT_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
+// The portal session lives in the HttpOnly gp_session cookie, which JavaScript cannot
+// read. The gateway also sets a readable gp_csrf cookie with the same lifetime; the UI
+// echoes it in X-CSRF-Token on mutating requests (double-submit CSRF protection).
+const CSRF_COOKIE = 'gp_csrf';
 
-let cachedAdminToken: string | null = null;
-
-const isBrowser = () => typeof document !== 'undefined' && typeof window !== 'undefined';
-
-const buildCookieString = (token: string, maxAgeSeconds: number) => {
-  const encodedToken = encodeURIComponent(token);
-  const attributes = [
-    `${ADMIN_TOKEN_COOKIE}=${encodedToken}`,
-    'Path=/',
-    `Max-Age=${maxAgeSeconds}`,
-    'SameSite=Lax',
-  ];
-
-  if (isBrowser() && window.location.protocol === 'https:') {
-    attributes.push('Secure');
-  }
-
-  return attributes.join('; ');
-};
-
-const readAdminTokenFromCookies = () => {
-  if (!isBrowser() || !document.cookie) {
+const readCookie = (name: string) => {
+  if (typeof document === 'undefined' || !document.cookie) {
     return '';
   }
 
-  const cookies = document.cookie.split(';');
-  for (const cookie of cookies) {
-    const [name, ...rest] = cookie.trim().split('=');
-    if (name === ADMIN_TOKEN_COOKIE) {
-      const value = rest.join('=');
-      return decodeURIComponent(value);
+  for (const cookie of document.cookie.split(';')) {
+    const [cookieName, ...rest] = cookie.trim().split('=');
+    if (cookieName === name) {
+      return decodeURIComponent(rest.join('='));
     }
   }
   return '';
 };
 
-export const setAdminTokenCookie = (
-  token: string,
-  maxAgeSeconds: number = DEFAULT_MAX_AGE_SECONDS,
-) => {
-  if (!isBrowser()) {
-    return;
+export const getCsrfToken = () => readCookie(CSRF_COOKIE);
+
+// gp_csrf is issued and cleared together with the session cookie, so its presence is
+// the client-side "probably signed in" signal. The server remains the authority: a 401
+// means the session is gone.
+export const hasPortalSession = () => getCsrfToken().length > 0;
+
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+// Headers to add to a gateway request: X-CSRF-Token for state-changing methods.
+export const csrfHeaders = (method: string | undefined): Record<string, string> => {
+  const token = getCsrfToken();
+  if (!token || !MUTATING_METHODS.has((method ?? 'GET').toUpperCase())) {
+    return {};
   }
-
-  document.cookie = buildCookieString(token, maxAgeSeconds);
-  cachedAdminToken = token;
-};
-
-export const getAdminTokenCookie = () => {
-  if (cachedAdminToken !== null) {
-    return cachedAdminToken;
-  }
-
-  cachedAdminToken = readAdminTokenFromCookies();
-  return cachedAdminToken;
-};
-
-export const refreshAdminTokenCookie = () => {
-  cachedAdminToken = readAdminTokenFromCookies();
-  return cachedAdminToken;
-};
-
-export const clearAdminTokenCookie = () => {
-  if (!isBrowser()) {
-    return;
-  }
-
-  document.cookie = `${ADMIN_TOKEN_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
-  cachedAdminToken = '';
+  return { 'X-CSRF-Token': token };
 };

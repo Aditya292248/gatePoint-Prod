@@ -8,11 +8,7 @@ import React, {
 } from 'react';
 import { authApi } from '../services/authApi';
 import { dashboardApi } from '../services/dashboardApi';
-import {
-  clearAdminTokenCookie,
-  getAdminTokenCookie,
-  refreshAdminTokenCookie,
-} from '../utils/adminToken';
+import { hasPortalSession } from '../utils/adminToken';
 
 const isBrowser = typeof window !== 'undefined';
 
@@ -25,7 +21,6 @@ const getLocalStorageValue = (key: string) => {
 };
 
 export type AuthSession = {
-  sessionToken: string;
   tenantId: string;
   tenantName?: string | null;
   email: string;
@@ -41,7 +36,6 @@ export type AuthUser = {
 
 type AuthContextValue = {
   isAuthenticated: boolean;
-  token: string;
   user: AuthUser | null;
   loading: boolean;
   setSession: (session: AuthSession) => void;
@@ -76,15 +70,16 @@ const buildInitialUser = (): AuthUser | null => {
 };
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [token, setToken] = useState<string>(() => getAdminTokenCookie());
+  // The session cookie is HttpOnly; hasPortalSession() checks the companion gp_csrf cookie.
+  const [signedIn, setSignedIn] = useState<boolean>(() => hasPortalSession());
   const [user, setUser] = useState<AuthUser | null>(() => buildInitialUser());
-  const [loading, setLoading] = useState<boolean>(() => token.length > 0);
+  const [loading, setLoading] = useState<boolean>(() => signedIn);
 
   const refreshUser = useCallback(async () => {
-    const refreshedToken = refreshAdminTokenCookie();
-    setToken(refreshedToken);
+    const stillSignedIn = hasPortalSession();
+    setSignedIn(stillSignedIn);
 
-    if (!refreshedToken) {
+    if (!stillSignedIn) {
       setUser(null);
       setLoading(false);
       return;
@@ -118,16 +113,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    if (!token) {
+    if (!signedIn) {
       setLoading(false);
       return;
     }
 
     void refreshUser();
-  }, [token, refreshUser]);
+  }, [signedIn, refreshUser]);
 
   const setSession = useCallback((session: AuthSession) => {
-    setToken(session.sessionToken);
+    setSignedIn(true);
 
     const displayName = session.name?.trim() || session.email;
 
@@ -155,17 +150,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const signOut = useCallback(async () => {
-    const currentToken = getAdminTokenCookie();
-
     try {
-      if (currentToken) {
-        await authApi.logout(currentToken);
+      if (hasPortalSession()) {
+        await authApi.logout();
       }
     } catch (error) {
       console.error('Failed to sign out', error);
     } finally {
-      clearAdminTokenCookie();
-      setToken('');
+      setSignedIn(false);
       setUser(null);
       setLoading(false);
 
@@ -180,15 +172,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const value = useMemo(
     () => ({
-      isAuthenticated: token.length > 0,
-      token,
+      isAuthenticated: signedIn,
       user,
       loading,
       setSession,
       refreshUser,
       signOut,
     }),
-    [token, user, loading, setSession, refreshUser, signOut],
+    [signedIn, user, loading, setSession, refreshUser, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

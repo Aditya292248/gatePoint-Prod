@@ -14,7 +14,6 @@ const AuthPage: React.FC = () => {
 
   const handleAuthSuccess = (session: AdminAuthSession) => {
     setSession({
-      sessionToken: session.sessionToken,
       tenantId: session.tenantId,
       tenantName: session.tenantName,
       email: session.email,

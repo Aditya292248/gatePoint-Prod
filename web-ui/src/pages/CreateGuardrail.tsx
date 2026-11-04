@@ -25,14 +25,10 @@ import {
   type PolicyRule,
   type GeneratePolicyRequest 
 } from '../services/dashboardApi';
-import { getAdminTokenCookie } from '../utils/adminToken';
+import { csrfHeaders, hasPortalSession } from '../utils/adminToken';
 
 const API_BASE_URL = 'http://localhost:3000';
 
-// Get the admin session token from cookies
-const getAdminToken = () => {
-  return getAdminTokenCookie();
-};
 
 const formatDateTime = (value: string | null | undefined) => {
   if (!value) {
@@ -49,17 +45,16 @@ const formatDateTime = (value: string | null | undefined) => {
 };
 
 const apiRequest = async <T = any>(endpoint: string, options: RequestInit = {}): Promise<T> => {
-  const token = getAdminToken();
-
-  if (!token) {
+  if (!hasPortalSession()) {
     throw new Error('You are not signed in. Please log in to continue.');
   }
 
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...options,
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
-      'X-Root-Admin-Token': token,
+      ...csrfHeaders(options.method),
       ...options.headers,
     },
   });
