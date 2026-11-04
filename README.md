@@ -1,65 +1,103 @@
-# Conduit
+# Gatepoint
 
-This repository contains the Conduit platform services and SDK. The project is organized into two packages:
+Gatepoint is a governance gateway between AI agents and the tools they use. Agents send tool calls through the gateway instead of calling tools directly. The gateway checks each call against your policies, holds risky calls until a human approves them, redacts sensitive data in responses, and records an audit trail of every call.
 
-- `gateway/`: Express-based gateway service that will expose Conduit APIs.
-- `partner-sdk/`: Node.js SDK that builds the `conduit` package partners use to integrate with Conduit.
+> **Status: early.** Gatepoint is being rebuilt as an MCP-first gateway. Expect breaking changes on `main`.
 
-Both packages are written in TypeScript and include build tooling to get started.
+## Roadmap
 
-## Getting started
+- Gmail as the first MCP connector.
+- Eight prebuilt connectors with checkbox permissions per connector: Read, Create, Update, Send/Share, Delete.
+- Connect ChatGPT or Claude by pasting one gateway URL.
 
-### Prerequisites
+## Repository layout
 
-- Node.js 20+
-- PostgreSQL database (Supabase-compatible connection string)
+| Path | What it is |
+| --- | --- |
+| [`gateway/`](gateway/) | Express + Prisma (PostgreSQL) service: agent auth, policy evaluation, approvals, audit logs and the dashboard API. |
+| [`partner-sdk/`](partner-sdk/) | TypeScript SDK, published as the `conduit` package, that agents use to make signed calls through the gateway. |
+| [`web-ui/`](web-ui/) | React + Vite dashboard for managing agents, policies, approvals and tokens. |
+| [`create-agent-gateway-app/`](create-agent-gateway-app/) | `npx` scaffolder that generates a ready-to-run agent project. |
+| [`WEBHOOK_SETUP.md`](WEBHOOK_SETUP.md) | Webhook notifications for approval decisions. |
 
-### Environment variables
+The project was originally called Conduit. Package names, headers and identifiers in code still use `conduit` (for example the `conduit` SDK package and `ConduitAgent`); a rename to Gatepoint is planned.
 
-The gateway reads configuration from `gateway/.env`. Use the example file as a starting point:
+## Quickstart
 
-```bash
-cp gateway/.env.example gateway/.env
-```
-
-Populate the following values:
-
-- `DATABASE_URL`: Supabase/Postgres connection string
-- `JWT_SECRET`: Secret used to sign short-lived bearer tokens
-- `ROOT_ADMIN_TOKEN`: Secure token for tenant creation (see Security section)
-- `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64`: Optional gateway certificate authority key pair encoded as Base64 (not URL-safe). These enable certificate issuance for agents.
-
-### Install dependencies
-
-Install dependencies for both workspaces:
+You need Node.js 20+ and PostgreSQL. To run Postgres locally with Docker:
 
 ```bash
-cd gateway && npm install
-cd ../partner-sdk && npm install
+docker run -d --name gatepoint-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16
 ```
 
-### Database migration & Prisma client
-
-Run the initial migration and generate the Prisma client:
+### 1. Configure the gateway
 
 ```bash
 cd gateway
-npx prisma migrate deploy
+npm install
+cp .env.example .env
+node scripts/generate-admin-token.js   # writes ROOT_ADMIN_TOKEN into .env
+```
+
+Then edit `gateway/.env`:
+
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | e.g. `postgresql://postgres:postgres@localhost:5432/postgres` |
+| `JWT_SECRET` | Yes | Any long random string; signs agent access tokens. |
+| `ROOT_ADMIN_TOKEN` | Yes | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret. |
+| `OPENAI_API_KEY` | Yes | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it. |
+| `PORT` | No | Defaults to `3000`. |
+| `CORS_ORIGINS` | No | Defaults to `http://localhost:5173` (the web UI dev server). |
+| `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64` | No | Gateway CA key pair (standard Base64) for issuing agent certificates. |
+| `WEBHOOK_URL` / `WEBHOOK_SECRET` | No | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md). |
+| Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...) | No | See the comments in `.env.example`. |
+
+### 2. Create the database schema and run the gateway
+
+```bash
 npx prisma generate
+npx prisma db push   # creates the schema on a fresh database
+npm run dev          # http://localhost:3000
 ```
 
-### Running the gateway locally
+Use `prisma db push` for a fresh database. The migrations in `prisma/migrations/` assume tables that already exist, because there is no baseline migration yet, so `prisma migrate deploy` fails on an empty database. A database created with `db push` has no migration history, so keep updating it with `db push` until a baseline migration lands.
+
+Check that it is up:
 
 ```bash
-cd gateway
-npm run dev
+curl http://localhost:3000/health
 ```
 
-The gateway listens on `http://localhost:3000` by default.
+### 3. Run the web UI
 
-### Partner SDK quick start
+```bash
+cd web-ui
+npm install
+npm run dev          # http://localhost:5173
+```
 
-Use the new `ConduitAgent` helper to reach any gateway tool in just a few lines:
+Open `http://localhost:5173/dashboard`, sign up, and create an agent. The web UI expects the gateway at `http://localhost:3000`.
+
+## How it works
+
+### Agents and signed requests
+
+Each agent has an Ed25519 key pair; the private key never leaves the agent. Registering an agent requires a tenant API key. After that, the agent authenticates with a challenge/response (`/v1/auth/challenge`, `/v1/auth/verify`) to get a short-lived bearer token. Every tool call to `/v1/call` must also carry an Ed25519 signature over the request (`X-Conduit-Date`, `X-Conduit-Nonce`, `X-Conduit-Signature`, `X-Conduit-Alg`), so a stolen bearer token alone is not enough to make calls.
+
+### Policies, approvals and audit
+
+Policies are deterministic JSON documents evaluated on both the request and the response of a tool call. They can `deny` a call, `require_approval` (the call waits until a human approves or denies it in the dashboard), or `redact` fields in the response using JSONPath. Only humans create, edit, enable or disable policies, from the dashboard. Agents can only read them, via `GET /v1/policies`. Calls, decisions and admin actions are written to an audit log.
+
+### Credentials
+
+- **Root admin token** (`ROOT_ADMIN_TOKEN`): server-side admin credential, used to create tenants. Never ship it to agents or browsers.
+- **Tenant API keys**: register agents. Random 32-byte keys, stored bcrypt-hashed, compared in constant time, with optional expiry. Generate one from the dashboard's **Connect partner SDK** card.
+- **Personal access tokens**: short-lived tokens issued from the dashboard for development CLIs, so you don't have to hand out long-lived tenant API keys. Each token is shown once.
+
+## Using the partner SDK
+
+`ConduitAgent` registers the agent on first use, handles certificates and signs every request:
 
 ```ts
 import { promises as fs } from "node:fs";
@@ -76,172 +114,40 @@ const agent = new ConduitAgent({
 });
 
 const result = await agent.http("https://example.org");
-const response = result.data.response;
-
-if (!response) {
-  console.log(`Call completed without an upstream response (status: ${result.status})`);
-} else {
-  console.log(response.status);
-}
+console.log(result.status, result.data.response?.status);
 ```
 
-The agent automatically registers itself (handling certificates and signed
-requests) the first time you invoke a tool. If you disable auto-registration by
-passing `{ autoRegister: false }`, call `await agent.register()` before making
-any requests.
+Pass `{ autoRegister: false }` to manage registration yourself with `await agent.register()`.
 
-### Route HTTP requests through Conduit with fetch
-
-Importing `conduit/fetch-auto` decorates the global `fetch` so existing
-code keeps working while gaining approval checks, policy enforcement, and response
-reporting. This is the recommended integration path for agents that already use
-`fetch`.
-
-You can attach metadata for Conduit policies by providing a `conduit` property on the
-request init object:
+To route existing `fetch` code through the gateway, import `conduit/fetch-auto`. It wraps the global `fetch` so calls get policy checks, approvals and response reporting. Attach policy metadata with a `conduit` field on the request init:
 
 ```ts
+import "conduit/fetch-auto";
+
 const response = await fetch("https://api.example.com/orders", {
   method: "POST",
   body: JSON.stringify(payload),
   headers: { "content-type": "application/json" },
-  conduit: {
-    intent: "create_order",
-    meta: { source: "checkout_flow" },
-  },
+  conduit: { intent: "create_order", meta: { source: "checkout_flow" } },
 });
 
 console.log(response.conduit.call.status);
 ```
 
-If you need to bypass the gateway for a particular call (for example, to hit a local
-health check), include `conduit: { bypass: true }` or omit the decorator import for
-that environment.
+Agents can read their policies with `client.listPolicies({ policyId, toolId, agentId, includeDisabled })`.
 
-### Scaffold a gateway agent project
-
-Use the interactive CLI to generate a ready-to-run agent workspace in seconds:
+## Scaffolding an agent project
 
 ```bash
 npx create-agent-gateway-app
 ```
 
-The scaffolder will prompt for your tenant ID, tenant API key, and an optional
-agent name before it:
+The CLI asks for a project name, the gateway URL and how to authenticate (a tenant API key or a personal access token), then optionally an agent name and a starter template. It generates an Ed25519 key pair locally, registers the agent with the gateway, writes a `.env` and starter code that uses the SDK, and installs dependencies. To use the local copy before it is published, run `npm install` at the repository root; this links the bundled package.
 
-1. Generates a fresh Ed25519 key pair locally (private key stored on disk).
-2. Registers the agent with the Conduit gateway using the supplied API key and
-   returns the generated agent ID.
-3. Writes a `.env` file with the IDs and key path, plus a `src/index.ts`
-   example wired up to the partner SDK.
-4. Installs dependencies and prints the next steps (`cd` then `npm start`).
+## Contributing
 
-Re-run the CLI any time you need a new agent workspace or to rotate the
-underlying project boilerplate.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and PR conventions, and the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
-> **Local testing.** Run `npm install` from the repository root to link the
-> bundled `create-agent-gateway-app` package so that `npx create-agent-gateway-app`
-> resolves to the local binary even before publishing to npm.
+## License
 
-### Personal access tokens
-
-From the Conduit dashboard you can issue short-lived personal access tokens to
-authenticate development CLIs without exposing long-lived tenant API keys. Visit
-the **Connect partner SDK** card inside the dashboard to mint a token (visible
-only once) and review recent tokens for your workspace.
-
-## 🛡️ Policy management
-
-Policies are deterministic JSON documents that guard both tool inputs and outputs. Only humans create, edit, enable, or disable them, from the dashboard. Agents cannot write policies.
-
-- **List policies** – `GET /v1/policies` (agent-authenticated, read-only)
-  - Filter by `policy_id`, `tool_id`, `agent_id`, or include disabled versions via `include_disabled=true`.
-
-At call time the gateway loads the tenant's active policies and evaluates request and response phases. `deny` responses block execution, `require_approval` creates `Approval` records for human review, and `redact` applies JSONPath-driven masking before results return to the agent.
-
-The partner SDK exposes a read-only helper: `client.listPolicies({ policyId, toolId, agentId, includeDisabled })`.
-
-## 🔐 Security
-
-The gateway uses **tenant API keys** for secure agent registration. Each tenant must have a valid API key to register agents.
-
-### Setup Security
-
-1. **Generate root admin token:**
-   ```bash
-   cd gateway
-   node scripts/generate-admin-token.js
-   ```
-
-2. **Add token to .env:**
-   ```bash
-   ROOT_ADMIN_TOKEN=your-generated-token
-   ```
-
-3. **Create a tenant:**
-   ```bash
-   curl -X POST http://localhost:3000/v1/tenants \
-     -H "Content-Type: application/json" \
-     -H "X-Root-Admin-Token: YOUR_TOKEN" \
-     -d '{"tenant_id": "demo-tenant", "name": "Demo Tenant"}'
-   ```
-
-4. **Create an agent from the portal workspace:**
-   ```bash
-   curl -X POST http://localhost:3000/v1/dashboard/agents \
-     -H "Content-Type: application/json" \
-     -H "X-Root-Admin-Token: YOUR_PORTAL_SESSION_TOKEN" \
-     -d '{"name": "Demo Agent"}'
-   ```
-   This endpoint uses your portal session to scope the agent to the active tenant and returns the generated `agent_id`.
-
-5. **Generate a tenant API key for the SDK:**
-   In the dashboard, open the **Connect partner SDK** card and click **Generate API key**. The portal will mint a tenant-scoped
-   API key, display it once for you to copy, and update the instructions with a ready-to-run shell snippet. You can also issue
-   a key via the API:
-   ```bash
-   curl -X POST http://localhost:3000/v1/dashboard/tenant/api-key \
-     -H "Content-Type: application/json" \
-     -H "X-Root-Admin-Token: YOUR_PORTAL_SESSION_TOKEN"
-   ```
-
-6. **Configure the partner SDK with the portal-provisioned values:**
-   ```bash
-   cd partner-sdk
-   export BASE_URL=http://localhost:3000
-   export TENANT_ID=<tenant_id_from_dashboard>
-   export TENANT_API_KEY=<tenant_api_key_from_connect_card>
-   export AGENT_ID=<agent_id_from_dashboard>
-   # Run generate-keys.mjs to create an Ed25519 key pair and capture AGENT_PRIVATE_KEY_B64URL
-   export AGENT_PRIVATE_KEY_B64URL=<agent_private_key_from_generate_keys>
-   npx tsx register-agent.ts
-   ```
-
-   The `generate-keys.mjs` helper prints both the private and public halves of
-   the key pair. Only the private key needs to live in your environment file for
-   SDK usage—the public key is useful when you call the raw
-   `/v1/agents/register` endpoint yourself.
-
-7. **Use the tenant API key for agent registration:**
-   ```bash
-   curl -X POST http://localhost:3000/v1/agents/register \
-     -H "Content-Type: application/json" \
-     -H "X-Tenant-Api-Key: YOUR_TENANT_API_KEY" \
-     -d '{"tenant_id": "<tenant_id_from_portal>", "agent_id": "<agent_id_from_portal>", "agent_pubkey_b64url": "YOUR_ED25519_KEY"}'
-   ```
-
-### Security Features
-- ✅ **bcrypt-hashed API keys** (never stored in plaintext)
-- ✅ **32-byte random keys** with base64url encoding
-- ✅ **Constant-time comparison** (prevents timing attacks)
-- ✅ **API key expiration** support
-- ✅ **Tenant isolation** (each tenant has its own API key)
-
-## Testing
-
-Recommended local checks:
-
-- Gateway type-check & build: `cd gateway && npm run build`
-- Partner SDK build: `cd partner-sdk && npm run build`
-
-Additional manual verification steps are listed in the sections above.
+[Apache License 2.0](LICENSE).
