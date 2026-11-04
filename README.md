@@ -150,53 +150,6 @@ authenticate development CLIs without exposing long-lived tenant API keys. Visit
 the **Connect partner SDK** card inside the dashboard to mint a token (visible
 only once) and review recent tokens for your workspace.
 
-### Partner SDK example agent
-
-The partner SDK also ships with an OpenAI-powered example agent that demonstrates:
-
-1. Ed25519 key generation & agent registration
-2. Challenge/verify authentication to obtain a bearer token
-3. Request signing for `/v1/call`
-4. Optional certificate issuance when the gateway CA variables are configured
-
-To try it out:
-
-1. Generate a keypair (only once):
-
-   ```bash
-   node -e "(async () => { const sdk = await import('./dist/index.js'); const kp = await sdk.generateEd25519KeyPair(); console.log(kp); })()" --experimental-modules
-   ```
-
-   (or call `generateEd25519KeyPair()` from your own script.)
-
-2. Create a script (e.g. `examples/run-agent.mjs`) similar to:
-
-   ```javascript
-   import { ExampleGatewayAgent } from "conduit";
-
-   const agent = new ExampleGatewayAgent({
-     baseUrl: "http://localhost:3000",
-     tenantId: "demo-tenant",
-     agentId: "demo-agent",
-     agentPrivateKey: process.env.AGENT_PRIVATE_KEY_B64URL,
-     openAiApiKey: process.env.OPENAI_API_KEY,
-     toolId: "demo.echo",
-   });
-
-   const result = await agent.runOnce("Check connectivity with the demo tool");
-   console.log(JSON.stringify(result, null, 2));
-   ```
-
-3. Run the agent:
-
-   ```bash
-   cd partner-sdk
-   npm run build
-   node --env-file=.env examples/run-agent.mjs
-   ```
-
-   The response echoes the intent payload acknowledged by the gateway.
-
 ## 🛡️ Policy management
 
 Policies are deterministic JSON documents that guard both tool inputs and outputs. Only humans create, edit, enable, or disable them, from the dashboard. Agents cannot write policies.
@@ -207,16 +160,6 @@ Policies are deterministic JSON documents that guard both tool inputs and output
 At call time the gateway loads the tenant's active policies and evaluates request and response phases. `deny` responses block execution, `require_approval` creates `Approval` records for human review, and `redact` applies JSONPath-driven masking before results return to the agent.
 
 The partner SDK exposes a read-only helper: `client.listPolicies({ policyId, toolId, agentId, includeDisabled })`.
-
-### Example: city briefing agent guardrails
-
-A policy for the city briefing agent can lock it to the public APIs it expects and sanitize risky outputs:
-
-- Default effect is `deny`, so only the documented hosts (`nominatim.openstreetmap.org`, `api.open-meteo.com`,
-  `api.sunrise-sunset.org`, and `webhook.site`) are explicitly allowed.
-- Response-phase rules redact OpenStreetMap licence and bounding box fields before they are recorded.
-- High wind speeds (>15 m/s) from Open-Meteo trigger a `require_approval` decision so an operator can confirm any
-  resulting guidance before it is delivered.
 
 ## 🔐 Security
 
