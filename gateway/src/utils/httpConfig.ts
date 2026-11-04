@@ -28,17 +28,22 @@ export function parseCorsOrigins(raw: string | undefined, options: { credentials
       return origin;
     }
 
-    const normalized = origin.replace(/\/+$/, "");
     let parsed: URL;
     try {
-      parsed = new URL(normalized);
+      parsed = new URL(origin);
     } catch {
       throw new Error(`CORS_ORIGINS entry '${origin}' is not a valid origin (expected e.g. https://app.example.com).`);
     }
-    if (parsed.origin !== normalized) {
-      throw new Error(`CORS_ORIGINS entry '${origin}' must be an origin only (scheme, host and optional port), without a path.`);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error(`CORS_ORIGINS entry '${origin}' must use http or https.`);
     }
-    return normalized;
+    if (parsed.pathname !== "/" || parsed.search || parsed.hash || parsed.username || parsed.password) {
+      throw new Error(
+        `CORS_ORIGINS entry '${origin}' must be an origin only (scheme, host and optional port), without a path, query or credentials.`,
+      );
+    }
+    // Browsers send the serialized origin (lowercase host, default port omitted), so match that form.
+    return parsed.origin;
   });
 }
 
