@@ -17,7 +17,7 @@ import {
 import { z, ZodError } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 
-import { env, port, corsOrigins, CORS_CREDENTIALS, trustProxy, rateLimits } from "./env";
+import { env, port, corsOrigins, CORS_CREDENTIALS, trustProxy, rateLimits, rootAdminAllowedIps } from "./env";
 import { createRateLimiter } from "./middleware/rateLimits";
 import { HttpError } from "./lib/errors";
 import { prisma } from "./prisma";
@@ -61,6 +61,7 @@ import { sendWebhook } from "./utils/webhook";
 import { assertCanDecideApprovals, assertCanEditPolicies } from "./utils/authz";
 import { assertToolCallDecidable, decidedByUserId, DECIDABLE_TOOL_CALL_STATUS } from "./utils/decision";
 import { latestEnabledPolicyQuery } from "./utils/policyUpdate";
+import { resolveRootScope, ROOT_TENANT_HEADER } from "./utils/rootScope";
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
@@ -103,7 +104,8 @@ function decodeBase64Url(value: string): Buffer {
 }
 
 type PortalAuthContext =
-  | { kind: "root" }
+  // tenantId is null only on cross-tenant routes (see utils/rootScope.ts).
+  | { kind: "root"; tenantId: string | null }
   | { kind: "session"; tenantId: string; userId: string; role: MembershipRole }
   | { kind: "pat"; tenantId: string; userId: string; role: MembershipRole; scopes: string[]; tokenId: string };
 
@@ -244,9 +246,19 @@ const portalLoginSchema = z
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
-const getTenantScope = (req: Request): string | null => {
+// Every portal caller, including the root token, acts on exactly one tenant.
+const getTenantScope = (req: Request): string => {
   const auth = (req as PortalRequest).portalAuth;
-  return auth && (auth.kind === "session" || auth.kind === "pat") ? auth.tenantId : null;
+
+  if (!auth) {
+    throw new HttpError(401, "unauthorized", "Admin authentication is required.");
+  }
+
+  if (!auth.tenantId) {
+    throw new HttpError(400, "tenant_required", "Root admin requests must name a tenant with the X-Gatepoint-Tenant header.");
+  }
+
+  return auth.tenantId;
 };
 
 function ensurePortalScope(req: Request, scopes: readonly string[]): void {
@@ -1163,8 +1175,50 @@ function authenticateRootAdmin(req: Request, _res: ExpressResponse, next: NextFu
   }
 
   if (validateRootAdminToken(adminToken)) {
-    (req as PortalRequest).portalAuth = { kind: "root" };
-    next();
+    void (async () => {
+      let tenantId: string | null;
+
+      try {
+        ({ tenantId } = await resolveRootScope({
+          headerTenant: req.header(ROOT_TENANT_HEADER),
+          ip: req.ip,
+          allowedIps: rootAdminAllowedIps,
+          method: req.method,
+          path: req.path,
+          tenantExists: async (id) => (await prisma.tenant.count({ where: { id } })) > 0,
+        }));
+      } catch (error) {
+        // A valid root token that is refused (wrong IP, missing or unknown tenant) is the
+        // strongest sign the token is being misused, so record it too.
+        logAuditEventAsync(
+          AUDIT_EVENTS.ROOT_TOKEN_DENIED,
+          {
+            tenantId: "system",
+            userId: "root",
+            success: false,
+            errorCode: error instanceof HttpError ? error.code : "unexpected_error",
+            metadata: { method: req.method, route: req.path },
+          },
+          extractAuditContext(req),
+        );
+        throw error;
+      }
+
+      (req as PortalRequest).portalAuth = { kind: "root", tenantId };
+
+      logAuditEventAsync(
+        AUDIT_EVENTS.ROOT_TOKEN_USED,
+        {
+          tenantId: tenantId ?? "system",
+          userId: "root",
+          success: true,
+          metadata: { method: req.method, route: req.path },
+        },
+        extractAuditContext(req),
+      );
+
+      next();
+    })().catch(next);
     return;
   }
 
@@ -2289,7 +2343,7 @@ app.get(
   asyncHandler(async (req, res) => {
     const tenantScope = getTenantScope(req);
     const agents = await prisma.agent.findMany({
-      where: tenantScope ? { tenantId: tenantScope } : undefined,
+      where: { tenantId: tenantScope },
       include: {
         keys: {
           select: {
@@ -2339,22 +2393,20 @@ app.get(
     const { agentId } = req.params;
     const tenantScope = getTenantScope(req);
 
-    if (tenantScope) {
-      const agent = await prisma.agent.findFirst({
-        where: { id: agentId, tenantId: tenantScope },
-        select: { id: true },
-      });
+    const agent = await prisma.agent.findFirst({
+      where: { id: agentId, tenantId: tenantScope },
+      select: { id: true },
+    });
 
-      if (!agent) {
-        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
-      }
+    if (!agent) {
+      throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
     }
 
     const [recentCalls, pendingCalls] = await Promise.all([
       prisma.toolCall.findMany({
         where: {
           agentId: agentId,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         orderBy: {
           createdAt: 'desc'
@@ -2365,7 +2417,7 @@ app.get(
         where: {
           agentId: agentId,
           status: ToolCallStatus.PENDING,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         orderBy: {
           createdAt: 'desc'
@@ -2427,21 +2479,19 @@ app.get(
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const tenantScope = getTenantScope(req);
-    const tenantDetailsPromise = tenantScope
-      ? prisma.tenant.findUnique({
-          where: { id: tenantScope },
-          select: {
-            id: true,
-            name: true,
-          },
-        })
-      : Promise.resolve(null);
+    const tenantDetailsPromise = prisma.tenant.findUnique({
+      where: { id: tenantScope },
+      select: {
+        id: true,
+        name: true,
+      },
+    });
 
     const [unreadCalls, pendingCalls, tenantDetails] = await Promise.all([
       prisma.toolCall.findMany({
         where: {
           readAt: null,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         orderBy: { createdAt: "desc" },
         include: {
@@ -2457,7 +2507,7 @@ app.get(
       prisma.toolCall.findMany({
         where: {
           status: ToolCallStatus.PENDING,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         orderBy: { createdAt: "desc" },
         include: {
@@ -2697,8 +2747,8 @@ app.get(
       pendingCount: pendingCalls.length,
       unreadAgents: unreadStats.size,
       pendingAgents: pendingStats.size,
-      tenantId: tenantDetails?.id ?? tenantScope ?? null,
-      tenantName: tenantDetails?.name ?? tenantScope ?? null,
+      tenantId: tenantDetails?.id ?? tenantScope,
+      tenantName: tenantDetails?.name ?? tenantScope,
     });
   })
 );
@@ -2711,22 +2761,20 @@ app.post(
     const payload = bulkIntentReadStatusSchema.parse(req.body);
     const tenantScope = getTenantScope(req);
 
-    if (tenantScope) {
-      const agent = await prisma.agent.findFirst({
-        where: { id: agentId, tenantId: tenantScope },
-        select: { id: true },
-      });
+    const agent = await prisma.agent.findFirst({
+      where: { id: agentId, tenantId: tenantScope },
+      select: { id: true },
+    });
 
-      if (!agent) {
-        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
-      }
+    if (!agent) {
+      throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
     }
 
     const result = await prisma.toolCall.updateMany({
       where: {
         agentId,
         ...(payload.tool_id ? { toolId: payload.tool_id } : {}),
-        ...(tenantScope ? { tenantId: tenantScope } : {}),
+        tenantId: tenantScope,
       },
       data: payload.read ? { readAt: new Date() } : { readAt: null },
     });
@@ -2746,7 +2794,7 @@ app.post(
     const existing = await prisma.toolCall.findFirst({
       where: {
         id: callId,
-        ...(tenantScope ? { tenantId: tenantScope } : {}),
+        tenantId: tenantScope,
       },
     });
 
@@ -2778,7 +2826,7 @@ app.post(
         where: {
           id: callId,
           status: DECIDABLE_TOOL_CALL_STATUS,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         data: {
           status: ToolCallStatus.SUCCEEDED,
@@ -2798,7 +2846,7 @@ app.post(
         where: {
           toolCallId: callId,
           status: ApprovalStatus.PENDING,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         data: {
           status: ApprovalStatus.APPROVED,
@@ -2847,7 +2895,7 @@ app.post(
         where: {
           id: callId,
           status: DECIDABLE_TOOL_CALL_STATUS,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         data: {
           status: ToolCallStatus.FAILED,
@@ -2867,7 +2915,7 @@ app.post(
         where: {
           toolCallId: callId,
           status: ApprovalStatus.PENDING,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         data: {
           status: ApprovalStatus.DENIED,
@@ -3006,12 +3054,12 @@ app.post(
       
       tenantId = requestedTenantId;
     } else if (auth.kind === "root") {
-      // Root admin token - allow any tenant when explicitly provided
-      if (!requestedTenantId) {
-        throw new HttpError(400, "bad_request", "tenant_id required for root admin");
+      // Root admin token - scoped to the tenant named in X-Gatepoint-Tenant
+      tenantId = getTenantScope(req);
+
+      if (requestedTenantId !== tenantId) {
+        throw new HttpError(403, "forbidden", "Cannot generate policies for a different tenant");
       }
-      
-      tenantId = requestedTenantId;
     } else {
       throw new HttpError(401, "unauthorized", "Unsupported auth type");
     }
@@ -5746,13 +5794,14 @@ app.get(
   asyncHandler(async (req, res) => {
     const query = auditLogsQuerySchema.parse(req.query);
     const auditContext = extractAuditContext(req);
+    const tenantScope = getTenantScope(req);
+
+    if (query.tenantId && query.tenantId !== tenantScope) {
+      throw new HttpError(403, "forbidden", "Cannot read audit logs for a different tenant");
+    }
 
     // Build where clause for filtering
-    const where: any = {};
-    
-    if (query.tenantId) {
-      where.tenantId = query.tenantId;
-    }
+    const where: any = { tenantId: tenantScope };
     
     if (query.agentId) {
       where.agentId = query.agentId;
@@ -5798,7 +5847,7 @@ app.get(
 
     // Log audit query access
     logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_SUCCESS, {
-      tenantId: 'system',
+      tenantId: tenantScope,
       userId: 'admin',
       success: true,
       metadata: {
