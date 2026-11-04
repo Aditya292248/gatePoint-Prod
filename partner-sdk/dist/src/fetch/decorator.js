@@ -167,8 +167,7 @@ const buildGatewayRequest = async (input, init) => {
         body = await serializePayload(init.body);
     }
     const normalizedMethod = (method || "GET").toUpperCase();
-    const metadata = readFetchMetadata(init)?.meta;
-    const timeoutMs = readFetchMetadata(init)?.timeoutMs;
+    const { meta: metadata, timeoutMs } = readFetchMetadata(init) ?? {};
     const autoMeta = buildAutoMetadata(headers, body, normalizedMethod);
     const combinedMeta = metadata ? { ...autoMeta, ...metadata } : autoMeta;
     return {

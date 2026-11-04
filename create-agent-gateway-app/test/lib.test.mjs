@@ -43,10 +43,14 @@ describe('resolvePartnerSdkRoot', () => {
 
   it('falls back to CONDUIT_SDK_DIR with a deprecation warning', async () => {
     const warnings = [];
+    const warn = (message) => warnings.push(message);
     const env = { [LEGACY_PARTNER_SDK_DIR_ENV]: path.join(repoRoot, 'partner-sdk') };
-    assert.equal(await resolvePartnerSdkRoot(env, (message) => warnings.push(message)), path.join(repoRoot, 'partner-sdk'));
+    assert.equal(await resolvePartnerSdkRoot(env, warn), path.join(repoRoot, 'partner-sdk'));
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /CONDUIT_SDK_DIR is deprecated; set GATEPOINT_SDK_DIR/);
+
+    await resolvePartnerSdkRoot(env, warn);
+    assert.equal(warnings.length, 1, 'warns once per variable');
   });
 
   // The root package is renamed in the package-name follow-up; until then it shares the SDK's name.
