@@ -1,6 +1,13 @@
 import type { Express } from "express";
 import request from "supertest";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { logAuditEventAsync } from "./services/auditLog";
+
+vi.mock("./services/auditLog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./services/auditLog")>()),
+  logAuditEventAsync: vi.fn(),
+}));
 
 // index.ts validates env at import time; these placeholders only let the module load.
 // The requests below are rejected or validated before any database query runs.
@@ -18,12 +25,21 @@ beforeAll(async () => {
   ({ app } = (await import("./index")) as { app: Express });
 }, 30_000);
 
+beforeEach(() => {
+  vi.mocked(logAuditEventAsync).mockClear();
+});
+
 describe("root admin token scoping", () => {
   it("rejects a root-token dashboard request without X-Gatepoint-Tenant with 400 tenant_required", async () => {
     const response = await request(app).get("/v1/dashboard/agents").set("X-Root-Admin-Token", ROOT_TOKEN);
 
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe("tenant_required");
+    expect(logAuditEventAsync).toHaveBeenCalledWith(
+      "root_token.denied",
+      expect.objectContaining({ success: false, errorCode: "tenant_required" }),
+      expect.anything(),
+    );
   });
 
   it("rejects root-token audit log reads without X-Gatepoint-Tenant", async () => {
@@ -39,5 +55,10 @@ describe("root admin token scoping", () => {
 
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe("invalid_request");
+    expect(logAuditEventAsync).toHaveBeenCalledWith(
+      "root_token.used",
+      expect.objectContaining({ tenantId: "system", success: true, metadata: { method: "POST", route: "/v1/tenants" } }),
+      expect.anything(),
+    );
   });
 });
