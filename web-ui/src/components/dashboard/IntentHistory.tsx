@@ -1,4 +1,5 @@
 import React from 'react';
+import { API_BASE_URL } from '../../config';
 import { csrfHeaders } from '../../utils/adminToken';
 import { Check, X, FileText, Eye, EyeOff, Volume2, Loader2, ChevronDown, ChevronUp, Copy, Clock, User, Mail, Globe, Settings, Bot } from 'lucide-react';
 
@@ -237,7 +238,7 @@ const BusinessView = ({ intent }) => {
       const simpleTest = `Hello, please respond with "AI is working" if you can read this message.`;
       
       
-      const testResponse = await fetch(`http://localhost:3000/v1/dashboard/assistant/chat`, {
+      const testResponse = await fetch(`${API_BASE_URL}/v1/dashboard/assistant/chat`, {
         method: 'POST',
         credentials: 'include',
         headers: {
@@ -293,7 +294,7 @@ Response: ${JSON.stringify(intent.response)}
 
 Please analyze the actual data and provide specific insights about what happened.`;
             
-            const detailedResponse = await fetch(`http://localhost:3000/v1/dashboard/assistant/chat`, {
+            const detailedResponse = await fetch(`${API_BASE_URL}/v1/dashboard/assistant/chat`, {
               method: 'POST',
               credentials: 'include',
               headers: {
@@ -358,7 +359,7 @@ Please analyze the actual data and provide specific insights about what happened
   // Fallback to template-based narration
   const fetchTemplateNarration = async () => {
     try {
-      const response = await fetch(`http://localhost:3000/v1/dashboard/tool-calls/${intent.id}/narrate`, {
+      const response = await fetch(`${API_BASE_URL}/v1/dashboard/tool-calls/${intent.id}/narrate`, {
         method: 'POST',
         credentials: 'include',
         headers: {
@@ -999,7 +1000,7 @@ const BusinessViewModal = ({ intent, isOpen, onClose }) => {
     try {
       const simpleTest = `Hello, please respond with "AI is working" if you can read this message.`;
       
-      const testResponse = await fetch(`http://localhost:3000/v1/dashboard/assistant/chat`, {
+      const testResponse = await fetch(`${API_BASE_URL}/v1/dashboard/assistant/chat`, {
         method: 'POST',
         credentials: 'include',
         headers: {
@@ -1052,7 +1053,7 @@ Response: ${JSON.stringify(intent.response)}
 
 Please analyze the actual data and provide specific insights about what happened.`;
             
-            const detailedResponse = await fetch(`http://localhost:3000/v1/dashboard/assistant/chat`, {
+            const detailedResponse = await fetch(`${API_BASE_URL}/v1/dashboard/assistant/chat`, {
               method: 'POST',
               credentials: 'include',
               headers: {
@@ -1117,7 +1118,7 @@ Please analyze the actual data and provide specific insights about what happened
   // Fallback to template-based narration
   const fetchTemplateNarration = async () => {
     try {
-      const response = await fetch(`http://localhost:3000/v1/dashboard/tool-calls/${intent.id}/narrate`, {
+      const response = await fetch(`${API_BASE_URL}/v1/dashboard/tool-calls/${intent.id}/narrate`, {
         method: 'POST',
         credentials: 'include',
         headers: {

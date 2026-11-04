@@ -1,5 +1,5 @@
-# Local development image for the web UI. The API URL is currently hardcoded
-# to http://localhost:3000 in src/, so the gateway must be reachable there.
+# Local development image for the web UI. VITE_API_URL is the gateway URL as the
+# browser sees it; Vite bakes it into the bundle at build time.
 # Build from the repository root: docker build -f web-ui/Dockerfile .
 
 FROM node:24-slim AS build
@@ -10,6 +10,8 @@ WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY web-ui/package.json web-ui/
 RUN pnpm install --frozen-lockfile --filter gatepoint-web-ui
+ARG VITE_API_URL=http://localhost:3000
+ENV VITE_API_URL=$VITE_API_URL
 COPY web-ui web-ui
 RUN pnpm --filter gatepoint-web-ui build
 
