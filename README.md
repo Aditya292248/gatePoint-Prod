@@ -79,6 +79,18 @@ npm run dev          # http://localhost:5173
 
 Open `http://localhost:5173/dashboard`, sign up, and create an agent. The web UI expects the gateway at `http://localhost:3000`.
 
+### Run with Docker
+
+To run Postgres, the gateway and the web UI together instead:
+
+```bash
+docker compose up --build
+```
+
+The gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. Open `http://localhost:5173/dashboard` and sign up to create your first tenant. Root admin calls use the `ROOT_ADMIN_TOKEN` set in `docker-compose.yml`. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, set `GATEPOINT_OPENAI_API_KEY` in your shell before `docker compose up`.
+
+All credentials in `docker-compose.yml` are dev-only placeholders. Change them if the stack is reachable by anyone else, and never use them in production. On startup the gateway creates the schema with `prisma db push` (see step 2). `db push` refuses schema changes that would delete data, so if the gateway exits at startup after you pull a schema change, run `docker compose down -v` (this deletes the database volume) and start again.
+
 ## How it works
 
 ### Agents and signed requests

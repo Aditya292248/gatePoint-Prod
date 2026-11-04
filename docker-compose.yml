@@ -1,0 +1,55 @@
+# Local development stack: Postgres, the gateway and the web UI.
+#   docker compose up --build
+# Gateway: http://localhost:3000   Web UI: http://localhost:5173
+#
+# Every credential below is a dev-only placeholder. Change them before exposing
+# this stack anywhere, and never reuse them in production.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gatepoint
+      POSTGRES_PASSWORD: change-me
+      POSTGRES_DB: gatepoint
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gatepoint -d gatepoint"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  gateway:
+    build: ./gateway
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://gatepoint:change-me@postgres:5432/gatepoint
+      PORT: "3000"
+      JWT_SECRET: change-me-dev-only-jwt-secret
+      ROOT_ADMIN_TOKEN: change-me-dev-only-root-token
+      # Required at startup; only dashboard summaries use it. A dedicated variable
+      # keeps a shell-wide OPENAI_API_KEY from being picked up by accident.
+      OPENAI_API_KEY: ${GATEPOINT_OPENAI_API_KEY:-change-me}
+      CORS_ORIGINS: http://localhost:5173
+      TRUST_PROXY: "false"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  web:
+    build: ./web-ui
+    depends_on:
+      - gateway
+    ports:
+      - "5173:80"
+
+volumes:
+  postgres-data:
