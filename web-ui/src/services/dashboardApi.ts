@@ -1,7 +1,6 @@
 import { API_BASE_URL } from '../config';
 import { csrfHeaders, hasPortalSession } from '../utils/adminToken';
 
-
 const apiRequest = async <T = any>(endpoint: string, options: RequestInit = {}): Promise<T> => {
   if (!hasPortalSession()) {
     throw new Error('You are not signed in. Please log in to continue.');

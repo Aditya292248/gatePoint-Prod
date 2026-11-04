@@ -77,7 +77,7 @@ npm install
 npm run dev          # http://localhost:5173
 ```
 
-Open `http://localhost:5173/dashboard`, sign up, and create an agent. The web UI expects the gateway at `http://localhost:3000`.
+Open `http://localhost:5173/dashboard`, sign up, and create an agent. The web UI expects the gateway at `http://localhost:3000`; set `VITE_API_URL` (see `web-ui/.env.example`) to point it elsewhere.
 
 ### Run with Docker
 

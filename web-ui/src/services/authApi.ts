@@ -1,7 +1,6 @@
 import { API_BASE_URL } from '../config';
 import { csrfHeaders } from '../utils/adminToken';
 
-
 const handleResponse = async (response: Response) => {
   if (response.ok) {
     return response.json();
