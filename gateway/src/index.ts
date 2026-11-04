@@ -3473,6 +3473,10 @@ JSONPATH EXAMPLES:
 - $.http_response.body - Response body
 - $.http_response.body[*].field - Array element fields
 
+JSONPATH RULES:
+- Use simple paths only: dot names ($.a.b), wildcards ($.a.*, $.a[*]), array indexes ($.a[0]) and quoted keys ($['key'])
+- Filter expressions ([?(...)]), script expressions ([(...)]) and deep scan ($..) are rejected
+
 IMPORTANT GUIDELINES:
 1. Rules are evaluated in order - FIRST MATCH WINS
 2. If no rule matches, default_effect is applied
