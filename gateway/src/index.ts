@@ -1,5 +1,6 @@
 import express, { NextFunction, Request, Response as ExpressResponse } from "express";
 import cors from "cors";
+import helmet from "helmet";
 import { createHash, randomBytes, randomUUID } from "crypto";
 import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
@@ -17,7 +18,8 @@ import {
 import { z, ZodError } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 
-import { env, port } from "./env";
+import { env, port, corsOrigins, CORS_CREDENTIALS, trustProxy, rateLimits } from "./env";
+import { createRateLimiter } from "./middleware/rateLimits";
 import { HttpError } from "./lib/errors";
 import { prisma } from "./prisma";
 import {
@@ -881,13 +883,24 @@ async function verifyAgentCertificate(
 
 const app = express();
 
-// Configure CORS for web-ui
+app.set("trust proxy", trustProxy);
+
+// Configure CORS for web-ui (origins from CORS_ORIGINS)
 app.use(cors({
-  origin: 'http://localhost:5173', // Allow requests from the web-ui
-  credentials: true,
+  origin: corsOrigins,
+  credentials: CORS_CREDENTIALS,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Root-Admin-Token', 'X-Tenant-Api-Key', 'X-Conduit-Date', 'X-Conduit-Nonce', 'X-Conduit-Alg', 'X-Conduit-Signature']
 }));
+
+app.use(helmet());
+
+// Per-IP rate limits on authentication endpoints (in-memory store, single instance).
+app.use("/v1/portal/login", createRateLimiter({ limit: rateLimits.portalAuthPerMinute }));
+app.use("/v1/portal/signup", createRateLimiter({ limit: rateLimits.portalAuthPerMinute }));
+app.use("/v1/auth/challenge", createRateLimiter({ limit: rateLimits.agentAuthPerMinute }));
+app.use("/v1/auth/verify", createRateLimiter({ limit: rateLimits.agentAuthPerMinute }));
+app.use("/v1/auth/certificate", createRateLimiter({ limit: rateLimits.agentAuthPerMinute }));
 
 app.use(
   express.json({
