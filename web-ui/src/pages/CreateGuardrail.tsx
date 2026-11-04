@@ -25,9 +25,9 @@ import {
   type PolicyRule,
   type GeneratePolicyRequest 
 } from '../services/dashboardApi';
+import { API_BASE_URL } from '../config';
 import { csrfHeaders, hasPortalSession } from '../utils/adminToken';
 
-const API_BASE_URL = 'http://localhost:3000';
 
 
 const formatDateTime = (value: string | null | undefined) => {

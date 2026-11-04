@@ -1,6 +1,6 @@
+import { API_BASE_URL } from '../config';
 import { csrfHeaders, hasPortalSession } from '../utils/adminToken';
 
-const API_BASE_URL = 'http://localhost:3000';
 
 const apiRequest = async <T = any>(endpoint: string, options: RequestInit = {}): Promise<T> => {
   if (!hasPortalSession()) {

@@ -1,6 +1,6 @@
+import { API_BASE_URL } from '../config';
 import { csrfHeaders } from '../utils/adminToken';
 
-const API_BASE_URL = 'http://localhost:3000';
 
 const handleResponse = async (response: Response) => {
   if (response.ok) {
