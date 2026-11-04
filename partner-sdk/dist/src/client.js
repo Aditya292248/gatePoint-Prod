@@ -519,22 +519,6 @@ export class ConduitClient {
             meta,
         });
     }
-    async submitPolicy(policy, options = {}) {
-        const certificateState = await this.getAgentCertificate();
-        const canonicalPolicy = canonicalize(policy);
-        const privateKey = decodePrivateKey(this.options.agentPrivateKey);
-        const signature = await sign(textEncoder.encode(canonicalPolicy), privateKey);
-        const body = {
-            policy,
-            certificate: certificateState.certificate,
-            certificate_signature_b64url: certificateState.signature,
-            policy_signature_b64url: toBase64Url(signature),
-        };
-        if (typeof options.isEnabled === "boolean") {
-            body.is_enabled = options.isEnabled;
-        }
-        return this.signedJsonRequest("/v1/policies/submit", body, { expectStatus: 201 });
-    }
     async listPolicies(options = {}) {
         const params = new URLSearchParams();
         if (options.policyId) {
@@ -551,9 +535,6 @@ export class ConduitClient {
         }
         const path = params.size > 0 ? `/v1/policies?${params.toString()}` : "/v1/policies";
         return this.signedJsonRequest(path, null, { method: "GET" });
-    }
-    async setPolicyEnabled(policyRecordId, isEnabled) {
-        return this.signedJsonRequest(`/v1/policies/${policyRecordId}`, { is_enabled: isEnabled }, { method: "PATCH" });
     }
     // Key management methods
     async listKeys() {
