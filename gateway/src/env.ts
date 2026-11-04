@@ -1,5 +1,6 @@
 import { config } from "dotenv";
 import { z } from "zod";
+import { parseCorsOrigins, parsePositiveInt, parseTrustProxy } from "./utils/httpConfig";
 
 config();
 
@@ -14,6 +15,10 @@ const envSchema = z.object({
   ELEVEN_LABS_API_KEY: z.string().min(1, "ELEVEN_LABS_API_KEY is required for speech synthesis"),
   WEBHOOK_URL: z.string().url().optional(),
   WEBHOOK_SECRET: z.string().optional(),
+  CORS_ORIGINS: z.string().optional(),
+  TRUST_PROXY: z.string().optional(),
+  RATE_LIMIT_PORTAL_AUTH_PER_MIN: z.string().optional(),
+  RATE_LIMIT_AGENT_AUTH_PER_MIN: z.string().optional(),
 });
 
 export const env = envSchema.parse(process.env);
@@ -23,3 +28,15 @@ export const port = env.PORT ? Number(env.PORT) : 3000;
 if (Number.isNaN(port)) {
   throw new Error("PORT must be a number");
 }
+
+// The web-ui sends credentials, so CORS is always configured with credentials: true.
+export const CORS_CREDENTIALS = true;
+
+export const corsOrigins = parseCorsOrigins(env.CORS_ORIGINS, { credentials: CORS_CREDENTIALS });
+
+export const trustProxy = parseTrustProxy(env.TRUST_PROXY);
+
+export const rateLimits = {
+  portalAuthPerMinute: parsePositiveInt(env.RATE_LIMIT_PORTAL_AUTH_PER_MIN, "RATE_LIMIT_PORTAL_AUTH_PER_MIN", 10),
+  agentAuthPerMinute: parsePositiveInt(env.RATE_LIMIT_AGENT_AUTH_PER_MIN, "RATE_LIMIT_AGENT_AUTH_PER_MIN", 30),
+};
