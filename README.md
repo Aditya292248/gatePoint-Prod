@@ -199,25 +199,14 @@ To try it out:
 
 ## 🛡️ Policy management
 
-Partners can register deterministic JSON policies that guard both tool inputs and outputs.
+Policies are deterministic JSON documents that guard both tool inputs and outputs. Only humans create, edit, enable, or disable them, from the dashboard. Agents cannot write policies.
 
-- **Submit policy** – `POST /v1/policies/submit`
-  - Body includes the policy document, an agent certificate, and a detached Ed25519 signature over the canonical policy JSON.
-  - Policies are versioned automatically (`version` increments per `policy_id`).
-- **List policies** – `GET /v1/policies`
+- **List policies** – `GET /v1/policies` (agent-authenticated, read-only)
   - Filter by `policy_id`, `tool_id`, `agent_id`, or include disabled versions via `include_disabled=true`.
-- **Toggle policy** – `PATCH /v1/policies/:policyRecordId`
-  - Enables/disables a stored version without resubmitting the policy JSON.
 
 At call time the gateway loads the tenant's active policies and evaluates request and response phases. `deny` responses block execution, `require_approval` creates `Approval` records for human review, and `redact` applies JSONPath-driven masking before results return to the agent.
 
-The partner SDK exposes matching helpers:
-
-- `client.submitPolicy(document, { isEnabled })`
-- `client.listPolicies({ policyId, toolId, agentId, includeDisabled })`
-- `client.setPolicyEnabled(policyRecordId, enabled)`
-
-All helpers canonicalize and sign the policy document automatically using the agent's keypair and cached certificate.
+The partner SDK exposes a read-only helper: `client.listPolicies({ policyId, toolId, agentId, includeDisabled })`.
 
 ### Example: city briefing agent guardrails
 

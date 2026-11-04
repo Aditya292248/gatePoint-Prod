@@ -230,7 +230,7 @@ export interface PolicyDocument {
     rules?: PolicyRule[];
     metadata?: Record<string, unknown>;
 }
-export interface SubmitPolicyResponse {
+export interface PolicyRecord {
     record_id: string;
     policy_id: string;
     version: number;
@@ -241,8 +241,6 @@ export interface SubmitPolicyResponse {
     scope: PolicyScope;
     created_at: string;
     updated_at: string;
-}
-export interface PolicyRecord extends SubmitPolicyResponse {
     description?: string;
     policy: PolicyDocument;
 }
@@ -254,9 +252,6 @@ export interface ListPoliciesOptions {
     toolId?: string;
     agentId?: string;
     includeDisabled?: boolean;
-}
-export interface SubmitPolicyOptions {
-    isEnabled?: boolean;
 }
 export interface ToolCallResult<TData = unknown> {
     status: string;
@@ -336,9 +331,7 @@ export declare class ConduitClient {
         complete: (result: ToolCallCompletionPayload) => Promise<ToolCallResponse<T>>;
     }>;
     submitIntent<T = unknown>(intent: string, toolId: string, args?: unknown, meta?: Record<string, unknown>): Promise<ToolCallResponse<T>>;
-    submitPolicy(policy: PolicyDocument, options?: SubmitPolicyOptions): Promise<SubmitPolicyResponse>;
     listPolicies(options?: ListPoliciesOptions): Promise<ListPoliciesResponse>;
-    setPolicyEnabled(policyRecordId: string, isEnabled: boolean): Promise<PolicyRecord>;
     listKeys(): Promise<ListKeysResponse>;
     revokeKey(keyId: string, reason: string): Promise<RevokeKeyResponse>;
     getChallenge(): Promise<ChallengeResponse>;

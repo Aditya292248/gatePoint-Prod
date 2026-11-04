@@ -472,7 +472,7 @@ export interface PolicyDocument {
   metadata?: Record<string, unknown>;
 }
 
-export interface SubmitPolicyResponse {
+export interface PolicyRecord {
   record_id: string;
   policy_id: string;
   version: number;
@@ -483,9 +483,6 @@ export interface SubmitPolicyResponse {
   scope: PolicyScope;
   created_at: string;
   updated_at: string;
-}
-
-export interface PolicyRecord extends SubmitPolicyResponse {
   description?: string;
   policy: PolicyDocument;
 }
@@ -499,10 +496,6 @@ export interface ListPoliciesOptions {
   toolId?: string;
   agentId?: string;
   includeDisabled?: boolean;
-}
-
-export interface SubmitPolicyOptions {
-  isEnabled?: boolean;
 }
 
 export interface ToolCallResult<TData = unknown> {
@@ -1082,26 +1075,6 @@ export class ConduitClient {
     });
   }
 
-  async submitPolicy(policy: PolicyDocument, options: SubmitPolicyOptions = {}): Promise<SubmitPolicyResponse> {
-    const certificateState = await this.getAgentCertificate();
-    const canonicalPolicy = canonicalize(policy);
-    const privateKey = decodePrivateKey(this.options.agentPrivateKey);
-    const signature = await sign(textEncoder.encode(canonicalPolicy), privateKey);
-
-    const body: Record<string, unknown> = {
-      policy,
-      certificate: certificateState.certificate,
-      certificate_signature_b64url: certificateState.signature,
-      policy_signature_b64url: toBase64Url(signature),
-    };
-
-    if (typeof options.isEnabled === "boolean") {
-      body.is_enabled = options.isEnabled;
-    }
-
-    return this.signedJsonRequest<SubmitPolicyResponse>("/v1/policies/submit", body, { expectStatus: 201 });
-  }
-
   async listPolicies(options: ListPoliciesOptions = {}): Promise<ListPoliciesResponse> {
     const params = new URLSearchParams();
 
@@ -1124,14 +1097,6 @@ export class ConduitClient {
     const path = params.size > 0 ? `/v1/policies?${params.toString()}` : "/v1/policies";
 
     return this.signedJsonRequest<ListPoliciesResponse>(path, null, { method: "GET" });
-  }
-
-  async setPolicyEnabled(policyRecordId: string, isEnabled: boolean): Promise<PolicyRecord> {
-    return this.signedJsonRequest<PolicyRecord>(
-      `/v1/policies/${policyRecordId}`,
-      { is_enabled: isEnabled },
-      { method: "PATCH" },
-    );
   }
 
   // Key management methods
