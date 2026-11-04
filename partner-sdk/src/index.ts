@@ -17,10 +17,8 @@ export {
   type PolicyRuleEffect,
   type PolicyRulePhase,
   type PolicyScope,
-  type SubmitPolicyResponse,
   type ListPoliciesResponse,
   type ListPoliciesOptions,
-  type SubmitPolicyOptions,
   ConduitHttpError,
   deriveToolIdFromFunctionName,
 } from "./client.js";
