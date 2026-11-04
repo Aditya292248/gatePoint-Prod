@@ -7,7 +7,6 @@ process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
 process.env.JWT_SECRET ??= "test-jwt-secret";
 process.env.ROOT_ADMIN_TOKEN ??= "test-root-admin-token";
 process.env.OPENAI_API_KEY ??= "test-openai-key";
-process.env.ELEVEN_LABS_API_KEY ??= "test-eleven-labs-key";
 
 type RouteLayer = { route?: { path: string; methods: Record<string, boolean> } };
 
