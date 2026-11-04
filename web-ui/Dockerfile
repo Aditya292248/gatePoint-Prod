@@ -1,10 +1,12 @@
-# Local development image for the web UI. The API URL is currently hardcoded
-# to http://localhost:3000 in src/, so the gateway must be reachable there.
+# Local development image for the web UI. VITE_API_URL is the gateway URL as the
+# browser sees it; Vite bakes it into the bundle at build time.
 
 FROM node:24-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
+ARG VITE_API_URL=http://localhost:3000
+ENV VITE_API_URL=$VITE_API_URL
 COPY . .
 RUN npm run build
 
