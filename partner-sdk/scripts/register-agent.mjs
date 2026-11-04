@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve, isAbsolute } from "node:path";
 import { hashes as edHashes } from "@noble/ed25519";
 
-import { createConduitAgent } from "../dist/src/index.js";
+import { createGatepointAgent } from "../dist/src/index.js";
+import { readGatepointEnv } from "../dist/src/legacy-env.js";
 
 edHashes.sha512 = (message) => {
   const hash = createHash("sha512");
@@ -42,9 +43,10 @@ let agentPrivateKey;
 try {
   let keyPath = keyPathEnv;
   
-  // If the path is relative and CONDUIT_ENV_FILE is set, resolve relative to the .env file directory
-  if (!isAbsolute(keyPath) && process.env.CONDUIT_ENV_FILE) {
-    const envFileDir = dirname(resolve(process.cwd(), process.env.CONDUIT_ENV_FILE));
+  // If the path is relative and GATEPOINT_ENV_FILE is set, resolve relative to the .env file directory
+  const envFile = readGatepointEnv("ENV_FILE");
+  if (!isAbsolute(keyPath) && envFile) {
+    const envFileDir = dirname(resolve(process.cwd(), envFile));
     keyPath = resolve(envFileDir, keyPath);
   }
   
@@ -53,7 +55,7 @@ try {
   throw new Error(`Failed to read private key from ${keyPathEnv}: ${error.message}`);
 }
 
-const agent = createConduitAgent({
+const agent = createGatepointAgent({
   baseUrl: requireEnv("BASE_URL"),
   tenantId: requireEnv("TENANT_ID"),
   agentId: requireEnv("AGENT_ID"),

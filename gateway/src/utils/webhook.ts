@@ -33,7 +33,7 @@ export async function sendWebhook(payload: WebhookPayload): Promise<void> {
     // Generate HMAC signature if webhook secret is configured
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      "User-Agent": "Conduit-Gateway/1.0",
+      "User-Agent": "Gatepoint-Gateway/1.0",
     };
 
     if (env.WEBHOOK_SECRET) {

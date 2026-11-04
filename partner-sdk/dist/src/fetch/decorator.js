@@ -1,14 +1,18 @@
-import { ConduitAgent } from "../agent.js";
+import { GatepointAgent } from "../agent.js";
 import { deriveToolIdFromUrl, readHttpResponse, serializeResponseHeaders, } from "../client.js";
 const DEFAULT_INTENT = "http_request";
-export class ConduitFetchError extends Error {
+/** Reads the per-request metadata, preferring `gatepoint` over the deprecated `conduit` key. */
+const readFetchMetadata = (init) => init?.gatepoint ?? init?.conduit;
+export class GatepointFetchError extends Error {
     constructor(message, call, decision) {
         super(message);
         this.call = call;
         this.decision = decision;
-        this.name = "ConduitFetchError";
+        this.name = "GatepointFetchError";
     }
 }
+// Kept as "conduit.*" so SDK copies from before the rename, loaded in the same process,
+// share one decorator state instead of decorating fetch twice.
 const globalStateSymbol = Symbol.for("conduit.fetch.decorator");
 const responseBodyFromToolCall = (response) => {
     const body = response.body;
@@ -163,8 +167,8 @@ const buildGatewayRequest = async (input, init) => {
         body = await serializePayload(init.body);
     }
     const normalizedMethod = (method || "GET").toUpperCase();
-    const metadata = init?.conduit?.meta;
-    const timeoutMs = init?.conduit?.timeoutMs;
+    const metadata = readFetchMetadata(init)?.meta;
+    const timeoutMs = readFetchMetadata(init)?.timeoutMs;
     const autoMeta = buildAutoMetadata(headers, body, normalizedMethod);
     const combinedMeta = metadata ? { ...autoMeta, ...metadata } : autoMeta;
     return {
@@ -176,23 +180,27 @@ const buildGatewayRequest = async (input, init) => {
         ...(Object.keys(combinedMeta).length > 0 ? { meta: combinedMeta } : {}),
     };
 };
-const attachConduitMetadata = (response, decision, call) => {
-    const conduitResponse = response;
-    Object.defineProperty(conduitResponse, "conduit", {
-        value: {
-            ...(decision ? { decision } : {}),
-            ...(call ? { call } : {}),
-        },
-        enumerable: false,
-        configurable: false,
-        writable: false,
-    });
-    return conduitResponse;
+const attachGatepointMetadata = (response, decision, call) => {
+    const gatepointResponse = response;
+    const value = {
+        ...(decision ? { decision } : {}),
+        ...(call ? { call } : {}),
+    };
+    // `conduit` is the deprecated name of the same metadata, kept for existing callers.
+    for (const key of ["gatepoint", "conduit"]) {
+        Object.defineProperty(gatepointResponse, key, {
+            value,
+            enumerable: false,
+            configurable: false,
+            writable: false,
+        });
+    }
+    return gatepointResponse;
 };
 const buildResponse = (call) => {
     const response = call.data?.response;
     if (!response) {
-        throw new ConduitFetchError("Gateway did not return an HTTP response.", call);
+        throw new GatepointFetchError("Gateway did not return an HTTP response.", call);
     }
     const body = responseBodyFromToolCall(response);
     const headers = new Headers(response.headers);
@@ -201,7 +209,7 @@ const buildResponse = (call) => {
         statusText: response.status_text || "",
         headers,
     });
-    return attachConduitMetadata(rawResponse, undefined, call);
+    return attachGatepointMetadata(rawResponse, undefined, call);
 };
 const getState = () => globalThis[globalStateSymbol];
 const setState = (state) => {
@@ -231,7 +239,7 @@ export const decorateGlobalFetch = (options) => {
         if (!options.agentOptions) {
             throw new Error("decorateGlobalFetch requires agentOptions or a preconstructed agent when invoked directly.");
         }
-        return new ConduitAgent({
+        return new GatepointAgent({
             ...options.agentOptions,
         });
     })();
@@ -241,11 +249,11 @@ export const decorateGlobalFetch = (options) => {
         if (signal?.aborted) {
             throw new DOMException(signal.reason ?? "The operation was aborted.", "AbortError");
         }
-        const conduitMeta = init?.conduit;
+        const gatepointMeta = readFetchMetadata(init);
         const agent = await resolveAgent(decoratorState, options);
         const request = await buildGatewayRequest(input, init);
-        const toolId = conduitMeta?.toolId ?? deriveToolIdFromUrl(request.url);
-        const intent = conduitMeta?.intent ?? decoratorState.defaultIntent;
+        const toolId = gatepointMeta?.toolId ?? deriveToolIdFromUrl(request.url);
+        const intent = gatepointMeta?.intent ?? decoratorState.defaultIntent;
         const meta = { ...decoratorState.defaultMeta, ...(request.meta ?? {}) };
         const client = agent.getClient();
         const preflight = await client.preflightHttp({
@@ -262,20 +270,20 @@ export const decorateGlobalFetch = (options) => {
         if (preflight.type === "result") {
             const call = preflight.response.result;
             if (call.status !== "succeeded") {
-                throw new ConduitFetchError(`Tool call did not succeed (status: ${call.status}).`, call);
+                throw new GatepointFetchError(`Tool call did not succeed (status: ${call.status}).`, call);
             }
             return buildResponse(call);
         }
         const { decision, complete } = preflight;
         if (decision.status === "denied") {
             const suffix = decision.reason ? `: ${decision.reason}` : ".";
-            throw new ConduitFetchError(`Gateway denied HTTP request${suffix}`, undefined, decision);
+            throw new GatepointFetchError(`Gateway denied HTTP request${suffix}`, undefined, decision);
         }
         if (decision.status === "requires_approval") {
-            throw new ConduitFetchError("Gateway requires approval before executing HTTP request.", undefined, decision);
+            throw new GatepointFetchError("Gateway requires approval before executing HTTP request.", undefined, decision);
         }
         if (!decision.execution || decision.execution.kind !== "http") {
-            throw new ConduitFetchError("Gateway did not provide HTTP execution instructions for approved request.", undefined, decision);
+            throw new GatepointFetchError("Gateway did not provide HTTP execution instructions for approved request.", undefined, decision);
         }
         const startedAt = Date.now();
         let upstreamResponse;
@@ -332,7 +340,7 @@ export const decorateGlobalFetch = (options) => {
         };
         const completion = await complete(completionPayload);
         const call = completion.result;
-        return attachConduitMetadata(upstreamResponse, decision, call);
+        return attachGatepointMetadata(upstreamResponse, decision, call);
     };
     decoratorState = {
         originalFetch,
@@ -363,12 +371,12 @@ export const decorateGlobalFetch = (options) => {
         }
     }
     if (!overrideApplied) {
-        throw new Error("Conduit fetch decorator could not override the global fetch implementation.");
+        throw new Error("Gatepoint fetch decorator could not override the global fetch implementation.");
     }
     setState(decoratorState);
 };
 export const getOriginalFetch = () => getState()?.originalFetch;
-export const resetConduitFetch = () => {
+export const resetGatepointFetch = () => {
     const state = getState();
     if (!state) {
         return;
@@ -389,3 +397,8 @@ export const isFetchDecorated = () => {
     const state = getState();
     return Boolean(state && globalThis.fetch === state.decoratedFetch);
 };
+// Deprecated names from before the Conduit -> Gatepoint rename. Kept so existing code keeps working.
+/** @deprecated use GatepointFetchError */
+export const ConduitFetchError = GatepointFetchError;
+/** @deprecated use resetGatepointFetch */
+export const resetConduitFetch = resetGatepointFetch;

@@ -30,7 +30,7 @@ git show main:gateway/prisma/schema.prisma > /tmp/old.prisma
 npx prisma migrate diff --from-schema-datamodel /tmp/old.prisma --to-schema-datamodel prisma/schema.prisma --script
 ```
 
-### `partner-sdk/`: the `conduit` npm package
+### `partner-sdk/`: the partner SDK (npm package `conduit`, renamed in a follow-up)
 
 ```bash
 cd partner-sdk

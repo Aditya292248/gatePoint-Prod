@@ -3,7 +3,7 @@ import "./load-env.js";
 import { createHash } from "node:crypto";
 import * as ed from "@noble/ed25519";
 
-import { createConduitAgent } from "./src/agent.ts";
+import { createGatepointAgent } from "./src/agent.ts";
 
 ed.hashes.sha512 = (message: Uint8Array | Uint8Array[]) => {
   const hash = createHash("sha512");
@@ -29,7 +29,7 @@ const requireEnv = (key: string): string => {
   return value;
 };
 
-const agent = createConduitAgent({
+const agent = createGatepointAgent({
   baseUrl: requireEnv("BASE_URL"),
   tenantId: requireEnv("TENANT_ID"),
   agentId: requireEnv("AGENT_ID"),
