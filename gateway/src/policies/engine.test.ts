@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { evaluatePolicies, toLoadedPolicies, type LoadedPolicy, type StoredPolicyRow } from "./engine";
+import {
+  applyRedactionsToPayload,
+  evaluatePolicies,
+  toLoadedPolicies,
+  type LoadedPolicy,
+  type StoredPolicyRow,
+} from "./engine";
 import { policyDocumentSchema } from "./types";
 
 function row(id: string, policyJson: unknown): StoredPolicyRow {
@@ -115,5 +121,115 @@ describe("policy engine with valid policies", () => {
 
   it("denies by default when there are no policies", () => {
     expect(evaluate([], { action: "read" }).decision.effect).toBe("deny");
+  });
+});
+
+describe("policy jsonpath safety", () => {
+  // Escapes the vm sandbox when jsonpath-plus script evaluation is enabled.
+  const scriptPath = "$.items[?(@.constructor.constructor('globalThis.__gatepointPwned = true')())]";
+  const globals = globalThis as { __gatepointPwned?: unknown };
+
+  afterEach(() => {
+    delete globals.__gatepointPwned;
+  });
+
+  it.each([
+    "$.items[?(@.x)]",
+    "$..[?(@.x)]",
+    "$.items[(@.length-1)]",
+    "$..secret",
+    "$.items[`x`]",
+    scriptPath,
+  ])("schema rejects non-simple jsonpath %s in match and redaction", (jsonpath) => {
+    const matchDoc = doc("p", "allow", [{ ...denyDeleteRule, match: [{ jsonpath, operator: "exists" }] }]);
+    const redactDoc = doc("p", "allow", [
+      {
+        id: "r",
+        phase: "response",
+        match: [{ jsonpath: "$.action", operator: "exists" }],
+        effect: "redact",
+        redactions: [{ jsonpath }],
+      },
+    ]);
+
+    expect(policyDocumentSchema.safeParse(matchDoc).success).toBe(false);
+    expect(policyDocumentSchema.safeParse(redactDoc).success).toBe(false);
+  });
+
+  it.each(["$.a.b", "$.a[0]", "$.a[*]", "$.meta.*", "$['key']", "$.args.headers['user-agent']", "$.body[*].field"])(
+    "schema accepts simple jsonpath %s",
+    (jsonpath) => {
+      const parsed = policyDocumentSchema.safeParse(
+        doc("p", "allow", [{ ...denyDeleteRule, match: [{ jsonpath, operator: "exists" }] }]),
+      );
+
+      expect(parsed.success).toBe(true);
+    },
+  );
+
+  it.each([
+    ["a sandbox-escape script", scriptPath],
+    ["a plain filter", "$.items[?(@.x)]"],
+  ])("does not evaluate %s jsonpath in a hand-built policy and denies instead", (_label, jsonpath) => {
+    const [policy] = toLoadedPolicies([row("allow-all", doc("allow-all", "allow"))]);
+    const withScriptPath: LoadedPolicy = {
+      ...policy,
+      ruleSet: [
+        {
+          id: "script-path",
+          phase: "request",
+          match: [{ jsonpath, operator: "exists" }],
+          effect: "allow",
+          redactions: [],
+        },
+      ],
+    };
+
+    const result = evaluate([withScriptPath], { items: [{ x: 1 }] });
+
+    expect(globals.__gatepointPwned).toBeUndefined();
+    expect(result.decision.effect).toBe("deny");
+    expect(result.decision.reason).toBe("jsonpath_invalid:script-path");
+  });
+
+  it("does not execute a script jsonpath during redaction", () => {
+    const payload = { items: [{ x: 1 }] };
+
+    applyRedactionsToPayload(payload, [
+      { policyId: "p", policyIdentifier: "p", policyVersion: 1, ruleId: "r", jsonpath: scriptPath, replacement: "[X]" },
+    ]);
+
+    expect(globals.__gatepointPwned).toBeUndefined();
+    expect(payload).toEqual({ items: [{ x: 1 }] });
+  });
+
+  it("still matches simple and wildcard paths", () => {
+    const policies = toLoadedPolicies([
+      row(
+        "guard",
+        doc("guard", "allow", [
+          {
+            id: "no-admin-items",
+            match: [{ jsonpath: "$.items[*].role", operator: "equals", value: "admin" }],
+            effect: "deny",
+          },
+        ]),
+      ),
+    ]);
+
+    expect(policies[0].invalidReason).toBeUndefined();
+    expect(evaluate(policies, { items: [{ role: "user" }, { role: "admin" }] }).decision.effect).toBe("deny");
+    expect(evaluate(policies, { items: [{ role: "user" }] }).decision.effect).toBe("allow");
+  });
+
+  it("still redacts simple and wildcard paths", () => {
+    const payload = { user: { ssn: "123" }, items: [{ token: "a" }, { token: "b" }] };
+
+    applyRedactionsToPayload(payload, [
+      { policyId: "p", policyIdentifier: "p", policyVersion: 1, ruleId: "r", jsonpath: "$.user.ssn", replacement: "[X]" },
+      { policyId: "p", policyIdentifier: "p", policyVersion: 1, ruleId: "r", jsonpath: "$.items[*].token", replacement: "[X]" },
+    ]);
+
+    expect(payload).toEqual({ user: { ssn: "[X]" }, items: [{ token: "[X]" }, { token: "[X]" }] });
   });
 });

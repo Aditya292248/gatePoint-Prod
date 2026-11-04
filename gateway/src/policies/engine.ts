@@ -62,6 +62,7 @@ const EFFECT_PRIORITY: Record<"allow" | "deny" | "require_approval", number> = {
 };
 
 class InvalidRegexError extends Error {}
+class InvalidJsonPathError extends Error {}
 
 function normalizePhase(rule: PolicyRule): ("request" | "response")[] {
   if (rule.phase === "both") {
@@ -95,7 +96,12 @@ function toNumber(value: unknown): number | undefined {
 }
 
 function getValues(condition: PolicyRuleMatchCondition, payload: Record<string, unknown>): unknown[] {
-  return JSONPath({ path: condition.jsonpath, json: payload, wrap: true }) as unknown[];
+  try {
+    // eval: false stops filter/script expressions in policy-supplied paths from running.
+    return JSONPath({ path: condition.jsonpath, json: payload, wrap: true, eval: false }) as unknown[];
+  } catch (error) {
+    throw new InvalidJsonPathError(error instanceof Error ? error.message : String(error));
+  }
 }
 
 function hostnameFromValue(value: unknown): string | null {
@@ -430,6 +436,18 @@ export function evaluatePolicies(
       try {
         outcome = evaluateRule(rule, policy, context);
       } catch (error) {
+        if (error instanceof InvalidJsonPathError) {
+          console.error("[PolicyEngine] Denying: rule has an invalid jsonpath", {
+            policyId: policy.dbId,
+            identifier: policy.identifier,
+            ruleId: rule.id,
+            error: error.message,
+          });
+          return {
+            decision: { effect: "deny", reason: `jsonpath_invalid:${rule.id}`, policy, rule },
+            redactions: [],
+          };
+        }
         if (!(error instanceof InvalidRegexError)) {
           throw error;
         }
@@ -560,6 +578,7 @@ export function applyRedactionsToPayload(
         json: target,
         resultType: "all",
         wrap: true,
+        eval: false,
       }) as unknown[];
 
       for (const match of matches) {
