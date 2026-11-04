@@ -16,6 +16,14 @@ describe("parseCorsOrigins", () => {
     ]);
   });
 
+  it("normalizes to the serialized origin browsers send", () => {
+    expect(parseCorsOrigins("https://App.Example.com,https://x.example.com:443", withCredentials)).toEqual([
+      "https://app.example.com",
+      "https://x.example.com",
+    ]);
+    expect(parseCorsOrigins("http://localhost:8080", withCredentials)).toEqual(["http://localhost:8080"]);
+  });
+
   it("rejects '*' when credentials are enabled", () => {
     expect(() => parseCorsOrigins("*", withCredentials)).toThrow(/must not contain '\*'/);
     expect(() => parseCorsOrigins("https://app.example.com,*", withCredentials)).toThrow(/must not contain '\*'/);
@@ -33,6 +41,9 @@ describe("parseCorsOrigins", () => {
   it("rejects entries that are not bare origins", () => {
     expect(() => parseCorsOrigins("not a url", withCredentials)).toThrow(/not a valid origin/);
     expect(() => parseCorsOrigins("https://app.example.com/path", withCredentials)).toThrow(/without a path/);
+    expect(() => parseCorsOrigins("https://app.example.com?a=1", withCredentials)).toThrow(/without a path/);
+    expect(() => parseCorsOrigins("https://user:pw@app.example.com", withCredentials)).toThrow(/without a path/);
+    expect(() => parseCorsOrigins("ftp://app.example.com", withCredentials)).toThrow(/http or https/);
   });
 });
 
