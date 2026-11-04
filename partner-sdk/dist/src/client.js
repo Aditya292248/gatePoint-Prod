@@ -96,12 +96,12 @@ export const readHttpResponse = async (response) => {
     }
     return { body: buffer.toString("base64"), encoding: "base64" };
 };
-export class ConduitHttpError extends Error {
+export class GatepointHttpError extends Error {
     constructor(status, body, message) {
         super(message);
         this.status = status;
         this.body = body;
-        this.name = "ConduitHttpError";
+        this.name = "GatepointHttpError";
     }
 }
 export function deriveToolIdFromUrl(url) {
@@ -139,7 +139,7 @@ export function deriveToolIdFromFunctionName(name) {
     }
     return `fn_${suffix}`;
 }
-export class ConduitClient {
+export class GatepointClient {
     constructor(options) {
         this.options = options;
         this.fetchImpl = options.fetchImpl ?? defaultFetch;
@@ -190,7 +190,7 @@ export class ConduitClient {
                     body = text;
                 }
             }
-            throw new ConduitHttpError(response.status, body, `Conduit request to ${path} failed with status ${response.status}`);
+            throw new GatepointHttpError(response.status, body, `Gatepoint request to ${path} failed with status ${response.status}`);
         }
         return (await response.json());
     }
@@ -298,9 +298,9 @@ export class ConduitClient {
             path: url.pathname,
             query: url.searchParams.size > 0 ? Object.fromEntries(url.searchParams.entries()) : undefined,
             headers: {
-                "x-conduit-date": dateHeader,
-                "x-conduit-nonce": nonce,
-                "x-conduit-alg": "Ed25519",
+                "x-gatepoint-date": dateHeader,
+                "x-gatepoint-nonce": nonce,
+                "x-gatepoint-alg": "Ed25519",
             },
             body: typeof body === "undefined" ? null : body,
         });
@@ -320,10 +320,10 @@ export class ConduitClient {
             headers: {
                 authorization: `Bearer ${token}`,
                 "content-type": "application/json",
-                "x-conduit-date": dateHeader,
-                "x-conduit-nonce": nonce,
-                "x-conduit-alg": "Ed25519",
-                "x-conduit-signature": signature,
+                "x-gatepoint-date": dateHeader,
+                "x-gatepoint-nonce": nonce,
+                "x-gatepoint-alg": "Ed25519",
+                "x-gatepoint-signature": signature,
             },
             body: JSON.stringify(body ?? null),
             expectStatus: options.expectStatus ?? 200,
@@ -372,7 +372,7 @@ export class ConduitClient {
                 return await this.signedJsonRequest("/v1/call/complete", body);
             }
             catch (error) {
-                if (error instanceof ConduitHttpError && this.shouldRefreshCertificate(error) && attempt === 0) {
+                if (error instanceof GatepointHttpError && this.shouldRefreshCertificate(error) && attempt === 0) {
                     currentCertificate = await this.getAgentCertificate(true);
                     attempt += 1;
                     continue;
@@ -413,7 +413,7 @@ export class ConduitClient {
                 return { response, certificate };
             }
             catch (error) {
-                if (error instanceof ConduitHttpError && this.shouldRefreshCertificate(error) && attempt === 0) {
+                if (error instanceof GatepointHttpError && this.shouldRefreshCertificate(error) && attempt === 0) {
                     this.agentCertificate = undefined;
                     attempt += 1;
                     continue;
@@ -548,3 +548,8 @@ export class ConduitClient {
         return this.requestChallenge();
     }
 }
+// Deprecated names from before the Conduit -> Gatepoint rename. Kept so existing code keeps working.
+/** @deprecated use GatepointClient */
+export const ConduitClient = GatepointClient;
+/** @deprecated use GatepointHttpError */
+export const ConduitHttpError = GatepointHttpError;

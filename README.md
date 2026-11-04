@@ -20,7 +20,7 @@ Gatepoint is a governance gateway between AI agents and the tools they use. Agen
 | [`create-agent-gateway-app/`](create-agent-gateway-app/) | `npx` scaffolder that generates a ready-to-run agent project. |
 | [`WEBHOOK_SETUP.md`](WEBHOOK_SETUP.md) | Webhook notifications for approval decisions. |
 
-The project was originally called Conduit. Package names, headers and identifiers in code still use `conduit` (for example the `conduit` SDK package and `ConduitAgent`); a rename to Gatepoint is planned.
+The project was originally called Conduit. Code, headers and environment variables now use Gatepoint; the npm package names (including the `conduit` SDK package used in the examples below) are renamed in a follow-up. See [Migrating from Conduit](#migrating-from-conduit).
 
 ## Quickstart
 
@@ -95,7 +95,7 @@ All credentials in `docker-compose.yml` are dev-only placeholders. Change them i
 
 ### Agents and signed requests
 
-Each agent has an Ed25519 key pair; the private key never leaves the agent. Registering an agent requires a tenant API key. After that, the agent authenticates with a challenge/response (`/v1/auth/challenge`, `/v1/auth/verify`) to get a short-lived bearer token. Every tool call to `/v1/call` must also carry an Ed25519 signature over the request (`X-Conduit-Date`, `X-Conduit-Nonce`, `X-Conduit-Signature`, `X-Conduit-Alg`), so a stolen bearer token alone is not enough to make calls.
+Each agent has an Ed25519 key pair; the private key never leaves the agent. Registering an agent requires a tenant API key. After that, the agent authenticates with a challenge/response (`/v1/auth/challenge`, `/v1/auth/verify`) to get a short-lived bearer token. Every tool call to `/v1/call` must also carry an Ed25519 signature over the request (`X-Gatepoint-Date`, `X-Gatepoint-Nonce`, `X-Gatepoint-Signature`, `X-Gatepoint-Alg`), so a stolen bearer token alone is not enough to make calls.
 
 ### Policies, approvals and audit
 
@@ -109,15 +109,15 @@ Policies are deterministic JSON documents evaluated on both the request and the 
 
 ## Using the partner SDK
 
-`ConduitAgent` registers the agent on first use, handles certificates and signs every request:
+`GatepointAgent` registers the agent on first use, handles certificates and signs every request:
 
 ```ts
 import { promises as fs } from "node:fs";
-import { ConduitAgent } from "conduit";
+import { GatepointAgent } from "conduit";
 
 const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, "utf8")).trim();
 
-const agent = new ConduitAgent({
+const agent = new GatepointAgent({
   baseUrl: process.env.BASE_URL!,
   tenantId: process.env.TENANT_ID!,
   agentId: process.env.AGENT_ID!,
@@ -131,7 +131,7 @@ console.log(result.status, result.data.response?.status);
 
 Pass `{ autoRegister: false }` to manage registration yourself with `await agent.register()`.
 
-To route existing `fetch` code through the gateway, import `conduit/fetch-auto`. It wraps the global `fetch` so calls get policy checks, approvals and response reporting. Attach policy metadata with a `conduit` field on the request init:
+To route existing `fetch` code through the gateway, import `conduit/fetch-auto`. It wraps the global `fetch` so calls get policy checks, approvals and response reporting. Attach policy metadata with a `gatepoint` field on the request init:
 
 ```ts
 import "conduit/fetch-auto";
@@ -140,11 +140,13 @@ const response = await fetch("https://api.example.com/orders", {
   method: "POST",
   body: JSON.stringify(payload),
   headers: { "content-type": "application/json" },
-  conduit: { intent: "create_order", meta: { source: "checkout_flow" } },
+  gatepoint: { intent: "create_order", meta: { source: "checkout_flow" } },
 });
 
-console.log(response.conduit.call.status);
+console.log(response.gatepoint.call.status);
 ```
+
+`fetch-auto` reads the same variables as the examples above (`BASE_URL`, `TENANT_ID`, `AGENT_ID`, `TENANT_API_KEY`, `AGENT_PRIVATE_KEY_PATH`). Set `GATEPOINT_ENV_FILE` to load them from a specific `.env` file, and `GATEPOINT_FUNCTION_PROXY=1` to route registered class methods through the gateway.
 
 Agents can read their policies with `client.listPolicies({ policyId, toolId, agentId, includeDisabled })`.
 
@@ -155,6 +157,19 @@ npx create-agent-gateway-app
 ```
 
 The CLI asks for a project name, the gateway URL and how to authenticate (a tenant API key or a personal access token), then optionally an agent name and a starter template. It generates an Ed25519 key pair locally, registers the agent with the gateway, writes a `.env` and starter code that uses the SDK, and installs dependencies. To use the local copy before it is published, run `npm install` at the repository root; this links the bundled package.
+
+## Migrating from Conduit
+
+Code written against the Conduit names keeps working; update it when convenient.
+
+| Before | Now | Old name still works? |
+| --- | --- | --- |
+| `ConduitAgent`, `createConduitAgent`, `ConduitClient`, `ConduitHttpError`, `ConduitFetchError`, `ConduitFunctionError`, `resetConduitFetch` and the `Conduit*` types | `GatepointAgent`, `createGatepointAgent`, `GatepointClient`, ... | Yes, as deprecated aliases. Thrown errors now report `name` as `Gatepoint*`. |
+| `fetch(url, { conduit: {...} })` and `response.conduit` | `{ gatepoint: {...} }` and `response.gatepoint` | Yes. `gatepoint` wins when both are set. |
+| `X-Conduit-Date`, `X-Conduit-Nonce`, `X-Conduit-Signature`, `X-Conduit-Alg` | `X-Gatepoint-*` | Yes, the gateway accepts either set. The header names are part of the signed payload, so a request must use one set consistently; sending both with different values is rejected with `400 conflicting_signature_headers`. Upgrade the gateway before the SDK: older gateways only read `X-Conduit-*`. |
+| `CONDUIT_*` environment variables (`CONDUIT_ENV_FILE`, `CONDUIT_FUNCTION_PROXY`, `CONDUIT_SDK_DIR`, `CONDUIT_BASE_URL`, `CONDUIT_DEBUG`, ...) | `GATEPOINT_*` | Yes, with a one-time deprecation warning. |
+| Webhook `User-Agent: Conduit-Gateway/1.0` | `Gatepoint-Gateway/1.0` | No. Verify webhooks with `X-Webhook-Signature`, not the user agent. |
+| `.conduit/conduit-function-proxy.*` written by `conduit-integrate-agent` | `.gatepoint/gatepoint-function-proxy.*` | An existing `.conduit/` bootstrap is reused. |
 
 ## Contributing
 

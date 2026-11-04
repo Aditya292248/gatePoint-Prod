@@ -1,9 +1,9 @@
-import { ConduitClient, ConduitHttpError, DEFAULT_HTTP_TIMEOUT_MS, prepareHttpRequestBody, readHttpResponse, serializeResponseHeaders, } from "./client.js";
+import { GatepointClient, GatepointHttpError, DEFAULT_HTTP_TIMEOUT_MS, prepareHttpRequestBody, readHttpResponse, serializeResponseHeaders, } from "./client.js";
 import { derivePublicKeyB64Url } from "./crypto.js";
-export class ConduitAgent {
+export class GatepointAgent {
     constructor(options) {
         this.registered = false;
-        this.client = new ConduitClient(options);
+        this.client = new GatepointClient(options);
         this.autoRegister = options.autoRegister ?? true;
         this.autoIssueCertificate = options.autoIssueCertificate ?? true;
     }
@@ -15,7 +15,7 @@ export class ConduitAgent {
             await this.client.registerAgent();
         }
         catch (error) {
-            if (error instanceof ConduitHttpError && error.status === 409) {
+            if (error instanceof GatepointHttpError && error.status === 409) {
                 // Already registered – continue with the existing agent record.
             }
             else {
@@ -34,7 +34,7 @@ export class ConduitAgent {
         }
         if (!this.registrationPromise) {
             if (!this.autoRegister) {
-                throw new Error("Agent must be registered before it can interact with Conduit. Call agent.register() first.");
+                throw new Error("Agent must be registered before it can interact with Gatepoint. Call agent.register() first.");
             }
             this.registrationPromise = this.performRegistration();
         }
@@ -51,8 +51,8 @@ export class ConduitAgent {
         await this.ensureReady();
     }
     /**
-     * Registers the agent with Conduit if it has not been registered yet. This is
-     * required before invoking any tools when {@link ConduitAgentOptions.autoRegister}
+     * Registers the agent with Gatepoint if it has not been registered yet. This is
+     * required before invoking any tools when {@link GatepointAgentOptions.autoRegister}
      * is set to `false`.
      */
     async register() {
@@ -124,7 +124,7 @@ export class ConduitAgent {
         };
         try {
             if (typeof fetch !== "function") {
-                throw new Error("Global fetch is not available. Provide a fetch implementation when using ConduitAgent.http().");
+                throw new Error("Global fetch is not available. Provide a fetch implementation when using GatepointAgent.http().");
             }
             const body = prepareHttpRequestBody(executionRequest.payload, headers, method);
             const response = await fetch(executionRequest.url, {
@@ -294,4 +294,9 @@ export class ConduitAgent {
         });
     }
 }
-export const createConduitAgent = (options) => new ConduitAgent(options);
+export const createGatepointAgent = (options) => new GatepointAgent(options);
+// Deprecated names from before the Conduit -> Gatepoint rename. Kept so existing code keeps working.
+/** @deprecated use GatepointAgent */
+export const ConduitAgent = GatepointAgent;
+/** @deprecated use createGatepointAgent */
+export const createConduitAgent = createGatepointAgent;

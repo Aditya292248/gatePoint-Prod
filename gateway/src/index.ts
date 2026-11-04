@@ -71,6 +71,7 @@ import { assertCanDecideApprovals, assertCanEditPolicies } from "./utils/authz";
 import { assertToolCallDecidable, decidedByUserId, DECIDABLE_TOOL_CALL_STATUS } from "./utils/decision";
 import { latestEnabledPolicyQuery } from "./utils/policyUpdate";
 import { resolveRootScope, ROOT_TENANT_HEADER } from "./utils/rootScope";
+import { buildSignedRequestCanonical, resolveSignatureHeaders, SIGNATURE_CORS_HEADERS } from "./utils/signatureHeaders";
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
@@ -864,7 +865,7 @@ app.use(cors({
   origin: corsOrigins,
   credentials: CORS_CREDENTIALS,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Root-Admin-Token', 'X-Tenant-Api-Key', 'X-Conduit-Date', 'X-Conduit-Nonce', 'X-Conduit-Alg', 'X-Conduit-Signature', CSRF_HEADER]
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Root-Admin-Token', 'X-Tenant-Api-Key', ...SIGNATURE_CORS_HEADERS, CSRF_HEADER]
 }));
 
 app.use(helmet());
@@ -1585,14 +1586,8 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
     throw new HttpError(500, "internal_server_error", "Request missing authentication context.");
   }
 
-  const dateHeader = req.header("x-conduit-date");
-  const nonceHeader = req.header("x-conduit-nonce");
-  const signatureHeader = req.header("x-conduit-signature");
-  const algHeader = req.header("x-conduit-alg");
-
-  if (!dateHeader || !nonceHeader || !signatureHeader || !algHeader) {
-    throw new HttpError(400, "missing_signature_headers", "Required signature headers were not provided.");
-  }
+  const signatureHeaders = resolveSignatureHeaders((name) => req.header(name));
+  const { date: dateHeader, nonce: nonceHeader, signature: signatureHeader, alg: algHeader } = signatureHeaders;
 
   if (algHeader !== "Ed25519") {
     throw new HttpError(400, "unsupported_algorithm", "Only Ed25519 signatures are supported.");
@@ -1601,7 +1596,7 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
   const requestTimestamp = new Date(dateHeader);
 
   if (Number.isNaN(requestTimestamp.getTime())) {
-    throw new HttpError(400, "invalid_signature_timestamp", "X-Conduit-Date must be an ISO 8601 timestamp.");
+    throw new HttpError(400, "invalid_signature_timestamp", `${signatureHeaders.dateHeaderName} must be an ISO 8601 timestamp.`);
   }
 
   const now = Date.now();
@@ -1637,18 +1632,16 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
   assertPublicKeyLength(publicKey);
 
   const [path] = req.originalUrl.split("?");
-  const canonicalPayload = canonicalize({
-    tenant_id: req.auth.tenantId,
-    agent_id: req.auth.agentId,
-    method: req.method.toUpperCase(),
+  // Canonicalize with the header names the client sent (x-gatepoint-* or legacy x-conduit-*):
+  // they are part of the signed payload.
+  const canonicalPayload = buildSignedRequestCanonical({
+    tenantId: req.auth.tenantId,
+    agentId: req.auth.agentId,
+    method: req.method,
     path,
     query: normalizeQuery(req.query),
-    headers: {
-      "x-conduit-date": dateHeader,
-      "x-conduit-nonce": nonceHeader,
-      "x-conduit-alg": algHeader,
-    },
-    body: typeof req.body === "undefined" ? null : req.body,
+    headers: signatureHeaders.canonicalHeaders,
+    body: req.body,
   });
 
   const payloadBytes = textEncoder.encode(canonicalPayload);

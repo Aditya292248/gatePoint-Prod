@@ -11,12 +11,12 @@ export declare const readHttpResponse: (response: HttpResponseLike) => Promise<{
     body: unknown;
     encoding: "json" | "text" | "base64";
 }>;
-export declare class ConduitHttpError extends Error {
+export declare class GatepointHttpError extends Error {
     readonly status: number;
     readonly body: unknown;
     constructor(status: number, body: unknown, message: string);
 }
-export interface ConduitClientOptions {
+export interface GatepointClientOptions {
     readonly baseUrl: string;
     readonly tenantId: string;
     readonly agentId: string;
@@ -272,13 +272,13 @@ interface AgentCertificateState {
     signature: string;
     expiresAt: number;
 }
-export declare class ConduitClient {
-    readonly options: ConduitClientOptions;
+export declare class GatepointClient {
+    readonly options: GatepointClientOptions;
     private readonly fetchImpl;
     private accessToken?;
     private agentCertificate?;
     private cachedPublicKey?;
-    constructor(options: ConduitClientOptions);
+    constructor(options: GatepointClientOptions);
     private buildUrl;
     private hasHeader;
     private prepareHttpRequestBody;
@@ -336,5 +336,15 @@ export declare class ConduitClient {
     revokeKey(keyId: string, reason: string): Promise<RevokeKeyResponse>;
     getChallenge(): Promise<ChallengeResponse>;
 }
+/** @deprecated use GatepointClient */
+export declare const ConduitClient: typeof GatepointClient;
+/** @deprecated use GatepointClient */
+export type ConduitClient = GatepointClient;
+/** @deprecated use GatepointClientOptions */
+export type ConduitClientOptions = GatepointClientOptions;
+/** @deprecated use GatepointHttpError */
+export declare const ConduitHttpError: typeof GatepointHttpError;
+/** @deprecated use GatepointHttpError */
+export type ConduitHttpError = GatepointHttpError;
 export {};
 //# sourceMappingURL=client.d.ts.map

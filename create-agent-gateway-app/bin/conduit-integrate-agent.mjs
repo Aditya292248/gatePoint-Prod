@@ -11,6 +11,7 @@ import ora from 'ora';
 import prompts from 'prompts';
 import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed25519';
 
+import { readGatepointEnv } from '../lib/env.mjs';
 import { partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
 
 // Patch noble to use Node's sha512 implementation when generating keys.
@@ -28,9 +29,13 @@ edHashes.sha512 = (message) => {
   return new Uint8Array(hash.digest());
 };
 
-const DEFAULT_BASE_URL = process.env.CONDUIT_BASE_URL ?? 'https://api.conduit.run';
-const FUNCTION_PROXY_DIR = '.conduit';
-const FUNCTION_PROXY_FILENAME_BASE = 'conduit-function-proxy';
+const DEFAULT_BASE_URL = readGatepointEnv('BASE_URL') ?? 'https://api.conduit.run';
+const FUNCTION_PROXY_DIR = '.gatepoint';
+const FUNCTION_PROXY_FILENAME_BASE = 'gatepoint-function-proxy';
+// Projects integrated before the rename have their bootstrap here; it is reused so a
+// re-run does not add a second bootstrap import.
+const LEGACY_FUNCTION_PROXY_DIR = '.conduit';
+const LEGACY_FUNCTION_PROXY_FILENAME_BASE = 'conduit-function-proxy';
 
 function toBase64Url(buffer) {
   return Buffer.from(buffer).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/u, '');
@@ -204,7 +209,7 @@ async function promptIntegrationUser() {
       type: 'text',
       name: 'keyPath',
       message: 'Where should the private key be stored?',
-      initial: '.conduit/agent.ed25519',
+      initial: '.gatepoint/agent.ed25519',
       validate: (value) => (value && value.trim().length > 0 ? true : 'Key path is required.'),
     },
     {
@@ -604,8 +609,10 @@ async function generateFunctionProxyModule({
 
   const uniqueModulePaths = [...new Set(modulePaths)];
   const extension = determineFunctionProxyExtension(targets, uniqueModulePaths);
-  const fileName = `${FUNCTION_PROXY_FILENAME_BASE}.${extension}`;
-  const outputPath = path.join(projectDir, FUNCTION_PROXY_DIR, fileName);
+  const legacyOutputPath = path.join(projectDir, LEGACY_FUNCTION_PROXY_DIR, `${LEGACY_FUNCTION_PROXY_FILENAME_BASE}.${extension}`);
+  const outputPath = (await fs.pathExists(legacyOutputPath))
+    ? legacyOutputPath
+    : path.join(projectDir, FUNCTION_PROXY_DIR, `${FUNCTION_PROXY_FILENAME_BASE}.${extension}`);
 
   const content = buildFunctionProxyModuleContent({
     projectDir,
@@ -796,7 +803,7 @@ async function maybeGeneratePolicy({
     return { generated: false, reason: 'no-path' };
   }
 
-  const spinner = ora('Generating policy with Conduit').start();
+  const spinner = ora('Generating policy with Gatepoint').start();
   const scope = { tenant_id: tenantId, agent_id: agentId };
   const headers = {
     'content-type': 'application/json',
@@ -804,7 +811,7 @@ async function maybeGeneratePolicy({
   };
 
   try {
-    spinner.text = 'Requesting policy from Conduit';
+    spinner.text = 'Requesting policy from Gatepoint';
     const generateResponse = await fetch(new URL('/v1/dashboard/policies/generate', baseUrl), {
       method: 'POST',
       headers,
@@ -822,7 +829,7 @@ async function maybeGeneratePolicy({
     const policy = generateResult?.policy;
 
     if (!policy || typeof policy !== 'object') {
-      throw new Error('Conduit returned an unexpected policy payload.');
+      throw new Error('Gatepoint returned an unexpected policy payload.');
     }
 
     spinner.text = 'Saving policy locally';
@@ -830,7 +837,7 @@ async function maybeGeneratePolicy({
     await fs.mkdirp(path.dirname(resolvedPolicyPath));
     await fs.writeFile(resolvedPolicyPath, `${JSON.stringify(policy, null, 2)}\n`);
 
-    spinner.text = 'Registering policy with Conduit';
+    spinner.text = 'Registering policy with Gatepoint';
     const createResponse = await fetch(new URL('/v1/dashboard/policies', baseUrl), {
       method: 'POST',
       headers,
@@ -919,8 +926,8 @@ async function main() {
   const agentId = answers.agentId && answers.agentId.length > 0 ? answers.agentId : null;
   const agentName = answers.agentName && answers.agentName.length > 0 ? answers.agentName : undefined;
 
-  const spinner = ora('Registering agent with Conduit');
-  const shouldRegister = await confirmChange(answers.autoApprove, 'Register this agent with Conduit now?');
+  const spinner = ora('Registering agent with Gatepoint');
+  const shouldRegister = await confirmChange(answers.autoApprove, 'Register this agent with Gatepoint now?');
 
   if (!shouldRegister) {
     throw new Error('Agent registration is required to continue.');
@@ -1033,7 +1040,7 @@ async function main() {
   }
 
   if (functionProxyModules.length > 0) {
-    envUpdates.push(['CONDUIT_FUNCTION_PROXY', '1']);
+    envUpdates.push(['GATEPOINT_FUNCTION_PROXY', '1']);
   }
 
   await updateEnvFile(projectDir, answers.autoApprove, envUpdates);
@@ -1108,7 +1115,7 @@ async function main() {
   }
   console.log('  conduit/fetch-auto now decorates global fetch for policy enforcement.');
   if (functionProxyModules.length > 0) {
-    console.log('  Function calls on registered classes now route through Conduit when enabled.');
+    console.log('  Function calls on registered classes now route through Gatepoint when enabled.');
   }
 }
 

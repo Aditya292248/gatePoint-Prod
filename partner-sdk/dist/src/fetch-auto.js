@@ -8,5 +8,5 @@ const ensureFetchAvailable = () => {
 ensureFetchAvailable();
 decorateGlobalFetch({
     agentOptions: buildAgentOptionsFromEnv(),
-    defaultMeta: { source: "conduit_fetch_decorator" },
+    defaultMeta: { source: "gatepoint_fetch_decorator" },
 });
