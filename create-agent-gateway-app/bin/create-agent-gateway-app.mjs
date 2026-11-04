@@ -39,162 +39,6 @@ function sanitizeAgentId(value) {
   return value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
-function toTitleCase(slug) {
-  return slug
-    .split(/[-_]+/u)
-    .filter(Boolean)
-    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
-    .join(' ');
-}
-
-async function readExampleDescription(exampleDir) {
-  const readmePath = path.join(exampleDir, 'README.md');
-
-  if (!(await fs.pathExists(readmePath))) {
-    return null;
-  }
-
-  const contents = await fs.readFile(readmePath, 'utf8');
-  const lines = contents.split(/\r?\n/u).map((line) => line.trim());
-  for (const line of lines) {
-    if (!line) {
-      continue;
-    }
-
-    if (line.startsWith('#')) {
-      const title = line.replace(/^#+\s*/u, '').trim();
-      if (title) {
-        return title;
-      }
-    } else {
-      return line;
-    }
-  }
-
-  return null;
-}
-
-async function loadSdkTemplates(partnerSdkRoot) {
-  const sdkExamplesDir = path.join(partnerSdkRoot, 'examples/with-conduit');
-
-  if (!(await fs.pathExists(sdkExamplesDir))) {
-    return [];
-  }
-
-  const entries = await fs.readdir(sdkExamplesDir, { withFileTypes: true });
-  const templates = [];
-
-  for (const entry of entries) {
-    if (!entry.isDirectory()) {
-      continue;
-    }
-
-    const exampleDir = path.join(sdkExamplesDir, entry.name);
-    const agentPath = path.join(exampleDir, 'agent.ts');
-    const runPath = path.join(exampleDir, 'run.ts');
-
-    if (!(await fs.pathExists(agentPath)) || !(await fs.pathExists(runPath))) {
-      continue;
-    }
-
-    const description = (await readExampleDescription(exampleDir))
-      ?? `SDK example: ${toTitleCase(entry.name)}`;
-
-    templates.push({
-      id: `sdk:${entry.name}`,
-      title: `SDK Example – ${toTitleCase(entry.name)}`,
-      description,
-      kind: 'sdk-example',
-      exampleDir,
-      agentPath,
-      runPath,
-    });
-  }
-
-  return templates.sort((a, b) => a.title.localeCompare(b.title));
-}
-
-const SDK_TEMPLATE_DEPENDENCIES = {
-  'city-briefing': { '@noble/ed25519': '^3.0.0', openai: '^4.56.0' },
-  ecommerce: { '@noble/ed25519': '^3.0.0' },
-  'minimal-http': { '@noble/ed25519': '^3.0.0' },
-  'smart-home-extension': { '@noble/ed25519': '^3.0.0' },
-};
-
-const SDK_TEMPLATE_ENV = {
-  'city-briefing': [
-    ['OPENAI_API_KEY', ''],
-    ['OPENAI_MODEL', 'gpt-4o-mini'],
-    ['DEFAULT_COUNTRY', ''],
-    ['DEFAULT_WEBHOOK_URL', ''],
-    ['WEBHOOK_URL', ''],
-    ['COUNTRY', ''],
-    ['TOOL_ID', ''],
-  ],
-  ecommerce: [
-    ['STRIPE_API_KEY', ''],
-    ['SENDGRID_API_KEY', ''],
-    ['INSIGHTS_WEBHOOK_URL', ''],
-    ['DEFAULT_CURRENCY', 'usd'],
-    ['PRODUCT_API_BASE', 'http://localhost:4000'],
-    ['PRODUCT_ID', 'sku-001'],
-    ['BUYER_EMAIL', 'buyer@example.com'],
-    ['TOOL_ID', ''],
-  ],
-  'minimal-http': [],
-  'smart-home-extension': [
-    ['SMART_HOME_API_BASE_URL', 'https://mock.conduit.house'],
-    ['SMART_HOME_CURRENCY', 'USD'],
-    ['SMART_HOME_DRY_RUN', 'true'],
-    ['SMART_HOME_PLAN_FILE', ''],
-  ],
-};
-
-function rewriteExampleAgentSource(source) {
-  return source
-    .replace(/(['"])(?:\.\.\/)+src\//gu, '$1conduit/')
-    .replace(/(['"])(?:\.\.\/)+dist\/src\//gu, '$1conduit/');
-}
-
-function rewriteExampleRunSource(source) {
-  let result = source.replace(/import\s+['"](?:\.\.\/)+load-env\.(?:ts|js)['"];?\s*/gu, '');
-
-  if (!/dotenv\/config/u.test(result)) {
-    result = `import 'dotenv/config';\n${result}`;
-  }
-
-  return result.replace(/(['"])(?:\.\.\/)+src\//gu, '$1conduit/');
-}
-
-function createSdkTemplate(template) {
-  const exampleName = template.id.replace(/^sdk:/u, '');
-  const dependencies = {
-    ...(SDK_TEMPLATE_DEPENDENCIES[exampleName] ?? {}),
-  };
-
-  const additionalEnv = SDK_TEMPLATE_ENV[exampleName] ?? [];
-
-  return {
-    ...template,
-    dependencies,
-    getAdditionalEnvEntries: () => additionalEnv,
-    async writeSourceFiles(targetDir) {
-      const agentSource = rewriteExampleAgentSource(await fs.readFile(template.agentPath, 'utf8'));
-      const runSource = rewriteExampleRunSource(await fs.readFile(template.runPath, 'utf8'));
-
-      await fs.outputFile(path.join(targetDir, 'src/agent.ts'), agentSource);
-      await fs.outputFile(path.join(targetDir, 'src/index.ts'), runSource);
-
-      const readmePath = path.join(template.exampleDir, 'README.md');
-      const targetReadme = path.join(targetDir, 'README.md');
-
-      if ((await fs.pathExists(readmePath)) && !(await fs.pathExists(targetReadme))) {
-        await fs.copy(readmePath, targetReadme);
-      }
-    },
-  };
-}
-
 function resolveTemplateId(input, templateChoices) {
   if (!input) {
     return null;
@@ -221,30 +65,20 @@ function resolveTemplateId(input, templateChoices) {
       return template.id;
     }
 
-    if (template.id.startsWith('sdk:')) {
-      const slug = template.id.slice('sdk:'.length);
-      const slugLower = slug.toLowerCase();
-      if (normalizedCandidates.has(slugLower)) {
-        return template.id;
-      }
-    }
   }
 
   return null;
 }
 
-async function loadTemplates(partnerSdkRoot) {
-  const sdkTemplatesMeta = await loadSdkTemplates(partnerSdkRoot);
-  const sdkTemplates = sdkTemplatesMeta.map(createSdkTemplate);
-
-  const baseTemplate = {
-    id: 'starter',
-    title: 'Starter project',
-    description: 'Basic Conduit agent that makes a single HTTP request.',
-    kind: 'starter',
-  };
-
-  return [baseTemplate, ...sdkTemplates];
+function loadTemplates() {
+  return [
+    {
+      id: 'starter',
+      title: 'Starter project',
+      description: 'Basic Conduit agent that makes a single HTTP request.',
+      kind: 'starter',
+    },
+  ];
 }
 
 async function promptUser(templateChoices, { templateId: presetTemplateId } = {}) {
@@ -888,7 +722,7 @@ async function main() {
     process.exit(1);
   }
 
-  const templates = await loadTemplates(partnerSdkRoot);
+  const templates = loadTemplates();
   const resolvedCliTemplateId = resolveTemplateId(cliArgs.templateId, templates);
 
   if (cliArgs.templateId && !resolvedCliTemplateId) {

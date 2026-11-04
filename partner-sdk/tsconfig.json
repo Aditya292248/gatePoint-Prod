@@ -11,6 +11,6 @@
     "esModuleInterop": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*", "examples/**/*.ts", "load-env.ts"],
+  "include": ["src/**/*", "load-env.ts"],
   "exclude": ["node_modules", "dist"]
 }
