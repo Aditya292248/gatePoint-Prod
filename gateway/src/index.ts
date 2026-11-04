@@ -17,7 +17,16 @@ import {
 import { z, ZodError } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 
-import { env, port, corsOrigins, CORS_CREDENTIALS, trustProxy, rateLimits, rootAdminAllowedIps } from "./env";
+import { env, port, corsOrigins, CORS_CREDENTIALS, trustProxy, rateLimits, rootAdminAllowedIps, cookieSecure } from "./env";
+import cookieParser from "cookie-parser";
+import { assertCsrf, csrfProtection, type AuthTransport } from "./middleware/csrf";
+import {
+  CSRF_HEADER,
+  SESSION_COOKIE,
+  clearPortalSessionCookies,
+  readCookie,
+  setPortalSessionCookies,
+} from "./utils/sessionCookie";
 import { createRateLimiter } from "./middleware/rateLimits";
 import { HttpError } from "./lib/errors";
 import { prisma } from "./prisma";
@@ -109,7 +118,11 @@ type PortalAuthContext =
   | { kind: "session"; tenantId: string; userId: string; role: MembershipRole }
   | { kind: "pat"; tenantId: string; userId: string; role: MembershipRole; scopes: string[]; tokenId: string };
 
-type PortalRequest = Request & { portalAuth?: PortalAuthContext };
+// `via` records whether the credential came from the gp_session cookie or the
+// X-Root-Admin-Token header; only cookie-authenticated requests need a CSRF token.
+type PortalAuth = PortalAuthContext & { via: AuthTransport };
+
+type PortalRequest = Request & { portalAuth?: PortalAuth };
 
 type MembershipWithTenant = Prisma.TenantMembershipGetPayload<{
   include: {
@@ -851,10 +864,12 @@ app.use(cors({
   origin: corsOrigins,
   credentials: CORS_CREDENTIALS,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Root-Admin-Token', 'X-Tenant-Api-Key', 'X-Conduit-Date', 'X-Conduit-Nonce', 'X-Conduit-Alg', 'X-Conduit-Signature']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Root-Admin-Token', 'X-Tenant-Api-Key', 'X-Conduit-Date', 'X-Conduit-Nonce', 'X-Conduit-Alg', 'X-Conduit-Signature', CSRF_HEADER]
 }));
 
 app.use(helmet());
+
+app.use(cookieParser());
 
 // Per-IP rate limits on authentication endpoints (in-memory store, single instance).
 app.use("/v1/portal/login", createRateLimiter({ limit: rateLimits.portalAuthPerMinute }));
@@ -948,12 +963,13 @@ app.post(
       role: MembershipRole.ADMIN,
     });
 
+    setPortalSessionCookies(req, res, session, cookieSecure);
+
     res.status(201).json({
       tenant_id: tenant.id,
       tenant_name: tenant.name,
       user_id: user.id,
       email,
-      session_token: session.token,
       expires_at: session.expiresAt.toISOString(),
     });
   }),
@@ -1066,12 +1082,13 @@ app.post(
         }))
       : undefined;
 
+    setPortalSessionCookies(req, res, session, cookieSecure);
+
     res.json({
       tenant_id: membership.tenantId,
       tenant_name: membership.tenant?.name ?? membership.tenantId,
       user_id: user.id,
       email,
-      session_token: session.token,
       expires_at: session.expiresAt.toISOString(),
       role: membership.role,
       available_tenants: availableTenants,
@@ -1082,20 +1099,35 @@ app.post(
 app.post(
   "/v1/portal/logout",
   asyncHandler(async (req, res) => {
-    const token = req.header("x-root-admin-token");
+    const headerToken = req.header("x-root-admin-token");
 
-    if (!token) {
-      throw new HttpError(401, "unauthorized", "Missing X-Root-Admin-Token header.");
+    if (headerToken) {
+      const session = await findActivePortalSession(headerToken);
+
+      if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now()) {
+        throw new HttpError(401, "unauthorized", "Invalid or expired admin session token.");
+      }
+
+      await revokePortalSession(session.id);
+      res.status(204).send();
+      return;
     }
 
-    const session = await findActivePortalSession(token);
+    const cookieToken = readCookie(req, SESSION_COOKIE);
 
-    if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now()) {
-      throw new HttpError(401, "unauthorized", "Invalid or expired admin session token.");
+    if (!cookieToken) {
+      throw new HttpError(401, "unauthorized", "Not signed in.");
     }
 
-    await revokePortalSession(session.id);
+    // Logout changes state, so a cookie-authenticated logout needs the CSRF token too.
+    assertCsrf(req, "cookie");
 
+    const session = await findActivePortalSession(cookieToken);
+    if (session && !session.revokedAt) {
+      await revokePortalSession(session.id);
+    }
+
+    clearPortalSessionCookies(req, res, cookieSecure);
     res.status(204).send();
   }),
 );
@@ -1166,13 +1198,57 @@ app.post(
   })
 );
 
-function authenticateRootAdmin(req: Request, _res: ExpressResponse, next: NextFunction): void {
-  const adminToken = req.header("x-root-admin-token");
+/**
+ * Authenticates a portal request, then applies the CSRF check (cookie sessions only).
+ * The X-Root-Admin-Token header (root token, portal session or PAT) takes precedence;
+ * without it, the gp_session cookie set at login is used.
+ */
+function authenticateRootAdmin(req: Request, res: ExpressResponse, next: NextFunction): void {
+  authenticatePortalCredential(req, res, (error?: unknown) => {
+    if (error) {
+      next(error);
+      return;
+    }
+    csrfProtection(req, res, next);
+  });
+}
 
-  if (!adminToken) {
-    next(new HttpError(401, "unauthorized", "Missing X-Root-Admin-Token header."));
+function authenticatePortalCredential(req: Request, _res: ExpressResponse, next: NextFunction): void {
+  const headerToken = req.header("x-root-admin-token");
+
+  if (!headerToken) {
+    const cookieToken = readCookie(req, SESSION_COOKIE);
+
+    if (!cookieToken) {
+      next(new HttpError(401, "unauthorized", "Missing X-Root-Admin-Token header or session cookie."));
+      return;
+    }
+
+    void (async () => {
+      const session = await findActivePortalSession(cookieToken);
+
+      if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now()) {
+        throw new HttpError(401, "unauthorized", "Invalid or expired admin session.");
+      }
+
+      (req as PortalRequest).portalAuth = {
+        kind: "session",
+        via: "cookie",
+        tenantId: session.tenantId,
+        userId: session.userId,
+        role: session.role,
+      };
+
+      void touchPortalSession(session.id).catch((error) => {
+        console.error("Failed to record portal session activity", error);
+      });
+
+      next();
+    })().catch(next);
     return;
   }
+
+  const adminToken = headerToken;
 
   if (validateRootAdminToken(adminToken)) {
     void (async () => {
@@ -1204,7 +1280,7 @@ function authenticateRootAdmin(req: Request, _res: ExpressResponse, next: NextFu
         throw error;
       }
 
-      (req as PortalRequest).portalAuth = { kind: "root", tenantId };
+      (req as PortalRequest).portalAuth = { kind: "root", via: "header", tenantId };
 
       logAuditEventAsync(
         AUDIT_EVENTS.ROOT_TOKEN_USED,
@@ -1228,6 +1304,7 @@ function authenticateRootAdmin(req: Request, _res: ExpressResponse, next: NextFu
     if (session && !session.revokedAt && session.expiresAt.getTime() > Date.now()) {
       (req as PortalRequest).portalAuth = {
         kind: "session",
+        via: "header",
         tenantId: session.tenantId,
         userId: session.userId,
         role: session.role,
@@ -1246,6 +1323,7 @@ function authenticateRootAdmin(req: Request, _res: ExpressResponse, next: NextFu
     if (pat) {
       (req as PortalRequest).portalAuth = {
         kind: "pat",
+        via: "header",
         tenantId: pat.tenantId,
         userId: pat.userId,
         role: pat.role,
