@@ -12,13 +12,13 @@ A modern React landing page for Gatepoint — the Trust Gateway for AI Agents.
 
 1. **Install dependencies:**
    ```bash
+   pnpm install   # at the repository root
    cd web-ui
-   npm install
    ```
 
 2. **Start development server:**
    ```bash
-   npm run dev
+   pnpm dev
    ```
 
 3. **Open your browser:**
@@ -27,8 +27,8 @@ A modern React landing page for Gatepoint — the Trust Gateway for AI Agents.
 ### Build for Production
 
 ```bash
-npm run build
-npm run preview
+pnpm build
+pnpm preview
 ```
 
 ## 📁 Project Structure

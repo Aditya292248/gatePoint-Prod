@@ -13,7 +13,7 @@ import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed255
 
 import { ensureGitignore } from '../lib/gitignore.mjs';
 import { readGatepointEnv } from '../lib/env.mjs';
-import { partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
+import { assertPartnerSdkBuilt, partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
 
 // Patch noble to use Node's sha512 implementation when generating keys.
 edHashes.sha512 = (message) => {
@@ -719,6 +719,7 @@ async function main() {
   let partnerSdkRoot;
   try {
     partnerSdkRoot = await resolvePartnerSdkRoot();
+    await assertPartnerSdkBuilt(partnerSdkRoot);
   } catch (error) {
     console.error(chalk.red(error instanceof Error ? error.message : String(error))); // eslint-disable-line no-console
     process.exit(1);

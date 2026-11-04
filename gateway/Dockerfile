@@ -1,35 +1,42 @@
 # Local development image for the gateway. Not hardened for production.
+# Build from the repository root: docker build -f gateway/Dockerfile .
 
 FROM node:24-slim AS build
-WORKDIR /app
 # Prisma's engines need OpenSSL, which slim images do not ship.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json ./
-RUN npm ci
-COPY prisma ./prisma
-RUN npx prisma generate
-COPY tsconfig.json ./
-COPY src ./src
-RUN npm run build
-# Drop dev dependencies; the generated client in node_modules/.prisma is kept.
-RUN npm prune --omit=dev
+# Corepack installs the pnpm version pinned in the root package.json.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+WORKDIR /repo
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# `pnpm deploy` resolves the root's workspace dependency on the scaffolder.
+COPY create-agent-gateway-app/package.json create-agent-gateway-app/
+COPY gateway/package.json gateway/
+RUN pnpm install --frozen-lockfile --filter @conduit/gateway
+COPY gateway/prisma gateway/prisma
+COPY gateway/tsconfig.json gateway/
+COPY gateway/src gateway/src
+RUN pnpm --filter @conduit/gateway generate && pnpm --filter @conduit/gateway build
+# Production dependencies only, in a standalone node_modules for the runtime stage,
+# then the Prisma client generated into it with the build stage's Prisma CLI.
+RUN pnpm --filter @conduit/gateway deploy --prod --legacy /out \
+  && rm -rf /out/prisma && cp -r gateway/prisma /out/prisma \
+  && gateway/node_modules/.bin/prisma generate --schema /out/prisma/schema.prisma
+# The Prisma CLI (schema setup at startup) and tsx (see CMD) are dev dependencies.
+# Record their locked versions so the runtime stage can install just those globally.
+RUN cd gateway && node -p "['prisma', 'tsx'].map((n) => n + '@' + require('./node_modules/' + n + '/package.json').version).join(' ')" > /global-tools.txt
 
 FROM node:24-slim AS runtime
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
-# The Prisma CLI (schema setup at startup) and tsx (see CMD) are dev dependencies.
-# Install them globally at the versions locked in package-lock.json instead of
-# shipping all dev dependencies.
-COPY package-lock.json ./
-RUN lock() { node -p "require('./package-lock.json').packages['node_modules/$1'].version"; } \
-  && npm install -g "prisma@$(lock prisma)" "tsx@$(lock tsx)" \
-  && npm cache clean --force
+COPY --from=build /global-tools.txt /tmp/global-tools.txt
+RUN npm install -g $(cat /tmp/global-tools.txt) && npm cache clean --force && rm /tmp/global-tools.txt
 ENV NODE_ENV=production PRISMA_HIDE_UPDATE_MESSAGE=1
-COPY --from=build --chown=node:node /app/package.json ./
-COPY --from=build --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/prisma ./prisma
-COPY --from=build --chown=node:node /app/dist ./dist
-COPY --chown=node:node docker/ensure-indexes.sql ./docker/ensure-indexes.sql
+COPY --from=build --chown=node:node /out/package.json ./
+COPY --from=build --chown=node:node /out/node_modules ./node_modules
+COPY --from=build --chown=node:node /out/prisma ./prisma
+COPY --from=build --chown=node:node /repo/gateway/dist ./dist
+COPY --chown=node:node gateway/docker/ensure-indexes.sql ./docker/ensure-indexes.sql
 USER node
 EXPOSE 3000
 # There is no baseline migration yet, so `prisma migrate deploy` fails on an empty

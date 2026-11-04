@@ -4,7 +4,7 @@
 
 ## Tests run
 
-<!-- For example: `cd gateway && npm test && npx tsc --noEmit` -->
+<!-- For example: `pnpm turbo run typecheck test build` -->
 
 -
 

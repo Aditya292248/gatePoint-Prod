@@ -1,0 +1,17 @@
+packages:
+  - gateway
+  - partner-sdk
+  - web-ui
+  - create-agent-gateway-app
+
+# pnpm 10 skips dependency install scripts unless listed here.
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - bcrypt
+  - esbuild
+  - prisma
+
+# The gateway runs `prisma generate` itself (turbo `generate` task), so the
+# client's postinstall hook is not needed.
+ignoredBuiltDependencies:
+  - '@prisma/client'

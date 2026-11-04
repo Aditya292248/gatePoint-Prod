@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { ensureGitignore } from '../lib/gitignore.mjs';
-import { LEGACY_PARTNER_SDK_DIR_ENV, PARTNER_SDK_DIR_ENV, partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
+import {
+  assertPartnerSdkBuilt,
+  LEGACY_PARTNER_SDK_DIR_ENV,
+  PARTNER_SDK_DIR_ENV,
+  partnerSdkDependency,
+  resolvePartnerSdkRoot,
+} from '../lib/partner-sdk.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const tempDirs = [];
@@ -62,6 +68,26 @@ describe('resolvePartnerSdkRoot', () => {
     const dir = await makeTempDir();
     await writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: 'something-else' }));
     await assert.rejects(resolvePartnerSdkRoot({ [PARTNER_SDK_DIR_ENV]: dir }), /partner SDK not found/);
+  });
+});
+
+describe('assertPartnerSdkBuilt', () => {
+  async function makeSdk() {
+    const dir = await makeTempDir();
+    const pkg = { name: 'conduit', exports: { '.': { import: './dist/src/index.js' } } };
+    await writeFile(path.join(dir, 'package.json'), JSON.stringify(pkg));
+    return dir;
+  }
+
+  it('throws when the SDK entry point has not been built', async () => {
+    await assert.rejects(assertPartnerSdkBuilt(await makeSdk()), /has not been built/);
+  });
+
+  it('passes once the entry point exists', async () => {
+    const dir = await makeSdk();
+    await mkdir(path.join(dir, 'dist', 'src'), { recursive: true });
+    await writeFile(path.join(dir, 'dist', 'src', 'index.js'), '');
+    await assertPartnerSdkBuilt(dir);
   });
 });
 

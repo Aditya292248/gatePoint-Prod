@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -48,6 +48,25 @@ export async function resolvePartnerSdkRoot(env = process.env, warn = console.wa
       'The SDK is not installed from the npm registry: the `conduit` package there is unrelated.',
     ].join('\n'),
   );
+}
+
+// `partner-sdk/dist/` is a build output and is not committed, so a fresh checkout has
+// no compiled SDK until it is built. Fail early instead of generating a project whose
+// `conduit` import cannot be resolved.
+export async function assertPartnerSdkBuilt(sdkRoot) {
+  const pkg = await readPackageJson(sdkRoot);
+  const rootExport = pkg?.exports?.['.'];
+  const entry = (typeof rootExport === 'string' ? rootExport : rootExport?.import) ?? pkg?.main ?? 'index.js';
+  try {
+    await access(path.join(sdkRoot, entry));
+  } catch {
+    throw new Error(
+      [
+        `Gatepoint partner SDK at ${sdkRoot} has not been built (${entry} is missing).`,
+        'Run `pnpm install && pnpm build` at the repository root, then run this CLI again.',
+      ].join('\n'),
+    );
+  }
 }
 
 export function partnerSdkDependency(sdkRoot, projectDir) {

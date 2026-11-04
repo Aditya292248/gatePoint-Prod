@@ -24,7 +24,7 @@ The project was originally called Conduit. Code, headers and environment variabl
 
 ## Quickstart
 
-You need Node.js 20+ and PostgreSQL. To run Postgres locally with Docker:
+You need Node.js 24+, pnpm (`corepack enable`) and PostgreSQL. To run Postgres locally with Docker:
 
 ```bash
 docker run -d --name gatepoint-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16
@@ -33,8 +33,8 @@ docker run -d --name gatepoint-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 pos
 ### 1. Configure the gateway
 
 ```bash
+pnpm install    # at the repository root; installs every package
 cd gateway
-npm install
 cp .env.example .env
 node scripts/generate-admin-token.js   # writes ROOT_ADMIN_TOKEN into .env
 ```
@@ -56,9 +56,9 @@ Then edit `gateway/.env`:
 ### 2. Create the database schema and run the gateway
 
 ```bash
-npx prisma generate
-npx prisma db push   # creates the schema on a fresh database
-npm run dev          # http://localhost:3000
+pnpm exec prisma generate
+pnpm exec prisma db push   # creates the schema on a fresh database
+pnpm dev                   # http://localhost:3000
 ```
 
 Use `prisma db push` for a fresh database. The migrations in `prisma/migrations/` assume tables that already exist, because there is no baseline migration yet, so `prisma migrate deploy` fails on an empty database. A database created with `db push` has no migration history, so keep updating it with `db push` until a baseline migration lands.
@@ -73,8 +73,7 @@ curl http://localhost:3000/health
 
 ```bash
 cd web-ui
-npm install
-npm run dev          # http://localhost:5173
+pnpm dev             # http://localhost:5173
 ```
 
 Open `http://localhost:5173/dashboard`, sign up, and create an agent. The web UI expects the gateway at `http://localhost:3000`; set `VITE_API_URL` (see `web-ui/.env.example`) to point it elsewhere.
@@ -156,7 +155,7 @@ Agents can read their policies with `client.listPolicies({ policyId, toolId, age
 npx create-agent-gateway-app
 ```
 
-The CLI asks for a project name, the gateway URL and how to authenticate (a tenant API key or a personal access token), then optionally an agent name and a starter template. It generates an Ed25519 key pair locally, registers the agent with the gateway, writes a `.env` and starter code that uses the SDK, and installs dependencies. To use the local copy before it is published, run `npm install` at the repository root; this links the bundled package.
+The CLI asks for a project name, the gateway URL and how to authenticate (a tenant API key or a personal access token), then optionally an agent name and a starter template. It generates an Ed25519 key pair locally, registers the agent with the gateway, writes a `.env` and starter code that uses the SDK, and installs dependencies. To use the local copy before it is published, run `pnpm install && pnpm build` at the repository root; this links the bundled package and builds the SDK it depends on.
 
 ## Migrating from Conduit
 
