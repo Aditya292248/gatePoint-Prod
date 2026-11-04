@@ -1,3 +1,5 @@
+import { csrfHeaders } from '../utils/adminToken';
+
 const API_BASE_URL = 'http://localhost:3000';
 
 const handleResponse = async (response: Response) => {
@@ -31,6 +33,7 @@ export const authApi = {
   }) {
     const response = await fetch(`${API_BASE_URL}/v1/portal/signup`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         tenant_name: payload.tenantName,
@@ -45,6 +48,7 @@ export const authApi = {
   async login(payload: { tenantId?: string; email: string; password: string }) {
     const response = await fetch(`${API_BASE_URL}/v1/portal/login`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         tenant_id: payload.tenantId,
@@ -55,12 +59,13 @@ export const authApi = {
 
     return handleResponse(response);
   },
-  async logout(token: string) {
+  async logout() {
     const response = await fetch(`${API_BASE_URL}/v1/portal/logout`, {
       method: 'POST',
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
-        'X-Root-Admin-Token': token,
+        ...csrfHeaders('POST'),
       },
       body: JSON.stringify({}),
     });

@@ -11,7 +11,7 @@ import {
   type DashboardAgent,
 } from '../services/dashboardApi';
 import { authApi } from '../services/authApi';
-import { getAdminTokenCookie, refreshAdminTokenCookie, clearAdminTokenCookie } from '../utils/adminToken';
+import { hasPortalSession } from '../utils/adminToken';
 import useVoiceDashboardAssistant from '../hooks/useVoiceDashboardAssistant';
 import DashboardAssistantChat from '../components/dashboard/DashboardAssistantChat';
 import useDashboardAssistantChat, {
@@ -75,14 +75,14 @@ type ToolGroup = {
 type ToolCalls = Record<string, ToolGroup>;
 
 const ApprovalDashboard = () => {
-  const initialAdminToken = typeof document !== 'undefined' ? getAdminTokenCookie() : '';
+  const initialSignedIn = hasPortalSession();
 
-  const [adminToken, setAdminToken] = useState(initialAdminToken);
+  const [signedIn, setSignedIn] = useState(initialSignedIn);
   const [selectedAgent, setSelectedAgent] = useState('');
   const [selectedTool, setSelectedTool] = useState('');
   const [agents, setAgents] = useState<DashboardAgent[]>([]);
   const [toolCalls, setToolCalls] = useState<ToolCalls>({});
-  const [loading, setLoading] = useState(() => initialAdminToken.length > 0);
+  const [loading, setLoading] = useState(() => initialSignedIn);
   const [error, setError] = useState('');
   const [isCreatingAgent, setIsCreatingAgent] = useState(false);
   const [createAgentError, setCreateAgentError] = useState('');
@@ -117,7 +117,6 @@ const ApprovalDashboard = () => {
   const [personalAccessTokenError, setPersonalAccessTokenError] = useState('');
   const [revokePersonalAccessTokenError, setRevokePersonalAccessTokenError] = useState('');
   const [revokingPersonalAccessTokenId, setRevokingPersonalAccessTokenId] = useState('');
-  const hasAdminToken = adminToken.length > 0;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playbackResolverRef = useRef<(() => void) | null>(null);
   const playbackRejectRef = useRef<((reason?: unknown) => void) | null>(null);
@@ -248,7 +247,7 @@ const ApprovalDashboard = () => {
 
 
   const refreshTenantMetadata = useCallback(async () => {
-    if (!adminToken) {
+    if (!signedIn) {
       return;
     }
 
@@ -278,7 +277,7 @@ const ApprovalDashboard = () => {
     } catch (err) {
       console.error('Error refreshing tenant metadata:', err);
     }
-  }, [adminToken]);
+  }, [signedIn]);
 
   // Tool icon mapping
   const toolIconMap = {
@@ -295,18 +294,12 @@ const ApprovalDashboard = () => {
 
   // Fetch agents once an admin session token is available
   useEffect(() => {
-    if (!adminToken) {
+    if (!signedIn) {
       return;
     }
 
-    const tokenFromCookie = refreshAdminTokenCookie();
-    if (!tokenFromCookie) {
-      setAdminToken('');
-      return;
-    }
-
-    if (tokenFromCookie !== adminToken) {
-      setAdminToken(tokenFromCookie);
+    if (!hasPortalSession()) {
+      setSignedIn(false);
       return;
     }
 
@@ -341,7 +334,7 @@ const ApprovalDashboard = () => {
           err instanceof Error &&
           (err.message.toLowerCase().includes('not signed in') || err.message.toLowerCase().includes('expired'))
         ) {
-          setAdminToken('');
+          setSignedIn(false);
           setError('');
         } else {
           setError('Failed to load agents. Please sign in again.');
@@ -358,16 +351,16 @@ const ApprovalDashboard = () => {
     return () => {
       isActive = false;
     };
-  }, [adminToken]);
+  }, [signedIn]);
 
   useEffect(() => {
-    if (adminToken) {
+    if (signedIn) {
       fetchSummary();
     }
-  }, [adminToken, fetchSummary]);
+  }, [signedIn, fetchSummary]);
 
   useEffect(() => {
-    if (!adminToken) {
+    if (!signedIn) {
       setAgents([]);
       setToolCalls({});
       setSelectedAgent('');
@@ -389,10 +382,10 @@ const ApprovalDashboard = () => {
       setRevokePersonalAccessTokenError('');
       setRevokingPersonalAccessTokenId('');
     }
-  }, [adminToken]);
+  }, [signedIn]);
 
   useEffect(() => {
-    if (!adminToken) {
+    if (!signedIn) {
       return;
     }
 
@@ -415,7 +408,7 @@ const ApprovalDashboard = () => {
     return () => {
       isActive = false;
     };
-  }, [adminToken, refreshTenantMetadata]);
+  }, [signedIn, refreshTenantMetadata]);
 
   // Fetch tool calls when agent changes
   useEffect(() => {
@@ -483,14 +476,13 @@ const ApprovalDashboard = () => {
 
   const handleLogout = useCallback(async () => {
     try {
-      if (adminToken) {
-        await authApi.logout(adminToken);
+      if (hasPortalSession()) {
+        await authApi.logout();
       }
     } catch (err) {
       console.error('Error logging out:', err);
     } finally {
-      clearAdminTokenCookie();
-      setAdminToken('');
+      setSignedIn(false);
       setAgents([]);
       setToolCalls({});
       setSelectedAgent('');
@@ -531,7 +523,7 @@ const ApprovalDashboard = () => {
         window.localStorage.removeItem('gatepoint.portalTenantName');
       }
     }
-  }, [adminToken, stopAudioPlayback]);
+  }, [signedIn, stopAudioPlayback]);
 
   const handleToolSelect = (toolId) => {
     setSelectedTool(toolId);
@@ -743,7 +735,7 @@ const ApprovalDashboard = () => {
     resetConversation: resetAssistantConversation,
     triggerQuickAction,
   } = useDashboardAssistantChat({
-    enabled: hasAdminToken && !loading,
+    enabled: signedIn && !loading,
     playAudioFromBase64,
     stopAudioPlayback,
     onNarrateIntent: handleNarrateIntent,
@@ -815,7 +807,7 @@ const ApprovalDashboard = () => {
     startListening: startVoiceAssistantListening,
     stopListening: stopVoiceAssistantListening,
   } = useVoiceDashboardAssistant({
-    enabled: hasAdminToken && !loading,
+    enabled: signedIn && !loading,
     onTranscript: (transcript: string) => {
       const normalized = transcript.trim();
       if (!normalized) {
@@ -910,7 +902,7 @@ const ApprovalDashboard = () => {
 
 
   const handleAuthSuccess = (session: AdminAuthSession) => {
-    setAdminToken(session.sessionToken);
+    setSignedIn(true);
     setAgents([]);
     setToolCalls({});
     setSelectedAgent('');
@@ -939,7 +931,7 @@ const ApprovalDashboard = () => {
   };
 
   // Show auth screen if no session token
-  if (!hasAdminToken) {
+  if (!signedIn) {
     return <AdminTokenSetup onAuthSuccess={handleAuthSuccess} />;
   }
 
@@ -1057,7 +1049,7 @@ const ApprovalDashboard = () => {
           agents={agents}
           selectedAgent={selectedAgent}
           onSelect={handleAgentSelect}
-          onCreateAgent={adminToken ? handleCreateAgent : undefined}
+          onCreateAgent={signedIn ? handleCreateAgent : undefined}
           isCreatingAgent={isCreatingAgent}
           createAgentError={createAgentError}
         />

@@ -42,13 +42,15 @@ export async function verifyApiKey(apiKey: string, hash: string): Promise<boolea
  * Constant-time string comparison to prevent timing attacks
  */
 export function constantTimeCompare(a: string, b: string): boolean {
-  if (a.length !== b.length) {
-    return false;
-  }
-  
   const aBuffer = Buffer.from(a, 'utf8');
   const bBuffer = Buffer.from(b, 'utf8');
-  
+
+  // Compare byte lengths: equal string lengths can still differ in UTF-8 bytes,
+  // and timingSafeEqual throws on unequal buffer lengths.
+  if (aBuffer.length !== bBuffer.length) {
+    return false;
+  }
+
   return timingSafeEqual(aBuffer, bBuffer);
 }
 
