@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { readGatepointEnv } from "./src/legacy-env.js";
+
 const rawBaseDir = fileURLToPath(new URL(".", import.meta.url));
 const baseDir = basename(rawBaseDir) === "dist" ? resolve(rawBaseDir, "..") : rawBaseDir;
 
@@ -36,7 +38,7 @@ const loadEnvFile = (candidate: string): void => {
   }
 };
 
-const explicitEnvFile = process.env.CONDUIT_ENV_FILE;
+const explicitEnvFile = readGatepointEnv("ENV_FILE");
 
 if (explicitEnvFile) {
   loadEnvFile(explicitEnvFile);

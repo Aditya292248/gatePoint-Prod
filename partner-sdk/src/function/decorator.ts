@@ -1,12 +1,13 @@
-import { ConduitAgent, type ConduitAgentOptions } from "../agent.js";
+import { GatepointAgent, type GatepointAgentOptions } from "../agent.js";
 import {
-  ConduitHttpError,
+  GatepointHttpError,
   type FunctionToolCallData,
   type ToolCallCompletionPayload,
   type ToolCallDecisionFunction,
   type ToolCallResponse,
   type ToolCallResult,
 } from "../client.js";
+import { readGatepointEnv } from "../legacy-env.js";
 import { buildAgentOptionsFromEnv, isFunctionProxyEnabled } from "../env.js";
 
 const DEFAULT_INTENT = "function_call";
@@ -14,16 +15,18 @@ const DEFAULT_INTENT = "function_call";
 type AnyFunction = (...args: readonly unknown[]) => unknown;
 
 interface AgentSupplier {
-  getAgent(): Promise<ConduitAgent>;
+  getAgent(): Promise<GatepointAgent>;
 }
 
+// Registry key shared with the fetch decorator. Kept as "conduit.*" so SDK copies from
+// before the rename, loaded in the same process, still find each other's state.
 const fetchDecoratorSymbol = Symbol.for("conduit.fetch.decorator");
 
-const getAgentFromFetchDecorator = (): Promise<ConduitAgent> | undefined => {
+const getAgentFromFetchDecorator = (): Promise<GatepointAgent> | undefined => {
   const state = (globalThis as Record<string | symbol, unknown>)[fetchDecoratorSymbol];
 
   if (state && typeof state === "object" && state !== null) {
-    const candidate = state as { agentPromise?: Promise<ConduitAgent> };
+    const candidate = state as { agentPromise?: Promise<GatepointAgent> };
 
     if (candidate.agentPromise && typeof candidate.agentPromise.then === "function") {
       return candidate.agentPromise;
@@ -34,26 +37,26 @@ const getAgentFromFetchDecorator = (): Promise<ConduitAgent> | undefined => {
 };
 
 const createAgentSupplier = (options: {
-  agent?: ConduitAgent;
-  agentOptions?: ConduitAgentOptions;
+  agent?: GatepointAgent;
+  agentOptions?: GatepointAgentOptions;
 }): AgentSupplier => {
   if (options.agent) {
     const agent = options.agent;
     return { getAgent: async () => agent };
   }
 
-  let agentPromise: Promise<ConduitAgent> | undefined;
+  let agentPromise: Promise<GatepointAgent> | undefined;
 
   const fetchAgentPromise = getAgentFromFetchDecorator();
 
-  const resolveAgent = async (): Promise<ConduitAgent> => {
+  const resolveAgent = async (): Promise<GatepointAgent> => {
     if (fetchAgentPromise) {
       return fetchAgentPromise;
     }
 
     if (!agentPromise) {
       const agentOptions = options.agentOptions ?? buildAgentOptionsFromEnv();
-      const agent = new ConduitAgent(agentOptions);
+      const agent = new GatepointAgent(agentOptions);
       agentPromise = agent.ready().then(() => agent);
     }
 
@@ -80,7 +83,7 @@ const shouldLogProxyErrorDetails = (): boolean => {
     return false;
   }
 
-  const flag = env.CONDUIT_DEBUG ?? env.CONDUIT_LOG_LEVEL ?? env.DEBUG;
+  const flag = readGatepointEnv("DEBUG", env) ?? readGatepointEnv("LOG_LEVEL", env) ?? env.DEBUG;
 
   if (flag && flag !== "0" && flag.toLowerCase() !== "false") {
     return true;
@@ -115,7 +118,7 @@ const deriveToolIdFromName = (name: string, prefix?: string): string => {
 
   if (!suffix) {
     throw new Error(
-      `Unable to derive Conduit tool identifier from function name "${name}". Specify a toolId explicitly.`,
+      `Unable to derive Gatepoint tool identifier from function name "${name}". Specify a toolId explicitly.`,
     );
   }
 
@@ -156,8 +159,8 @@ const extractFunctionResult = (call: ToolCallResult<FunctionToolCallData>): unkn
   return undefined;
 };
 
-const isUnsupportedGatewayError = (error: unknown): error is ConduitHttpError => {
-  if (!(error instanceof ConduitHttpError)) {
+const isUnsupportedGatewayError = (error: unknown): error is GatepointHttpError => {
+  if (!(error instanceof GatepointHttpError)) {
     return false;
   }
 
@@ -197,7 +200,7 @@ const disableFunctionProxy = (message: string, error?: unknown): void => {
 
   if (!hasLoggedUnsupportedWarning) {
     hasLoggedUnsupportedWarning = true;
-    const prefix = "[Conduit] Function proxy disabled";
+    const prefix = "[Gatepoint] Function proxy disabled";
     const suffix = ". Falling back to local execution.";
     console.warn(`${prefix}: ${message}${suffix}`);
 
@@ -213,7 +216,7 @@ const logAgentInitializationError = (error: unknown): void => {
   }
 
   hasLoggedAgentWarning = true;
-  console.warn("[Conduit] Failed to initialize agent for function proxy.");
+  console.warn("[Gatepoint] Failed to initialize agent for function proxy.");
   console.warn(error);
 };
 
@@ -226,25 +229,25 @@ const logConfigDisabled = (): void => {
 
   if (shouldLogProxyErrorDetails()) {
     console.warn(
-      "[Conduit] Function proxy disabled by configuration. Set CONDUIT_FUNCTION_PROXY=1 to enable.",
+      "[Gatepoint] Function proxy disabled by configuration. Set GATEPOINT_FUNCTION_PROXY=1 to enable.",
     );
   }
 };
 
-export class ConduitFunctionError extends Error {
+export class GatepointFunctionError extends Error {
   constructor(
     message: string,
     public readonly decision?: ToolCallDecisionFunction,
     public readonly call?: ToolCallResult<FunctionToolCallData>,
   ) {
     super(message);
-    this.name = "ConduitFunctionError";
+    this.name = "GatepointFunctionError";
   }
 }
 
 export interface FunctionInvocationOptions {
-  readonly agent?: ConduitAgent;
-  readonly agentOptions?: ConduitAgentOptions;
+  readonly agent?: GatepointAgent;
+  readonly agentOptions?: GatepointAgentOptions;
   readonly toolId?: string;
   readonly toolIdPrefix?: string;
   readonly intent?: string;
@@ -289,13 +292,13 @@ const wrapFunction = (
       return Promise.resolve(original.apply(this, args));
     }
 
-    let agent: ConduitAgent;
+    let agent: GatepointAgent;
 
     try {
       agent = await supplier.getAgent();
     } catch (error) {
       logAgentInitializationError(error);
-      disableFunctionProxy("Unable to create Conduit agent for function proxy.", error);
+      disableFunctionProxy("Unable to create Gatepoint agent for function proxy.", error);
       return Promise.resolve(original.apply(this, args));
     }
 
@@ -342,18 +345,18 @@ const wrapFunction = (
 
     if (decision.status === "denied") {
       const suffix = decision.reason ? `: ${decision.reason}` : ".";
-      throw new ConduitFunctionError(`Gateway denied function invocation${suffix}`, decision);
+      throw new GatepointFunctionError(`Gateway denied function invocation${suffix}`, decision);
     }
 
     if (decision.status === "requires_approval") {
-      throw new ConduitFunctionError(
+      throw new GatepointFunctionError(
         "Gateway requires approval before executing function invocation.",
         decision,
       );
     }
 
     if (!decision.execution || decision.execution.kind !== "function") {
-      throw new ConduitFunctionError(
+      throw new GatepointFunctionError(
         "Gateway did not return function execution instructions for approved invocation.",
         decision,
       );
@@ -506,3 +509,9 @@ export const registerFunctionProxy = <T extends object>(
 
   decoratedPrototypes.add(prototype);
 };
+
+// Deprecated names from before the Conduit -> Gatepoint rename. Kept so existing code keeps working.
+/** @deprecated use GatepointFunctionError */
+export const ConduitFunctionError = GatepointFunctionError;
+/** @deprecated use GatepointFunctionError */
+export type ConduitFunctionError = GatepointFunctionError;

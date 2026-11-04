@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { ensureGitignore } from '../lib/gitignore.mjs';
 import {
   assertPartnerSdkBuilt,
+  LEGACY_PARTNER_SDK_DIR_ENV,
   PARTNER_SDK_DIR_ENV,
   partnerSdkDependency,
   resolvePartnerSdkRoot,
@@ -36,6 +37,29 @@ describe('resolvePartnerSdkRoot', () => {
     await assert.rejects(resolvePartnerSdkRoot(env), /partner SDK not found/);
   });
 
+  it('reads GATEPOINT_SDK_DIR before the deprecated CONDUIT_SDK_DIR', async () => {
+    const warnings = [];
+    const env = {
+      [PARTNER_SDK_DIR_ENV]: path.join(repoRoot, 'partner-sdk'),
+      [LEGACY_PARTNER_SDK_DIR_ENV]: path.join(await makeTempDir(), 'missing'),
+    };
+    assert.equal(await resolvePartnerSdkRoot(env, (message) => warnings.push(message)), path.join(repoRoot, 'partner-sdk'));
+    assert.deepEqual(warnings, []);
+  });
+
+  it('falls back to CONDUIT_SDK_DIR with a deprecation warning', async () => {
+    const warnings = [];
+    const warn = (message) => warnings.push(message);
+    const env = { [LEGACY_PARTNER_SDK_DIR_ENV]: path.join(repoRoot, 'partner-sdk') };
+    assert.equal(await resolvePartnerSdkRoot(env, warn), path.join(repoRoot, 'partner-sdk'));
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /CONDUIT_SDK_DIR is deprecated; set GATEPOINT_SDK_DIR/);
+
+    await resolvePartnerSdkRoot(env, warn);
+    assert.equal(warnings.length, 1, 'warns once per variable');
+  });
+
+  // The root package is renamed in the package-name follow-up; until then it shares the SDK's name.
   it('rejects the monorepo root, whose package.json is also named conduit', async () => {
     await assert.rejects(resolvePartnerSdkRoot({ [PARTNER_SDK_DIR_ENV]: repoRoot }), /partner SDK not found/);
   });

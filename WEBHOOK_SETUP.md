@@ -30,7 +30,7 @@ Delivery is fire-and-forget: the gateway makes a single attempt and logs failure
 ```
 POST <WEBHOOK_URL>
 Content-Type: application/json
-User-Agent: Conduit-Gateway/1.0
+User-Agent: Gatepoint-Gateway/1.0
 X-Webhook-Signature: <hex HMAC-SHA256 of the raw body>   (only if WEBHOOK_SECRET is set)
 ```
 

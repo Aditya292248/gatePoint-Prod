@@ -2,13 +2,18 @@ import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { readGatepointEnv } from './env.mjs';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// The SDK's npm name is still `conduit`; it is renamed in a follow-up package-name change.
 // The SDK lives at the repository root (`<repo>/partner-sdk`), next to this package.
 const DEFAULT_PARTNER_SDK_ROOT = path.resolve(__dirname, '../../partner-sdk');
 const PARTNER_SDK_PACKAGE_NAME = 'conduit';
 
-export const PARTNER_SDK_DIR_ENV = 'CONDUIT_SDK_DIR';
+export const PARTNER_SDK_DIR_ENV = 'GATEPOINT_SDK_DIR';
+/** @deprecated use GATEPOINT_SDK_DIR; still read, with a warning. */
+export const LEGACY_PARTNER_SDK_DIR_ENV = 'CONDUIT_SDK_DIR';
 
 async function readPackageJson(dir) {
   try {
@@ -27,8 +32,8 @@ function isPartnerSdkPackage(pkg) {
 // Locates the local partner SDK checkout. The SDK's npm name (`conduit`) belongs to an
 // unrelated package on the public registry, so there is deliberately no registry fallback:
 // if the local SDK cannot be found we fail instead of emitting a bare `conduit` dependency.
-export async function resolvePartnerSdkRoot(env = process.env) {
-  const override = env[PARTNER_SDK_DIR_ENV];
+export async function resolvePartnerSdkRoot(env = process.env, warn = console.warn) {
+  const override = readGatepointEnv('SDK_DIR', env, warn);
   const sdkRoot = override ? path.resolve(override) : DEFAULT_PARTNER_SDK_ROOT;
 
   if (isPartnerSdkPackage(await readPackageJson(sdkRoot))) {

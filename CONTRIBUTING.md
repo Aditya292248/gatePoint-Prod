@@ -32,7 +32,7 @@ git show main:gateway/prisma/schema.prisma > /tmp/old.prisma
 pnpm exec prisma migrate diff --from-schema-datamodel /tmp/old.prisma --to-schema-datamodel prisma/schema.prisma --script
 ```
 
-### `partner-sdk/`: the `conduit` npm package
+### `partner-sdk/`: the partner SDK (npm package `conduit`, renamed in a follow-up)
 
 The SDK has no test suite yet; its build is the required check. `partner-sdk/dist/` is a build output and is not committed.
 

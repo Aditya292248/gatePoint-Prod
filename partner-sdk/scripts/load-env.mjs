@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { readGatepointEnv } from "../dist/src/legacy-env.js";
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
@@ -36,8 +38,10 @@ const loadEnvFile = (candidate) => {
   }
 };
 
-if (process.env.CONDUIT_ENV_FILE) {
-  loadEnvFile(process.env.CONDUIT_ENV_FILE);
+const explicitEnvFile = readGatepointEnv("ENV_FILE");
+
+if (explicitEnvFile) {
+  loadEnvFile(explicitEnvFile);
 } else {
   const fallback = resolve(__dirname, "../.env");
 

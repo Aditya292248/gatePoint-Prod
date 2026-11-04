@@ -12,6 +12,7 @@ import prompts from 'prompts';
 import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed25519';
 
 import { ensureGitignore } from '../lib/gitignore.mjs';
+import { readGatepointEnv } from '../lib/env.mjs';
 import { assertPartnerSdkBuilt, partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
 
 // Patch noble to use Node's sha512 implementation when generating keys.
@@ -29,7 +30,7 @@ edHashes.sha512 = (message) => {
   return new Uint8Array(hash.digest());
 };
 
-const DEFAULT_BASE_URL = process.env.CONDUIT_BASE_URL ?? 'https://api.conduit.run';
+const DEFAULT_BASE_URL = readGatepointEnv('BASE_URL') ?? 'https://api.conduit.run';
 
 function toBase64Url(buffer) {
   return Buffer.from(buffer).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/u, '');
@@ -75,7 +76,7 @@ function loadTemplates() {
     {
       id: 'starter',
       title: 'Starter project',
-      description: 'Basic Conduit agent that makes a single HTTP request.',
+      description: 'Basic Gatepoint agent that makes a single HTTP request.',
       kind: 'starter',
     },
   ];
@@ -508,7 +509,7 @@ async function maybeGeneratePolicy({
     return;
   }
 
-  const spinner = ora('Generating policy with Conduit').start();
+  const spinner = ora('Generating policy with Gatepoint').start();
   const scope = { tenant_id: tenantId, agent_id: agentId };
   const headers = {
     'content-type': 'application/json',
@@ -516,7 +517,7 @@ async function maybeGeneratePolicy({
   };
 
   try {
-    spinner.text = 'Requesting policy from Conduit';
+    spinner.text = 'Requesting policy from Gatepoint';
     const generateResponse = await fetch(new URL('/v1/dashboard/policies/generate', baseUrl), {
       method: 'POST',
       headers,
@@ -534,7 +535,7 @@ async function maybeGeneratePolicy({
     const policy = generateResult?.policy;
 
     if (!policy || typeof policy !== 'object') {
-      throw new Error('Conduit returned an unexpected policy payload.');
+      throw new Error('Gatepoint returned an unexpected policy payload.');
     }
 
     spinner.text = 'Saving policy locally';
@@ -545,7 +546,7 @@ async function maybeGeneratePolicy({
       : `${agentId}-policy`;
     await fs.writeFile(resolvedPolicyPath, `${JSON.stringify(policy, null, 2)}\n`);
 
-    spinner.text = 'Registering policy with Conduit';
+    spinner.text = 'Registering policy with Gatepoint';
     const createResponse = await fetch(new URL('/v1/dashboard/policies', baseUrl), {
       method: 'POST',
       headers,
@@ -588,7 +589,7 @@ async function writeProjectFiles(targetDir, projectName, template, partnerSdkRoo
   const partnerSdkSpecifier = partnerSdkDependency(partnerSdkRoot, targetDir);
 
   const packageJson = {
-    name: sanitizeAgentId(projectName) || 'conduit-agent',
+    name: sanitizeAgentId(projectName) || 'gatepoint-agent',
     version: '0.1.0',
     private: true,
     type: 'module',
@@ -596,6 +597,7 @@ async function writeProjectFiles(targetDir, projectName, template, partnerSdkRoo
       start: 'tsx src/index.ts',
     },
     dependencies: {
+      // SDK package is still named `conduit` until the package-name rename.
       conduit: partnerSdkSpecifier,
       dotenv: '^16.4.5',
     },
@@ -640,7 +642,7 @@ async function writeProjectFiles(targetDir, projectName, template, partnerSdkRoo
   if (typeof template.writeSourceFiles === 'function') {
     await template.writeSourceFiles(targetDir);
   } else {
-    const exampleSource = `import 'dotenv/config';\nimport { promises as fs } from 'node:fs';\nimport { ConduitAgent } from 'conduit';\n\nasync function main() {\n  const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, 'utf8')).trim();\n\n  const agent = new ConduitAgent({\n    baseUrl: process.env.BASE_URL!,\n    tenantId: process.env.TENANT_ID!,\n    agentId: process.env.AGENT_ID!,\n    agentPrivateKey: privateKey,\n    tenantApiKey: process.env.TENANT_API_KEY!,\n  });\n\n  await agent.ready();\n\n  const result = await agent.http('https://example.org');\n  const status = result.data.response ? result.data.response.status : 'unavailable';\n  console.log('HTTP status:', status);\n}\n\nmain().catch((error) => {\n  console.error(error);\n  process.exit(1);\n});\n`;
+    const exampleSource = `import 'dotenv/config';\nimport { promises as fs } from 'node:fs';\nimport { GatepointAgent } from 'conduit';\n\nasync function main() {\n  const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, 'utf8')).trim();\n\n  const agent = new GatepointAgent({\n    baseUrl: process.env.BASE_URL!,\n    tenantId: process.env.TENANT_ID!,\n    agentId: process.env.AGENT_ID!,\n    agentPrivateKey: privateKey,\n    tenantApiKey: process.env.TENANT_API_KEY!,\n  });\n\n  await agent.ready();\n\n  const result = await agent.http('https://example.org');\n  const status = result.data.response ? result.data.response.status : 'unavailable';\n  console.log('HTTP status:', status);\n}\n\nmain().catch((error) => {\n  console.error(error);\n  process.exit(1);\n});\n`;
 
     await fs.outputFile(path.join(targetDir, 'src/index.ts'), exampleSource);
   }
@@ -775,7 +777,7 @@ async function main() {
       throw new Error('Key generation is required for this workflow.');
     }
 
-    spinner.text = 'Registering agent with Conduit';
+    spinner.text = 'Registering agent with Gatepoint';
 
     let tenantId = '';
     let tenantName = answers.tenantName ? answers.tenantName.trim() : '';
