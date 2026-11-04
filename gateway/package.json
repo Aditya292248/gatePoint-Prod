@@ -7,8 +7,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsx src/index.ts",
+    "generate": "prisma generate",
     "start": "node dist/index.js",
     "test": "vitest run",
+    "typecheck": "tsc --noEmit",
     "validate-policies": "tsx scripts/validate-policies.ts"
   },
   "dependencies": {
@@ -32,6 +34,7 @@
     "@types/bcrypt": "^5.0.2",
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^4.17.21",
+    "@types/express-serve-static-core": "^4.19.6",
     "@types/jsonwebtoken": "^9.0.5",
     "@types/node": "^20.11.30",
     "@types/supertest": "^7.2.1",

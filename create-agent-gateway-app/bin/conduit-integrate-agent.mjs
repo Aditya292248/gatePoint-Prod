@@ -11,7 +11,7 @@ import ora from 'ora';
 import prompts from 'prompts';
 import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed25519';
 
-import { partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
+import { assertPartnerSdkBuilt, partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
 
 // Patch noble to use Node's sha512 implementation when generating keys.
 edHashes.sha512 = (message) => {
@@ -901,6 +901,7 @@ async function runNpmInstall(projectDir, autoApprove) {
 
 async function main() {
   const partnerSdkRoot = await resolvePartnerSdkRoot();
+  await assertPartnerSdkBuilt(partnerSdkRoot);
   const answers = await promptIntegrationUser();
   const projectDirInput = answers.projectDir ? answers.projectDir.trim() : '';
   const projectDir = path.resolve(process.cwd(), projectDirInput);

@@ -1,7 +1,5 @@
 node_modules/
 dist/
-!partner-sdk/dist/
-!partner-sdk/dist/**
 .env
 .env.*
 !.env.example
@@ -15,3 +13,4 @@ dist/
 
 # Agent private keys
 *.ed25519
+.turbo/

@@ -28,7 +28,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "register-agent": "npm run build && node scripts/register-agent.mjs"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "register-agent": "pnpm run build && node scripts/register-agent.mjs"
   },
   "dependencies": {
     "@noble/ed25519": "^3.0.0",

@@ -1,8 +1,19 @@
 {
   "name": "conduit",
   "private": true,
+  "packageManager": "pnpm@10.24.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint"
+  },
   "devDependencies": {
-    "create-agent-gateway-app": "file:create-agent-gateway-app",
-    "conduit-integrate-agent": "file:create-agent-gateway-app"
+    "create-agent-gateway-app": "workspace:*",
+    "conduit-integrate-agent": "workspace:create-agent-gateway-app@*",
+    "turbo": "^2.11.10"
   }
 }
