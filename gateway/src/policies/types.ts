@@ -36,9 +36,18 @@ export const policyRuleOperatorSchema = z.enum([
 
 export type PolicyRuleOperator = z.infer<typeof policyRuleOperatorSchema>;
 
+// Simple paths only: $.a.b, $.a.*, $.a[0], $.a[*], $['key'], $["key"].
+// Rejects filter/script expressions, deep scan ($..) and other jsonpath-plus extensions.
+const SIMPLE_JSONPATH = /^\$(?:\.[A-Za-z0-9_-]+|\.\*|\[\d+\]|\[\*\]|\['[^'\\\]()@?`]*'\]|\["[^"\\\]()@?`]*"\])*$/;
+
+const jsonPathSchema = z
+  .string()
+  .min(1)
+  .regex(SIMPLE_JSONPATH, "jsonpath must be a simple path like $.a.b, $.a[0], $.a[*] or $['key']");
+
 const policyRuleMatchConditionSchema = z
   .object({
-    jsonpath: z.string().min(1),
+    jsonpath: jsonPathSchema,
     operator: policyRuleOperatorSchema,
     value: z.unknown().optional(),
     values: z.array(z.unknown()).optional(),
@@ -101,7 +110,7 @@ const policyRuleMatchConditionSchema = z
   });
 
 const policyRuleRedactionSchema = z.object({
-  jsonpath: z.string().min(1),
+  jsonpath: jsonPathSchema,
   replacement: z.unknown().optional(),
 });
 
