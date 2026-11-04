@@ -3,6 +3,9 @@ import { HttpError } from "../lib/errors";
 /** Header a root-token caller uses to name the tenant it is acting on. */
 export const ROOT_TENANT_HEADER = "x-gatepoint-tenant";
 
+/** Matches the 128-character cap on tenant ids used by the API schemas. */
+const MAX_TENANT_ID_LENGTH = 128;
+
 /**
  * Routes that are genuinely cross-tenant, so a root-token request may omit the
  * tenant header. Tenant creation is the only one: the tenant does not exist yet.
@@ -26,9 +29,13 @@ export function parseAllowedIps(raw: string | undefined): string[] {
     .filter((value) => value.length > 0);
 }
 
-/** Strips the IPv4-mapped IPv6 prefix so "::ffff:10.0.0.1" matches "10.0.0.1". */
+/**
+ * Lowercases (IPv6 is case-insensitive) and strips the IPv4-mapped IPv6 prefix,
+ * so "::FFFF:10.0.0.1" matches "10.0.0.1" and "FE80::1" matches "fe80::1".
+ */
 export function normalizeIp(ip: string): string {
-  return ip.toLowerCase().startsWith("::ffff:") && ip.includes(".") ? ip.slice(7) : ip;
+  const lower = ip.toLowerCase();
+  return lower.startsWith("::ffff:") && lower.includes(".") ? lower.slice(7) : lower;
 }
 
 export interface ResolveRootScopeInput {
@@ -62,6 +69,10 @@ export async function resolveRootScope(input: ResolveRootScopeInput): Promise<{ 
 
   if (!tenantId) {
     throw new HttpError(400, "tenant_required", "Root admin requests must name a tenant with the X-Gatepoint-Tenant header.");
+  }
+
+  if (tenantId.length > MAX_TENANT_ID_LENGTH) {
+    throw new HttpError(400, "invalid_tenant", `X-Gatepoint-Tenant must be at most ${MAX_TENANT_ID_LENGTH} characters.`);
   }
 
   if (!(await input.tenantExists(tenantId))) {

@@ -46,6 +46,12 @@ describe("resolveRootScope", () => {
     );
   });
 
+  it("rejects an over-long tenant header with 400 before looking it up", async () => {
+    const tenantExists = vi.fn(async () => true);
+    await expectHttpError(resolveRootScope(input({ headerTenant: "t".repeat(129), tenantExists })), 400, "invalid_tenant");
+    expect(tenantExists).not.toHaveBeenCalled();
+  });
+
   it("rejects an unknown tenant with 404", async () => {
     await expectHttpError(resolveRootScope(input({ headerTenant: "tenant-missing" })), 404, "tenant_not_found");
   });
@@ -101,8 +107,10 @@ describe("parseAllowedIps", () => {
 });
 
 describe("normalizeIp", () => {
-  it("leaves plain IPv6 alone", () => {
+  it("lowercases IPv6 and strips the IPv4-mapped prefix", () => {
     expect(normalizeIp("::1")).toBe("::1");
     expect(normalizeIp("::ffff:10.0.0.1")).toBe("10.0.0.1");
+    expect(normalizeIp("FE80::1")).toBe("fe80::1");
+    expect(normalizeIp("::FFFF:10.0.0.1")).toBe("10.0.0.1");
   });
 });

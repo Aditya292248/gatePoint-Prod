@@ -1176,14 +1176,33 @@ function authenticateRootAdmin(req: Request, _res: ExpressResponse, next: NextFu
 
   if (validateRootAdminToken(adminToken)) {
     void (async () => {
-      const { tenantId } = await resolveRootScope({
-        headerTenant: req.header(ROOT_TENANT_HEADER),
-        ip: req.ip,
-        allowedIps: rootAdminAllowedIps,
-        method: req.method,
-        path: req.path,
-        tenantExists: async (id) => (await prisma.tenant.count({ where: { id } })) > 0,
-      });
+      let tenantId: string | null;
+
+      try {
+        ({ tenantId } = await resolveRootScope({
+          headerTenant: req.header(ROOT_TENANT_HEADER),
+          ip: req.ip,
+          allowedIps: rootAdminAllowedIps,
+          method: req.method,
+          path: req.path,
+          tenantExists: async (id) => (await prisma.tenant.count({ where: { id } })) > 0,
+        }));
+      } catch (error) {
+        // A valid root token that is refused (wrong IP, missing or unknown tenant) is the
+        // strongest sign the token is being misused, so record it too.
+        logAuditEventAsync(
+          AUDIT_EVENTS.ROOT_TOKEN_DENIED,
+          {
+            tenantId: "system",
+            userId: "root",
+            success: false,
+            errorCode: error instanceof HttpError ? error.code : "unexpected_error",
+            metadata: { method: req.method, route: req.path },
+          },
+          extractAuditContext(req),
+        );
+        throw error;
+      }
 
       (req as PortalRequest).portalAuth = { kind: "root", tenantId };
 
@@ -2324,7 +2343,7 @@ app.get(
   asyncHandler(async (req, res) => {
     const tenantScope = getTenantScope(req);
     const agents = await prisma.agent.findMany({
-      where: tenantScope ? { tenantId: tenantScope } : undefined,
+      where: { tenantId: tenantScope },
       include: {
         keys: {
           select: {
@@ -2374,22 +2393,20 @@ app.get(
     const { agentId } = req.params;
     const tenantScope = getTenantScope(req);
 
-    if (tenantScope) {
-      const agent = await prisma.agent.findFirst({
-        where: { id: agentId, tenantId: tenantScope },
-        select: { id: true },
-      });
+    const agent = await prisma.agent.findFirst({
+      where: { id: agentId, tenantId: tenantScope },
+      select: { id: true },
+    });
 
-      if (!agent) {
-        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
-      }
+    if (!agent) {
+      throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
     }
 
     const [recentCalls, pendingCalls] = await Promise.all([
       prisma.toolCall.findMany({
         where: {
           agentId: agentId,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         orderBy: {
           createdAt: 'desc'
@@ -2400,7 +2417,7 @@ app.get(
         where: {
           agentId: agentId,
           status: ToolCallStatus.PENDING,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         orderBy: {
           createdAt: 'desc'
@@ -2462,21 +2479,19 @@ app.get(
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const tenantScope = getTenantScope(req);
-    const tenantDetailsPromise = tenantScope
-      ? prisma.tenant.findUnique({
-          where: { id: tenantScope },
-          select: {
-            id: true,
-            name: true,
-          },
-        })
-      : Promise.resolve(null);
+    const tenantDetailsPromise = prisma.tenant.findUnique({
+      where: { id: tenantScope },
+      select: {
+        id: true,
+        name: true,
+      },
+    });
 
     const [unreadCalls, pendingCalls, tenantDetails] = await Promise.all([
       prisma.toolCall.findMany({
         where: {
           readAt: null,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         orderBy: { createdAt: "desc" },
         include: {
@@ -2492,7 +2507,7 @@ app.get(
       prisma.toolCall.findMany({
         where: {
           status: ToolCallStatus.PENDING,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         orderBy: { createdAt: "desc" },
         include: {
@@ -2732,8 +2747,8 @@ app.get(
       pendingCount: pendingCalls.length,
       unreadAgents: unreadStats.size,
       pendingAgents: pendingStats.size,
-      tenantId: tenantDetails?.id ?? tenantScope ?? null,
-      tenantName: tenantDetails?.name ?? tenantScope ?? null,
+      tenantId: tenantDetails?.id ?? tenantScope,
+      tenantName: tenantDetails?.name ?? tenantScope,
     });
   })
 );
@@ -2746,22 +2761,20 @@ app.post(
     const payload = bulkIntentReadStatusSchema.parse(req.body);
     const tenantScope = getTenantScope(req);
 
-    if (tenantScope) {
-      const agent = await prisma.agent.findFirst({
-        where: { id: agentId, tenantId: tenantScope },
-        select: { id: true },
-      });
+    const agent = await prisma.agent.findFirst({
+      where: { id: agentId, tenantId: tenantScope },
+      select: { id: true },
+    });
 
-      if (!agent) {
-        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
-      }
+    if (!agent) {
+      throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
     }
 
     const result = await prisma.toolCall.updateMany({
       where: {
         agentId,
         ...(payload.tool_id ? { toolId: payload.tool_id } : {}),
-        ...(tenantScope ? { tenantId: tenantScope } : {}),
+        tenantId: tenantScope,
       },
       data: payload.read ? { readAt: new Date() } : { readAt: null },
     });
@@ -2781,7 +2794,7 @@ app.post(
     const existing = await prisma.toolCall.findFirst({
       where: {
         id: callId,
-        ...(tenantScope ? { tenantId: tenantScope } : {}),
+        tenantId: tenantScope,
       },
     });
 
@@ -2813,7 +2826,7 @@ app.post(
         where: {
           id: callId,
           status: DECIDABLE_TOOL_CALL_STATUS,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         data: {
           status: ToolCallStatus.SUCCEEDED,
@@ -2833,7 +2846,7 @@ app.post(
         where: {
           toolCallId: callId,
           status: ApprovalStatus.PENDING,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         data: {
           status: ApprovalStatus.APPROVED,
@@ -2882,7 +2895,7 @@ app.post(
         where: {
           id: callId,
           status: DECIDABLE_TOOL_CALL_STATUS,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         data: {
           status: ToolCallStatus.FAILED,
@@ -2902,7 +2915,7 @@ app.post(
         where: {
           toolCallId: callId,
           status: ApprovalStatus.PENDING,
-          ...(tenantScope ? { tenantId: tenantScope } : {}),
+          tenantId: tenantScope,
         },
         data: {
           status: ApprovalStatus.DENIED,
