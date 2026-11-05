@@ -1,6 +1,6 @@
+// Gateway route handlers, registered on one router that app.ts mounts. This file is
+// no longer the entrypoint (that is server.ts); M2-2 splits it into routes/*.
 import express, { NextFunction, Request, Response as ExpressResponse } from "express";
-import cors from "cors";
-import helmet from "helmet";
 import { createHash, randomBytes, randomUUID } from "crypto";
 import { TextEncoder } from "util";
 import jwt from "jsonwebtoken";
@@ -11,26 +11,9 @@ import { Prisma, ToolCallStatus, ApprovalKind, ApprovalStatus, MembershipRole } 
 import { z, ZodError } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 
-import {
-  env,
-  port,
-  corsOrigins,
-  CORS_CREDENTIALS,
-  trustProxy,
-  rateLimits,
-  rootAdminAllowedIps,
-  cookieSecure,
-} from "./env";
-import cookieParser from "cookie-parser";
+import { env, rootAdminAllowedIps, cookieSecure } from "./env";
 import { assertCsrf, csrfProtection, type AuthTransport } from "./middleware/csrf";
-import {
-  CSRF_HEADER,
-  SESSION_COOKIE,
-  clearPortalSessionCookies,
-  readCookie,
-  setPortalSessionCookies,
-} from "./utils/sessionCookie";
-import { createRateLimiter } from "./middleware/rateLimits";
+import { SESSION_COOKIE, clearPortalSessionCookies, readCookie, setPortalSessionCookies } from "./utils/sessionCookie";
 import { HttpError } from "./lib/errors";
 import { prisma } from "./prisma";
 import {
@@ -63,7 +46,7 @@ import { assertCanDecideApprovals, assertCanEditPolicies } from "./utils/authz";
 import { assertToolCallDecidable, decidedByUserId, DECIDABLE_TOOL_CALL_STATUS } from "./utils/decision";
 import { latestEnabledPolicyQuery } from "./utils/policyUpdate";
 import { resolveRootScope, ROOT_TENANT_HEADER } from "./utils/rootScope";
-import { buildSignedRequestCanonical, resolveSignatureHeaders, SIGNATURE_CORS_HEADERS } from "./utils/signatureHeaders";
+import { buildSignedRequestCanonical, resolveSignatureHeaders } from "./utils/signatureHeaders";
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
@@ -859,54 +842,12 @@ async function verifyAgentCertificate(
   return { subjectPublicKey, subjectPublicKeyB64Url: certificate.subject_pubkey_b64url };
 }
 
-const app = express();
+// Every gateway route registers on this router; app.ts mounts it after the shared
+// middleware (CORS, helmet, cookies, rate limits, body parsing) and before the 404
+// and error handlers. M2-2 splits these routes into routes/*.
+const router = express.Router();
 
-app.set("trust proxy", trustProxy);
-
-// Configure CORS for web-ui (origins from CORS_ORIGINS)
-app.use(
-  cors({
-    origin: corsOrigins,
-    credentials: CORS_CREDENTIALS,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: [
-      "Content-Type",
-      "Authorization",
-      "X-Root-Admin-Token",
-      "X-Tenant-Api-Key",
-      ...SIGNATURE_CORS_HEADERS,
-      CSRF_HEADER,
-    ],
-  }),
-);
-
-app.use(helmet());
-
-app.use(cookieParser());
-
-// Per-IP rate limits on authentication endpoints (in-memory store, single instance).
-app.use("/v1/portal/login", createRateLimiter({ limit: rateLimits.portalAuthPerMinute }));
-app.use("/v1/portal/signup", createRateLimiter({ limit: rateLimits.portalAuthPerMinute }));
-app.use("/v1/auth/challenge", createRateLimiter({ limit: rateLimits.agentAuthPerMinute }));
-app.use("/v1/auth/verify", createRateLimiter({ limit: rateLimits.agentAuthPerMinute }));
-app.use("/v1/auth/certificate", createRateLimiter({ limit: rateLimits.agentAuthPerMinute }));
-
-app.use(
-  express.json({
-    limit: "10kb", // Prevent resource exhaustion
-    verify: (req: Request, _res: ExpressResponse, buf: Buffer) => {
-      if (buf.length > 0) {
-        req.rawBody = buf.toString("utf8");
-      }
-    },
-  }),
-);
-
-app.get("/health", (_req: Request, res: ExpressResponse) => {
-  res.json({ status: "ok" });
-});
-
-app.post(
+router.post(
   "/v1/portal/signup",
   asyncHandler(async (req, res) => {
     const payload = portalSignupSchema.parse(req.body ?? {});
@@ -988,7 +929,7 @@ app.post(
   }),
 );
 
-app.post(
+router.post(
   "/v1/portal/login",
   asyncHandler(async (req, res) => {
     const payload = portalLoginSchema.parse(req.body ?? {});
@@ -1110,7 +1051,7 @@ app.post(
   }),
 );
 
-app.post(
+router.post(
   "/v1/portal/logout",
   asyncHandler(async (req, res) => {
     const headerToken = req.header("x-root-admin-token");
@@ -1146,7 +1087,7 @@ app.post(
   }),
 );
 
-app.post(
+router.post(
   "/v1/tenants",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -1718,7 +1659,7 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
 };
 
 // Dashboard API endpoints
-app.get(
+router.get(
   "/v1/dashboard/tenant",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -1768,7 +1709,7 @@ app.get(
   }),
 );
 
-app.post(
+router.post(
   "/v1/dashboard/tenant/api-key",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -1861,7 +1802,7 @@ app.post(
   }),
 );
 
-app.delete(
+router.delete(
   "/v1/dashboard/tenant/api-key",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -1919,7 +1860,7 @@ app.delete(
   }),
 );
 
-app.get(
+router.get(
   "/v1/dashboard/personal-access-tokens",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -1953,7 +1894,7 @@ app.get(
   }),
 );
 
-app.post(
+router.post(
   "/v1/dashboard/personal-access-tokens",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -2015,7 +1956,7 @@ app.post(
   }),
 );
 
-app.post(
+router.post(
   "/v1/dashboard/personal-access-tokens/:tokenId/revoke",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -2063,7 +2004,7 @@ app.post(
   }),
 );
 
-app.post(
+router.post(
   "/v1/dashboard/agents",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -2137,7 +2078,7 @@ app.post(
   }),
 );
 
-app.delete(
+router.delete(
   "/v1/dashboard/agents/:agentId",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -2195,7 +2136,7 @@ app.delete(
   }),
 );
 
-app.post(
+router.post(
   "/v1/dashboard/agent-setup",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -2470,7 +2411,7 @@ app.post(
   }),
 );
 
-app.get(
+router.get(
   "/v1/dashboard/agents",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -2519,7 +2460,7 @@ app.get(
   }),
 );
 
-app.get(
+router.get(
   "/v1/dashboard/agents/:agentId/tool-calls",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -2608,7 +2549,7 @@ app.get(
   }),
 );
 
-app.get(
+router.get(
   "/v1/dashboard/summary",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -2881,7 +2822,7 @@ app.get(
   }),
 );
 
-app.post(
+router.post(
   "/v1/dashboard/agents/:agentId/read-status",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -2911,7 +2852,7 @@ app.post(
   }),
 );
 
-app.post(
+router.post(
   "/v1/dashboard/tool-calls/:callId/read-status",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -2939,7 +2880,7 @@ app.post(
   }),
 );
 
-app.post(
+router.post(
   "/v1/dashboard/tool-calls/:callId/approve",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -3008,7 +2949,7 @@ app.post(
   }),
 );
 
-app.post(
+router.post(
   "/v1/dashboard/tool-calls/:callId/deny",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -3078,7 +3019,7 @@ app.post(
 );
 
 // Dashboard policy listing endpoint
-app.get(
+router.get(
   "/v1/dashboard/policies",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -3143,7 +3084,7 @@ async function userHasTenantAccess(userId: string, tenantId: string): Promise<bo
 }
 
 // Policy generation endpoint
-app.post(
+router.post(
   "/v1/dashboard/policies/generate",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -3342,7 +3283,7 @@ Return ONLY valid JSON. Do not include markdown code blocks or explanations.`;
  * POST /v1/dashboard/policies
  * Create a new policy (when no policy exists for this agent)
  */
-app.post(
+router.post(
   "/v1/dashboard/policies",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -3457,7 +3398,7 @@ app.post(
  * GET /v1/dashboard/policies/:agentId
  * Get the active policy for a specific agent
  */
-app.get(
+router.get(
   "/v1/dashboard/policies/:agentId",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -3512,7 +3453,7 @@ app.get(
  * PUT /v1/dashboard/policies/:policyId
  * Update an existing policy (overwrites with new version)
  */
-app.put(
+router.put(
   "/v1/dashboard/policies/:policyId",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -3620,7 +3561,7 @@ app.put(
  * POST /v1/dashboard/tests/generate
  * Generate test scenarios for a policy using LLM
  */
-app.post(
+router.post(
   "/v1/dashboard/tests/generate",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -3760,7 +3701,7 @@ Create diverse test cases that validate the policy rules work correctly.`;
  * POST /v1/dashboard/tests
  * Save a test scenario to database
  */
-app.post(
+router.post(
   "/v1/dashboard/tests",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -3801,7 +3742,7 @@ app.post(
  * GET /v1/dashboard/tests
  * Get all test scenarios for an agent
  */
-app.get(
+router.get(
   "/v1/dashboard/tests",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -3848,7 +3789,7 @@ app.get(
  * DELETE /v1/dashboard/tests/:test_id
  * Delete a test scenario
  */
-app.delete(
+router.delete(
   "/v1/dashboard/tests/:test_id",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -3877,7 +3818,7 @@ app.delete(
  * POST /v1/dashboard/tests/evaluate
  * Evaluate test scenarios against agent's policy
  */
-app.post(
+router.post(
   "/v1/dashboard/tests/evaluate",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -4024,7 +3965,7 @@ app.post(
  * POST /v1/dashboard/tests/evaluate-single
  * Evaluate a single test scenario or custom data
  */
-app.post(
+router.post(
   "/v1/dashboard/tests/evaluate-single",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -4342,7 +4283,7 @@ async function generateDashboardSummary(
   }
 }
 
-app.post(
+router.post(
   "/v1/agents/register",
   authenticateTenantApiKey,
   asyncHandler(async (req, res) => {
@@ -4584,7 +4525,7 @@ app.post(
   }),
 );
 
-app.post(
+router.post(
   "/v1/auth/challenge",
   asyncHandler(async (req, res) => {
     const payload = challengeSchema.parse(req.body);
@@ -4610,7 +4551,7 @@ app.post(
   }),
 );
 
-app.post(
+router.post(
   "/v1/auth/verify",
   asyncHandler(async (req, res) => {
     const payload = verifySchema.parse(req.body);
@@ -4697,7 +4638,7 @@ app.post(
   }),
 );
 
-app.post(
+router.post(
   "/v1/auth/certificate",
   authenticateAgent,
   asyncHandler(enforceSignedRequest),
@@ -4743,7 +4684,7 @@ app.post(
   }),
 );
 
-app.get(
+router.get(
   "/v1/policies",
   authenticateAgent,
   asyncHandler(enforceSignedRequest),
@@ -4801,7 +4742,7 @@ app.get(
   }),
 );
 
-app.post(
+router.post(
   "/v1/call",
   authenticateAgent,
   asyncHandler(enforceSignedRequest),
@@ -5211,7 +5152,7 @@ app.post(
   }),
 );
 
-app.post(
+router.post(
   "/v1/call/complete",
   authenticateAgent,
   asyncHandler(enforceSignedRequest),
@@ -5733,7 +5674,7 @@ app.post(
 );
 
 // Key revocation endpoint
-app.post(
+router.post(
   "/v1/agent/keys/:keyId/revoke",
   authenticateAgent,
   asyncHandler(enforceSignedRequest),
@@ -5891,7 +5832,7 @@ app.post(
 );
 
 // List agent keys endpoint
-app.get(
+router.get(
   "/v1/agent/keys",
   authenticateAgent,
   asyncHandler(enforceSignedRequest),
@@ -5928,7 +5869,7 @@ app.get(
 );
 
 // Audit logs query endpoint
-app.get(
+router.get(
   "/v1/audit-logs",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
@@ -6033,43 +5974,4 @@ app.get(
   }),
 );
 
-app.use((_req: Request, res: ExpressResponse) => {
-  res.status(404).json({ error: { code: "not_found", message: "Not Found" } });
-});
-
-app.use((err: unknown, _req: Request, res: ExpressResponse, _next: NextFunction) => {
-  if (err instanceof HttpError) {
-    res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
-    return;
-  }
-
-  if (err instanceof ZodError) {
-    res.status(400).json({
-      error: {
-        code: "invalid_request",
-        message: "Request body validation failed.",
-        details: err.flatten(),
-      },
-    });
-    return;
-  }
-
-  console.error(err);
-  res.status(500).json({ error: { code: "internal_server_error", message: "An unexpected error occurred." } });
-});
-
-export function startServer(): void {
-  app.listen(port, () => {
-    console.log(`Gateway listening on port ${port}`);
-  });
-}
-
-export { app };
-
-if (
-  process.argv[1] &&
-  (import.meta.url === `file://${process.argv[1].replace(/\\/g, "/")}` ||
-    import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/")))
-) {
-  startServer();
-}
+export { router as gatewayRoutes };

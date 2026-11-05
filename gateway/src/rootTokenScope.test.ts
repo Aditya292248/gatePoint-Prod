@@ -9,7 +9,7 @@ vi.mock("./services/auditLog", async (importOriginal) => ({
   logAuditEventAsync: vi.fn(),
 }));
 
-// index.ts validates env at import time; these placeholders only let the module load.
+// The routes validate env at import time; these placeholders only let the modules load.
 // The requests below are rejected or validated before any database query runs.
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
 process.env.JWT_SECRET ??= "test-jwt-secret";
@@ -22,7 +22,8 @@ const ROOT_TOKEN = "test-root-admin-token";
 let app: Express;
 
 beforeAll(async () => {
-  ({ app } = (await import("./index")) as { app: Express });
+  const { createApp } = await import("./app");
+  app = createApp();
 }, 30_000);
 
 beforeEach(() => {

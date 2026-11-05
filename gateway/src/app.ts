@@ -1,0 +1,130 @@
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import cors from "cors";
+import helmet from "helmet";
+import cookieParser from "cookie-parser";
+import { ZodError } from "zod";
+
+import { getConfig } from "./config";
+import { gatewayRoutes } from "./index";
+import { HttpError } from "./lib/errors";
+import { createRequestLogger, logger as defaultLogger, type Logger } from "./lib/logger";
+import { createRateLimiter } from "./middleware/rateLimits";
+import { prisma } from "./prisma";
+import { createHealthRouter } from "./routes/health";
+import { CSRF_HEADER } from "./utils/sessionCookie";
+import { SIGNATURE_CORS_HEADERS } from "./utils/signatureHeaders";
+
+export interface AppOptions {
+  /**
+   * Readiness probe for GET /readyz. Defaults to `SELECT 1` through Prisma. Tests pass
+   * a stub so they can run without a database.
+   */
+  checkDb?: () => Promise<unknown>;
+  /** Makes GET /readyz answer 503 once it returns true. server.ts flips it on SIGTERM. */
+  isShuttingDown?: () => boolean;
+  /** Base logger for request logs. Defaults to the process-wide logger. */
+  logger?: Logger;
+}
+
+const pingDatabase = () => prisma.$queryRaw`SELECT 1`;
+
+/**
+ * Builds the gateway's Express app: middleware, routes and error handling.
+ *
+ * Building the app has no side effects: it does not listen on a port, open a database
+ * connection (Prisma connects lazily on the first query) or start timers. server.ts
+ * does those; tests call createApp() and drive it with supertest.
+ *
+ * Middleware order matters and is unchanged from the old index.ts, except that the
+ * request logger now runs first.
+ */
+export function createApp(options: AppOptions = {}): Express {
+  const config = getConfig();
+  const app = express();
+
+  app.set("trust proxy", config.trustProxy);
+
+  // First, so every request (including CORS preflights and requests rejected by later
+  // middleware) gets a request id and a completion log line.
+  app.use(createRequestLogger(options.logger ?? defaultLogger));
+
+  // Configure CORS for web-ui (origins from CORS_ORIGINS)
+  app.use(
+    cors({
+      origin: [...config.corsOrigins],
+      credentials: config.corsCredentials,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "X-Root-Admin-Token",
+        "X-Tenant-Api-Key",
+        ...SIGNATURE_CORS_HEADERS,
+        CSRF_HEADER,
+      ],
+    }),
+  );
+
+  app.use(helmet());
+
+  app.use(cookieParser());
+
+  // Per-IP rate limits on authentication endpoints (in-memory store, single instance).
+  // Each createApp() call gets its own counters.
+  app.use("/v1/portal/login", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
+  app.use("/v1/portal/signup", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
+  app.use("/v1/auth/challenge", createRateLimiter({ limit: config.rateLimits.agentAuthPerMinute }));
+  app.use("/v1/auth/verify", createRateLimiter({ limit: config.rateLimits.agentAuthPerMinute }));
+  app.use("/v1/auth/certificate", createRateLimiter({ limit: config.rateLimits.agentAuthPerMinute }));
+
+  app.use(
+    express.json({
+      limit: "10kb", // Prevent resource exhaustion
+      verify: (req: Request, _res: Response, buf: Buffer) => {
+        if (buf.length > 0) {
+          req.rawBody = buf.toString("utf8");
+        }
+      },
+    }),
+  );
+
+  // /health, /healthz and /readyz. Mounted where /health always was; the rate limiters
+  // above only match their own /v1 paths, and CSRF runs per route inside gatewayRoutes.
+  app.use(
+    createHealthRouter({
+      checkDb: options.checkDb ?? pingDatabase,
+      isShuttingDown: options.isShuttingDown ?? (() => false),
+    }),
+  );
+
+  app.use(gatewayRoutes);
+
+  app.use((_req: Request, res: Response) => {
+    res.status(404).json({ error: { code: "not_found", message: "Not Found" } });
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof HttpError) {
+      res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
+      return;
+    }
+
+    if (err instanceof ZodError) {
+      res.status(400).json({
+        error: {
+          code: "invalid_request",
+          message: "Request body validation failed.",
+          details: err.flatten(),
+        },
+      });
+      return;
+    }
+
+    // The request logger writes res.err (with its stack) on this request's completion
+    // line, at level error and tagged with the request id, so it is not logged twice.
+    res.err = err instanceof Error ? err : new Error(String(err));
+    res.status(500).json({ error: { code: "internal_server_error", message: "An unexpected error occurred." } });
+  });
+
+  return app;
+}

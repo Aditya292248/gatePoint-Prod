@@ -42,13 +42,14 @@ services:
       # The stack serves plain HTTP on localhost, so session cookies must not be
       # Secure-only. Set to "true" behind HTTPS.
       COOKIE_SECURE: "false"
+    # /readyz also checks the database (/health and /healthz only check the process).
     healthcheck:
       test:
         [
           "CMD",
           "node",
           "-e",
-          "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+          "fetch('http://localhost:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
       interval: 5s
       timeout: 5s
