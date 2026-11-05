@@ -163,7 +163,11 @@ describe('resolvePartnerSdk', () => {
     const root = await makeTempDir();
     const pkg = { name: 'conduit', exports: { '.': { import: './dist/src/index.js' } } };
     await writeFile(path.join(root, 'package.json'), JSON.stringify(pkg));
-    const options = { env: {}, defaultSdkRoot: root, ownPackageDir: await makeOwnPackage({ '@gatepoint/sdk': '0.2.0' }) };
+    const options = {
+      env: {},
+      defaultSdkRoot: root,
+      ownPackageDir: await makeOwnPackage({ '@gatepoint/sdk': '0.2.0' }),
+    };
     await assert.rejects(resolvePartnerSdk(options), /name before it was renamed/);
   });
 
