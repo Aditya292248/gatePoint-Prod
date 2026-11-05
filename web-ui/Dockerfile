@@ -9,11 +9,11 @@ RUN corepack enable
 WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY web-ui/package.json web-ui/
-RUN pnpm install --frozen-lockfile --filter gatepoint-web-ui
+RUN pnpm install --frozen-lockfile --filter @gatepoint/web
 ARG VITE_API_URL=http://localhost:3000
 ENV VITE_API_URL=$VITE_API_URL
 COPY web-ui web-ui
-RUN pnpm --filter gatepoint-web-ui build
+RUN pnpm --filter @gatepoint/web build
 
 FROM nginx:alpine
 COPY web-ui/nginx.conf /etc/nginx/conf.d/default.conf

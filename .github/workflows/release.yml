@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: version packages
+    runs-on: ubuntu-latest
+    env:
+      # Publishing stays off until the @gatepoint npm org exists and this secret is set.
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+
+      # Opens or updates the "Version Packages" PR from pending changesets. Without
+      # NPM_TOKEN, merging that PR only bumps versions and changelogs.
+      - name: Open the Version Packages PR
+        if: env.NPM_TOKEN == ''
+        uses: changesets/action@v2
+        with:
+          version-script: pnpm version-packages
+          commit-message: "chore: version packages"
+          pr-title: "chore: version packages"
+
+      # With NPM_TOKEN set, the same step publishes once the Version Packages PR is merged.
+      - name: Open the Version Packages PR or publish
+        if: env.NPM_TOKEN != ''
+        uses: changesets/action@v2
+        with:
+          version-script: pnpm version-packages
+          publish-script: pnpm release
+          commit-message: "chore: version packages"
+          pr-title: "chore: version packages"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

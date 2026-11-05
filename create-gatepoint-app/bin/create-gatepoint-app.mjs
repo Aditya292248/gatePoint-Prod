@@ -13,7 +13,7 @@ import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed255
 
 import { ensureGitignore } from '../lib/gitignore.mjs';
 import { readGatepointEnv } from '../lib/env.mjs';
-import { assertPartnerSdkBuilt, partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
+import { partnerSdkSpecifier, resolvePartnerSdk } from '../lib/partner-sdk.mjs';
 
 // Patch noble to use Node's sha512 implementation when generating keys.
 edHashes.sha512 = (message) => {
@@ -585,8 +585,8 @@ async function maybeGeneratePolicy({
   }
 }
 
-async function writeProjectFiles(targetDir, projectName, template, partnerSdkRoot) {
-  const partnerSdkSpecifier = partnerSdkDependency(partnerSdkRoot, targetDir);
+async function writeProjectFiles(targetDir, projectName, template, partnerSdk) {
+  const sdkSpecifier = partnerSdkSpecifier(partnerSdk, targetDir);
 
   const packageJson = {
     name: sanitizeAgentId(projectName) || 'gatepoint-agent',
@@ -597,8 +597,7 @@ async function writeProjectFiles(targetDir, projectName, template, partnerSdkRoo
       start: 'tsx src/index.ts',
     },
     dependencies: {
-      // SDK package is still named `conduit` until the package-name rename.
-      conduit: partnerSdkSpecifier,
+      '@gatepoint/sdk': sdkSpecifier,
       dotenv: '^16.4.5',
     },
     devDependencies: {
@@ -642,7 +641,7 @@ async function writeProjectFiles(targetDir, projectName, template, partnerSdkRoo
   if (typeof template.writeSourceFiles === 'function') {
     await template.writeSourceFiles(targetDir);
   } else {
-    const exampleSource = `import 'dotenv/config';\nimport { promises as fs } from 'node:fs';\nimport { GatepointAgent } from 'conduit';\n\nasync function main() {\n  const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, 'utf8')).trim();\n\n  const agent = new GatepointAgent({\n    baseUrl: process.env.BASE_URL!,\n    tenantId: process.env.TENANT_ID!,\n    agentId: process.env.AGENT_ID!,\n    agentPrivateKey: privateKey,\n    tenantApiKey: process.env.TENANT_API_KEY!,\n  });\n\n  await agent.ready();\n\n  const result = await agent.http('https://example.org');\n  const status = result.data.response ? result.data.response.status : 'unavailable';\n  console.log('HTTP status:', status);\n}\n\nmain().catch((error) => {\n  console.error(error);\n  process.exit(1);\n});\n`;
+    const exampleSource = `import 'dotenv/config';\nimport { promises as fs } from 'node:fs';\nimport { GatepointAgent } from '@gatepoint/sdk';\n\nasync function main() {\n  const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, 'utf8')).trim();\n\n  const agent = new GatepointAgent({\n    baseUrl: process.env.BASE_URL!,\n    tenantId: process.env.TENANT_ID!,\n    agentId: process.env.AGENT_ID!,\n    agentPrivateKey: privateKey,\n    tenantApiKey: process.env.TENANT_API_KEY!,\n  });\n\n  await agent.ready();\n\n  const result = await agent.http('https://example.org');\n  const status = result.data.response ? result.data.response.status : 'unavailable';\n  console.log('HTTP status:', status);\n}\n\nmain().catch((error) => {\n  console.error(error);\n  process.exit(1);\n});\n`;
 
     await fs.outputFile(path.join(targetDir, 'src/index.ts'), exampleSource);
   }
@@ -716,10 +715,9 @@ function parseCliArgs(argv) {
 async function main() {
   const cliArgs = parseCliArgs(process.argv.slice(2));
 
-  let partnerSdkRoot;
+  let partnerSdk;
   try {
-    partnerSdkRoot = await resolvePartnerSdkRoot();
-    await assertPartnerSdkBuilt(partnerSdkRoot);
+    partnerSdk = await resolvePartnerSdk();
   } catch (error) {
     console.error(chalk.red(error instanceof Error ? error.message : String(error))); // eslint-disable-line no-console
     process.exit(1);
@@ -828,7 +826,7 @@ async function main() {
 
     spinner.text = 'Scaffolding project files';
     await fs.mkdirp(path.join(targetDir, 'src'));
-    await writeProjectFiles(targetDir, answers.projectName, selectedTemplate, partnerSdkRoot);
+    await writeProjectFiles(targetDir, answers.projectName, selectedTemplate, partnerSdk);
     await ensureGitignore(targetDir, keyPath);
 
     spinner.text = 'Writing environment file';

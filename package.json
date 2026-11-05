@@ -1,5 +1,5 @@
 {
-  "name": "conduit",
+  "name": "gatepoint",
   "private": true,
   "packageManager": "pnpm@10.24.0",
   "engines": {
@@ -9,11 +9,14 @@
     "build": "turbo run build",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
-    "lint": "turbo run lint"
+    "lint": "turbo run lint",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release": "turbo run build && changeset publish"
   },
   "devDependencies": {
-    "create-agent-gateway-app": "workspace:*",
-    "conduit-integrate-agent": "workspace:create-agent-gateway-app@*",
+    "@changesets/cli": "^3.0.3",
+    "create-gatepoint-app": "workspace:*",
     "turbo": "^2.11.10"
   }
 }
