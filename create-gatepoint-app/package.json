@@ -1,0 +1,41 @@
+{
+  "name": "create-gatepoint-app",
+  "version": "0.1.0",
+  "description": "Interactive scaffolder for Gatepoint agent projects",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Aditya292248/gatePoint-Prod.git",
+    "directory": "create-gatepoint-app"
+  },
+  "type": "module",
+  "bin": {
+    "create-gatepoint-app": "./bin/create-gatepoint-app.mjs",
+    "gatepoint-integrate-agent": "./bin/gatepoint-integrate-agent.mjs"
+  },
+  "files": [
+    "bin",
+    "lib"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node --test",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@noble/ed25519": "^3.0.0",
+    "chalk": "^5.3.0",
+    "fs-extra": "^11.2.0",
+    "node-fetch": "^3.3.2",
+    "ora": "^7.0.1",
+    "prompts": "^2.4.2"
+  },
+  "devDependencies": {
+    "@gatepoint/sdk": "workspace:*"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

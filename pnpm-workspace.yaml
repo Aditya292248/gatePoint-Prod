@@ -2,7 +2,7 @@ packages:
   - gateway
   - partner-sdk
   - web-ui
-  - create-agent-gateway-app
+  - create-gatepoint-app
 
 # pnpm 10 skips dependency install scripts unless listed here.
 onlyBuiltDependencies:

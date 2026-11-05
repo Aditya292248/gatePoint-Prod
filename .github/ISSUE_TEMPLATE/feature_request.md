@@ -12,4 +12,4 @@ labels: enhancement
 
 **Alternatives considered**
 
-**Component**: gateway / partner-sdk / web-ui / create-agent-gateway-app / connectors
+**Component**: gateway / partner-sdk / web-ui / create-gatepoint-app / connectors

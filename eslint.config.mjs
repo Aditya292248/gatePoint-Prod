@@ -48,7 +48,7 @@ export default defineConfig(
 
   {
     name: "gatepoint/node",
-    files: ["gateway/**", "partner-sdk/**", "create-agent-gateway-app/**", "*.{js,mjs,cjs}"],
+    files: ["gateway/**", "partner-sdk/**", "create-gatepoint-app/**", "*.{js,mjs,cjs}"],
     languageOptions: { globals: globals.node },
   },
 

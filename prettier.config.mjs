@@ -6,7 +6,7 @@ export default {
   printWidth: 120,
   overrides: [
     {
-      files: ["web-ui/**", "create-agent-gateway-app/**"],
+      files: ["web-ui/**", "create-gatepoint-app/**"],
       options: { singleQuote: true },
     },
   ],

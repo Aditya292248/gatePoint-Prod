@@ -1,6 +1,13 @@
 {
-  "name": "conduit",
+  "name": "@gatepoint/sdk",
   "version": "0.1.0",
+  "description": "TypeScript SDK for making signed agent calls through a Gatepoint gateway",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Aditya292248/gatePoint-Prod.git",
+    "directory": "partner-sdk"
+  },
   "type": "module",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
@@ -25,6 +32,13 @@
       "import": "./dist/src/function/auto.js",
       "types": "./dist/src/function/auto.d.ts"
     }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

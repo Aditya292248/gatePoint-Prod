@@ -29,7 +29,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run typecheck test build
-      - run: pnpm --filter @conduit/gateway exec prisma validate
+      - run: pnpm --filter @gatepoint/gateway exec prisma validate
 
   lint:
     name: lint, format

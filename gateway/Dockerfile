@@ -9,18 +9,20 @@ ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-# `pnpm deploy` resolves the root's workspace dependency on the scaffolder.
-COPY create-agent-gateway-app/package.json create-agent-gateway-app/
+# `pnpm deploy` resolves the root's workspace dependency on the scaffolder, and the
+# scaffolder's workspace devDependency on the SDK; only their manifests are needed.
+COPY create-gatepoint-app/package.json create-gatepoint-app/
+COPY partner-sdk/package.json partner-sdk/
 COPY gateway/package.json gateway/
-RUN pnpm install --frozen-lockfile --filter @conduit/gateway
+RUN pnpm install --frozen-lockfile --filter @gatepoint/gateway
 COPY gateway/prisma gateway/prisma
 COPY tsconfig.base.json ./
 COPY gateway/tsconfig.json gateway/
 COPY gateway/src gateway/src
-RUN pnpm --filter @conduit/gateway generate && pnpm --filter @conduit/gateway build
+RUN pnpm --filter @gatepoint/gateway generate && pnpm --filter @gatepoint/gateway build
 # Production dependencies only, in a standalone node_modules for the runtime stage,
 # then the Prisma client generated into it with the build stage's Prisma CLI.
-RUN pnpm --filter @conduit/gateway deploy --prod --legacy /out \
+RUN pnpm --filter @gatepoint/gateway deploy --prod --legacy /out \
   && rm -rf /out/prisma && cp -r gateway/prisma /out/prisma \
   && gateway/node_modules/.bin/prisma generate --schema /out/prisma/schema.prisma
 # The Prisma CLI (schema setup at startup) and tsx (see CMD) are dev dependencies.

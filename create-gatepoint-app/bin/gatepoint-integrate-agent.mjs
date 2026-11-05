@@ -12,7 +12,8 @@ import prompts from 'prompts';
 import { getPublicKey, hashes as edHashes, utils as edUtils } from '@noble/ed25519';
 
 import { readGatepointEnv } from '../lib/env.mjs';
-import { assertPartnerSdkBuilt, partnerSdkDependency, resolvePartnerSdkRoot } from '../lib/partner-sdk.mjs';
+import { insertFetchAutoImport } from '../lib/fetch-auto-import.mjs';
+import { partnerSdkSpecifier, resolvePartnerSdk } from '../lib/partner-sdk.mjs';
 
 // Patch noble to use Node's sha512 implementation when generating keys.
 edHashes.sha512 = (message) => {
@@ -213,7 +214,7 @@ async function promptIntegrationUser() {
     {
       type: 'text',
       name: 'decoratorTargets',
-      message: 'Files that should import conduit/fetch-auto (comma separated)',
+      message: 'Files that should import @gatepoint/sdk/fetch-auto (comma separated)',
       initial: 'src/agent.ts',
     },
     {
@@ -268,7 +269,7 @@ async function confirmChange(autoApprove, message) {
   return Boolean(response.confirm);
 }
 
-async function updatePackageJson(projectDir, autoApprove, partnerSdkRoot) {
+async function updatePackageJson(projectDir, autoApprove, partnerSdk) {
   const packagePath = path.join(projectDir, 'package.json');
 
   if (!(await fs.pathExists(packagePath))) {
@@ -281,7 +282,7 @@ async function updatePackageJson(projectDir, autoApprove, partnerSdkRoot) {
   const desiredDependencies = {
     '@noble/ed25519': '^3.0.0',
     dotenv: '^16.4.5',
-    conduit: partnerSdkDependency(partnerSdkRoot, projectDir),
+    '@gatepoint/sdk': partnerSdkSpecifier(partnerSdk, projectDir),
   };
 
   const missingDeps = Object.entries(desiredDependencies).filter(([name, version]) => {
@@ -423,35 +424,6 @@ function parseFunctionProxyModules(projectDir, answer) {
     .map((segment) => path.resolve(projectDir, segment));
 }
 
-const FETCH_AUTO_IMPORT_PATTERN = /import\s+['"]conduit\/fetch-auto['"];?|from\s+['"]conduit\/fetch-auto['"]/u;
-
-function insertFetchAutoImport(content) {
-  if (FETCH_AUTO_IMPORT_PATTERN.test(content)) {
-    return { changed: false, updated: content };
-  }
-
-  const lines = content.split(/\r?\n/u);
-  let lastImportIndex = -1;
-
-  for (let index = 0; index < lines.length; index += 1) {
-    if (/^\s*import\s/u.test(lines[index])) {
-      lastImportIndex = index;
-    }
-  }
-
-  const statement = "import 'conduit/fetch-auto';";
-
-  if (lastImportIndex === -1) {
-    return { changed: true, updated: `${statement}\n${content}` };
-  }
-
-  const before = lines.slice(0, lastImportIndex + 1);
-  const after = lines.slice(lastImportIndex + 1);
-  const updated = `${before.join('\n')}\n${statement}\n${after.join('\n')}`;
-
-  return { changed: true, updated };
-}
-
 async function prepareDecoratorImport(filePath) {
   const original = await fs.readFile(filePath, 'utf8');
   const esmCandidate = /\bimport\s+/u.test(original) || /export\s+(?:const|function|class|default)/u.test(original);
@@ -491,7 +463,7 @@ async function applyDecoratorImports(projectDir, targets, autoApprove) {
       continue;
     }
 
-    const approved = await confirmChange(autoApprove, `Add conduit/fetch-auto import to ${rel}?`);
+    const approved = await confirmChange(autoApprove, `Add @gatepoint/sdk/fetch-auto import to ${rel}?`);
 
     if (!approved) {
       continue;
@@ -533,7 +505,7 @@ function buildFunctionProxyModuleContent({ projectDir, outputPath, modulePaths, 
   });
 
   const lines = [];
-  lines.push("import { registerFunctionProxy } from 'conduit/function/auto';");
+  lines.push("import { registerFunctionProxy } from '@gatepoint/sdk/function/auto';");
 
   importEntries.forEach(({ identifier, importPath }) => {
     lines.push(`import * as ${identifier} from '${importPath}';`);
@@ -907,8 +879,7 @@ async function runNpmInstall(projectDir, autoApprove) {
 }
 
 async function main() {
-  const partnerSdkRoot = await resolvePartnerSdkRoot();
-  await assertPartnerSdkBuilt(partnerSdkRoot);
+  const partnerSdk = await resolvePartnerSdk();
   const answers = await promptIntegrationUser();
   const projectDirInput = answers.projectDir ? answers.projectDir.trim() : '';
   const projectDir = path.resolve(process.cwd(), projectDirInput);
@@ -1059,7 +1030,7 @@ async function main() {
 
   await updateEnvFile(projectDir, answers.autoApprove, envUpdates);
 
-  const { changed: depsChanged } = await updatePackageJson(projectDir, answers.autoApprove, partnerSdkRoot);
+  const { changed: depsChanged } = await updatePackageJson(projectDir, answers.autoApprove, partnerSdk);
 
   const modifiedFiles = await applyDecoratorImports(projectDir, decoratorTargets, answers.autoApprove);
 
@@ -1113,7 +1084,7 @@ async function main() {
   console.log(`  Agent ID: ${chalk.cyan(resolvedAgentId)}`);
   console.log(`  Agent name: ${chalk.cyan(resolvedAgentName ?? answers.agentName)}`);
   console.log(`  Tenant ID: ${chalk.cyan(tenantId)}`);
-  console.log(`  Files updated with conduit/fetch-auto: ${chalk.cyan(String(modifiedFiles.length))}`);
+  console.log(`  Files updated with @gatepoint/sdk/fetch-auto: ${chalk.cyan(String(modifiedFiles.length))}`);
   if (functionProxyModules.length > 0) {
     if (functionProxyResult.generated) {
       const bootstrapPath = path.relative(projectDir, functionProxyResult.outputPath).replace(/\\/g, '/');
@@ -1129,7 +1100,7 @@ async function main() {
   if (policyResult.generated && policyResult.policyPath) {
     console.log(`  Policy saved to: ${chalk.cyan(policyResult.policyPath)}`);
   }
-  console.log('  conduit/fetch-auto now decorates global fetch for policy enforcement.');
+  console.log('  @gatepoint/sdk/fetch-auto now decorates global fetch for policy enforcement.');
   if (functionProxyModules.length > 0) {
     console.log('  Function calls on registered classes now route through Gatepoint when enabled.');
   }

@@ -1,5 +1,5 @@
 {
-  "name": "conduit",
+  "name": "gatepoint",
   "private": true,
   "packageManager": "pnpm@10.24.0",
   "engines": {
@@ -11,12 +11,15 @@
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release": "turbo run build && changeset publish"
   },
   "devDependencies": {
+    "@changesets/cli": "^3.0.3",
     "@eslint/js": "^10.0.1",
-    "conduit-integrate-agent": "workspace:create-agent-gateway-app@*",
-    "create-agent-gateway-app": "workspace:*",
+    "create-gatepoint-app": "workspace:*",
     "eslint": "^10.14.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-react-hooks": "^7.1.1",
