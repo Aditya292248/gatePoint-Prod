@@ -13,11 +13,7 @@ const FeatureCard = ({
     <div
       className={`group relative flex h-full flex-col overflow-hidden rounded-3xl border p-8 transition-all duration-700 ${
         isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'
-      } ${
-        isExpanded
-          ? 'md:row-span-2 lg:scale-100'
-          : 'md:row-span-1 lg:scale-[0.97] lg:opacity-70'
-      } ${
+      } ${isExpanded ? 'md:row-span-2 lg:scale-100' : 'md:row-span-1 lg:scale-[0.97] lg:opacity-70'} ${
         isActive
           ? 'border-gp-primary/70 bg-gp-surface/95 shadow-[0_45px_140px_-70px_rgba(58,140,255,0.75)]'
           : 'border-gp-neutral-border bg-gp-surface/70'

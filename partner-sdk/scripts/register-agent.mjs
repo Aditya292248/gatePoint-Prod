@@ -42,14 +42,14 @@ if (!keyPathEnv) {
 let agentPrivateKey;
 try {
   let keyPath = keyPathEnv;
-  
+
   // If the path is relative and GATEPOINT_ENV_FILE is set, resolve relative to the .env file directory
   const envFile = readGatepointEnv("ENV_FILE");
   if (!isAbsolute(keyPath) && envFile) {
     const envFileDir = dirname(resolve(process.cwd(), envFile));
     keyPath = resolve(envFileDir, keyPath);
   }
-  
+
   agentPrivateKey = readFileSync(keyPath, "utf8").trim();
 } catch (error) {
   throw new Error(`Failed to read private key from ${keyPathEnv}: ${error.message}`);

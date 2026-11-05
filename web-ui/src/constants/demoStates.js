@@ -8,7 +8,7 @@ export const demoStates = {
     bgColor: 'bg-emerald-500/10',
     icon: CheckCircle,
     message: 'Policy evaluated: ALLOW',
-    detail: 'Agent authenticated, policy permits email to @company.com'
+    detail: 'Agent authenticated, policy permits email to @company.com',
   },
   deny: {
     status: 'denied',
@@ -17,7 +17,7 @@ export const demoStates = {
     bgColor: 'bg-rose-500/10',
     icon: AlertCircle,
     message: 'Policy evaluated: DENY',
-    detail: 'External domain not in allowlist'
+    detail: 'External domain not in allowlist',
   },
   pending: {
     status: 'pending approval',
@@ -26,6 +26,6 @@ export const demoStates = {
     bgColor: 'bg-amber-500/10',
     icon: AlertCircle,
     message: 'Requires human approval',
-    detail: 'High-risk operation flagged for review'
-  }
+    detail: 'High-risk operation flagged for review',
+  },
 };

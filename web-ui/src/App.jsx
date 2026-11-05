@@ -24,10 +24,7 @@ function LandingPage() {
 
   return (
     <div className="relative min-h-screen scroll-smooth bg-gp-background text-white">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gp-grid bg-[length:120px_120px]"
-      />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gp-grid bg-[length:120px_120px]" />
       <div className="relative z-10 flex min-h-screen flex-col">
         <Navbar />
         <main className="flex-1">
@@ -77,59 +74,59 @@ function App() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route
           path="/settings"
-          element={(
+          element={
             <RequireAuth>
               <SettingsPage />
             </RequireAuth>
-          )}
+          }
         />
         <Route
           path="/agents/:agentId"
-          element={(
+          element={
             <RequireAuth>
               <AgentHome />
             </RequireAuth>
-          )}
+          }
         />
         <Route
           path="/agents/:agentId/guardrails/create"
-          element={(
+          element={
             <RequireAuth>
               <CreateGuardrail />
             </RequireAuth>
-          )}
+          }
         />
         <Route
           path="/agents/:agentId/guardrails/evaluate"
-          element={(
+          element={
             <RequireAuth>
               <EvaluateGuardrails />
             </RequireAuth>
-          )}
+          }
         />
         <Route
           path="/agents/:agentId/monitor"
-          element={(
+          element={
             <RequireAuth>
               <MonitorApplication />
             </RequireAuth>
-          )}
+          }
         />
         <Route
           path="/agents/:agentId/tests/create"
-          element={(
+          element={
             <RequireAuth>
               <CreateTest />
             </RequireAuth>
-          )}
+          }
         />
         <Route
           path="/agents/:agentId/settings"
-          element={(
+          element={
             <RequireAuth>
               <AgentSettingsPage />
             </RequireAuth>
-          )}
+          }
         />
       </Routes>
     </Router>

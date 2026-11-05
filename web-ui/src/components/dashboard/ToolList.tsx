@@ -23,11 +23,13 @@ const ToolList = ({ tools, selectedTool, onSelect }) => {
               }`}
             >
               <div className="flex items-center gap-4">
-                <div className={`w-12 h-12 rounded-xl flex items-center justify-center transition-all duration-200 ${
-                  selectedTool === tool.id
-                    ? 'bg-gradient-to-br from-gray-600 to-gray-500 shadow-lg'
-                    : 'bg-gray-800/80'
-                }`}>
+                <div
+                  className={`w-12 h-12 rounded-xl flex items-center justify-center transition-all duration-200 ${
+                    selectedTool === tool.id
+                      ? 'bg-gradient-to-br from-gray-600 to-gray-500 shadow-lg'
+                      : 'bg-gray-800/80'
+                  }`}
+                >
                   <Icon className="w-6 h-6 text-white" />
                 </div>
                 <div className="text-left">

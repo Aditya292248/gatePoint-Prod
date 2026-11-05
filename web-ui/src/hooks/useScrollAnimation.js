@@ -15,7 +15,7 @@ export const useScrollAnimation = (threshold = 0.1, rootMargin = '0px 0px -25%')
           }
         });
       },
-      { threshold, rootMargin }
+      { threshold, rootMargin },
     );
 
     const sections = document.querySelectorAll('section[id]');

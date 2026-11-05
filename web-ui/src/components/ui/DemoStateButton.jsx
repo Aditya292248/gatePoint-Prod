@@ -1,8 +1,4 @@
-const DemoStateButton = ({ 
-  state, 
-  isActive, 
-  onClick 
-}) => {
+const DemoStateButton = ({ state, isActive, onClick }) => {
   return (
     <button
       onClick={onClick}

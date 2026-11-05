@@ -110,7 +110,7 @@ const sanitizeSegment = (value: string): string =>
 
 const deriveToolIdFromName = (name: string, prefix?: string): string => {
   const segments = name
-    .split(/[\.\s/]+/g)
+    .split(/[.\s/]+/g)
     .map((segment) => sanitizeSegment(segment))
     .filter(Boolean);
 
@@ -184,9 +184,7 @@ const isUnsupportedGatewayError = (error: unknown): error is GatepointHttpError 
     : false;
 
   const urlErrors = record.fieldErrors?.url;
-  const hasUrlError = Array.isArray(urlErrors)
-    ? urlErrors.some((message) => typeof message === "string")
-    : false;
+  const hasUrlError = Array.isArray(urlErrors) ? urlErrors.some((message) => typeof message === "string") : false;
 
   return hasUnknownFields || hasUrlError;
 };
@@ -228,9 +226,7 @@ const logConfigDisabled = (): void => {
   hasLoggedConfigDisabled = true;
 
   if (shouldLogProxyErrorDetails()) {
-    console.warn(
-      "[Gatepoint] Function proxy disabled by configuration. Set GATEPOINT_FUNCTION_PROXY=1 to enable.",
-    );
+    console.warn("[Gatepoint] Function proxy disabled by configuration. Set GATEPOINT_FUNCTION_PROXY=1 to enable.");
   }
 };
 
@@ -323,10 +319,7 @@ const wrapFunction = (
         };
 
     try {
-      preflight = await client.preflightFunction(
-        { name, args: [...args] },
-        { toolId, intent, meta },
-      );
+      preflight = await client.preflightFunction({ name, args: [...args] }, { toolId, intent, meta });
       functionProxySupportState = "supported";
     } catch (error) {
       if (isUnsupportedGatewayError(error)) {
@@ -349,10 +342,7 @@ const wrapFunction = (
     }
 
     if (decision.status === "requires_approval") {
-      throw new GatepointFunctionError(
-        "Gateway requires approval before executing function invocation.",
-        decision,
-      );
+      throw new GatepointFunctionError("Gateway requires approval before executing function invocation.", decision);
     }
 
     if (!decision.execution || decision.execution.kind !== "function") {
@@ -396,7 +386,7 @@ const wrapFunction = (
           error: {
             message,
             name: error instanceof Error ? error.name : "Error",
-            stack: error instanceof Error ? error.stack ?? null : null,
+            stack: error instanceof Error ? (error.stack ?? null) : null,
           },
         },
       });

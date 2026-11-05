@@ -7,17 +7,20 @@ import jwt from "jsonwebtoken";
 import { sign as signEd25519, verify as verifyEd25519, hashes as edHashes } from "@noble/ed25519";
 import { canonicalize } from "json-canonicalize";
 import bcrypt from "bcrypt";
-import {
-  Prisma,
-  ToolCallStatus,
-  ApprovalKind,
-  ApprovalStatus,
-  MembershipRole,
-} from "@prisma/client";
+import { Prisma, ToolCallStatus, ApprovalKind, ApprovalStatus, MembershipRole } from "@prisma/client";
 import { z, ZodError } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 
-import { env, port, corsOrigins, CORS_CREDENTIALS, trustProxy, rateLimits, rootAdminAllowedIps, cookieSecure } from "./env";
+import {
+  env,
+  port,
+  corsOrigins,
+  CORS_CREDENTIALS,
+  trustProxy,
+  rateLimits,
+  rootAdminAllowedIps,
+  cookieSecure,
+} from "./env";
 import cookieParser from "cookie-parser";
 import { assertCsrf, csrfProtection, type AuthTransport } from "./middleware/csrf";
 import {
@@ -38,15 +41,9 @@ import {
   verifyApiKey,
   validateApiKeyFormat,
   isApiKeyExpired,
-  isInternalUrl
 } from "./utils/security";
 import { toBase64Url, fromBase64Url, Base64ValidationError } from "./utils/base64";
-import {
-  createPortalSession,
-  findActivePortalSession,
-  touchPortalSession,
-  revokePortalSession,
-} from "./utils/session";
+import { createPortalSession, findActivePortalSession, touchPortalSession, revokePortalSession } from "./utils/session";
 import {
   findActivePersonalAccessToken,
   touchPersonalAccessToken,
@@ -59,12 +56,7 @@ import {
   createApprovalRecord,
   applyRedactionsToPayload,
 } from "./policies/engine";
-import {
-  logAuditEvent,
-  logAuditEventAsync,
-  extractAuditContext,
-  AUDIT_EVENTS
-} from "./services/auditLog";
+import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "./services/auditLog";
 import { openai } from "./services/openai";
 import { sendWebhook } from "./utils/webhook";
 import { assertCanDecideApprovals, assertCanEditPolicies } from "./utils/authz";
@@ -95,11 +87,7 @@ const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const SIGNATURE_TTL_MS = 5 * 60 * 1000;
 const PAT_DEFAULT_TTL_MS = 60 * 60 * 1000;
 
-const DEFAULT_PAT_SCOPES = [
-  "agents:create",
-  "agents:keys:attach",
-  "agents:keys:verify",
-] as const;
+const DEFAULT_PAT_SCOPES = ["agents:create", "agents:keys:attach", "agents:keys:verify"] as const;
 
 type AsyncHandler = (req: Request, res: ExpressResponse, next: NextFunction) => Promise<void>;
 
@@ -202,26 +190,33 @@ const agentSetupSchema = z
   })
   .strict("Unknown fields are not allowed");
 
-const challengeSchema = z.object({
-  tenant_id: tenantIdValidator,
-  agent_id: agentIdValidator,
-}).strict("Unknown fields are not allowed");
+const challengeSchema = z
+  .object({
+    tenant_id: tenantIdValidator,
+    agent_id: agentIdValidator,
+  })
+  .strict("Unknown fields are not allowed");
 
-const verifySchema = z.object({
-  tenant_id: tenantIdValidator,
-  agent_id: agentIdValidator,
-  ts: z.string()
-    .min(1, "Timestamp is required")
-    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z?$/, "Timestamp must be in ISO 8601 format"),
-  nonce: z.string()
-    .min(32, "Nonce must be at least 32 characters")
-    .max(128, "Nonce must be at most 128 characters")
-    .regex(/^[A-Za-z0-9_-]+$/, "Nonce must be valid base64url format"),
-  sig_b64: z.string()
-    .min(64, "Signature must be at least 64 characters")
-    .max(256, "Signature must be at most 256 characters")
-    .regex(/^[A-Za-z0-9_-]+$/, "Signature must be valid base64url format"),
-}).strict("Unknown fields are not allowed");
+const verifySchema = z
+  .object({
+    tenant_id: tenantIdValidator,
+    agent_id: agentIdValidator,
+    ts: z
+      .string()
+      .min(1, "Timestamp is required")
+      .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z?$/, "Timestamp must be in ISO 8601 format"),
+    nonce: z
+      .string()
+      .min(32, "Nonce must be at least 32 characters")
+      .max(128, "Nonce must be at most 128 characters")
+      .regex(/^[A-Za-z0-9_-]+$/, "Nonce must be valid base64url format"),
+    sig_b64: z
+      .string()
+      .min(64, "Signature must be at least 64 characters")
+      .max(256, "Signature must be at most 256 characters")
+      .regex(/^[A-Za-z0-9_-]+$/, "Signature must be valid base64url format"),
+  })
+  .strict("Unknown fields are not allowed");
 
 const portalSignupSchema = z
   .object({
@@ -229,9 +224,7 @@ const portalSignupSchema = z
       .string()
       .min(3, "Tenant name must be at least 3 characters")
       .max(128, "Tenant name must be at most 128 characters"),
-    email: z
-      .string()
-      .email("A valid email address is required"),
+    email: z.string().email("A valid email address is required"),
     password: z
       .string()
       .min(8, "Password must be at least 8 characters")
@@ -248,9 +241,7 @@ const portalLoginSchema = z
   .object({
     tenant_id: tenantIdValidator.optional(),
     tenant_name: tenantNameValidator.optional(),
-    email: z
-      .string()
-      .email("A valid email address is required"),
+    email: z.string().email("A valid email address is required"),
     password: z
       .string()
       .min(8, "Password must be at least 8 characters")
@@ -269,7 +260,11 @@ const getTenantScope = (req: Request): string => {
   }
 
   if (!auth.tenantId) {
-    throw new HttpError(400, "tenant_required", "Root admin requests must name a tenant with the X-Gatepoint-Tenant header.");
+    throw new HttpError(
+      400,
+      "tenant_required",
+      "Root admin requests must name a tenant with the X-Gatepoint-Tenant header.",
+    );
   }
 
   return auth.tenantId;
@@ -311,26 +306,31 @@ function ensurePortalScope(req: Request, scopes: readonly string[]): void {
   throw new HttpError(403, "insufficient_role", "Insufficient permissions for this action.");
 }
 
-const certificateRequestSchema = z.object({
-  subject_pubkey_b64url: z.string()
-    .min(32, "Subject public key must be at least 32 characters")
-    .max(256, "Subject public key must be at most 256 characters")
-    .regex(/^[A-Za-z0-9_-]+$/, "Subject public key must be valid base64url format (no padding)"),
-  expires_in_seconds: z
-    .number({ coerce: true })
-    .int()
-    .min(60)
-    .max(24 * 60 * 60)
-    .optional(),
-}).strict("Unknown fields are not allowed");
+const certificateRequestSchema = z
+  .object({
+    subject_pubkey_b64url: z
+      .string()
+      .min(32, "Subject public key must be at least 32 characters")
+      .max(256, "Subject public key must be at most 256 characters")
+      .regex(/^[A-Za-z0-9_-]+$/, "Subject public key must be valid base64url format (no padding)"),
+    expires_in_seconds: z
+      .number({ coerce: true })
+      .int()
+      .min(60)
+      .max(24 * 60 * 60)
+      .optional(),
+  })
+  .strict("Unknown fields are not allowed");
 
 const agentCertificateSchema = z
   .object({
-    tenant_id: z.string()
+    tenant_id: z
+      .string()
       .min(3)
       .max(128)
       .regex(/^[a-zA-Z0-9_-]+$/, "tenant_id must contain only alphanumeric characters, underscores, and hyphens"),
-    agent_id: z.string()
+    agent_id: z
+      .string()
       .min(3)
       .max(128)
       .regex(/^[a-zA-Z0-9_-]+$/, "agent_id must contain only alphanumeric characters, underscores, and hyphens"),
@@ -350,35 +350,40 @@ const agentCertificateSchema = z
   })
   .strict("Unknown fields are not allowed");
 
-const toolCallSchema = z.object({
-  tenant_id: z.string()
-    .min(3, "Tenant ID must be at least 3 characters")
-    .max(128, "Tenant ID must be at most 128 characters")
-    .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
-    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
-      message: "Tenant ID cannot contain path traversal patterns or null bytes"
-    }),
-  agent_id: z.string()
-    .min(3, "Agent ID must be at least 3 characters")
-    .max(128, "Agent ID must be at most 128 characters")
-    .regex(/^[a-zA-Z0-9_-]+$/, "Agent ID must contain only alphanumeric characters, underscores, and hyphens")
-    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
-      message: "Agent ID cannot contain path traversal patterns or null bytes"
-    }),
-  tool_id: z.string()
-    .min(1, "Tool ID is required")
-    .max(128, "Tool ID must be at most 128 characters")
-    .regex(/^[a-zA-Z0-9_-]+$/, "Tool ID must contain only alphanumeric characters, underscores, and hyphens"),
-  args: z.unknown(),
-  meta: z.record(z.unknown()).optional(),
-  intent: z.string().max(512).optional(),
-  certificate: agentCertificateSchema,
-  certificate_signature_b64url: z
-    .string()
-    .min(64)
-    .max(256)
-    .regex(/^[A-Za-z0-9_-]+$/, "Certificate signature must be valid base64url format"),
-}).strict("Unknown fields are not allowed");
+const toolCallSchema = z
+  .object({
+    tenant_id: z
+      .string()
+      .min(3, "Tenant ID must be at least 3 characters")
+      .max(128, "Tenant ID must be at most 128 characters")
+      .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
+      .refine((val) => !val.includes("..") && !val.includes("\\") && !val.includes("\0"), {
+        message: "Tenant ID cannot contain path traversal patterns or null bytes",
+      }),
+    agent_id: z
+      .string()
+      .min(3, "Agent ID must be at least 3 characters")
+      .max(128, "Agent ID must be at most 128 characters")
+      .regex(/^[a-zA-Z0-9_-]+$/, "Agent ID must contain only alphanumeric characters, underscores, and hyphens")
+      .refine((val) => !val.includes("..") && !val.includes("\\") && !val.includes("\0"), {
+        message: "Agent ID cannot contain path traversal patterns or null bytes",
+      }),
+    tool_id: z
+      .string()
+      .min(1, "Tool ID is required")
+      .max(128, "Tool ID must be at most 128 characters")
+      .regex(/^[a-zA-Z0-9_-]+$/, "Tool ID must contain only alphanumeric characters, underscores, and hyphens"),
+    args: z.unknown(),
+    meta: z.record(z.unknown()).optional(),
+    intent: z.string().max(512).optional(),
+    certificate: agentCertificateSchema,
+    certificate_signature_b64url: z
+      .string()
+      .min(64)
+      .max(256)
+      .regex(/^[A-Za-z0-9_-]+$/, "Certificate signature must be valid base64url format"),
+  })
+  .strict("Unknown fields are not allowed");
 
 const updateIntentReadStatusSchema = z
   .object({
@@ -478,12 +483,7 @@ const httpCallArgsSchema = z
     method: z.enum(HTTP_METHODS).optional(),
     headers: z.record(z.string()).optional(),
     payload: z.unknown().optional(),
-    timeout_ms: z
-      .number({ coerce: true })
-      .int()
-      .min(1_000)
-      .max(60_000)
-      .optional(),
+    timeout_ms: z.number({ coerce: true }).int().min(1_000).max(60_000).optional(),
   })
   .strict("Unknown fields are not allowed");
 
@@ -497,10 +497,7 @@ const functionCallArgsSchema = z
         message: "Function name cannot contain null bytes",
       }),
     args: z.array(z.unknown()).default([]),
-    context: z
-      .record(z.unknown())
-      .optional()
-      .nullable(),
+    context: z.record(z.unknown()).optional().nullable(),
   })
   .strict("Unknown fields are not allowed");
 
@@ -609,50 +606,56 @@ const toolCallCompletionSchema = z
     },
   );
 
-const createTenantSchema = z.object({
-  tenant_id: z.string()
-    .min(3, "Tenant ID must be at least 3 characters")
-    .max(128, "Tenant ID must be at most 128 characters")
-    .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
-    .refine((val) => !val.includes('..') && !val.includes('\\') && !val.includes('\0'), {
-      message: "Tenant ID cannot contain path traversal patterns or null bytes"
-    }),
-  name: z.string()
-    .min(1, "Tenant name is required")
-    .max(256, "Tenant name must be at most 256 characters")
-    .refine((val) => !val.includes('\0'), {
-      message: "Tenant name cannot contain null bytes"
-    }),
-  api_key_name: z.string()
-    .min(1, "API key name must be at least 1 character")
-    .max(128, "API key name must be at most 128 characters")
-    .regex(/^[a-zA-Z0-9_-]+$/, "API key name must contain only alphanumeric characters, underscores, and hyphens")
-    .optional(),
-  expires_in_days: z.number()
-    .int()
-    .min(1)
-    .max(365)
-    .optional(),
-}).strict("Unknown fields are not allowed");
+const createTenantSchema = z
+  .object({
+    tenant_id: z
+      .string()
+      .min(3, "Tenant ID must be at least 3 characters")
+      .max(128, "Tenant ID must be at most 128 characters")
+      .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
+      .refine((val) => !val.includes("..") && !val.includes("\\") && !val.includes("\0"), {
+        message: "Tenant ID cannot contain path traversal patterns or null bytes",
+      }),
+    name: z
+      .string()
+      .min(1, "Tenant name is required")
+      .max(256, "Tenant name must be at most 256 characters")
+      .refine((val) => !val.includes("\0"), {
+        message: "Tenant name cannot contain null bytes",
+      }),
+    api_key_name: z
+      .string()
+      .min(1, "API key name must be at least 1 character")
+      .max(128, "API key name must be at most 128 characters")
+      .regex(/^[a-zA-Z0-9_-]+$/, "API key name must contain only alphanumeric characters, underscores, and hyphens")
+      .optional(),
+    expires_in_days: z.number().int().min(1).max(365).optional(),
+  })
+  .strict("Unknown fields are not allowed");
 
-const revokeKeySchema = z.object({
-  reason: z.string()
-    .min(1, "Revocation reason is required")
-    .max(512, "Revocation reason must be at most 512 characters")
-    .refine((val) => !val.includes('\0'), {
-      message: "Revocation reason cannot contain null bytes"
-    }),
-}).strict("Unknown fields are not allowed");
+const revokeKeySchema = z
+  .object({
+    reason: z
+      .string()
+      .min(1, "Revocation reason is required")
+      .max(512, "Revocation reason must be at most 512 characters")
+      .refine((val) => !val.includes("\0"), {
+        message: "Revocation reason cannot contain null bytes",
+      }),
+  })
+  .strict("Unknown fields are not allowed");
 
-const auditLogsQuerySchema = z.object({
-  tenantId: z.string().min(1).max(128).optional(),
-  agentId: z.string().min(1).max(128).optional(),
-  eventType: z.string().min(1).max(128).optional(),
-  startDate: z.string().datetime().optional(),
-  endDate: z.string().datetime().optional(),
-  limit: z.coerce.number().int().min(1).max(1000).default(50),
-  offset: z.coerce.number().int().min(0).default(0),
-}).strict("Unknown fields are not allowed");
+const auditLogsQuerySchema = z
+  .object({
+    tenantId: z.string().min(1).max(128).optional(),
+    agentId: z.string().min(1).max(128).optional(),
+    eventType: z.string().min(1).max(128).optional(),
+    startDate: z.string().datetime().optional(),
+    endDate: z.string().datetime().optional(),
+    limit: z.coerce.number().int().min(1).max(1000).default(50),
+    offset: z.coerce.number().int().min(0).default(0),
+  })
+  .strict("Unknown fields are not allowed");
 
 const textEncoder = new TextEncoder();
 
@@ -669,11 +672,7 @@ function encodeAuthMessage(payload: z.infer<typeof verifySchema>): Uint8Array {
 
 function assertPublicKeyLength(publicKey: Buffer): void {
   if (publicKey.length !== 32) {
-    throw new HttpError(
-      400,
-      "invalid_public_key",
-      "Agent public key must decode to exactly 32 bytes.",
-    );
+    throw new HttpError(400, "invalid_public_key", "Agent public key must decode to exactly 32 bytes.");
   }
 }
 
@@ -737,7 +736,7 @@ function serializePayload(payload: unknown, headers: Record<string, string>, met
     if (method === "GET" || method === "HEAD") {
       return undefined;
     }
-    
+
     if (!hasHeader(headers, "content-type")) {
       headers["content-type"] = "application/json";
     }
@@ -822,7 +821,11 @@ async function verifyAgentCertificate(
   }
 
   if (certificate.tenant_id !== req.auth.tenantId || certificate.agent_id !== req.auth.agentId) {
-    throw new HttpError(401, "certificate_identity_mismatch", "Certificate identity does not match authenticated agent.");
+    throw new HttpError(
+      401,
+      "certificate_identity_mismatch",
+      "Certificate identity does not match authenticated agent.",
+    );
   }
 
   if (certificate.token_nonce !== req.auth.tokenNonce) {
@@ -861,12 +864,21 @@ const app = express();
 app.set("trust proxy", trustProxy);
 
 // Configure CORS for web-ui (origins from CORS_ORIGINS)
-app.use(cors({
-  origin: corsOrigins,
-  credentials: CORS_CREDENTIALS,
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Root-Admin-Token', 'X-Tenant-Api-Key', ...SIGNATURE_CORS_HEADERS, CSRF_HEADER]
-}));
+app.use(
+  cors({
+    origin: corsOrigins,
+    credentials: CORS_CREDENTIALS,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Root-Admin-Token",
+      "X-Tenant-Api-Key",
+      ...SIGNATURE_CORS_HEADERS,
+      CSRF_HEADER,
+    ],
+  }),
+);
 
 app.use(helmet());
 
@@ -881,7 +893,7 @@ app.use("/v1/auth/certificate", createRateLimiter({ limit: rateLimits.agentAuthP
 
 app.use(
   express.json({
-    limit: '10kb', // Prevent resource exhaustion
+    limit: "10kb", // Prevent resource exhaustion
     verify: (req: Request, _res: ExpressResponse, buf: Buffer) => {
       if (buf.length > 0) {
         req.rawBody = buf.toString("utf8");
@@ -1075,13 +1087,14 @@ app.post(
       role: membership.role,
     });
 
-    const availableTenants = !payload.tenant_id && membershipsForUser
-      ? membershipsForUser.map((record) => ({
-          tenant_id: record.tenantId,
-          tenant_name: record.tenant?.name ?? record.tenantId,
-          role: record.role,
-        }))
-      : undefined;
+    const availableTenants =
+      !payload.tenant_id && membershipsForUser
+        ? membershipsForUser.map((record) => ({
+            tenant_id: record.tenantId,
+            tenant_name: record.tenant?.name ?? record.tenantId,
+            role: record.role,
+          }))
+        : undefined;
 
     setPortalSessionCookies(req, res, session, cookieSecure);
 
@@ -1146,7 +1159,7 @@ app.post(
 
     // Check if tenant already exists
     const existingTenant = await prisma.tenant.findUnique({
-      where: { id: payload.tenant_id }
+      where: { id: payload.tenant_id },
     });
 
     if (existingTenant) {
@@ -1158,7 +1171,7 @@ app.post(
     const keyHash = await hashApiKey(apiKey);
 
     // Calculate expiration date if provided
-    const expiresAt = payload.expires_in_days 
+    const expiresAt = payload.expires_in_days
       ? new Date(Date.now() + payload.expires_in_days * 24 * 60 * 60 * 1000)
       : null;
 
@@ -1175,28 +1188,28 @@ app.post(
               keyHash,
               name: payload.api_key_name || "Default API Key",
               expiresAt,
-              isActive: true
-            }
-          }
-        }
+              isActive: true,
+            },
+          },
+        },
       });
     });
 
     // Log tenant creation for audit
-    console.info('Tenant created:', {
+    console.info("Tenant created:", {
       tenantId: sanitizeTenantId(payload.tenant_id),
       name: payload.name,
       hasApiKey: true,
       expiresAt: expiresAt?.toISOString(),
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     });
 
     res.status(201).json({
       tenant_id: payload.tenant_id,
       api_key: apiKey, // Only returned once during creation
-      expires_at: expiresAt?.toISOString() || null
+      expires_at: expiresAt?.toISOString() || null,
     });
-  })
+  }),
 );
 
 /**
@@ -1403,28 +1416,32 @@ function authenticateTenantApiKey(req: Request, _res: ExpressResponse, next: Nex
 
 async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request, next: NextFunction): Promise<void> {
   const auditContext = extractAuditContext(req);
-  
+
   try {
     // Find tenant API key (one-to-one relationship)
     const tenantApiKey = await prisma.tenantApiKey.findUnique({
       where: {
-        tenantId
+        tenantId,
       },
       include: {
-        tenant: true
-      }
+        tenant: true,
+      },
     });
 
     if (!tenantApiKey) {
       // Log tenant auth failure
-      logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_FAILURE, {
-        tenantId,
-        success: false,
-        errorCode: "no_api_key_found",
-        metadata: {
-          apiKeyLength: apiKey.length,
+      logAuditEventAsync(
+        AUDIT_EVENTS.TENANT_AUTH_FAILURE,
+        {
+          tenantId,
+          success: false,
+          errorCode: "no_api_key_found",
+          metadata: {
+            apiKeyLength: apiKey.length,
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
       next(new HttpError(401, "unauthorized", "No API key found for tenant."));
       return;
@@ -1432,14 +1449,18 @@ async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request
 
     if (!tenantApiKey.isActive || tenantApiKey.revokedAt) {
       // Log tenant auth failure
-      logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_FAILURE, {
-        tenantId,
-        success: false,
-        errorCode: tenantApiKey.revokedAt ? "api_key_revoked" : "api_key_disabled",
-        metadata: {
-          apiKeyLength: apiKey.length,
+      logAuditEventAsync(
+        AUDIT_EVENTS.TENANT_AUTH_FAILURE,
+        {
+          tenantId,
+          success: false,
+          errorCode: tenantApiKey.revokedAt ? "api_key_revoked" : "api_key_disabled",
+          metadata: {
+            apiKeyLength: apiKey.length,
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
       const message = tenantApiKey.revokedAt
         ? `API key was revoked at ${tenantApiKey.revokedAt.toISOString()}.`
@@ -1452,15 +1473,19 @@ async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request
     // Check if API key has expired
     if (isApiKeyExpired(tenantApiKey.expiresAt)) {
       // Log tenant auth failure
-      logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_FAILURE, {
-        tenantId,
-        success: false,
-        errorCode: "api_key_expired",
-        metadata: {
-          apiKeyLength: apiKey.length,
-          expiresAt: tenantApiKey.expiresAt?.toISOString(),
+      logAuditEventAsync(
+        AUDIT_EVENTS.TENANT_AUTH_FAILURE,
+        {
+          tenantId,
+          success: false,
+          errorCode: "api_key_expired",
+          metadata: {
+            apiKeyLength: apiKey.length,
+            expiresAt: tenantApiKey.expiresAt?.toISOString(),
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
       next(new HttpError(401, "unauthorized", "API key has expired."));
       return;
@@ -1471,14 +1496,18 @@ async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request
 
     if (!isValidKey) {
       // Log tenant auth failure
-      logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_FAILURE, {
-        tenantId,
-        success: false,
-        errorCode: "invalid_api_key",
-        metadata: {
-          apiKeyLength: apiKey.length,
+      logAuditEventAsync(
+        AUDIT_EVENTS.TENANT_AUTH_FAILURE,
+        {
+          tenantId,
+          success: false,
+          errorCode: "invalid_api_key",
+          metadata: {
+            apiKeyLength: apiKey.length,
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
       next(new HttpError(401, "unauthorized", "Invalid API key."));
       return;
@@ -1487,39 +1516,47 @@ async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request
     // Update last used timestamp
     await prisma.tenantApiKey.update({
       where: { id: tenantApiKey.id },
-      data: { lastUsedAt: new Date() }
+      data: { lastUsedAt: new Date() },
     });
 
     // Log successful tenant auth
-    logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_SUCCESS, {
-      tenantId,
-      success: true,
-      metadata: {
-        apiKeyLength: apiKey.length,
-        lastUsedAt: new Date().toISOString(),
+    logAuditEventAsync(
+      AUDIT_EVENTS.TENANT_AUTH_SUCCESS,
+      {
+        tenantId,
+        success: true,
+        metadata: {
+          apiKeyLength: apiKey.length,
+          lastUsedAt: new Date().toISOString(),
+        },
       },
-    }, auditContext);
+      auditContext,
+    );
 
     // Add tenant info to request for later use
     req.tenant = {
       id: tenantId,
-      name: tenantApiKey.tenant.name
+      name: tenantApiKey.tenant.name,
     };
 
     next();
   } catch (error) {
     // Log tenant auth failure
-    logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_FAILURE, {
-      tenantId,
-      success: false,
-      errorCode: "internal_error",
-      metadata: {
-        apiKeyLength: apiKey.length,
-        errorMessage: error instanceof Error ? error.message : String(error),
+    logAuditEventAsync(
+      AUDIT_EVENTS.TENANT_AUTH_FAILURE,
+      {
+        tenantId,
+        success: false,
+        errorCode: "internal_error",
+        metadata: {
+          apiKeyLength: apiKey.length,
+          errorMessage: error instanceof Error ? error.message : String(error),
+        },
       },
-    }, auditContext);
+      auditContext,
+    );
 
-    console.error('Error verifying tenant API key:', error);
+    console.error("Error verifying tenant API key:", error);
     next(new HttpError(500, "internal_server_error", "Failed to verify API key."));
   }
 }
@@ -1596,7 +1633,11 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
   const requestTimestamp = new Date(dateHeader);
 
   if (Number.isNaN(requestTimestamp.getTime())) {
-    throw new HttpError(400, "invalid_signature_timestamp", `${signatureHeaders.dateHeaderName} must be an ISO 8601 timestamp.`);
+    throw new HttpError(
+      400,
+      "invalid_signature_timestamp",
+      `${signatureHeaders.dateHeaderName} must be an ISO 8601 timestamp.`,
+    );
   }
 
   const now = Date.now();
@@ -1622,12 +1663,16 @@ const enforceSignedRequest: AsyncHandler = async (req, _res, next) => {
   }
 
   const latestKey = agent.keys[0];
-  
+
   // Check if the key is revoked
   if (latestKey.revokedAt) {
-    throw new HttpError(401, "key_revoked", `Agent key was revoked at ${latestKey.revokedAt.toISOString()}. Reason: ${latestKey.revokedReason || 'No reason provided'}`);
+    throw new HttpError(
+      401,
+      "key_revoked",
+      `Agent key was revoked at ${latestKey.revokedAt.toISOString()}. Reason: ${latestKey.revokedReason || "No reason provided"}`,
+    );
   }
-  
+
   const publicKey = decodeBase64Url(latestKey.pubkeyB64url);
   assertPublicKeyLength(publicKey);
 
@@ -1714,18 +1759,10 @@ app.get(
         has_api_key: hasActiveKey,
         api_key_active: Boolean(tenantRecord.apiKey?.isActive && !tenantRecord.apiKey.revokedAt),
         api_key_name: tenantRecord.apiKey?.name ?? null,
-        api_key_created_at: tenantRecord.apiKey?.createdAt
-          ? tenantRecord.apiKey.createdAt.toISOString()
-          : null,
-        api_key_expires_at: tenantRecord.apiKey?.expiresAt
-          ? tenantRecord.apiKey.expiresAt.toISOString()
-          : null,
-        api_key_last_used_at: tenantRecord.apiKey?.lastUsedAt
-          ? tenantRecord.apiKey.lastUsedAt.toISOString()
-          : null,
-        api_key_revoked_at: tenantRecord.apiKey?.revokedAt
-          ? tenantRecord.apiKey.revokedAt.toISOString()
-          : null,
+        api_key_created_at: tenantRecord.apiKey?.createdAt ? tenantRecord.apiKey.createdAt.toISOString() : null,
+        api_key_expires_at: tenantRecord.apiKey?.expiresAt ? tenantRecord.apiKey.expiresAt.toISOString() : null,
+        api_key_last_used_at: tenantRecord.apiKey?.lastUsedAt ? tenantRecord.apiKey.lastUsedAt.toISOString() : null,
+        api_key_revoked_at: tenantRecord.apiKey?.revokedAt ? tenantRecord.apiKey.revokedAt.toISOString() : null,
       },
     });
   }),
@@ -1755,9 +1792,7 @@ app.post(
       : null;
     const label = payload.name ?? existingKey?.name ?? "Dashboard API key";
     const auditContext = extractAuditContext(req);
-    const auditEvent = existingKey
-      ? AUDIT_EVENTS.TENANT_API_KEY_ROTATED
-      : AUDIT_EVENTS.TENANT_API_KEY_ISSUED;
+    const auditEvent = existingKey ? AUDIT_EVENTS.TENANT_API_KEY_ROTATED : AUDIT_EVENTS.TENANT_API_KEY_ISSUED;
 
     const apiKey = generateApiKey();
 
@@ -2058,12 +2093,16 @@ app.post(
         },
       });
 
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_CREATE_SUCCESS, {
-        tenantId: auth.tenantId,
-        userId: auth.userId,
-        agentId: createdAgent.id,
-        success: true,
-      }, auditContext);
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_CREATE_SUCCESS,
+        {
+          tenantId: auth.tenantId,
+          userId: auth.userId,
+          agentId: createdAgent.id,
+          success: true,
+        },
+        auditContext,
+      );
 
       res.status(201).json({
         agent: {
@@ -2081,13 +2120,17 @@ app.post(
     } catch (error) {
       const errorCode = error instanceof HttpError ? error.code : "unexpected_error";
 
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_CREATE_FAILURE, {
-        tenantId: auth.tenantId,
-        userId: auth.userId,
-        agentId,
-        success: false,
-        errorCode,
-      }, auditContext);
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_CREATE_FAILURE,
+        {
+          tenantId: auth.tenantId,
+          userId: auth.userId,
+          agentId,
+          success: false,
+          errorCode,
+        },
+        auditContext,
+      );
 
       throw error;
     }
@@ -2282,34 +2325,46 @@ app.post(
     });
 
     if (createdAgent) {
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_CREATE_SUCCESS, {
-        tenantId,
-        userId: auth.userId,
-        agentId: resolvedAgentId,
-        success: true,
-      }, extractAuditContext(req));
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_CREATE_SUCCESS,
+        {
+          tenantId,
+          userId: auth.userId,
+          agentId: resolvedAgentId,
+          success: true,
+        },
+        extractAuditContext(req),
+      );
     }
 
-    logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_SUCCESS, {
-      tenantId,
-      agentId: resolvedAgentId,
-      success: true,
-      metadata: {
-        createdAgent,
-        createdKey,
-        publicKeyLength: payload.agent_pubkey_b64url.length,
-      },
-    }, extractAuditContext(req));
-
-    if (createdKey) {
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_ADD, {
+    logAuditEventAsync(
+      AUDIT_EVENTS.AGENT_REGISTER_SUCCESS,
+      {
         tenantId,
         agentId: resolvedAgentId,
         success: true,
         metadata: {
+          createdAgent,
+          createdKey,
           publicKeyLength: payload.agent_pubkey_b64url.length,
         },
-      }, extractAuditContext(req));
+      },
+      extractAuditContext(req),
+    );
+
+    if (createdKey) {
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_KEY_ADD,
+        {
+          tenantId,
+          agentId: resolvedAgentId,
+          success: true,
+          metadata: {
+            publicKeyLength: payload.agent_pubkey_b64url.length,
+          },
+        },
+        extractAuditContext(req),
+      );
     }
 
     let issuedApiKey: string | null = null;
@@ -2347,29 +2402,35 @@ app.post(
       });
 
       // Structured logging for explicit key rotation during agent setup
-      console.info(JSON.stringify({
-        event: "tenant_api_key_action",
-        action: existingKey ? "rotated" : "issued",
-        tenantId: sanitizeTenantId(tenantId),
-        userId: auth.userId,
-        agentId: resolvedAgentId,
-        explicit: true,
-        source: "agent_setup",
-        timestamp: new Date().toISOString(),
-      }));
-
-      logAuditEventAsync(auditEvent, {
-        tenantId,
-        userId: auth.userId,
-        success: true,
-        metadata: {
-          expiresAt: apiKeyRecord.expiresAt ? apiKeyRecord.expiresAt.toISOString() : null,
-          label,
-          rotated: Boolean(existingKey),
+      console.info(
+        JSON.stringify({
+          event: "tenant_api_key_action",
+          action: existingKey ? "rotated" : "issued",
+          tenantId: sanitizeTenantId(tenantId),
+          userId: auth.userId,
+          agentId: resolvedAgentId,
           explicit: true,
           source: "agent_setup",
+          timestamp: new Date().toISOString(),
+        }),
+      );
+
+      logAuditEventAsync(
+        auditEvent,
+        {
+          tenantId,
+          userId: auth.userId,
+          success: true,
+          metadata: {
+            expiresAt: apiKeyRecord.expiresAt ? apiKeyRecord.expiresAt.toISOString() : null,
+            label,
+            rotated: Boolean(existingKey),
+            explicit: true,
+            source: "agent_setup",
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
       issuedApiKey = apiKey;
       issuedApiKeyRecord = {
@@ -2396,14 +2457,15 @@ app.post(
         id: agentRecord?.id ?? resolvedAgentId,
         name: agentRecord?.name ?? resolvedAgentId,
       },
-      tenant_api_key: issuedApiKey && issuedApiKeyRecord
-        ? {
-            api_key: issuedApiKey,
-            name: issuedApiKeyRecord.name,
-            created_at: issuedApiKeyRecord.createdAt.toISOString(),
-            expires_at: issuedApiKeyRecord.expiresAt ? issuedApiKeyRecord.expiresAt.toISOString() : null,
-          }
-        : null,
+      tenant_api_key:
+        issuedApiKey && issuedApiKeyRecord
+          ? {
+              api_key: issuedApiKey,
+              name: issuedApiKeyRecord.name,
+              created_at: issuedApiKeyRecord.createdAt.toISOString(),
+              expires_at: issuedApiKeyRecord.expiresAt ? issuedApiKeyRecord.expiresAt.toISOString() : null,
+            }
+          : null,
     });
   }),
 );
@@ -2422,7 +2484,7 @@ app.get(
             createdAt: true,
           },
           orderBy: {
-            createdAt: 'desc',
+            createdAt: "desc",
           },
           take: 1,
         },
@@ -2430,21 +2492,21 @@ app.get(
           select: {
             toolCalls: {
               where: {
-                status: 'PENDING'
-              }
-            }
-          }
-        }
+                status: "PENDING",
+              },
+            },
+          },
+        },
       },
       orderBy: {
-        createdAt: 'desc'
-      }
+        createdAt: "desc",
+      },
     });
 
-    const formattedAgents = agents.map(agent => ({
+    const formattedAgents = agents.map((agent) => ({
       id: agent.id,
       name: agent.name || agent.id,
-      status: agent.registeredAt ? 'registered' : 'pending_setup',
+      status: agent.registeredAt ? "registered" : "pending_setup",
       pendingCount: agent._count.toolCalls,
       color: getAgentColor(agent.id),
       tenantId: agent.tenantId,
@@ -2454,7 +2516,7 @@ app.get(
     }));
 
     res.json({ agents: formattedAgents });
-  })
+  }),
 );
 
 app.get(
@@ -2480,9 +2542,9 @@ app.get(
           tenantId: tenantScope,
         },
         orderBy: {
-          createdAt: 'desc'
+          createdAt: "desc",
         },
-        take: 50 // Baseline recent history
+        take: 50, // Baseline recent history
       }),
       prisma.toolCall.findMany({
         where: {
@@ -2491,58 +2553,59 @@ app.get(
           tenantId: tenantScope,
         },
         orderBy: {
-          createdAt: 'desc'
+          createdAt: "desc",
         },
         take: 200,
       }),
     ]);
 
     const toolCalls = Array.from(
-      new Map(
-        [...recentCalls, ...pendingCalls].map((call) => [call.id, call])
-      ).values()
+      new Map([...recentCalls, ...pendingCalls].map((call) => [call.id, call])).values(),
     ).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
     // Group by toolId and format for dashboard
-    const toolGroups = toolCalls.reduce((acc, call) => {
-      if (!acc[call.toolId]) {
-        acc[call.toolId] = {
-          toolId: call.toolId,
-          calls: [],
-          pendingCount: 0,
-          totalCount: 0,
-          unreadCount: 0,
-        };
-      }
+    const toolGroups = toolCalls.reduce(
+      (acc, call) => {
+        if (!acc[call.toolId]) {
+          acc[call.toolId] = {
+            toolId: call.toolId,
+            calls: [],
+            pendingCount: 0,
+            totalCount: 0,
+            unreadCount: 0,
+          };
+        }
 
-      const isRead = call.readAt !== null;
+        const isRead = call.readAt !== null;
 
-      acc[call.toolId].calls.push({
-        id: call.id,
-        intent: call.intent || `Call to ${call.toolId}`,
-        timestamp: formatTimestamp(call.createdAt),
-        status: call.status.toLowerCase(),
-        args: call.args,
-        meta: call.meta,
-        response: call.response,
-        errorMessage: call.errorMessage,
-        read: isRead,
-      });
+        acc[call.toolId].calls.push({
+          id: call.id,
+          intent: call.intent || `Call to ${call.toolId}`,
+          timestamp: formatTimestamp(call.createdAt),
+          status: call.status.toLowerCase(),
+          args: call.args,
+          meta: call.meta,
+          response: call.response,
+          errorMessage: call.errorMessage,
+          read: isRead,
+        });
 
-      acc[call.toolId].totalCount++;
-      if (call.status === 'PENDING') {
-        acc[call.toolId].pendingCount++;
-      }
+        acc[call.toolId].totalCount++;
+        if (call.status === "PENDING") {
+          acc[call.toolId].pendingCount++;
+        }
 
-      if (!isRead) {
-        acc[call.toolId].unreadCount++;
-      }
+        if (!isRead) {
+          acc[call.toolId].unreadCount++;
+        }
 
-      return acc;
-    }, {} as Record<string, any>);
+        return acc;
+      },
+      {} as Record<string, any>,
+    );
 
     res.json({ toolGroups });
-  })
+  }),
 );
 
 app.get(
@@ -2639,10 +2702,7 @@ app.get(
       unreadStats.set(call.agentId, stats);
 
       const policyIdentifier = extractPolicyIdentifier(call.errorMessage);
-      if (
-        policyIdentifier &&
-        (call.errorCode === "policy_denied" || call.errorCode === "pending_approval")
-      ) {
+      if (policyIdentifier && (call.errorCode === "policy_denied" || call.errorCode === "pending_approval")) {
         policyLookupCandidates.push({ tenantId: call.tenantId, policyIdentifier });
       }
 
@@ -2680,10 +2740,7 @@ app.get(
       pendingStats.set(call.agentId, stats);
 
       const policyIdentifier = extractPolicyIdentifier(call.errorMessage);
-      if (
-        policyIdentifier &&
-        (call.errorCode === "policy_denied" || call.errorCode === "pending_approval")
-      ) {
+      if (policyIdentifier && (call.errorCode === "policy_denied" || call.errorCode === "pending_approval")) {
         policyLookupCandidates.push({ tenantId: call.tenantId, policyIdentifier });
       }
 
@@ -2821,7 +2878,7 @@ app.get(
       tenantId: tenantDetails?.id ?? tenantScope,
       tenantName: tenantDetails?.name ?? tenantScope,
     });
-  })
+  }),
 );
 
 app.post(
@@ -2851,7 +2908,7 @@ app.post(
     });
 
     res.json({ success: true, updatedCount: result.count });
-  })
+  }),
 );
 
 app.post(
@@ -2879,7 +2936,7 @@ app.post(
     });
 
     res.json({ success: true, toolCall });
-  })
+  }),
 );
 
 app.post(
@@ -2948,7 +3005,7 @@ app.post(
     });
 
     res.json({ success: true, toolCall });
-  })
+  }),
 );
 
 app.post(
@@ -2971,8 +3028,8 @@ app.post(
         data: {
           status: ToolCallStatus.FAILED,
           completedAt: decidedAt,
-          errorCode: 'denied_by_admin',
-          errorMessage: 'Denied by admin',
+          errorCode: "denied_by_admin",
+          errorMessage: "Denied by admin",
           readAt: decidedAt,
         },
       });
@@ -3017,7 +3074,7 @@ app.post(
     });
 
     res.json({ success: true, toolCall });
-  })
+  }),
 );
 
 // Dashboard policy listing endpoint
@@ -3046,10 +3103,7 @@ app.get(
 
     const policies = await prisma.policy.findMany({
       where,
-      orderBy: [
-        { policyIdentifier: "asc" },
-        { version: "desc" },
-      ],
+      orderBy: [{ policyIdentifier: "asc" }, { version: "desc" }],
     });
 
     res.json({
@@ -3072,7 +3126,7 @@ app.get(
         policy: policy.policyJson,
       })),
     });
-  })
+  }),
 );
 
 // Helper function to check if user has access to a tenant
@@ -3107,7 +3161,7 @@ app.post(
     if (auth.kind === "session") {
       // Portal session - use authenticated tenant
       tenantId = auth.tenantId;
-      
+
       // Ensure tenant_id matches authenticated tenant
       if (requestedTenantId !== tenantId) {
         throw new HttpError(403, "forbidden", "Cannot generate policies for a different tenant");
@@ -3117,12 +3171,12 @@ app.post(
       if (!requestedTenantId) {
         throw new HttpError(400, "bad_request", "tenant_id required when using Personal Access Token");
       }
-      
+
       const hasAccess = await userHasTenantAccess(auth.userId, requestedTenantId);
       if (!hasAccess) {
         throw new HttpError(403, "forbidden", "User not authorized for tenant");
       }
-      
+
       tenantId = requestedTenantId;
     } else if (auth.kind === "root") {
       // Root admin token - scoped to the tenant named in X-Gatepoint-Tenant
@@ -3241,7 +3295,10 @@ Return ONLY valid JSON. Do not include markdown code blocks or explanations.`;
       }
 
       // Strip markdown code blocks if present
-      generatedContent = generatedContent.replace(/^```json\n?/i, "").replace(/\n?```$/i, "").trim();
+      generatedContent = generatedContent
+        .replace(/^```json\n?/i, "")
+        .replace(/\n?```$/i, "")
+        .trim();
 
       // Parse the generated JSON
       let policyDocument: unknown;
@@ -3278,7 +3335,7 @@ Return ONLY valid JSON. Do not include markdown code blocks or explanations.`;
       console.error("Policy generation error:", error);
       throw new HttpError(500, "generation_error", "Failed to generate policy");
     }
-  })
+  }),
 );
 
 /**
@@ -3286,13 +3343,13 @@ Return ONLY valid JSON. Do not include markdown code blocks or explanations.`;
  * Create a new policy (when no policy exists for this agent)
  */
 app.post(
-  '/v1/dashboard/policies',
+  "/v1/dashboard/policies",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const auth = (req as PortalRequest).portalAuth;
-    
-    if (!auth || auth.kind === 'root') {
-      throw new HttpError(400, 'bad_request', 'Tenant session required');
+
+    if (!auth || auth.kind === "root") {
+      throw new HttpError(400, "bad_request", "Tenant session required");
     }
 
     const { policy, is_enabled = true } = req.body;
@@ -3302,20 +3359,20 @@ app.post(
 
     // Verify tenant matches
     if (validatedPolicy.scope.tenant_id !== auth.tenantId) {
-      throw new HttpError(403, 'forbidden', 'Cannot create policy for different tenant');
+      throw new HttpError(403, "forbidden", "Cannot create policy for different tenant");
     }
 
     // Check if policy already exists for this agent
     const existingPolicy = await prisma.policy.findFirst({
       where: {
         tenantId: auth.tenantId,
-        agentId: validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id,
+        agentId: validatedPolicy.scope.agent_id === "*" ? null : validatedPolicy.scope.agent_id,
         isEnabled: true,
       },
     });
 
     if (existingPolicy) {
-      throw new HttpError(409, 'conflict', 'Policy already exists for this agent. Use update endpoint instead.');
+      throw new HttpError(409, "conflict", "Policy already exists for this agent. Use update endpoint instead.");
     }
 
     // Verify tenant exists
@@ -3324,11 +3381,11 @@ app.post(
     });
 
     if (!tenant) {
-      throw new HttpError(404, 'not_found', 'Tenant not found');
+      throw new HttpError(404, "not_found", "Tenant not found");
     }
 
     // If agent_id specified, verify it exists
-    if (validatedPolicy.scope.agent_id && validatedPolicy.scope.agent_id !== '*') {
+    if (validatedPolicy.scope.agent_id && validatedPolicy.scope.agent_id !== "*") {
       const agent = await prisma.agent.findFirst({
         where: {
           id: validatedPolicy.scope.agent_id,
@@ -3337,7 +3394,7 @@ app.post(
       });
 
       if (!agent) {
-        throw new HttpError(404, 'not_found', `Agent ${validatedPolicy.scope.agent_id} not found`);
+        throw new HttpError(404, "not_found", `Agent ${validatedPolicy.scope.agent_id} not found`);
       }
     }
 
@@ -3347,7 +3404,7 @@ app.post(
         tenantId: auth.tenantId,
         policyIdentifier: validatedPolicy.policy_id,
       },
-      orderBy: { version: 'desc' },
+      orderBy: { version: "desc" },
       select: { version: true },
     });
 
@@ -3357,8 +3414,8 @@ app.post(
         policyIdentifier: validatedPolicy.policy_id,
         version: (latestVersion?.version ?? 0) + 1,
         tenantId: auth.tenantId,
-        agentId: validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id,
-        toolId: validatedPolicy.scope.tool_id === '*' ? null : validatedPolicy.scope.tool_id,
+        agentId: validatedPolicy.scope.agent_id === "*" ? null : validatedPolicy.scope.agent_id,
+        toolId: validatedPolicy.scope.tool_id === "*" ? null : validatedPolicy.scope.tool_id,
         name: validatedPolicy.name,
         description: validatedPolicy.description,
         schemaVersion: validatedPolicy.schema_version,
@@ -3371,8 +3428,8 @@ app.post(
     await prisma.auditLog.create({
       data: {
         tenantId: auth.tenantId,
-        agentId: validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id,
-        eventType: 'POLICY_CREATED',
+        agentId: validatedPolicy.scope.agent_id === "*" ? null : validatedPolicy.scope.agent_id,
+        eventType: "POLICY_CREATED",
         success: true,
         metadata: {
           policy_id: validatedPolicy.policy_id,
@@ -3391,9 +3448,9 @@ app.post(
         is_enabled: newPolicy.isEnabled,
         created_at: newPolicy.createdAt,
       },
-      message: 'Policy created successfully',
+      message: "Policy created successfully",
     });
-  })
+  }),
 );
 
 /**
@@ -3401,13 +3458,13 @@ app.post(
  * Get the active policy for a specific agent
  */
 app.get(
-  '/v1/dashboard/policies/:agentId',
+  "/v1/dashboard/policies/:agentId",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const auth = (req as PortalRequest).portalAuth;
-    
-    if (!auth || auth.kind === 'root') {
-      throw new HttpError(400, 'bad_request', 'Tenant session required');
+
+    if (!auth || auth.kind === "root") {
+      throw new HttpError(400, "bad_request", "Tenant session required");
     }
 
     const { agentId } = req.params;
@@ -3416,11 +3473,11 @@ app.get(
     const policy = await prisma.policy.findFirst({
       where: {
         tenantId: auth.tenantId,
-        agentId: agentId === '*' ? null : agentId,
+        agentId: agentId === "*" ? null : agentId,
         isEnabled: true,
       },
       orderBy: {
-        version: 'desc', // Get latest version
+        version: "desc", // Get latest version
       },
     });
 
@@ -3428,7 +3485,7 @@ app.get(
       res.json({
         success: true,
         policy: null,
-        message: 'No policy found for this agent',
+        message: "No policy found for this agent",
       });
       return;
     }
@@ -3440,7 +3497,7 @@ app.get(
         policy_id: policy.policyIdentifier,
         version: policy.version,
         tenant_id: policy.tenantId,
-        agent_id: policy.agentId || '*',
+        agent_id: policy.agentId || "*",
         name: policy.name,
         description: policy.description,
         policy_data: policy.policyJson, // Full PolicyDocument
@@ -3448,7 +3505,7 @@ app.get(
         created_at: policy.createdAt,
       },
     });
-  })
+  }),
 );
 
 /**
@@ -3456,13 +3513,13 @@ app.get(
  * Update an existing policy (overwrites with new version)
  */
 app.put(
-  '/v1/dashboard/policies/:policyId',
+  "/v1/dashboard/policies/:policyId",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const auth = (req as PortalRequest).portalAuth;
-    
-    if (!auth || auth.kind === 'root') {
-      throw new HttpError(400, 'bad_request', 'Tenant session required');
+
+    if (!auth || auth.kind === "root") {
+      throw new HttpError(400, "bad_request", "Tenant session required");
     }
 
     assertCanEditPolicies(auth);
@@ -3475,22 +3532,26 @@ app.put(
 
     // Verify tenant matches
     if (validatedPolicy.scope.tenant_id !== auth.tenantId) {
-      throw new HttpError(403, 'forbidden', 'Cannot update policy for different tenant');
+      throw new HttpError(403, "forbidden", "Cannot update policy for different tenant");
     }
 
     // Verify policy_id matches
     if (validatedPolicy.policy_id !== policyId) {
-      throw new HttpError(400, 'bad_request', 'Policy ID mismatch');
+      throw new HttpError(400, "bad_request", "Policy ID mismatch");
     }
 
-    const agentId = validatedPolicy.scope.agent_id === '*' ? null : validatedPolicy.scope.agent_id;
+    const agentId = validatedPolicy.scope.agent_id === "*" ? null : validatedPolicy.scope.agent_id;
 
     const { existingPolicy, updatedPolicy } = await prisma
       .$transaction(async (tx) => {
         const existing = await tx.policy.findFirst(latestEnabledPolicyQuery(auth.tenantId, policyId));
 
         if (!existing) {
-          throw new HttpError(404, 'not_found', 'Policy not found for this tenant. Use create endpoint for new policies.');
+          throw new HttpError(
+            404,
+            "not_found",
+            "Policy not found for this tenant. Use create endpoint for new policies.",
+          );
         }
 
         // Disable old version
@@ -3506,7 +3567,7 @@ app.put(
             version: existing.version + 1, // Increment version
             tenantId: auth.tenantId,
             agentId,
-            toolId: validatedPolicy.scope.tool_id === '*' ? null : validatedPolicy.scope.tool_id,
+            toolId: validatedPolicy.scope.tool_id === "*" ? null : validatedPolicy.scope.tool_id,
             name: validatedPolicy.name,
             description: validatedPolicy.description,
             schemaVersion: validatedPolicy.schema_version,
@@ -3519,8 +3580,8 @@ app.put(
       })
       .catch((error: unknown) => {
         // A concurrent update already wrote the next version (or the enabled row).
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-          throw new HttpError(409, 'conflict', 'Policy was updated concurrently. Reload and try again.');
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+          throw new HttpError(409, "conflict", "Policy was updated concurrently. Reload and try again.");
         }
         throw error;
       });
@@ -3530,7 +3591,7 @@ app.put(
       data: {
         tenantId: auth.tenantId,
         agentId,
-        eventType: 'POLICY_UPDATED',
+        eventType: "POLICY_UPDATED",
         success: true,
         metadata: {
           policy_id: validatedPolicy.policy_id,
@@ -3550,9 +3611,9 @@ app.put(
         is_enabled: updatedPolicy.isEnabled,
         updated_at: updatedPolicy.createdAt,
       },
-      message: 'Policy updated successfully',
+      message: "Policy updated successfully",
     });
-  })
+  }),
 );
 
 /**
@@ -3560,19 +3621,19 @@ app.put(
  * Generate test scenarios for a policy using LLM
  */
 app.post(
-  '/v1/dashboard/tests/generate',
+  "/v1/dashboard/tests/generate",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const auth = (req as PortalRequest).portalAuth;
-    
-    if (!auth || auth.kind === 'root') {
-      throw new HttpError(400, 'bad_request', 'Tenant session required');
+
+    if (!auth || auth.kind === "root") {
+      throw new HttpError(400, "bad_request", "Tenant session required");
     }
 
     const { agent_id, description, num_tests = 5 } = req.body;
 
     if (!agent_id || !description) {
-      throw new HttpError(400, 'bad_request', 'agent_id and description are required');
+      throw new HttpError(400, "bad_request", "agent_id and description are required");
     }
 
     // Validate num_tests range
@@ -3585,11 +3646,11 @@ app.post(
         agentId: agent_id,
         isEnabled: true,
       },
-      orderBy: { version: 'desc' },
+      orderBy: { version: "desc" },
     });
 
     if (!policyRecord) {
-      throw new HttpError(404, 'not_found', 'No policy found for this agent');
+      throw new HttpError(404, "not_found", "No policy found for this agent");
     }
 
     const policy = policyRecord.policyJson as any;
@@ -3636,10 +3697,10 @@ Create diverse test cases that validate the policy rules work correctly.`;
 
     try {
       const completion = await openai.chat.completions.create({
-        model: 'gpt-4-turbo-preview',
+        model: "gpt-4-turbo-preview",
         messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
         ],
         temperature: 0.4,
         max_tokens: 4096,
@@ -3647,14 +3708,14 @@ Create diverse test cases that validate the policy rules work correctly.`;
 
       let generatedContent = completion.choices[0]?.message?.content;
       if (!generatedContent) {
-        throw new HttpError(500, 'generation_failed', 'OpenAI returned empty response');
+        throw new HttpError(500, "generation_failed", "OpenAI returned empty response");
       }
 
       // Clean up response
       generatedContent = generatedContent
-        .replace(/^```json\n?/i, '')
-        .replace(/^```\n?/i, '')
-        .replace(/\n?```$/i, '')
+        .replace(/^```json\n?/i, "")
+        .replace(/^```\n?/i, "")
+        .replace(/\n?```$/i, "")
         .trim();
 
       // Parse tests
@@ -3662,12 +3723,12 @@ Create diverse test cases that validate the policy rules work correctly.`;
       try {
         testScenarios = JSON.parse(generatedContent);
       } catch (parseError) {
-        throw new HttpError(500, 'invalid_json', 'Generated tests are not valid JSON');
+        throw new HttpError(500, "invalid_json", "Generated tests are not valid JSON");
       }
 
       // Validate structure
       if (!Array.isArray(testScenarios)) {
-        throw new HttpError(500, 'invalid_structure', 'Generated tests must be an array');
+        throw new HttpError(500, "invalid_structure", "Generated tests must be an array");
       }
 
       // Validate we got the right number
@@ -3684,15 +3745,15 @@ Create diverse test cases that validate the policy rules work correctly.`;
         generated_count: testScenarios.length,
       });
     } catch (error) {
-      console.error('Error generating tests:', error);
-      
-      if (error instanceof Error && error.message.includes('OpenAI')) {
-        throw new HttpError(502, 'llm_error', error.message);
+      console.error("Error generating tests:", error);
+
+      if (error instanceof Error && error.message.includes("OpenAI")) {
+        throw new HttpError(502, "llm_error", error.message);
       }
-      
+
       throw error;
     }
-  })
+  }),
 );
 
 /**
@@ -3700,19 +3761,19 @@ Create diverse test cases that validate the policy rules work correctly.`;
  * Save a test scenario to database
  */
 app.post(
-  '/v1/dashboard/tests',
+  "/v1/dashboard/tests",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const auth = (req as PortalRequest).portalAuth;
-    
-    if (!auth || auth.kind === 'root') {
-      throw new HttpError(400, 'bad_request', 'Tenant session required');
+
+    if (!auth || auth.kind === "root") {
+      throw new HttpError(400, "bad_request", "Tenant session required");
     }
 
     const { agent_id, test_scenario } = req.body;
 
     if (!agent_id || !test_scenario) {
-      throw new HttpError(400, 'bad_request', 'agent_id and test_scenario are required');
+      throw new HttpError(400, "bad_request", "agent_id and test_scenario are required");
     }
 
     // Save to database
@@ -3733,7 +3794,7 @@ app.post(
       success: true,
       test_id: savedTest.id,
     });
-  })
+  }),
 );
 
 /**
@@ -3741,19 +3802,19 @@ app.post(
  * Get all test scenarios for an agent
  */
 app.get(
-  '/v1/dashboard/tests',
+  "/v1/dashboard/tests",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const auth = (req as PortalRequest).portalAuth;
-    
-    if (!auth || auth.kind === 'root') {
-      throw new HttpError(400, 'bad_request', 'Tenant session required');
+
+    if (!auth || auth.kind === "root") {
+      throw new HttpError(400, "bad_request", "Tenant session required");
     }
 
     const { agent_id } = req.query;
 
-    if (!agent_id || typeof agent_id !== 'string') {
-      throw new HttpError(400, 'bad_request', 'agent_id is required');
+    if (!agent_id || typeof agent_id !== "string") {
+      throw new HttpError(400, "bad_request", "agent_id is required");
     }
 
     const tests = await prisma.testScenario.findMany({
@@ -3762,13 +3823,13 @@ app.get(
         agentId: agent_id,
       },
       orderBy: {
-        createdAt: 'desc',
+        createdAt: "desc",
       },
     });
 
     res.json({
       success: true,
-      tests: tests.map(t => ({
+      tests: tests.map((t) => ({
         id: t.id,
         name: t.name,
         description: t.description,
@@ -3780,7 +3841,7 @@ app.get(
       })),
       count: tests.length,
     });
-  })
+  }),
 );
 
 /**
@@ -3788,13 +3849,13 @@ app.get(
  * Delete a test scenario
  */
 app.delete(
-  '/v1/dashboard/tests/:test_id',
+  "/v1/dashboard/tests/:test_id",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const auth = (req as PortalRequest).portalAuth;
-    
-    if (!auth || auth.kind === 'root') {
-      throw new HttpError(400, 'bad_request', 'Tenant session required');
+
+    if (!auth || auth.kind === "root") {
+      throw new HttpError(400, "bad_request", "Tenant session required");
     }
 
     const { test_id } = req.params;
@@ -3809,7 +3870,7 @@ app.delete(
     res.json({
       success: true,
     });
-  })
+  }),
 );
 
 /**
@@ -3817,19 +3878,19 @@ app.delete(
  * Evaluate test scenarios against agent's policy
  */
 app.post(
-  '/v1/dashboard/tests/evaluate',
+  "/v1/dashboard/tests/evaluate",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const auth = (req as PortalRequest).portalAuth;
-    
-    if (!auth || auth.kind === 'root') {
-      throw new HttpError(400, 'bad_request', 'Tenant session required');
+
+    if (!auth || auth.kind === "root") {
+      throw new HttpError(400, "bad_request", "Tenant session required");
     }
 
     const { agent_id, test_ids } = req.body;
 
     if (!agent_id) {
-      throw new HttpError(400, 'bad_request', 'agent_id is required');
+      throw new HttpError(400, "bad_request", "agent_id is required");
     }
 
     // Load the agent's active policy
@@ -3839,11 +3900,11 @@ app.post(
         agentId: agent_id,
         isEnabled: true,
       },
-      orderBy: { version: 'desc' },
+      orderBy: { version: "desc" },
     });
 
     if (!policyRecord) {
-      throw new HttpError(404, 'not_found', 'No policy found for this agent');
+      throw new HttpError(404, "not_found", "No policy found for this agent");
     }
 
     const policy = policyRecord.policyJson as any;
@@ -3866,16 +3927,16 @@ app.post(
           tenantId: auth.tenantId,
           agentId: agent_id,
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { createdAt: "desc" },
       });
     }
 
     if (testsToEvaluate.length === 0) {
-      throw new HttpError(404, 'not_found', 'No tests found for this agent');
+      throw new HttpError(404, "not_found", "No tests found for this agent");
     }
 
     // Import policy evaluation engine
-    const { evaluatePolicies } = await import('./policies/engine');
+    const { evaluatePolicies } = await import("./policies/engine");
 
     // Evaluate each test
     const results = await Promise.all(
@@ -3885,14 +3946,14 @@ app.post(
           const context = {
             tenantId: auth.tenantId,
             agentId: agent_id,
-            toolId: 'test-tool',
-            phase: test.phase as 'request' | 'response',
+            toolId: "test-tool",
+            phase: test.phase as "request" | "response",
             payload: test.mockData as unknown as Record<string, unknown>,
           };
 
           // Load active policies for evaluation
-          const activePolicies = await import('./policies/engine').then(m => 
-            m.loadActivePolicies(auth.tenantId, agent_id, 'test-tool')
+          const activePolicies = await import("./policies/engine").then((m) =>
+            m.loadActivePolicies(auth.tenantId, agent_id, "test-tool"),
           );
 
           // Evaluate policy
@@ -3922,8 +3983,8 @@ app.post(
             test_description: test.description,
             expected_effect: test.expectedEffect,
             expected_reason: test.expectedReason,
-            actual_effect: 'error',
-            actual_reason: error instanceof Error ? error.message : 'Evaluation failed',
+            actual_effect: "error",
+            actual_reason: error instanceof Error ? error.message : "Evaluation failed",
             matched_rule: null,
             passed: false,
             phase: test.phase,
@@ -3932,14 +3993,14 @@ app.post(
             error: true,
           };
         }
-      })
+      }),
     );
 
     // Calculate summary statistics
     const totalTests = results.length;
-    const passedTests = results.filter(r => r.passed).length;
-    const failedTests = results.filter(r => !r.passed && !r.error).length;
-    const errorTests = results.filter(r => r.error).length;
+    const passedTests = results.filter((r) => r.passed).length;
+    const failedTests = results.filter((r) => !r.passed && !r.error).length;
+    const errorTests = results.filter((r) => r.error).length;
 
     res.json({
       success: true,
@@ -3951,12 +4012,12 @@ app.post(
         passed: passedTests,
         failed: failedTests,
         errors: errorTests,
-        pass_rate: totalTests > 0 ? ((passedTests / totalTests) * 100).toFixed(1) : '0',
+        pass_rate: totalTests > 0 ? ((passedTests / totalTests) * 100).toFixed(1) : "0",
       },
       results: results,
       evaluated_at: new Date().toISOString(),
     });
-  })
+  }),
 );
 
 /**
@@ -3964,19 +4025,19 @@ app.post(
  * Evaluate a single test scenario or custom data
  */
 app.post(
-  '/v1/dashboard/tests/evaluate-single',
+  "/v1/dashboard/tests/evaluate-single",
   authenticateRootAdmin,
   asyncHandler(async (req, res) => {
     const auth = (req as PortalRequest).portalAuth;
-    
-    if (!auth || auth.kind === 'root') {
-      throw new HttpError(400, 'bad_request', 'Tenant session required');
+
+    if (!auth || auth.kind === "root") {
+      throw new HttpError(400, "bad_request", "Tenant session required");
     }
 
     const { agent_id, test_data } = req.body;
 
     if (!agent_id || !test_data) {
-      throw new HttpError(400, 'bad_request', 'agent_id and test_data are required');
+      throw new HttpError(400, "bad_request", "agent_id and test_data are required");
     }
 
     // Load the agent's active policy
@@ -3986,30 +4047,30 @@ app.post(
         agentId: agent_id,
         isEnabled: true,
       },
-      orderBy: { version: 'desc' },
+      orderBy: { version: "desc" },
     });
 
     if (!policyRecord) {
-      throw new HttpError(404, 'not_found', 'No policy found for this agent');
+      throw new HttpError(404, "not_found", "No policy found for this agent");
     }
 
     const policy = policyRecord.policyJson as any;
 
     // Import policy evaluation engine
-    const { evaluatePolicies, loadActivePolicies } = await import('./policies/engine');
+    const { evaluatePolicies, loadActivePolicies } = await import("./policies/engine");
 
     try {
       // Create evaluation context
       const context = {
         tenantId: auth.tenantId,
         agentId: agent_id,
-        toolId: test_data.tool_id || 'test-tool',
-        phase: test_data.phase || 'request',
+        toolId: test_data.tool_id || "test-tool",
+        phase: test_data.phase || "request",
         payload: test_data.payload,
       };
 
       // Load active policies for evaluation
-      const activePolicies = await loadActivePolicies(auth.tenantId, agent_id, test_data.tool_id || 'test-tool');
+      const activePolicies = await loadActivePolicies(auth.tenantId, agent_id, test_data.tool_id || "test-tool");
 
       // Evaluate policy
       const evaluation = evaluatePolicies(activePolicies, context);
@@ -4027,24 +4088,22 @@ app.post(
         evaluated_at: new Date().toISOString(),
       });
     } catch (error) {
-      throw new HttpError(500, 'evaluation_failed', 
-        error instanceof Error ? error.message : 'Evaluation failed'
-      );
+      throw new HttpError(500, "evaluation_failed", error instanceof Error ? error.message : "Evaluation failed");
     }
-  })
+  }),
 );
 
 // Helper functions
 function getAgentColor(agentId: string): string {
   const colors = [
-    'from-blue-600 to-blue-800',
-    'from-purple-600 to-purple-800',
-    'from-green-600 to-green-800',
-    'from-orange-600 to-orange-800',
-    'from-pink-600 to-pink-800',
-    'from-indigo-600 to-indigo-800'
+    "from-blue-600 to-blue-800",
+    "from-purple-600 to-purple-800",
+    "from-green-600 to-green-800",
+    "from-orange-600 to-orange-800",
+    "from-pink-600 to-pink-800",
+    "from-indigo-600 to-indigo-800",
   ];
-  
+
   // Use agentId hash to consistently assign colors
   let hash = 0;
   for (let i = 0; i < agentId.length; i++) {
@@ -4055,13 +4114,13 @@ function getAgentColor(agentId: string): string {
 }
 
 function formatTimestamp(date: Date): string {
-  return date.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
   });
 }
 
@@ -4129,10 +4188,7 @@ const dashboardSummarySchema = z.object({
   approval_summary: z.string(),
 });
 
-const dashboardSummaryResponseFormat = zodTextFormat(
-  dashboardSummarySchema,
-  "dashboard_summary",
-);
+const dashboardSummaryResponseFormat = zodTextFormat(dashboardSummarySchema, "dashboard_summary");
 
 function truncateText(value: string, maxLength: number): string {
   if (value.length <= maxLength) {
@@ -4142,10 +4198,7 @@ function truncateText(value: string, maxLength: number): string {
   return `${value.slice(0, Math.max(0, maxLength - 1))}…`;
 }
 
-function serializeJsonValue(
-  value: Prisma.JsonValue | null | undefined,
-  maxLength = 400,
-): string | null {
+function serializeJsonValue(value: Prisma.JsonValue | null | undefined, maxLength = 400): string | null {
   if (value === null || value === undefined) {
     return null;
   }
@@ -4185,9 +4238,7 @@ function extractPolicyIdentifier(reason: string | null | undefined): string | nu
   return null;
 }
 
-async function resolvePolicyDetailsForCalls(
-  candidates: PolicyLookupCandidate[],
-): Promise<Map<string, PolicyDetails>> {
+async function resolvePolicyDetailsForCalls(candidates: PolicyLookupCandidate[]): Promise<Map<string, PolicyDetails>> {
   const grouped = new Map<string, Set<string>>();
 
   for (const candidate of candidates) {
@@ -4278,14 +4329,14 @@ async function generateDashboardSummary(
     };
   } catch (error) {
     // Handle OpenAI quota limits gracefully
-    if (error instanceof Error && (error.message.includes('quota') || error.message.includes('429'))) {
-      console.warn('OpenAI quota exceeded, using fallback summary');
+    if (error instanceof Error && (error.message.includes("quota") || error.message.includes("429"))) {
+      console.warn("OpenAI quota exceeded, using fallback summary");
       return {
         activitySummary: `Dashboard shows ${payload.unreadCalls.length} unread tool calls and ${payload.pendingCalls.length} pending approvals. Review the activity feed for details.`,
         approvalSummary: `There are ${payload.pendingCalls.length} pending approvals requiring attention. Check the approvals section for more information.`,
       };
     }
-    
+
     // Re-throw other errors
     throw error;
   }
@@ -4313,27 +4364,27 @@ app.post(
       if (!agentRecord || agentRecord.tenantId !== tenantId) {
         const errorCode = !agentRecord ? "agent_not_found" : "agent_tenant_conflict";
 
-        logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_FAILURE, {
-          tenantId,
-          agentId,
-          success: false,
-          errorCode,
-          metadata: !agentRecord
-            ? undefined
-            : {
-                existingTenantId: agentRecord.tenantId,
-              },
-        }, auditContext);
+        logAuditEventAsync(
+          AUDIT_EVENTS.AGENT_REGISTER_FAILURE,
+          {
+            tenantId,
+            agentId,
+            success: false,
+            errorCode,
+            metadata: !agentRecord
+              ? undefined
+              : {
+                  existingTenantId: agentRecord.tenantId,
+                },
+          },
+          auditContext,
+        );
 
         if (!agentRecord) {
           throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
         }
 
-        throw new HttpError(
-          409,
-          "agent_tenant_conflict",
-          "Agent already registered under a different tenant.",
-        );
+        throw new HttpError(409, "agent_tenant_conflict", "Agent already registered under a different tenant.");
       }
 
       hasExistingAgent = true;
@@ -4354,15 +4405,19 @@ app.post(
     } catch (error) {
       const errorCode = error instanceof Base64ValidationError ? "invalid_public_key_format" : "invalid_public_key";
 
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_FAILURE, {
-        tenantId,
-        agentId,
-        success: false,
-        errorCode,
-        metadata: {
-          errorMessage: error instanceof Error ? error.message : String(error),
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_REGISTER_FAILURE,
+        {
+          tenantId,
+          agentId,
+          success: false,
+          errorCode,
+          metadata: {
+            errorMessage: error instanceof Error ? error.message : String(error),
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
       if (error instanceof Base64ValidationError) {
         throw new HttpError(400, "invalid_public_key_format", error.message);
@@ -4372,15 +4427,19 @@ app.post(
     }
 
     // Log registration attempt
-    logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_ATTEMPT, {
-      tenantId,
-      agentId,
-      success: false,
-      metadata: {
-        publicKeyLength: payload.agent_pubkey_b64url.length,
-        hasExistingAgent,
+    logAuditEventAsync(
+      AUDIT_EVENTS.AGENT_REGISTER_ATTEMPT,
+      {
+        tenantId,
+        agentId,
+        success: false,
+        metadata: {
+          publicKeyLength: payload.agent_pubkey_b64url.length,
+          hasExistingAgent,
+        },
       },
-    }, auditContext);
+      auditContext,
+    );
 
     let createdKey = false;
     let createdAgent = false;
@@ -4452,45 +4511,57 @@ app.post(
       });
 
       // Log successful registration
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_SUCCESS, {
-        tenantId,
-        agentId,
-        success: true,
-        metadata: {
-          createdAgent,
-          createdKey,
-          publicKeyLength: payload.agent_pubkey_b64url.length,
-        },
-      }, auditContext);
-
-      // Log key addition if a new key was created
-      if (createdKey) {
-        logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_ADD, {
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_REGISTER_SUCCESS,
+        {
           tenantId,
           agentId,
           success: true,
           metadata: {
+            createdAgent,
+            createdKey,
             publicKeyLength: payload.agent_pubkey_b64url.length,
           },
-        }, auditContext);
-      }
+        },
+        auditContext,
+      );
 
+      // Log key addition if a new key was created
+      if (createdKey) {
+        logAuditEventAsync(
+          AUDIT_EVENTS.AGENT_KEY_ADD,
+          {
+            tenantId,
+            agentId,
+            success: true,
+            metadata: {
+              publicKeyLength: payload.agent_pubkey_b64url.length,
+            },
+          },
+          auditContext,
+        );
+      }
     } catch (error) {
-      const errorCode = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
-        ? "public_key_conflict"
-        : "database_error";
+      const errorCode =
+        error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+          ? "public_key_conflict"
+          : "database_error";
 
       // Log registration failure
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_REGISTER_FAILURE, {
-        tenantId,
-        agentId,
-        success: false,
-        errorCode,
-        metadata: {
-          errorMessage: error instanceof Error ? error.message : String(error),
-          prismaErrorCode: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_REGISTER_FAILURE,
+        {
+          tenantId,
+          agentId,
+          success: false,
+          errorCode,
+          metadata: {
+            errorMessage: error instanceof Error ? error.message : String(error),
+            prismaErrorCode: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new HttpError(409, "public_key_conflict", "Public key is already registered.");
@@ -4586,12 +4657,16 @@ app.post(
     assertSignatureLength(signature);
 
     const latestKey = agent.keys[0];
-    
+
     // Check if the key is revoked
     if (latestKey.revokedAt) {
-      throw new HttpError(401, "key_revoked", `Agent key was revoked at ${latestKey.revokedAt.toISOString()}. Reason: ${latestKey.revokedReason || 'No reason provided'}`);
+      throw new HttpError(
+        401,
+        "key_revoked",
+        `Agent key was revoked at ${latestKey.revokedAt.toISOString()}. Reason: ${latestKey.revokedReason || "No reason provided"}`,
+      );
     }
-    
+
     const publicKey = decodeBase64Url(latestKey.pubkeyB64url);
     assertPublicKeyLength(publicKey);
 
@@ -4700,10 +4775,7 @@ app.get(
 
     const policies = await prisma.policy.findMany({
       where,
-      orderBy: [
-        { policyIdentifier: "asc" },
-        { version: "desc" },
-      ],
+      orderBy: [{ policyIdentifier: "asc" }, { version: "desc" }],
     });
 
     res.json({
@@ -4735,7 +4807,7 @@ app.post(
   asyncHandler(enforceSignedRequest),
   asyncHandler(async (req, res) => {
     console.log(`\n[Gateway] /v1/call endpoint hit`);
-    
+
     if (!req.auth) {
       throw new HttpError(500, "internal_server_error", "Missing authentication context.");
     }
@@ -4743,11 +4815,15 @@ app.post(
     console.log(`[Gateway] Agent authenticated: tenant=${req.auth.tenantId}, agent=${req.auth.agentId}`);
 
     const payload = toolCallSchema.parse(req.body);
-    
-    console.log(`[Gateway] Tool call received: tool=${payload.tool_id}, intent=${payload.intent || 'none'}`);
+
+    console.log(`[Gateway] Tool call received: tool=${payload.tool_id}, intent=${payload.intent || "none"}`);
 
     if (payload.tenant_id !== req.auth.tenantId || payload.agent_id !== req.auth.agentId) {
-      throw new HttpError(400, "identity_mismatch", "Body tenant/agent identifiers must match the authenticated agent.");
+      throw new HttpError(
+        400,
+        "identity_mismatch",
+        "Body tenant/agent identifiers must match the authenticated agent.",
+      );
     }
 
     await verifyAgentCertificate(req, payload.certificate, payload.certificate_signature_b64url);
@@ -4813,10 +4889,7 @@ app.post(
         toolId: payload.tool_id,
         intent: payload.intent ?? null,
         args: storedArgs,
-        meta:
-          payload.meta !== undefined
-            ? (payload.meta as Prisma.InputJsonValue)
-            : Prisma.DbNull,
+        meta: payload.meta !== undefined ? (payload.meta as Prisma.InputJsonValue) : Prisma.DbNull,
       },
     });
 
@@ -4869,7 +4942,7 @@ app.post(
       phase: "request",
       payload: evaluationPayload as unknown as Record<string, unknown>,
     });
-    
+
     console.log(`[PolicyEngine] Decision: ${requestEvaluation.decision.effect.toUpperCase()}`);
     if (requestEvaluation.decision.reason) {
       console.log(`[PolicyEngine] Reason: ${requestEvaluation.decision.reason}`);
@@ -4924,8 +4997,7 @@ app.post(
     }
 
     if (requestEvaluation.decision.effect === "require_approval") {
-      const reason =
-        requestEvaluation.decision.reason ?? "Policy evaluation requires human approval before execution.";
+      const reason = requestEvaluation.decision.reason ?? "Policy evaluation requires human approval before execution.";
 
       await createApprovalRecord({
         tenantId: req.auth.tenantId,
@@ -4968,10 +5040,7 @@ app.post(
     }
 
     const sanitizedPayload = deepClone(evaluationPayload);
-    applyRedactionsToPayload(
-      sanitizedPayload as unknown as Record<string, unknown>,
-      requestEvaluation.redactions,
-    );
+    applyRedactionsToPayload(sanitizedPayload as unknown as Record<string, unknown>, requestEvaluation.redactions);
 
     let sanitizedArgs: Prisma.JsonObject;
 
@@ -4995,14 +5064,11 @@ app.post(
       const effectivePayload =
         sanitizedHttpRequest && Object.prototype.hasOwnProperty.call(sanitizedHttpRequest, "payload")
           ? (sanitizedHttpRequest.payload ?? null)
-          : baseHttpRequest.payload ?? null;
+          : (baseHttpRequest.payload ?? null);
 
       sanitizedArgs = {
         url: typeof effectiveHttpRequest.url === "string" ? effectiveHttpRequest.url : baseHttpRequest.url,
-        method:
-          typeof effectiveHttpRequest.method === "string"
-            ? effectiveHttpRequest.method
-            : baseHttpRequest.method,
+        method: typeof effectiveHttpRequest.method === "string" ? effectiveHttpRequest.method : baseHttpRequest.method,
         headers: effectiveHeaders as unknown as Prisma.JsonValue,
         payload: effectivePayload as Prisma.JsonValue,
         timeout_ms:
@@ -5023,18 +5089,12 @@ app.post(
 
       sanitizedArgs = {
         name:
-          typeof effectiveFunctionRequest.name === "string"
-            ? effectiveFunctionRequest.name
-            : baseFunctionRequest.name,
+          typeof effectiveFunctionRequest.name === "string" ? effectiveFunctionRequest.name : baseFunctionRequest.name,
         args: effectiveArgs as unknown as Prisma.JsonValue,
       } satisfies Prisma.JsonObject;
 
-      if (
-        sanitizedFunctionRequest &&
-        Object.prototype.hasOwnProperty.call(sanitizedFunctionRequest, "context")
-      ) {
-        sanitizedArgs.context =
-          (sanitizedFunctionRequest.context ?? null) as Prisma.JsonValue;
+      if (sanitizedFunctionRequest && Object.prototype.hasOwnProperty.call(sanitizedFunctionRequest, "context")) {
+        sanitizedArgs.context = (sanitizedFunctionRequest.context ?? null) as Prisma.JsonValue;
       } else if (Object.prototype.hasOwnProperty.call(baseFunctionRequest, "context")) {
         sanitizedArgs.context = (baseFunctionRequest.context ?? null) as Prisma.JsonValue;
       }
@@ -5064,15 +5124,12 @@ app.post(
 
       const effectivePayload =
         sanitizedHttpRequest && Object.prototype.hasOwnProperty.call(sanitizedHttpRequest, "payload")
-          ? sanitizedHttpRequest.payload ?? null
-          : baseHttpRequest.payload ?? null;
+          ? (sanitizedHttpRequest.payload ?? null)
+          : (baseHttpRequest.payload ?? null);
 
       const decisionRequest = {
         url: typeof effectiveHttpRequest.url === "string" ? effectiveHttpRequest.url : baseHttpRequest.url,
-        method:
-          typeof effectiveHttpRequest.method === "string"
-            ? effectiveHttpRequest.method
-            : baseHttpRequest.method,
+        method: typeof effectiveHttpRequest.method === "string" ? effectiveHttpRequest.method : baseHttpRequest.method,
         headers: effectiveHeaders,
         payload: effectivePayload,
         timeout_ms:
@@ -5118,21 +5175,19 @@ app.post(
         context?: Record<string, unknown> | null;
       } = {
         name:
-          typeof effectiveFunctionRequest.name === "string"
-            ? effectiveFunctionRequest.name
-            : baseFunctionRequest.name,
+          typeof effectiveFunctionRequest.name === "string" ? effectiveFunctionRequest.name : baseFunctionRequest.name,
         args: Array.isArray(effectiveArgs) ? effectiveArgs : [],
       };
 
       if (includeContext) {
         const contextValue =
           sanitizedFunctionRequest && Object.prototype.hasOwnProperty.call(sanitizedFunctionRequest, "context")
-            ? sanitizedFunctionRequest.context ?? null
-            : baseFunctionRequest.context ?? null;
+            ? (sanitizedFunctionRequest.context ?? null)
+            : (baseFunctionRequest.context ?? null);
         decisionRequest.context =
           contextValue && typeof contextValue === "object" && !Array.isArray(contextValue)
             ? (contextValue as Record<string, unknown>)
-            : contextValue ?? null;
+            : (contextValue ?? null);
       }
 
       res.json({
@@ -5201,8 +5256,7 @@ app.post(
 
     const isFunctionCall =
       toolCall.intent === "function_call" ||
-      (Object.prototype.hasOwnProperty.call(argsRecord, "name") &&
-        typeof argsRecord["name"] === "string");
+      (Object.prototype.hasOwnProperty.call(argsRecord, "name") && typeof argsRecord["name"] === "string");
 
     let callKind: "http" | "function" = "http";
     let httpRequestRecord: PolicyEvaluationPayload["http_request"] | undefined;
@@ -5251,9 +5305,7 @@ app.post(
 
     const metaRaw = toolCall.meta as unknown;
     const metaValue =
-      metaRaw === null || metaRaw === undefined || metaRaw === Prisma.DbNull
-        ? null
-        : (metaRaw as Prisma.JsonValue);
+      metaRaw === null || metaRaw === undefined || metaRaw === Prisma.DbNull ? null : (metaRaw as Prisma.JsonValue);
     const metadata =
       metaValue && typeof metaValue === "object" && !Array.isArray(metaValue)
         ? (metaValue as Record<string, unknown>)
@@ -5306,9 +5358,7 @@ app.post(
     let sanitizedFunctionResponse: PolicyEvaluationPayload["function_response"] | undefined;
     let responseRecord: Prisma.JsonObject | typeof Prisma.DbNull = Prisma.DbNull;
     let durationMs: number | null =
-      callKind === "http"
-        ? httpResponsePayload?.duration_ms ?? null
-        : functionResponsePayload?.duration_ms ?? null;
+      callKind === "http" ? (httpResponsePayload?.duration_ms ?? null) : (functionResponsePayload?.duration_ms ?? null);
 
     if (callKind === "http" && httpResponsePayload) {
       const responsePayload: PolicyEvaluationPayload = {
@@ -5334,17 +5384,13 @@ app.post(
         : undefined;
 
       const sanitizedPayload = deepClone(responsePayload);
-      applyRedactionsToPayload(
-        sanitizedPayload as unknown as Record<string, unknown>,
-        responseEvaluation.redactions,
-      );
+      applyRedactionsToPayload(sanitizedPayload as unknown as Record<string, unknown>, responseEvaluation.redactions);
 
       sanitizedHttpResponse = sanitizedPayload.http_response ?? responsePayload.http_response;
       durationMs = sanitizedHttpResponse?.duration_ms ?? durationMs;
 
       if (responseEvaluation.decision.effect === "deny") {
-        const reason =
-          responseEvaluation.decision.reason ?? "Policy evaluation denied the tool response.";
+        const reason = responseEvaluation.decision.reason ?? "Policy evaluation denied the tool response.";
 
         await prisma.toolCall.update({
           where: { id: toolCall.id },
@@ -5470,25 +5516,20 @@ app.post(
         : undefined;
 
       const sanitizedPayload = deepClone(responsePayload);
-      applyRedactionsToPayload(
-        sanitizedPayload as unknown as Record<string, unknown>,
-        responseEvaluation.redactions,
-      );
+      applyRedactionsToPayload(sanitizedPayload as unknown as Record<string, unknown>, responseEvaluation.redactions);
 
       const sanitizedFunctionResponseCandidate =
         sanitizedPayload.function_response && typeof sanitizedPayload.function_response === "object"
           ? (sanitizedPayload.function_response as PolicyEvaluationPayload["function_response"])
           : undefined;
 
-      const effectiveFunctionResponse =
-        sanitizedFunctionResponseCandidate ?? responsePayload.function_response!;
+      const effectiveFunctionResponse = sanitizedFunctionResponseCandidate ?? responsePayload.function_response!;
 
       sanitizedFunctionResponse = effectiveFunctionResponse;
       durationMs = sanitizedFunctionResponse?.duration_ms ?? durationMs;
 
       if (responseEvaluation.decision.effect === "deny") {
-        const reason =
-          responseEvaluation.decision.reason ?? "Policy evaluation denied the tool response.";
+        const reason = responseEvaluation.decision.reason ?? "Policy evaluation denied the tool response.";
 
         await prisma.toolCall.update({
           where: { id: toolCall.id },
@@ -5598,17 +5639,17 @@ app.post(
     const resultStatus = payload.result.status;
     const errorCode =
       resultStatus === "failed"
-        ? payload.result.error_code ??
+        ? (payload.result.error_code ??
           (callKind === "http" && payload.result.http_response
             ? `http_status_${payload.result.http_response.status}`
-            : null)
+            : null))
         : null;
     const errorMessage =
       resultStatus === "failed"
-        ? payload.result.error_message ??
+        ? (payload.result.error_message ??
           (callKind === "http"
-            ? payload.result.http_response?.status_text ?? null
-            : payload.result.function_result?.error?.message ?? null)
+            ? (payload.result.http_response?.status_text ?? null)
+            : (payload.result.function_result?.error?.message ?? null)))
         : null;
 
     await prisma.toolCall.update({
@@ -5670,7 +5711,7 @@ app.post(
               error:
                 sanitizedFunctionResponse.error && typeof sanitizedFunctionResponse.error === "object"
                   ? sanitizedFunctionResponse.error
-                  : sanitizedFunctionResponse.error ?? null,
+                  : (sanitizedFunctionResponse.error ?? null),
             }
           : null;
 
@@ -5706,18 +5747,22 @@ app.post(
     const auditContext = extractAuditContext(req);
 
     // Validate keyId format
-    if (!keyId || typeof keyId !== 'string' || keyId.length < 1 || keyId.length > 128) {
+    if (!keyId || typeof keyId !== "string" || keyId.length < 1 || keyId.length > 128) {
       // Log revocation failure
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_REVOKE, {
-        tenantId: req.auth.tenantId,
-        agentId: req.auth.agentId,
-        success: false,
-        errorCode: "invalid_key_id",
-        metadata: {
-          keyId,
-          reasonLength: payload.reason.length,
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_KEY_REVOKE,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: false,
+          errorCode: "invalid_key_id",
+          metadata: {
+            keyId,
+            reasonLength: payload.reason.length,
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
       throw new HttpError(400, "invalid_key_id", "Key ID must be a valid string between 1 and 128 characters.");
     }
@@ -5730,52 +5775,68 @@ app.post(
 
     if (!agentKey) {
       // Log revocation failure
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_REVOKE, {
-        tenantId: req.auth.tenantId,
-        agentId: req.auth.agentId,
-        success: false,
-        errorCode: "key_not_found",
-        metadata: {
-          keyId,
-          reasonLength: payload.reason.length,
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_KEY_REVOKE,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: false,
+          errorCode: "key_not_found",
+          metadata: {
+            keyId,
+            reasonLength: payload.reason.length,
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
       throw new HttpError(404, "key_not_found", "Agent key not found.");
     }
 
     if (agentKey.agentId !== req.auth.agentId) {
       // Log revocation failure
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_REVOKE, {
-        tenantId: req.auth.tenantId,
-        agentId: req.auth.agentId,
-        success: false,
-        errorCode: "key_not_owned",
-        metadata: {
-          keyId,
-          actualOwner: agentKey.agentId,
-          reasonLength: payload.reason.length,
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_KEY_REVOKE,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: false,
+          errorCode: "key_not_owned",
+          metadata: {
+            keyId,
+            actualOwner: agentKey.agentId,
+            reasonLength: payload.reason.length,
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
       throw new HttpError(403, "key_not_owned", "You can only revoke your own keys.");
     }
 
     if (agentKey.revokedAt) {
       // Log revocation failure
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_REVOKE, {
-        tenantId: req.auth.tenantId,
-        agentId: req.auth.agentId,
-        success: false,
-        errorCode: "key_already_revoked",
-        metadata: {
-          keyId,
-          revokedAt: agentKey.revokedAt.toISOString(),
-          reasonLength: payload.reason.length,
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_KEY_REVOKE,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: false,
+          errorCode: "key_already_revoked",
+          metadata: {
+            keyId,
+            revokedAt: agentKey.revokedAt.toISOString(),
+            reasonLength: payload.reason.length,
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
-      throw new HttpError(409, "key_already_revoked", `Key was already revoked at ${agentKey.revokedAt.toISOString()}.`);
+      throw new HttpError(
+        409,
+        "key_already_revoked",
+        `Key was already revoked at ${agentKey.revokedAt.toISOString()}.`,
+      );
     }
 
     try {
@@ -5790,31 +5851,39 @@ app.post(
       });
 
       // Log successful revocation
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_REVOKE, {
-        tenantId: req.auth.tenantId,
-        agentId: req.auth.agentId,
-        success: true,
-        metadata: {
-          keyId,
-          reasonLength: payload.reason.length,
-          keyCreatedAt: agentKey.createdAt.toISOString(),
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_KEY_REVOKE,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: true,
+          metadata: {
+            keyId,
+            reasonLength: payload.reason.length,
+            keyCreatedAt: agentKey.createdAt.toISOString(),
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
       res.json({ success: true });
     } catch (error) {
       // Log revocation failure
-      logAuditEventAsync(AUDIT_EVENTS.AGENT_KEY_REVOKE, {
-        tenantId: req.auth.tenantId,
-        agentId: req.auth.agentId,
-        success: false,
-        errorCode: "database_error",
-        metadata: {
-          keyId,
-          reasonLength: payload.reason.length,
-          errorMessage: error instanceof Error ? error.message : String(error),
+      logAuditEventAsync(
+        AUDIT_EVENTS.AGENT_KEY_REVOKE,
+        {
+          tenantId: req.auth.tenantId,
+          agentId: req.auth.agentId,
+          success: false,
+          errorCode: "database_error",
+          metadata: {
+            keyId,
+            reasonLength: payload.reason.length,
+            errorMessage: error instanceof Error ? error.message : String(error),
+          },
         },
-      }, auditContext);
+        auditContext,
+      );
 
       throw error;
     }
@@ -5844,7 +5913,7 @@ app.get(
       orderBy: { createdAt: "desc" },
     });
 
-    const formattedKeys = keys.map(key => ({
+    const formattedKeys = keys.map((key) => ({
       id: key.id,
       pubkeyB64url: key.pubkeyB64url,
       createdAt: key.createdAt.toISOString(),
@@ -5873,15 +5942,15 @@ app.get(
 
     // Build where clause for filtering
     const where: any = { tenantId: tenantScope };
-    
+
     if (query.agentId) {
       where.agentId = query.agentId;
     }
-    
+
     if (query.eventType) {
       where.eventType = query.eventType;
     }
-    
+
     if (query.startDate || query.endDate) {
       where.timestamp = {};
       if (query.startDate) {
@@ -5898,7 +5967,7 @@ app.get(
     // Get paginated results
     const logs = await prisma.auditLog.findMany({
       where,
-      orderBy: { timestamp: 'desc' },
+      orderBy: { timestamp: "desc" },
       take: query.limit,
       skip: query.offset,
       select: {
@@ -5917,27 +5986,31 @@ app.get(
     });
 
     // Log audit query access
-    logAuditEventAsync(AUDIT_EVENTS.TENANT_AUTH_SUCCESS, {
-      tenantId: tenantScope,
-      userId: 'admin',
-      success: true,
-      metadata: {
-        queryFilters: {
-          tenantId: query.tenantId,
-          agentId: query.agentId,
-          eventType: query.eventType,
-          startDate: query.startDate,
-          endDate: query.endDate,
+    logAuditEventAsync(
+      AUDIT_EVENTS.TENANT_AUTH_SUCCESS,
+      {
+        tenantId: tenantScope,
+        userId: "admin",
+        success: true,
+        metadata: {
+          queryFilters: {
+            tenantId: query.tenantId,
+            agentId: query.agentId,
+            eventType: query.eventType,
+            startDate: query.startDate,
+            endDate: query.endDate,
+          },
+          resultCount: logs.length,
+          totalCount: total,
+          limit: query.limit,
+          offset: query.offset,
         },
-        resultCount: logs.length,
-        totalCount: total,
-        limit: query.limit,
-        offset: query.offset,
       },
-    }, auditContext);
+      auditContext,
+    );
 
     res.json({
-      logs: logs.map(log => ({
+      logs: logs.map((log) => ({
         id: log.id,
         timestamp: log.timestamp.toISOString(),
         eventType: log.eventType,
@@ -5964,28 +6037,26 @@ app.use((_req: Request, res: ExpressResponse) => {
   res.status(404).json({ error: { code: "not_found", message: "Not Found" } });
 });
 
-app.use(
-  (err: unknown, _req: Request, res: ExpressResponse, _next: NextFunction) => {
-    if (err instanceof HttpError) {
-      res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
-      return;
-    }
+app.use((err: unknown, _req: Request, res: ExpressResponse, _next: NextFunction) => {
+  if (err instanceof HttpError) {
+    res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
+    return;
+  }
 
-    if (err instanceof ZodError) {
-      res.status(400).json({
-        error: {
-          code: "invalid_request",
-          message: "Request body validation failed.",
-          details: err.flatten(),
-        },
-      });
-      return;
-    }
+  if (err instanceof ZodError) {
+    res.status(400).json({
+      error: {
+        code: "invalid_request",
+        message: "Request body validation failed.",
+        details: err.flatten(),
+      },
+    });
+    return;
+  }
 
-    console.error(err);
-    res.status(500).json({ error: { code: "internal_server_error", message: "An unexpected error occurred." } });
-  },
-);
+  console.error(err);
+  res.status(500).json({ error: { code: "internal_server_error", message: "An unexpected error occurred." } });
+});
 
 export function startServer(): void {
   app.listen(port, () => {
@@ -5995,6 +6066,10 @@ export function startServer(): void {
 
 export { app };
 
-if (process.argv[1] && (import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` || import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/')))) {
+if (
+  process.argv[1] &&
+  (import.meta.url === `file://${process.argv[1].replace(/\\/g, "/")}` ||
+    import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/")))
+) {
   startServer();
 }

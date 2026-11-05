@@ -4,49 +4,43 @@ export const features = [
   {
     id: 1,
     title: 'Cryptographic Auth',
-    description:
-      'Ed25519 signatures ensure only authorized agents can access your tools. No shared secrets to leak.',
+    description: 'Ed25519 signatures ensure only authorized agents can access your tools. No shared secrets to leak.',
     icon: Shield,
-    iconColor: 'text-gp-primary'
+    iconColor: 'text-gp-primary',
   },
   {
     id: 2,
     title: 'Policy Engine',
-    description:
-      'Fine-grained access control with declarative policies. Define who can do what, when, and where.',
+    description: 'Fine-grained access control with declarative policies. Define who can do what, when, and where.',
     icon: Lock,
-    iconColor: 'text-gp-highlight'
+    iconColor: 'text-gp-highlight',
   },
   {
     id: 3,
     title: 'Human-in-the-Loop',
-    description:
-      'Require approval for sensitive operations. Keep humans in the loop for high-impact actions.',
+    description: 'Require approval for sensitive operations. Keep humans in the loop for high-impact actions.',
     icon: CheckCircle,
-    iconColor: 'text-emerald-300'
+    iconColor: 'text-emerald-300',
   },
   {
     id: 4,
     title: 'Audit Logs',
-    description:
-      'Maintain a complete audit trail for every agent action. Inspect what happened, when, and by whom.',
+    description: 'Maintain a complete audit trail for every agent action. Inspect what happened, when, and by whom.',
     icon: FileText,
-    iconColor: 'text-gp-primary'
+    iconColor: 'text-gp-primary',
   },
   {
     id: 5,
     title: 'Developer Friendly',
-    description:
-      'Ship SDK-backed workflows with first-class TypeScript support, tracing, and observability.',
+    description: 'Ship SDK-backed workflows with first-class TypeScript support, tracing, and observability.',
     icon: Code,
-    iconColor: 'text-gp-highlight'
+    iconColor: 'text-gp-highlight',
   },
   {
     id: 6,
     title: 'Real-time Monitoring',
-    description:
-      'Monitor agent activity live. Trigger alerts when policies are violated or anomalies detected.',
+    description: 'Monitor agent activity live. Trigger alerts when policies are violated or anomalies detected.',
     icon: AlertCircle,
-    iconColor: 'text-amber-300'
-  }
+    iconColor: 'text-amber-300',
+  },
 ];

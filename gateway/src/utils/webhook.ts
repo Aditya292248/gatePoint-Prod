@@ -29,7 +29,7 @@ export async function sendWebhook(payload: WebhookPayload): Promise<void> {
 
   try {
     const body = JSON.stringify(payload);
-    
+
     // Generate HMAC signature if webhook secret is configured
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -37,9 +37,7 @@ export async function sendWebhook(payload: WebhookPayload): Promise<void> {
     };
 
     if (env.WEBHOOK_SECRET) {
-      const signature = createHmac("sha256", env.WEBHOOK_SECRET)
-        .update(body)
-        .digest("hex");
+      const signature = createHmac("sha256", env.WEBHOOK_SECRET).update(body).digest("hex");
       headers["X-Webhook-Signature"] = signature;
     }
 
@@ -53,10 +51,7 @@ export async function sendWebhook(payload: WebhookPayload): Promise<void> {
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => "Unable to read error");
-      console.error(
-        `[Webhook] Failed to send notification: ${response.status} ${response.statusText}`,
-        errorText
-      );
+      console.error(`[Webhook] Failed to send notification: ${response.status} ${response.statusText}`, errorText);
       return;
     }
 
@@ -65,4 +60,3 @@ export async function sendWebhook(payload: WebhookPayload): Promise<void> {
     console.error("[Webhook] Error sending webhook:", error);
   }
 }
-

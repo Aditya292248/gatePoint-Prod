@@ -1,11 +1,6 @@
 import { z } from "zod";
 
-export const policyEffectSchema = z.enum([
-  "allow",
-  "deny",
-  "require_approval",
-  "redact",
-]);
+export const policyEffectSchema = z.enum(["allow", "deny", "require_approval", "redact"]);
 
 export type PolicyEffect = z.infer<typeof policyEffectSchema>;
 

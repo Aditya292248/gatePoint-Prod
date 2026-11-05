@@ -57,7 +57,11 @@ describe("root admin token scoping", () => {
     expect(response.body.error.code).toBe("invalid_request");
     expect(logAuditEventAsync).toHaveBeenCalledWith(
       "root_token.used",
-      expect.objectContaining({ tenantId: "system", success: true, metadata: { method: "POST", route: "/v1/tenants" } }),
+      expect.objectContaining({
+        tenantId: "system",
+        success: true,
+        metadata: { method: "POST", route: "/v1/tenants" },
+      }),
       expect.anything(),
     );
   });

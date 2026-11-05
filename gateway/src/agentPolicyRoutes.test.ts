@@ -21,9 +21,7 @@ beforeAll(async () => {
   const stack = (app as unknown as { _router: { stack: RouteLayer[] } })._router.stack;
 
   routes = stack.flatMap((layer) =>
-    layer.route
-      ? Object.keys(layer.route.methods).map((method) => ({ method, path: layer.route!.path }))
-      : [],
+    layer.route ? Object.keys(layer.route.methods).map((method) => ({ method, path: layer.route!.path })) : [],
   );
 }, 30_000);
 

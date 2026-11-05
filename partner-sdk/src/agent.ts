@@ -87,9 +87,7 @@ export class GatepointAgent {
 
     if (!this.registrationPromise) {
       if (!this.autoRegister) {
-        throw new Error(
-          "Agent must be registered before it can interact with Gatepoint. Call agent.register() first.",
-        );
+        throw new Error("Agent must be registered before it can interact with Gatepoint. Call agent.register() first.");
       }
 
       this.registrationPromise = this.performRegistration();
@@ -202,9 +200,7 @@ export class GatepointAgent {
     const headers = { ...executionRequest.headers };
     const method = executionRequest.method || "GET";
     const timeoutMs =
-      typeof executionRequest.timeout_ms === "number"
-        ? executionRequest.timeout_ms
-        : DEFAULT_HTTP_TIMEOUT_MS;
+      typeof executionRequest.timeout_ms === "number" ? executionRequest.timeout_ms : DEFAULT_HTTP_TIMEOUT_MS;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     const startedAt = Date.now();
@@ -274,16 +270,14 @@ export class GatepointAgent {
     }
   }
 
-  async httpJson<
-    TBody = unknown,
-    TData extends HttpToolCallData = HttpToolCallData,
-  >(
+  async httpJson<TBody = unknown, TData extends HttpToolCallData = HttpToolCallData>(
     requestOrUrl: GatewayHttpRequest | string,
     options?: HttpCallOptions | HttpRequestOptions,
   ): Promise<{ call: ToolCallResult<TData>; data: TBody }> {
-    const call = typeof requestOrUrl === 'string'
-      ? await this.http<TData>(requestOrUrl, options as HttpRequestOptions | undefined)
-      : await this.http<TData>(requestOrUrl, options as HttpCallOptions | undefined);
+    const call =
+      typeof requestOrUrl === "string"
+        ? await this.http<TData>(requestOrUrl, options as HttpRequestOptions | undefined)
+        : await this.http<TData>(requestOrUrl, options as HttpCallOptions | undefined);
 
     if (call.status !== "succeeded") {
       const upstreamStatus = call.data?.response?.status;
@@ -292,16 +286,12 @@ export class GatepointAgent {
           return undefined;
         }
 
-        const meta = 'meta' in options ? options.meta : undefined;
-        return meta && typeof meta === "object" && typeof meta.stage === "string"
-          ? meta.stage
-          : undefined;
+        const meta = "meta" in options ? options.meta : undefined;
+        return meta && typeof meta === "object" && typeof meta.stage === "string" ? meta.stage : undefined;
       })();
 
-      const stageSuffix = stage ? ` for stage "${stage}"` : '';
-      const upstreamSuffix = typeof upstreamStatus === "number"
-        ? ` (upstream ${upstreamStatus})`
-        : '';
+      const stageSuffix = stage ? ` for stage "${stage}"` : "";
+      const upstreamSuffix = typeof upstreamStatus === "number" ? ` (upstream ${upstreamStatus})` : "";
 
       throw new Error(`Gateway HTTP call failed${upstreamSuffix}${stageSuffix}.`);
     }
@@ -315,9 +305,7 @@ export class GatepointAgent {
         }
 
         const meta = "meta" in options ? options.meta : undefined;
-        return meta && typeof meta === "object" && typeof meta.stage === "string"
-          ? meta.stage
-          : undefined;
+        return meta && typeof meta === "object" && typeof meta.stage === "string" ? meta.stage : undefined;
       })();
 
       const stageSuffix = stage ? ` for stage "${stage}"` : "";
@@ -333,13 +321,11 @@ export class GatepointAgent {
           return undefined;
         }
 
-        const meta = 'meta' in options ? options.meta : undefined;
-        return meta && typeof meta === "object" && typeof meta.stage === "string"
-          ? meta.stage
-          : undefined;
+        const meta = "meta" in options ? options.meta : undefined;
+        return meta && typeof meta === "object" && typeof meta.stage === "string" ? meta.stage : undefined;
       })();
 
-      const stageSuffix = stage ? ` for stage "${stage}"` : '';
+      const stageSuffix = stage ? ` for stage "${stage}"` : "";
       throw new Error(`Gateway response body${stageSuffix} is not JSON (received ${encoding}).`);
     }
 
@@ -444,8 +430,7 @@ export class GatepointAgent {
   }
 }
 
-export const createGatepointAgent = (options: GatepointAgentOptions): GatepointAgent =>
-  new GatepointAgent(options);
+export const createGatepointAgent = (options: GatepointAgentOptions): GatepointAgent => new GatepointAgent(options);
 
 // Deprecated names from before the Conduit -> Gatepoint rename. Kept so existing code keeps working.
 /** @deprecated use GatepointAgent */

@@ -31,6 +31,20 @@ jobs:
       - run: pnpm turbo run typecheck test build
       - run: pnpm --filter @gatepoint/gateway exec prisma validate
 
+  lint:
+    name: lint, format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run lint
+      - run: pnpm format:check
+
   secret-scan:
     name: secret scan (gitleaks)
     runs-on: ubuntu-latest

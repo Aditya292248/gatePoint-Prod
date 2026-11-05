@@ -378,9 +378,7 @@ export const dashboardApi = {
       method: 'DELETE',
     });
   },
-  revokePersonalAccessToken: async (
-    tokenId: string,
-  ): Promise<{ revoked: boolean; revoked_at?: string | null }> => {
+  revokePersonalAccessToken: async (tokenId: string): Promise<{ revoked: boolean; revoked_at?: string | null }> => {
     return apiRequest(`/v1/dashboard/personal-access-tokens/${tokenId}/revoke`, {
       method: 'POST',
       body: JSON.stringify({}),

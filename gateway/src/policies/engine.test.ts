@@ -95,7 +95,9 @@ describe("policy engine fails closed", () => {
 
   it("schema rejects invalid regex flags", () => {
     const parsed = policyDocumentSchema.safeParse(
-      doc("p", "allow", [{ ...denyDeleteRule, match: [{ jsonpath: "$.action", operator: "regex", value: "a", flags: "zz" }] }]),
+      doc("p", "allow", [
+        { ...denyDeleteRule, match: [{ jsonpath: "$.action", operator: "regex", value: "a", flags: "zz" }] },
+      ]),
     );
 
     expect(parsed.success).toBe(false);
@@ -133,28 +135,24 @@ describe("policy jsonpath safety", () => {
     delete globals.__gatepointPwned;
   });
 
-  it.each([
-    "$.items[?(@.x)]",
-    "$..[?(@.x)]",
-    "$.items[(@.length-1)]",
-    "$..secret",
-    "$.items[`x`]",
-    scriptPath,
-  ])("schema rejects non-simple jsonpath %s in match and redaction", (jsonpath) => {
-    const matchDoc = doc("p", "allow", [{ ...denyDeleteRule, match: [{ jsonpath, operator: "exists" }] }]);
-    const redactDoc = doc("p", "allow", [
-      {
-        id: "r",
-        phase: "response",
-        match: [{ jsonpath: "$.action", operator: "exists" }],
-        effect: "redact",
-        redactions: [{ jsonpath }],
-      },
-    ]);
+  it.each(["$.items[?(@.x)]", "$..[?(@.x)]", "$.items[(@.length-1)]", "$..secret", "$.items[`x`]", scriptPath])(
+    "schema rejects non-simple jsonpath %s in match and redaction",
+    (jsonpath) => {
+      const matchDoc = doc("p", "allow", [{ ...denyDeleteRule, match: [{ jsonpath, operator: "exists" }] }]);
+      const redactDoc = doc("p", "allow", [
+        {
+          id: "r",
+          phase: "response",
+          match: [{ jsonpath: "$.action", operator: "exists" }],
+          effect: "redact",
+          redactions: [{ jsonpath }],
+        },
+      ]);
 
-    expect(policyDocumentSchema.safeParse(matchDoc).success).toBe(false);
-    expect(policyDocumentSchema.safeParse(redactDoc).success).toBe(false);
-  });
+      expect(policyDocumentSchema.safeParse(matchDoc).success).toBe(false);
+      expect(policyDocumentSchema.safeParse(redactDoc).success).toBe(false);
+    },
+  );
 
   it.each(["$.a.b", "$.a[0]", "$.a[*]", "$.meta.*", "$['key']", "$.args.headers['user-agent']", "$.body[*].field"])(
     "schema accepts simple jsonpath %s",
@@ -226,8 +224,22 @@ describe("policy jsonpath safety", () => {
     const payload = { user: { ssn: "123" }, items: [{ token: "a" }, { token: "b" }] };
 
     applyRedactionsToPayload(payload, [
-      { policyId: "p", policyIdentifier: "p", policyVersion: 1, ruleId: "r", jsonpath: "$.user.ssn", replacement: "[X]" },
-      { policyId: "p", policyIdentifier: "p", policyVersion: 1, ruleId: "r", jsonpath: "$.items[*].token", replacement: "[X]" },
+      {
+        policyId: "p",
+        policyIdentifier: "p",
+        policyVersion: 1,
+        ruleId: "r",
+        jsonpath: "$.user.ssn",
+        replacement: "[X]",
+      },
+      {
+        policyId: "p",
+        policyIdentifier: "p",
+        policyVersion: 1,
+        ruleId: "r",
+        jsonpath: "$.items[*].token",
+        replacement: "[X]",
+      },
     ]);
 
     expect(payload).toEqual({ user: { ssn: "[X]" }, items: [{ token: "[X]" }, { token: "[X]" }] });

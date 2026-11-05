@@ -37,7 +37,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
 
   const hasAgents = agents.length > 0;
   const currentAgent = useMemo(
-    () => (hasAgents ? agents.find((agent) => agent.id === agentId) ?? agents[0] : undefined),
+    () => (hasAgents ? (agents.find((agent) => agent.id === agentId) ?? agents[0]) : undefined),
     [agents, agentId, hasAgents],
   );
 
@@ -74,8 +74,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
     navigate(nextPath);
   };
 
-  const profileInitial =
-    user?.displayName?.charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'A';
+  const profileInitial = user?.displayName?.charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'A';
 
   return (
     <div className="min-h-screen bg-gp-background text-white">
@@ -124,7 +123,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
                     }`}
                   >
                     <span className="font-semibold">
-                      {isLoading ? 'Loading agents…' : currentAgent?.name ?? 'No agents available'}
+                      {isLoading ? 'Loading agents…' : (currentAgent?.name ?? 'No agents available')}
                     </span>
                     {hasAgents ? (
                       <ChevronDown className={`h-4 w-4 transition ${isAgentMenuOpen ? 'rotate-180' : ''}`} />
@@ -141,9 +140,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
                             type="button"
                             onClick={() => handleAgentChange(agent.id)}
                             className={`block w-full px-4 py-3 text-left text-sm transition ${
-                              agent.id === agentId
-                                ? 'bg-white/10 text-white'
-                                : 'text-white/70 hover:bg-gp-surface'
+                              agent.id === agentId ? 'bg-white/10 text-white' : 'text-white/70 hover:bg-gp-surface'
                             }`}
                           >
                             <div className="font-semibold">{agent.name}</div>
@@ -177,4 +174,3 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
 };
 
 export default DashboardLayout;
-

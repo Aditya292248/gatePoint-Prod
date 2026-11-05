@@ -210,7 +210,8 @@ const SettingsPage: React.FC = () => {
               <div>
                 <h2 className="text-lg font-semibold">Tenant API key</h2>
                 <p className="text-sm text-gray-400">
-                  Issue a tenant-wide API key for SDKs and command line tools. Keys apply to every agent in your workspace.
+                  Issue a tenant-wide API key for SDKs and command line tools. Keys apply to every agent in your
+                  workspace.
                 </p>
               </div>
             </div>
@@ -249,7 +250,9 @@ const SettingsPage: React.FC = () => {
           </div>
 
           {tenantError && (
-            <div className="mt-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">{tenantError}</div>
+            <div className="mt-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+              {tenantError}
+            </div>
           )}
 
           {issuedTenantKey && (
@@ -282,11 +285,7 @@ const SettingsPage: React.FC = () => {
                 <div>
                   <dt className="text-xs uppercase tracking-wide text-gray-500">Status</dt>
                   <dd className="text-sm font-semibold text-white">
-                    {tenantInfo.apiKeyActive
-                      ? 'Active'
-                      : tenantInfo.hasApiKey
-                        ? 'Inactive'
-                        : 'Not issued'}
+                    {tenantInfo.apiKeyActive ? 'Active' : tenantInfo.hasApiKey ? 'Inactive' : 'Not issued'}
                   </dd>
                 </div>
                 <div>
@@ -339,7 +338,9 @@ const SettingsPage: React.FC = () => {
           </div>
 
           {error && (
-            <div className="mt-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div>
+            <div className="mt-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+              {error}
+            </div>
           )}
 
           {issuedToken && (
@@ -364,7 +365,9 @@ const SettingsPage: React.FC = () => {
             {loading ? (
               <div className="p-6 text-sm text-gray-400">Loading personal access tokens…</div>
             ) : tokens.length === 0 ? (
-              <div className="p-6 text-sm text-gray-400">No personal access tokens yet. Generate one to get started.</div>
+              <div className="p-6 text-sm text-gray-400">
+                No personal access tokens yet. Generate one to get started.
+              </div>
             ) : (
               <ul className="divide-y divide-gray-800">
                 {tokens.map((token) => (
@@ -375,9 +378,7 @@ const SettingsPage: React.FC = () => {
                       <p className="mt-1 text-xs text-gray-500">
                         Created {formatDate(token.created_at)} · Expires {formatDate(token.expires_at)}
                       </p>
-                      <p className="mt-1 text-xs text-gray-500">
-                        Last used {formatDate(token.last_used_at)}
-                      </p>
+                      <p className="mt-1 text-xs text-gray-500">Last used {formatDate(token.last_used_at)}</p>
                       {token.scopes.length > 0 ? (
                         <p className="mt-1 text-xs text-gray-400">Scopes: {token.scopes.join(', ')}</p>
                       ) : null}
@@ -395,7 +396,9 @@ const SettingsPage: React.FC = () => {
                       onClick={() => handleRevoke(token.id)}
                       disabled={revokingId === token.id}
                       className={`inline-flex items-center gap-2 rounded-lg border border-red-500/30 px-3 py-2 text-xs font-semibold text-red-200 transition ${
-                        revokingId === token.id ? 'cursor-not-allowed opacity-60' : 'hover:border-red-400 hover:text-red-100'
+                        revokingId === token.id
+                          ? 'cursor-not-allowed opacity-60'
+                          : 'hover:border-red-400 hover:text-red-100'
                       }`}
                     >
                       <Trash2 className="h-4 w-4" />

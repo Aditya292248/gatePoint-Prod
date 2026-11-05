@@ -17,32 +17,26 @@ const Navbar = ({ onNavigate }) => {
           <GatepointBrand subtitle="Agent security platform" />
         </Link>
         <nav className="hidden items-center gap-3 md:flex">
-            <Link
-              to="/"
-              className="px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white"
-            >
-              Home
-            </Link>
-            <a
-              href="#code"
-              onClick={(e) => handleNavigation(e, 'code')}
-              className="cursor-pointer px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white"
-            >
-              Quick Start
-            </a>
-            <a
-              href="#demo"
-              onClick={(e) => handleNavigation(e, 'demo')}
-              className="cursor-pointer px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white"
-            >
-              Demo
-            </a>
-            <Link
-              to="/docs"
-              className="px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white"
-            >
-              Docs
-            </Link>
+          <Link to="/" className="px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white">
+            Home
+          </Link>
+          <a
+            href="#code"
+            onClick={(e) => handleNavigation(e, 'code')}
+            className="cursor-pointer px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white"
+          >
+            Quick Start
+          </a>
+          <a
+            href="#demo"
+            onClick={(e) => handleNavigation(e, 'demo')}
+            className="cursor-pointer px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white"
+          >
+            Demo
+          </a>
+          <Link to="/docs" className="px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white">
+            Docs
+          </Link>
         </nav>
         <Link
           to="/dashboard"

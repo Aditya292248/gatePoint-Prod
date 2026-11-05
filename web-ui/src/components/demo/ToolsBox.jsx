@@ -9,7 +9,10 @@ const ToolsBox = () => {
       <div className="mb-4 text-lg font-semibold text-white">Trusted Tools</div>
       <div className="grid grid-cols-3 gap-2">
         {apps.map((app) => (
-          <div key={app} className="flex h-12 items-center justify-center rounded-xl border border-white/10 bg-black/70">
+          <div
+            key={app}
+            className="flex h-12 items-center justify-center rounded-xl border border-white/10 bg-black/70"
+          >
             <AppIcon appName={app} />
           </div>
         ))}

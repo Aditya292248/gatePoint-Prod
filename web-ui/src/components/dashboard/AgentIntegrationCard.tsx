@@ -95,7 +95,6 @@ const IntegrationField: React.FC<IntegrationFieldProps> = ({ label, value, place
   );
 };
 
-
 type AgentIntegrationCardProps = {
   tenantId?: string;
   tenantName?: string;
@@ -184,14 +183,9 @@ const AgentIntegrationCard: React.FC<AgentIntegrationCardProps> = ({
           placeholder="Name appears once the agent is configured"
           onCopy={handleCopy}
         />
-
       </div>
 
-
-
-      {copiedLabel && (
-        <p className="mt-3 text-xs text-emerald-300">{copiedLabel}</p>
-      )}
+      {copiedLabel && <p className="mt-3 text-xs text-emerald-300">{copiedLabel}</p>}
 
       {tenantName && (
         <p className="mt-4 text-xs text-gray-500">

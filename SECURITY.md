@@ -6,10 +6,10 @@ Gatepoint sits between AI agents and the tools they call, so we treat security r
 
 Gatepoint is pre-1.0. Only the `main` branch receives security fixes; there are no maintained release branches yet.
 
-| Version | Supported |
-| --- | --- |
-| `main` | Yes |
-| Anything else | No |
+| Version       | Supported |
+| ------------- | --------- |
+| `main`        | Yes       |
+| Anything else | No        |
 
 ## Reporting a vulnerability
 

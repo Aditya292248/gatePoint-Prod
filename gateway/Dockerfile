@@ -16,6 +16,7 @@ COPY partner-sdk/package.json partner-sdk/
 COPY gateway/package.json gateway/
 RUN pnpm install --frozen-lockfile --filter @gatepoint/gateway
 COPY gateway/prisma gateway/prisma
+COPY tsconfig.base.json ./
 COPY gateway/tsconfig.json gateway/
 COPY gateway/src gateway/src
 RUN pnpm --filter @gatepoint/gateway generate && pnpm --filter @gatepoint/gateway build

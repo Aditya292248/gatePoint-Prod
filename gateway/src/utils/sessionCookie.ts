@@ -45,8 +45,16 @@ export function setPortalSessionCookies(
   cookieSecure: boolean,
 ): void {
   const secure = isSecureCookieRequest(req, cookieSecure);
-  res.cookie(SESSION_COOKIE, session.token, buildPortalCookieOptions({ httpOnly: true, secure, expiresAt: session.expiresAt }));
-  res.cookie(CSRF_COOKIE, generateCsrfToken(), buildPortalCookieOptions({ httpOnly: false, secure, expiresAt: session.expiresAt }));
+  res.cookie(
+    SESSION_COOKIE,
+    session.token,
+    buildPortalCookieOptions({ httpOnly: true, secure, expiresAt: session.expiresAt }),
+  );
+  res.cookie(
+    CSRF_COOKIE,
+    generateCsrfToken(),
+    buildPortalCookieOptions({ httpOnly: false, secure, expiresAt: session.expiresAt }),
+  );
 }
 
 export function clearPortalSessionCookies(req: Request, res: Response, cookieSecure: boolean): void {

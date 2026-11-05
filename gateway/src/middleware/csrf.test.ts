@@ -81,19 +81,12 @@ describe("csrfProtection", () => {
   });
 
   it("passes a cookie-authenticated POST with the matching X-CSRF-Token", async () => {
-    const res = await request(buildApp())
-      .post(APPROVE)
-      .set("Cookie", COOKIES)
-      .set("X-CSRF-Token", CSRF)
-      .send({});
+    const res = await request(buildApp()).post(APPROVE).set("Cookie", COOKIES).set("X-CSRF-Token", CSRF).send({});
     expect(res.status).toBe(200);
   });
 
   it("exempts header-authenticated (root token / PAT) POSTs", async () => {
-    const res = await request(buildApp())
-      .post(APPROVE)
-      .set("X-Root-Admin-Token", "pat_example")
-      .send({});
+    const res = await request(buildApp()).post(APPROVE).set("X-Root-Admin-Token", "pat_example").send({});
     expect(res.status).toBe(200);
   });
 

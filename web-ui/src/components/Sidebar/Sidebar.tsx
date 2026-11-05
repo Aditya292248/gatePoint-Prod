@@ -1,14 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import {
-  Home,
-  Shield,
-  ClipboardCheck,
-  Activity,
-  FileText,
-  Settings,
-  X,
-} from 'lucide-react';
+import { Home, Shield, ClipboardCheck, Activity, FileText, Settings, X } from 'lucide-react';
 import GatepointBrand from '../ui/GatepointBrand';
 
 interface SidebarItemProps {
@@ -31,9 +23,7 @@ const SidebarItem: React.FC<SidebarItemProps> = ({ icon: Icon, label, route, isA
     title={label}
   >
     <span
-      className={`rounded-lg p-2 ${
-        isActive ? 'bg-gp-primary/20 text-gp-primary' : 'bg-[#070707] text-gp-primary/70'
-      }`}
+      className={`rounded-lg p-2 ${isActive ? 'bg-gp-primary/20 text-gp-primary' : 'bg-[#070707] text-gp-primary/70'}`}
     >
       <Icon className="h-5 w-5" />
     </span>
@@ -137,4 +127,3 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
 };
 
 export default Sidebar;
-

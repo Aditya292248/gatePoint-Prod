@@ -1,6 +1,6 @@
-import { createHash, randomBytes } from 'crypto';
-import { prisma } from '../prisma';
-import { MembershipRole } from '@prisma/client';
+import { createHash, randomBytes } from "crypto";
+import { prisma } from "../prisma";
+import { MembershipRole } from "@prisma/client";
 
 export const DEFAULT_SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
@@ -16,10 +16,9 @@ export interface PortalSessionResult {
   expiresAt: Date;
 }
 
-export const generateSessionToken = () => randomBytes(48).toString('base64url');
+export const generateSessionToken = () => randomBytes(48).toString("base64url");
 
-export const hashSessionToken = (token: string) =>
-  createHash('sha256').update(token).digest('hex');
+export const hashSessionToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export const createPortalSession = async ({
   tenantId,

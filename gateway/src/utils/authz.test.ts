@@ -27,9 +27,7 @@ describe("assertCanDecideApprovals", () => {
   });
 
   it("rejects a VIEWER personal access token", () => {
-    expectForbidden(() =>
-      assertCanDecideApprovals({ ...pat, role: MembershipRole.VIEWER }),
-    );
+    expectForbidden(() => assertCanDecideApprovals({ ...pat, role: MembershipRole.VIEWER }));
   });
 
   it("rejects a missing auth context", () => {
@@ -41,9 +39,7 @@ describe("assertCanDecideApprovals", () => {
   });
 
   it("allows an ADMIN personal access token", () => {
-    expect(() =>
-      assertCanDecideApprovals({ ...pat, role: MembershipRole.ADMIN }),
-    ).not.toThrow();
+    expect(() => assertCanDecideApprovals({ ...pat, role: MembershipRole.ADMIN })).not.toThrow();
   });
 
   it("allows the root token", () => {
@@ -57,9 +53,7 @@ describe("assertCanEditPolicies", () => {
   });
 
   it("rejects a REVIEWER personal access token", () => {
-    expectForbidden(() =>
-      assertCanEditPolicies({ ...pat, role: MembershipRole.REVIEWER }),
-    );
+    expectForbidden(() => assertCanEditPolicies({ ...pat, role: MembershipRole.REVIEWER }));
   });
 
   it("rejects a missing auth context", () => {
@@ -67,14 +61,10 @@ describe("assertCanEditPolicies", () => {
   });
 
   it("allows an ADMIN session", () => {
-    expect(() =>
-      assertCanEditPolicies({ ...base, kind: "session", role: MembershipRole.ADMIN }),
-    ).not.toThrow();
+    expect(() => assertCanEditPolicies({ ...base, kind: "session", role: MembershipRole.ADMIN })).not.toThrow();
   });
 
   it("allows an ADMIN personal access token", () => {
-    expect(() =>
-      assertCanEditPolicies({ ...pat, role: MembershipRole.ADMIN }),
-    ).not.toThrow();
+    expect(() => assertCanEditPolicies({ ...pat, role: MembershipRole.ADMIN })).not.toThrow();
   });
 });

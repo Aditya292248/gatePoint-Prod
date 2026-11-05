@@ -54,7 +54,10 @@ function wireHeaders(sentPrefix: SignatureHeaderPrefix, signature: string): Reco
   };
 }
 
-const reader = (headers: Record<string, string>) => (name: string): string | undefined => headers[name];
+const reader =
+  (headers: Record<string, string>) =>
+  (name: string): string | undefined =>
+    headers[name];
 
 /** What the gateway does: resolve headers, rebuild the canonical payload, verify. */
 function gatewayVerifies(headers: Record<string, string>): boolean {

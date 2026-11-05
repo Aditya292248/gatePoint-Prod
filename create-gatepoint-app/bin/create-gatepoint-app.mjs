@@ -37,7 +37,11 @@ function toBase64Url(buffer) {
 }
 
 function sanitizeAgentId(value) {
-  return value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
 function resolveTemplateId(input, templateChoices) {
@@ -65,7 +69,6 @@ function resolveTemplateId(input, templateChoices) {
     if (normalizedCandidates.has(templateIdLower)) {
       return template.id;
     }
-
   }
 
   return null;
@@ -88,16 +91,14 @@ async function promptUser(templateChoices, { templateId: presetTemplateId } = {}
   }
 
   const onCancel = () => {
-    console.log(chalk.yellow('\nSetup cancelled by user.')); // eslint-disable-line no-console
+    console.log(chalk.yellow('\nSetup cancelled by user.'));
     process.exit(1);
   };
 
   const isInteractive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const shouldPromptForTemplate = !presetTemplateId;
 
-  const templateHint = templateChoices
-    .map((template) => `${template.id} — ${template.title}`)
-    .join('\n');
+  const templateHint = templateChoices.map((template) => `${template.id} — ${template.title}`).join('\n');
 
   const questions = [
     {
@@ -125,7 +126,6 @@ async function promptUser(templateChoices, { templateId: presetTemplateId } = {}
         }
 
         try {
-          // eslint-disable-next-line no-new
           new URL(value);
           return true;
         } catch (error) {
@@ -269,9 +269,8 @@ async function ensureTargetDirectory(targetDir) {
 }
 
 function randomPrivateKey() {
-  const generator = (edUtils && typeof edUtils.randomPrivateKey === 'function')
-    ? edUtils.randomPrivateKey
-    : () => randomBytes(32);
+  const generator =
+    edUtils && typeof edUtils.randomPrivateKey === 'function' ? edUtils.randomPrivateKey : () => randomBytes(32);
 
   return generator();
 }
@@ -365,7 +364,7 @@ async function readExistingEnvKey(envPath) {
   try {
     const contents = await fs.readFile(envPath, 'utf8');
     const lines = contents.split(/\r?\n/);
-    
+
     for (const line of lines) {
       const trimmed = line.trim();
       if (trimmed.startsWith('TENANT_API_KEY=')) {
@@ -386,9 +385,10 @@ async function readExistingEnvKey(envPath) {
 
 async function writeEnvFile(targetDir, template, values) {
   const envPath = path.join(targetDir, '.env');
-  const tenantApiKeyLine = values.tenantApiKey && values.tenantApiKey.trim().length > 0
-    ? `TENANT_API_KEY=${values.tenantApiKey.trim()}`
-    : 'TENANT_API_KEY=<obtain-from-dashboard>';
+  const tenantApiKeyLine =
+    values.tenantApiKey && values.tenantApiKey.trim().length > 0
+      ? `TENANT_API_KEY=${values.tenantApiKey.trim()}`
+      : 'TENANT_API_KEY=<obtain-from-dashboard>';
 
   const envLines = [
     `BASE_URL=${values.baseUrl}`,
@@ -407,9 +407,7 @@ async function writeEnvFile(targetDir, template, values) {
   }
 
   const additionalEntries =
-    typeof template.getAdditionalEnvEntries === 'function'
-      ? template.getAdditionalEnvEntries(values)
-      : [];
+    typeof template.getAdditionalEnvEntries === 'function' ? template.getAdditionalEnvEntries(values) : [];
 
   for (const [key, value] of additionalEntries) {
     envLines.push(`${key}=${value}`);
@@ -430,7 +428,11 @@ async function maybeGeneratePolicy({
   policyPath,
 }) {
   if (authMethod !== 'pat') {
-    console.log(chalk.yellow('\nPolicy generation requires a personal access token. You can create guardrails later from the dashboard.'));
+    console.log(
+      chalk.yellow(
+        '\nPolicy generation requires a personal access token. You can create guardrails later from the dashboard.',
+      ),
+    );
     return;
   }
 
@@ -541,9 +543,10 @@ async function maybeGeneratePolicy({
     spinner.text = 'Saving policy locally';
     const resolvedPolicyPath = path.resolve(targetDir, trimmedPolicyPath);
     await fs.mkdirp(path.dirname(resolvedPolicyPath));
-    const policyIdentifier = typeof policy.policy_id === 'string' && policy.policy_id.trim().length > 0
-      ? policy.policy_id.trim()
-      : `${agentId}-policy`;
+    const policyIdentifier =
+      typeof policy.policy_id === 'string' && policy.policy_id.trim().length > 0
+        ? policy.policy_id.trim()
+        : `${agentId}-policy`;
     await fs.writeFile(resolvedPolicyPath, `${JSON.stringify(policy, null, 2)}\n`);
 
     spinner.text = 'Registering policy with Gatepoint';
@@ -555,11 +558,14 @@ async function maybeGeneratePolicy({
 
     if (!createResponse.ok) {
       if (createResponse.status === 409) {
-        const updateResponse = await fetch(new URL(`/v1/dashboard/policies/${encodeURIComponent(policyIdentifier)}`, baseUrl), {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({ policy }),
-        });
+        const updateResponse = await fetch(
+          new URL(`/v1/dashboard/policies/${encodeURIComponent(policyIdentifier)}`, baseUrl),
+          {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({ policy }),
+          },
+        );
 
         if (!updateResponse.ok) {
           const updateBody = await updateResponse.text();
@@ -661,7 +667,7 @@ function installDependencies(targetDir) {
 
       const pm = packageManagers[currentIndex];
       console.log(`Trying to install dependencies with ${pm}...`);
-      
+
       const child = spawn(pm, ['install'], {
         cwd: targetDir,
         stdio: 'inherit',
@@ -719,7 +725,7 @@ async function main() {
   try {
     partnerSdk = await resolvePartnerSdk();
   } catch (error) {
-    console.error(chalk.red(error instanceof Error ? error.message : String(error))); // eslint-disable-line no-console
+    console.error(chalk.red(error instanceof Error ? error.message : String(error)));
     process.exit(1);
   }
 
@@ -727,18 +733,17 @@ async function main() {
   const resolvedCliTemplateId = resolveTemplateId(cliArgs.templateId, templates);
 
   if (cliArgs.templateId && !resolvedCliTemplateId) {
-    console.error(chalk.red(`Unknown template: ${cliArgs.templateId}`)); // eslint-disable-line no-console
-    console.error('Available templates:'); // eslint-disable-line no-console
+    console.error(chalk.red(`Unknown template: ${cliArgs.templateId}`));
+    console.error('Available templates:');
     for (const template of templates) {
-      console.error(`  ${chalk.cyan(template.id)} - ${template.title}`); // eslint-disable-line no-console
+      console.error(`  ${chalk.cyan(template.id)} - ${template.title}`);
     }
     process.exit(1);
   }
 
   const answers = await promptUser(templates, { templateId: resolvedCliTemplateId });
   const chosenTemplateId = answers.templateId ?? resolvedCliTemplateId;
-  const selectedTemplate = templates.find((template) => template.id === chosenTemplateId)
-    ?? templates[0];
+  const selectedTemplate = templates.find((template) => template.id === chosenTemplateId) ?? templates[0];
   const providedAgentId = answers.agentId && answers.agentId.length > 0 ? answers.agentId : null;
 
   const targetDir = await ensureTargetDirectory(answers.targetDir);
@@ -746,10 +751,10 @@ async function main() {
 
   // Check for existing TENANT_API_KEY in .env
   const existingTenantApiKey = await readExistingEnvKey(envPath);
-  
+
   // If using PAT auth and no existing key in .env or answers, prompt for it
   let tenantApiKey = answers.tenantApiKey ? answers.tenantApiKey.trim() : (existingTenantApiKey ?? '');
-  
+
   if (answers.authMethod === 'pat' && !tenantApiKey) {
     const keyPrompt = await prompts({
       type: 'password',
@@ -759,7 +764,11 @@ async function main() {
     });
 
     if (!keyPrompt.tenantApiKey || !keyPrompt.tenantApiKey.trim()) {
-      console.error(chalk.red('❌ Tenant API Key is required to proceed. Please obtain it from your Gateway dashboard (Settings → Tenant API Key).'));
+      console.error(
+        chalk.red(
+          '❌ Tenant API Key is required to proceed. Please obtain it from your Gateway dashboard (Settings → Tenant API Key).',
+        ),
+      );
       process.exit(1);
     }
 
@@ -855,12 +864,12 @@ async function main() {
     spinner.succeed('Project ready');
 
     console.log('');
-    console.log(`  Agent ID:   ${chalk.cyan(resolvedAgentId)}`); // eslint-disable-line no-console
+    console.log(`  Agent ID:   ${chalk.cyan(resolvedAgentId)}`);
     if (resolvedAgentName) {
-      console.log(`  Agent name: ${chalk.cyan(resolvedAgentName)}`); // eslint-disable-line no-console
+      console.log(`  Agent name: ${chalk.cyan(resolvedAgentName)}`);
     }
 
-    console.log('\nNext steps:'); // eslint-disable-line no-console
+    console.log('\nNext steps:');
     console.log(`  ${chalk.cyan(`cd ${path.relative(process.cwd(), targetDir) || '.'}`)}`);
     console.log(`  ${chalk.cyan('npm start')}`);
     console.log('\nConfiguration saved to .env. Your private key is stored at:', chalk.green(keyPath));
@@ -890,7 +899,7 @@ async function main() {
     });
   } catch (error) {
     spinner.fail('Setup failed');
-    console.error(chalk.red(error instanceof Error ? error.message : String(error))); // eslint-disable-line no-console
+    console.error(chalk.red(error instanceof Error ? error.message : String(error)));
     process.exit(1);
   }
 }

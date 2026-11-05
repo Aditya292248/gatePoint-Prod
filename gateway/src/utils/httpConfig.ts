@@ -17,13 +17,17 @@ export function parseCorsOrigins(raw: string | undefined, options: { credentials
     .filter((value) => value.length > 0);
 
   if (origins.length === 0) {
-    throw new Error("CORS_ORIGINS is set but contains no origins; unset it to use the default or list at least one origin.");
+    throw new Error(
+      "CORS_ORIGINS is set but contains no origins; unset it to use the default or list at least one origin.",
+    );
   }
 
   return origins.map((origin) => {
     if (origin === "*") {
       if (options.credentials) {
-        throw new Error("CORS_ORIGINS must not contain '*' because credentials are enabled; list explicit origins instead.");
+        throw new Error(
+          "CORS_ORIGINS must not contain '*' because credentials are enabled; list explicit origins instead.",
+        );
       }
       return origin;
     }
