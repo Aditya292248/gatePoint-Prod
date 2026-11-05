@@ -2,11 +2,7 @@ import express from "express";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 
-import {
-  buildPortalCookieOptions,
-  clearPortalSessionCookies,
-  setPortalSessionCookies,
-} from "./sessionCookie";
+import { buildPortalCookieOptions, clearPortalSessionCookies, setPortalSessionCookies } from "./sessionCookie";
 
 describe("buildPortalCookieOptions", () => {
   it("sets HttpOnly, SameSite=Lax, Path=/ and Max-Age from the session expiry", () => {

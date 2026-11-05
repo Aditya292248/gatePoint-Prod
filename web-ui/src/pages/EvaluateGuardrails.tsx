@@ -27,15 +27,15 @@ const EvaluateGuardrails: React.FC = () => {
   const [agents, setAgents] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedAgentId, setSelectedAgentId] = useState('');
   const [loadingAgents, setLoadingAgents] = useState(true);
-  
+
   // Policy state
   const [policy, setPolicy] = useState<any>(null);
   const [loadingPolicy, setLoadingPolicy] = useState(false);
-  
+
   // Tests state
   const [tests, setTests] = useState<TestScenario[]>([]);
   const [loadingTests, setLoadingTests] = useState(false);
-  
+
   // Evaluation state
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [evaluationResults, setEvaluationResults] = useState<TestEvaluationResult[]>([]);
@@ -79,10 +79,10 @@ const EvaluateGuardrails: React.FC = () => {
         setLoadingAgents(true);
         const metadata = await dashboardApi.getTenantMetadata();
         setTenantId(metadata.tenant.id);
-        
+
         const agentsResponse = await dashboardApi.getAgents();
         setAgents(agentsResponse.agents);
-        
+
         setLoadingAgents(false);
       } catch (err) {
         setError('Failed to load agents');
@@ -110,7 +110,7 @@ const EvaluateGuardrails: React.FC = () => {
       try {
         // Load policy
         const policyData = await dashboardApi.getPolicy(tenantId, selectedAgentId);
-        
+
         if (policyData) {
           setPolicy(policyData);
         } else {
@@ -158,7 +158,9 @@ const EvaluateGuardrails: React.FC = () => {
 
       setEvaluationResults(response.results);
       setSummary(response.summary);
-      setSuccessMessage(`Evaluated ${response.summary.total} tests. ${response.summary.passed} passed, ${response.summary.failed} failed.`);
+      setSuccessMessage(
+        `Evaluated ${response.summary.total} tests. ${response.summary.passed} passed, ${response.summary.failed} failed.`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to evaluate tests');
     } finally {
@@ -167,7 +169,7 @@ const EvaluateGuardrails: React.FC = () => {
   };
 
   const toggleResultExpanded = (testId: string) => {
-    setExpandedResults(prev => {
+    setExpandedResults((prev) => {
       const newSet = new Set(prev);
       if (newSet.has(testId)) {
         newSet.delete(testId);
@@ -239,20 +241,14 @@ const EvaluateGuardrails: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         {/* Page Header */}
         <div className="mb-12">
-          <h1 className="text-4xl font-bold tracking-tight text-white mb-2">
-            Evaluate Guardrails
-          </h1>
-          <p className="text-gray-400">
-            Run test scenarios against your agent policies and see detailed results
-          </p>
+          <h1 className="text-4xl font-bold tracking-tight text-white mb-2">Evaluate Guardrails</h1>
+          <p className="text-gray-400">Run test scenarios against your agent policies and see detailed results</p>
         </div>
 
         {/* Agent Context */}
         <div className="mb-8 bg-[#0e0e0e]/80 backdrop-blur-sm border border-gp-muted/60 rounded-2xl p-6 shadow-2xl">
           <h2 className="text-2xl font-semibold text-white mb-3">Agent context</h2>
-          <p className="text-sm text-gray-400">
-            Evaluations run against the agent referenced in this workspace.
-          </p>
+          <p className="text-sm text-gray-400">Evaluations run against the agent referenced in this workspace.</p>
 
           {loadingAgents ? (
             <div className="mt-4 flex items-center gap-2 rounded-xl border border-gp-muted/60 bg-[#0e0e0e]/90 px-4 py-3 text-sm text-gray-400">
@@ -284,9 +280,7 @@ const EvaluateGuardrails: React.FC = () => {
 
         {/* Error/Success Messages */}
         {error && (
-          <div className="mb-8 bg-red-500/10 border border-red-500/20 text-red-400 px-4 py-3 rounded-xl">
-            {error}
-          </div>
+          <div className="mb-8 bg-red-500/10 border border-red-500/20 text-red-400 px-4 py-3 rounded-xl">{error}</div>
         )}
 
         {successMessage && (
@@ -330,7 +324,9 @@ const EvaluateGuardrails: React.FC = () => {
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-2xl font-semibold text-white mb-1">Test Scenarios</h2>
-                  <p className="text-gray-400">{tests.length} test{tests.length !== 1 ? 's' : ''} ready to run</p>
+                  <p className="text-gray-400">
+                    {tests.length} test{tests.length !== 1 ? 's' : ''} ready to run
+                  </p>
                 </div>
                 <button
                   onClick={handleRunAllTests}
@@ -400,11 +396,7 @@ const EvaluateGuardrails: React.FC = () => {
                   <div
                     key={result.test_id}
                     className={`bg-[#070707]/60 border rounded-xl overflow-hidden transition-all duration-200 ${
-                      result.passed
-                        ? 'border-green-500/30'
-                        : result.error
-                        ? 'border-gp-muted/50'
-                        : 'border-red-500/30'
+                      result.passed ? 'border-green-500/30' : result.error ? 'border-gp-muted/50' : 'border-red-500/30'
                     }`}
                   >
                     {/* Test Header */}
@@ -428,7 +420,9 @@ const EvaluateGuardrails: React.FC = () => {
                           <span className={`text-xs px-2 py-1 rounded border ${getEffectColor(result.phase)}`}>
                             {result.phase}
                           </span>
-                          <span className={`text-xs px-2 py-1 rounded border flex items-center gap-1 ${getEffectColor(result.actual_effect)}`}>
+                          <span
+                            className={`text-xs px-2 py-1 rounded border flex items-center gap-1 ${getEffectColor(result.actual_effect)}`}
+                          >
                             {getEffectIcon(result.actual_effect)}
                             {result.actual_effect}
                           </span>
@@ -453,9 +447,7 @@ const EvaluateGuardrails: React.FC = () => {
                                 {getEffectIcon(result.expected_effect)}
                                 <span className="font-medium">{result.expected_effect}</span>
                               </div>
-                              {result.expected_reason && (
-                                <p className="text-sm mt-2">{result.expected_reason}</p>
-                              )}
+                              {result.expected_reason && <p className="text-sm mt-2">{result.expected_reason}</p>}
                             </div>
                           </div>
                           <div>
@@ -465,9 +457,7 @@ const EvaluateGuardrails: React.FC = () => {
                                 {getEffectIcon(result.actual_effect)}
                                 <span className="font-medium">{result.actual_effect}</span>
                               </div>
-                              {result.actual_reason && (
-                                <p className="text-sm mt-2">{result.actual_reason}</p>
-                              )}
+                              {result.actual_reason && <p className="text-sm mt-2">{result.actual_reason}</p>}
                             </div>
                           </div>
                         </div>
@@ -477,9 +467,7 @@ const EvaluateGuardrails: React.FC = () => {
                           <div>
                             <h4 className="text-sm font-medium text-gray-400 mb-2">Matched Rule</h4>
                             <div className="bg-[#070707] rounded-lg p-3 border border-gp-muted/60">
-                              <p className="text-white font-mono text-sm">
-                                Rule ID: {result.matched_rule.id || 'N/A'}
-                              </p>
+                              <p className="text-white font-mono text-sm">Rule ID: {result.matched_rule.id || 'N/A'}</p>
                               {result.matched_rule.reason && (
                                 <p className="text-gray-400 text-sm mt-1">{result.matched_rule.reason}</p>
                               )}
@@ -515,12 +503,8 @@ const EvaluateGuardrails: React.FC = () => {
         {!selectedAgentId && !loadingAgents && (
           <div className="text-center py-16 bg-[#0e0e0e]/60 rounded-2xl border border-gp-muted/60">
             <Shield className="w-16 h-16 text-gray-600 mx-auto mb-4" />
-            <h3 className="text-xl font-medium text-gray-400 mb-2">
-              Select an agent to get started
-            </h3>
-            <p className="text-gray-500">
-              Choose an agent to view its policy and run test scenarios
-            </p>
+            <h3 className="text-xl font-medium text-gray-400 mb-2">Select an agent to get started</h3>
+            <p className="text-gray-500">Choose an agent to view its policy and run test scenarios</p>
           </div>
         )}
 
@@ -528,12 +512,8 @@ const EvaluateGuardrails: React.FC = () => {
         {selectedAgentId && policy && tests.length === 0 && !loadingTests && (
           <div className="text-center py-16 bg-[#0e0e0e]/60 rounded-2xl border border-gp-muted/60">
             <FileText className="w-16 h-16 text-gray-600 mx-auto mb-4" />
-            <h3 className="text-xl font-medium text-gray-400 mb-2">
-              No test scenarios found
-            </h3>
-            <p className="text-gray-500 mb-4">
-              Create test scenarios first to evaluate this agent's policy
-            </p>
+            <h3 className="text-xl font-medium text-gray-400 mb-2">No test scenarios found</h3>
+            <p className="text-gray-500 mb-4">Create test scenarios first to evaluate this agent's policy</p>
             <a
               href="/create-test"
               className="inline-flex items-center gap-2 rounded-xl bg-gp-primary px-6 py-3 font-medium text-white transition-all hover:-translate-y-0.5 hover:bg-[#5da0ff]"

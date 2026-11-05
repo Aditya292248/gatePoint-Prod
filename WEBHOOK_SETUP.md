@@ -18,10 +18,10 @@ Generate a secret with `openssl rand -base64 32`.
 
 ## Events
 
-| Event | Sent when |
-| --- | --- |
+| Event               | Sent when                       |
+| ------------------- | ------------------------------- |
 | `approval.approved` | A pending tool call is approved |
-| `approval.denied` | A pending tool call is denied |
+| `approval.denied`   | A pending tool call is denied   |
 
 Delivery is fire-and-forget: the gateway makes a single attempt and logs failures without retrying.
 

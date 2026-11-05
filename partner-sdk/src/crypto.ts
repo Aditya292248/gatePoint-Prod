@@ -4,7 +4,7 @@ import { getPublicKey, utils as edUtils, hashes as edHashes } from "@noble/ed255
 
 // Set up SHA-512 for @noble/ed25519
 edHashes.sha512 = (message: Uint8Array | Uint8Array[]) => {
-  const hash = createHash('sha512');
+  const hash = createHash("sha512");
   if (Array.isArray(message)) {
     for (const chunk of message) {
       hash.update(chunk);

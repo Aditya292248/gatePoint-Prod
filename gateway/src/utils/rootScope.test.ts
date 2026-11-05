@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { HttpError } from "../lib/errors";
-import { isCrossTenantRootRoute, normalizeIp, parseAllowedIps, resolveRootScope, type ResolveRootScopeInput } from "./rootScope";
+import {
+  isCrossTenantRootRoute,
+  normalizeIp,
+  parseAllowedIps,
+  resolveRootScope,
+  type ResolveRootScopeInput,
+} from "./rootScope";
 
 const knownTenants = new Set(["tenant-a"]);
 
@@ -40,7 +46,9 @@ describe("resolveRootScope", () => {
 
   it("checks the allowlist even on the cross-tenant route", async () => {
     await expectHttpError(
-      resolveRootScope(input({ allowedIps: ["192.168.1.5"], method: "POST", path: "/v1/tenants", headerTenant: undefined })),
+      resolveRootScope(
+        input({ allowedIps: ["192.168.1.5"], method: "POST", path: "/v1/tenants", headerTenant: undefined }),
+      ),
       403,
       "forbidden",
     );
@@ -48,7 +56,11 @@ describe("resolveRootScope", () => {
 
   it("rejects an over-long tenant header with 400 before looking it up", async () => {
     const tenantExists = vi.fn(async () => true);
-    await expectHttpError(resolveRootScope(input({ headerTenant: "t".repeat(129), tenantExists })), 400, "invalid_tenant");
+    await expectHttpError(
+      resolveRootScope(input({ headerTenant: "t".repeat(129), tenantExists })),
+      400,
+      "invalid_tenant",
+    );
     expect(tenantExists).not.toHaveBeenCalled();
   });
 

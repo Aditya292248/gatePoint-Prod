@@ -26,7 +26,7 @@ const AgentList: React.FC<AgentListProps> = ({
   const [localCreateError, setLocalCreateError] = useState('');
   const createInputRef = useRef<HTMLInputElement | null>(null);
 
-  const selectedAgentData = agents.find(agent => agent.id === selectedAgent);
+  const selectedAgentData = agents.find((agent) => agent.id === selectedAgent);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -193,7 +193,9 @@ const AgentList: React.FC<AgentListProps> = ({
           <div className="flex items-center gap-4">
             {selectedAgentData ? (
               <>
-                <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${selectedAgentData.color} flex items-center justify-center shadow-lg ring-2 ring-white/10`}>
+                <div
+                  className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${selectedAgentData.color} flex items-center justify-center shadow-lg ring-2 ring-white/10`}
+                >
                   <Bot className="w-6 h-6 text-white" />
                 </div>
                 <div className="text-left">
@@ -232,11 +234,11 @@ const AgentList: React.FC<AgentListProps> = ({
           </div>
           <div className="flex items-center gap-2">
             {selectedAgentData && (
-              <div className="text-xs text-gray-400 bg-gray-800/50 px-2 py-1 rounded-lg">
-                {agents.length} total
-              </div>
+              <div className="text-xs text-gray-400 bg-gray-800/50 px-2 py-1 rounded-lg">{agents.length} total</div>
             )}
-            <ChevronDown className={`w-5 h-5 text-gray-400 transition-all duration-300 ${isDropdownOpen ? 'rotate-180 text-gray-300' : 'group-hover:text-white'}`} />
+            <ChevronDown
+              className={`w-5 h-5 text-gray-400 transition-all duration-300 ${isDropdownOpen ? 'rotate-180 text-gray-300' : 'group-hover:text-white'}`}
+            />
           </div>
         </button>
 
@@ -268,13 +270,15 @@ const AgentList: React.FC<AgentListProps> = ({
                       key={agent.id}
                       onClick={() => handleAgentSelect(agent.id)}
                       className={`w-full group flex items-center gap-4 p-4 rounded-xl hover:bg-white/10 transition-all duration-200 ${
-                        selectedAgent === agent.id 
-                          ? 'bg-gray-600/20 border border-gray-500/30 shadow-lg shadow-gray-500/10' 
+                        selectedAgent === agent.id
+                          ? 'bg-gray-600/20 border border-gray-500/30 shadow-lg shadow-gray-500/10'
                           : 'hover:border-white/10'
                       }`}
                       style={{ animationDelay: `${index * 50}ms` }}
                     >
-                      <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${agent.color} flex items-center justify-center shadow-lg ring-2 ring-white/10`}>
+                      <div
+                        className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${agent.color} flex items-center justify-center shadow-lg ring-2 ring-white/10`}
+                      >
                         <Bot className="w-6 h-6 text-white" />
                       </div>
                       <div className="flex-1 text-left">
@@ -333,7 +337,7 @@ const AgentList: React.FC<AgentListProps> = ({
               </div>
               <div>
                 <div className="text-lg font-bold text-white">
-                  {agents.filter(a => a.status === 'registered').length}
+                  {agents.filter((a) => a.status === 'registered').length}
                 </div>
                 <div className="text-xs text-gray-400">Active</div>
               </div>

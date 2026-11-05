@@ -221,9 +221,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
                 type="email"
                 name="email"
                 value={loginForm.email}
-                onChange={(event) =>
-                  setLoginForm((prev) => ({ ...prev, email: event.target.value }))
-                }
+                onChange={(event) => setLoginForm((prev) => ({ ...prev, email: event.target.value }))}
                 placeholder="you@example.com"
                 autoComplete="email"
                 className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
@@ -240,9 +238,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
                 type="password"
                 name="password"
                 value={loginForm.password}
-                onChange={(event) =>
-                  setLoginForm((prev) => ({ ...prev, password: event.target.value }))
-                }
+                onChange={(event) => setLoginForm((prev) => ({ ...prev, password: event.target.value }))}
                 placeholder="Enter your password"
                 autoComplete="current-password"
                 className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
@@ -269,36 +265,30 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
                   id="tenantName"
                   name="tenantName"
                   value={signupForm.tenantName}
-                  onChange={(event) =>
-                    setSignupForm((prev) => ({ ...prev, tenantName: event.target.value }))
-                  }
+                  onChange={(event) => setSignupForm((prev) => ({ ...prev, tenantName: event.target.value }))}
                   placeholder="Acme Support"
-                className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
-                required
-              />
-              <p className="mt-2 text-xs text-gray-500">
-                We'll create a unique workspace ID for you automatically.
-              </p>
+                  className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
+                  required
+                />
+                <p className="mt-2 text-xs text-gray-500">We'll create a unique workspace ID for you automatically.</p>
+              </div>
+
+              <div>
+                <label htmlFor="ownerName" className="block text-sm font-medium text-gray-300 mb-2">
+                  Your name (optional)
+                </label>
+                <input
+                  id="ownerName"
+                  name="ownerName"
+                  value={signupForm.name}
+                  onChange={(event) => setSignupForm((prev) => ({ ...prev, name: event.target.value }))}
+                  placeholder="Ada Lovelace"
+                  className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
+                />
+              </div>
             </div>
 
             <div>
-              <label htmlFor="ownerName" className="block text-sm font-medium text-gray-300 mb-2">
-                Your name (optional)
-              </label>
-              <input
-                id="ownerName"
-                name="ownerName"
-                value={signupForm.name}
-                onChange={(event) =>
-                  setSignupForm((prev) => ({ ...prev, name: event.target.value }))
-                }
-                placeholder="Ada Lovelace"
-                className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
-              />
-            </div>
-          </div>
-
-          <div>
               <label htmlFor="signupEmail" className="block text-sm font-medium text-gray-300 mb-2">
                 Email
               </label>
@@ -307,9 +297,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
                 type="email"
                 name="signupEmail"
                 value={signupForm.email}
-                onChange={(event) =>
-                  setSignupForm((prev) => ({ ...prev, email: event.target.value }))
-                }
+                onChange={(event) => setSignupForm((prev) => ({ ...prev, email: event.target.value }))}
                 placeholder="founder@acme.com"
                 autoComplete="email"
                 className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
@@ -326,9 +314,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
                 type="password"
                 name="signupPassword"
                 value={signupForm.password}
-                onChange={(event) =>
-                  setSignupForm((prev) => ({ ...prev, password: event.target.value }))
-                }
+                onChange={(event) => setSignupForm((prev) => ({ ...prev, password: event.target.value }))}
                 placeholder="Create a password (min. 8 characters)"
                 autoComplete="new-password"
                 className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
@@ -344,8 +330,8 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
               {isSubmitting ? 'Creating tenant…' : 'Create workspace'}
             </button>
             <p className="text-xs text-gray-500">
-              Private keys are generated client-side. After signup, you can manage agents, attach keys, and invite teammates from
-              the dashboard.
+              Private keys are generated client-side. After signup, you can manage agents, attach keys, and invite
+              teammates from the dashboard.
             </p>
           </form>
         )}

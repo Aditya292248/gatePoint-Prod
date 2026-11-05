@@ -18,7 +18,9 @@ async function main(): Promise<number> {
 
   const invalid = rows.flatMap((row) => {
     const parsed = policyDocumentSchema.safeParse(row.policyJson);
-    return parsed.success ? [] : [{ row, error: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }];
+    return parsed.success
+      ? []
+      : [{ row, error: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }];
   });
 
   console.log(`Checked ${rows.length} enabled policy row(s); ${invalid.length} invalid.`);

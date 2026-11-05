@@ -17,7 +17,8 @@ const UseCasesSection = ({ isVisible }) => {
           </span>
           <h2 className="text-4xl md:text-5xl font-semibold text-white">Agents that launch with Gatepoint</h2>
           <p className="mx-auto mt-4 max-w-3xl text-base sm:text-lg text-white/70">
-            From customer operations to security reviews, Gatepoint gives each team an opinionated starting point to govern their agents without sacrificing velocity.
+            From customer operations to security reviews, Gatepoint gives each team an opinionated starting point to
+            govern their agents without sacrificing velocity.
           </p>
         </div>
 

@@ -31,11 +31,15 @@ const FlowDiagram = ({ activeDemo, demoStates }) => {
       <div className="mt-8 rounded-2xl border border-gp-neutral-border bg-black/70 p-5">
         <div className="mb-3 text-xs uppercase tracking-[0.3em] text-white/60">Gateway response</div>
         <pre className="text-xs sm:text-sm font-mono text-white/80">
-          {JSON.stringify({
-            status: demoStates[activeDemo].status,
-            timestamp: new Date().toISOString(),
-            policy_decision: demoStates[activeDemo].message
-          }, null, 2)}
+          {JSON.stringify(
+            {
+              status: demoStates[activeDemo].status,
+              timestamp: new Date().toISOString(),
+              policy_decision: demoStates[activeDemo].message,
+            },
+            null,
+            2,
+          )}
         </pre>
       </div>
     </div>

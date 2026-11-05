@@ -68,11 +68,19 @@ export async function resolveRootScope(input: ResolveRootScopeInput): Promise<{ 
   const tenantId = input.headerTenant?.trim();
 
   if (!tenantId) {
-    throw new HttpError(400, "tenant_required", "Root admin requests must name a tenant with the X-Gatepoint-Tenant header.");
+    throw new HttpError(
+      400,
+      "tenant_required",
+      "Root admin requests must name a tenant with the X-Gatepoint-Tenant header.",
+    );
   }
 
   if (tenantId.length > MAX_TENANT_ID_LENGTH) {
-    throw new HttpError(400, "invalid_tenant", `X-Gatepoint-Tenant must be at most ${MAX_TENANT_ID_LENGTH} characters.`);
+    throw new HttpError(
+      400,
+      "invalid_tenant",
+      `X-Gatepoint-Tenant must be at most ${MAX_TENANT_ID_LENGTH} characters.`,
+    );
   }
 
   if (!(await input.tenantExists(tenantId))) {

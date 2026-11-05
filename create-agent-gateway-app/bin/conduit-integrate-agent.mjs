@@ -42,9 +42,8 @@ function toBase64Url(buffer) {
 }
 
 function randomPrivateKey() {
-  const generator = (edUtils && typeof edUtils.randomPrivateKey === 'function')
-    ? edUtils.randomPrivateKey
-    : () => randomBytes(32);
+  const generator =
+    edUtils && typeof edUtils.randomPrivateKey === 'function' ? edUtils.randomPrivateKey : () => randomBytes(32);
 
   return generator();
 }
@@ -516,12 +515,7 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-function buildFunctionProxyModuleContent({
-  projectDir,
-  outputPath,
-  modulePaths,
-  useTypeScript,
-}) {
+function buildFunctionProxyModuleContent({ projectDir, outputPath, modulePaths, useTypeScript }) {
   const importEntries = modulePaths.map((absolute, index) => {
     const relativeToOutput = path.relative(path.dirname(outputPath), absolute).replace(/\\/g, '/');
     let importPath = relativeToOutput.startsWith('.') ? relativeToOutput : `./${relativeToOutput}`;
@@ -596,19 +590,18 @@ function buildFunctionProxyModuleContent({
   return `${lines.join('\n')}\n`;
 }
 
-async function generateFunctionProxyModule({
-  projectDir,
-  modulePaths,
-  autoApprove,
-  targets,
-}) {
+async function generateFunctionProxyModule({ projectDir, modulePaths, autoApprove, targets }) {
   if (modulePaths.length === 0) {
     return { generated: false };
   }
 
   const uniqueModulePaths = [...new Set(modulePaths)];
   const extension = determineFunctionProxyExtension(targets, uniqueModulePaths);
-  const legacyOutputPath = path.join(projectDir, LEGACY_FUNCTION_PROXY_DIR, `${LEGACY_FUNCTION_PROXY_FILENAME_BASE}.${extension}`);
+  const legacyOutputPath = path.join(
+    projectDir,
+    LEGACY_FUNCTION_PROXY_DIR,
+    `${LEGACY_FUNCTION_PROXY_FILENAME_BASE}.${extension}`,
+  );
   const outputPath = (await fs.pathExists(legacyOutputPath))
     ? legacyOutputPath
     : path.join(projectDir, FUNCTION_PROXY_DIR, `${FUNCTION_PROXY_FILENAME_BASE}.${extension}`);
@@ -724,7 +717,11 @@ async function maybeGeneratePolicy({
   policyPath,
 }) {
   if (authMethod !== 'pat') {
-    console.log(chalk.yellow('\nPolicy generation requires a personal access token. You can create guardrails later from the dashboard.'));
+    console.log(
+      chalk.yellow(
+        '\nPolicy generation requires a personal access token. You can create guardrails later from the dashboard.',
+      ),
+    );
     return { generated: false, reason: 'no-pat' };
   }
 
@@ -845,15 +842,19 @@ async function maybeGeneratePolicy({
 
     if (!createResponse.ok) {
       if (createResponse.status === 409) {
-        const identifier = typeof policy.policy_id === 'string' && policy.policy_id.trim().length > 0
-          ? policy.policy_id.trim()
-          : `${agentId}-policy`;
+        const identifier =
+          typeof policy.policy_id === 'string' && policy.policy_id.trim().length > 0
+            ? policy.policy_id.trim()
+            : `${agentId}-policy`;
 
-        const updateResponse = await fetch(new URL(`/v1/dashboard/policies/${encodeURIComponent(identifier)}`, baseUrl), {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({ policy }),
-        });
+        const updateResponse = await fetch(
+          new URL(`/v1/dashboard/policies/${encodeURIComponent(identifier)}`, baseUrl),
+          {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({ policy }),
+          },
+        );
 
         if (!updateResponse.ok) {
           const updateBody = await updateResponse.text();
@@ -958,7 +959,9 @@ async function main() {
       tenantApiKey = setupResult?.tenant_api_key?.api_key ?? tenantApiKey;
 
       if (!tenantApiKey) {
-        throw new Error('Agent setup completed but no tenant API key was issued. Generate one in the dashboard and re-run the integration.');
+        throw new Error(
+          'Agent setup completed but no tenant API key was issued. Generate one in the dashboard and re-run the integration.',
+        );
       }
     } else {
       const response = await registerAgent({
@@ -999,13 +1002,21 @@ async function main() {
 
   if (endsWithSlash) {
     keyPath = path.join(keyPath, defaultKeyFileName);
-    console.log(chalk.yellow(`Provided key path appears to be a directory. Using ${path.relative(projectDir, keyPath)} for the private key.`));
+    console.log(
+      chalk.yellow(
+        `Provided key path appears to be a directory. Using ${path.relative(projectDir, keyPath)} for the private key.`,
+      ),
+    );
   } else if (await fs.pathExists(keyPath)) {
     const stats = await fs.stat(keyPath);
 
     if (stats.isDirectory()) {
       keyPath = path.join(keyPath, defaultKeyFileName);
-      console.log(chalk.yellow(`Provided key path is a directory. Using ${path.relative(projectDir, keyPath)} for the private key.`));
+      console.log(
+        chalk.yellow(
+          `Provided key path is a directory. Using ${path.relative(projectDir, keyPath)} for the private key.`,
+        ),
+      );
     }
   }
 
@@ -1028,7 +1039,7 @@ async function main() {
   ];
 
   if (resolvedAgentName ?? answers.agentName) {
-    envUpdates.push(['AGENT_NAME', (resolvedAgentName ?? answers.agentName)]);
+    envUpdates.push(['AGENT_NAME', resolvedAgentName ?? answers.agentName]);
   }
 
   if (tenantName) {
@@ -1036,7 +1047,10 @@ async function main() {
   }
 
   if (wroteKey) {
-    envUpdates.push(['AGENT_PRIVATE_KEY_PATH', relativeKeyPath.startsWith('.') ? relativeKeyPath : `./${relativeKeyPath}`]);
+    envUpdates.push([
+      'AGENT_PRIVATE_KEY_PATH',
+      relativeKeyPath.startsWith('.') ? relativeKeyPath : `./${relativeKeyPath}`,
+    ]);
   }
 
   if (functionProxyModules.length > 0) {
@@ -1104,7 +1118,9 @@ async function main() {
     if (functionProxyResult.generated) {
       const bootstrapPath = path.relative(projectDir, functionProxyResult.outputPath).replace(/\\/g, '/');
       console.log(`  Function proxy bootstrap: ${chalk.cyan(bootstrapPath)}`);
-      console.log(`  Modules registered for function proxy: ${chalk.cyan(String(functionProxyResult.moduleCount ?? 0))}`);
+      console.log(
+        `  Modules registered for function proxy: ${chalk.cyan(String(functionProxyResult.moduleCount ?? 0))}`,
+      );
       console.log(`  Files importing function proxy bootstrap: ${chalk.cyan(String(functionProxyImports.length))}`);
     } else {
       console.log('  Function proxy bootstrap: skipped (changes not applied).');
@@ -1123,4 +1139,3 @@ main().catch((error) => {
   console.error(chalk.red(error instanceof Error ? error.message : String(error)));
   process.exit(1);
 });
-

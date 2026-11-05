@@ -123,7 +123,8 @@ const AgentSettingsPage: React.FC = () => {
         <header className="rounded-3xl border border-gp-neutral-border bg-[#0e0e0e]/95 p-8 shadow-[0_35px_90px_-60px_rgba(0,0,0,0.75)]">
           <h1 className="text-3xl font-semibold text-white">Agent settings</h1>
           <p className="mt-2 max-w-2xl text-sm text-gray-400">
-            Manage credentials, integrations, and lifecycle actions for <span className="font-semibold text-white">{agent.name || agent.id}</span>.
+            Manage credentials, integrations, and lifecycle actions for{' '}
+            <span className="font-semibold text-white">{agent.name || agent.id}</span>.
           </p>
         </header>
 
@@ -172,7 +173,9 @@ const AgentSettingsPage: React.FC = () => {
               </div>
               <div className="grid gap-2">
                 <dt className="text-gray-400">Registered</dt>
-                <dd className="text-white">{agent.registeredAt ? formatDateTime(agent.registeredAt) : 'Pending registration'}</dd>
+                <dd className="text-white">
+                  {agent.registeredAt ? formatDateTime(agent.registeredAt) : 'Pending registration'}
+                </dd>
               </div>
             </dl>
           </div>
@@ -187,15 +190,15 @@ const AgentSettingsPage: React.FC = () => {
             </div>
 
             <pre className="mt-6 overflow-x-auto rounded-xl border border-gp-muted/60 bg-gp-background p-4 text-xs text-gray-300">
-{`BASE_URL=<your-gatepoint-api-url>
+              {`BASE_URL=<your-gatepoint-api-url>
 TENANT_ID=${agent.tenantId}
 TENANT_API_KEY=<tenant-api-key>
 AGENT_ID=${agent.id}
 AGENT_PRIVATE_KEY_PATH=.gatepoint/agent.ed25519`}
             </pre>
             <p className="mt-3 text-xs text-gray-500">
-              The SDK reads <code className="font-mono text-[11px] text-gray-300">AGENT_PRIVATE_KEY_PATH</code> to load the Ed25519 key from disk.
-              Store the private key securely and never commit it to version control.
+              The SDK reads <code className="font-mono text-[11px] text-gray-300">AGENT_PRIVATE_KEY_PATH</code> to load
+              the Ed25519 key from disk. Store the private key securely and never commit it to version control.
             </p>
           </div>
         </section>
@@ -206,7 +209,8 @@ AGENT_PRIVATE_KEY_PATH=.gatepoint/agent.ed25519`}
             <div className="flex-1">
               <h2 className="text-lg font-semibold text-white">Delete agent</h2>
               <p className="mt-1 text-sm text-red-200/80">
-                Removing an agent deletes its guardrails, tests, approvals, and activity history. This action cannot be undone.
+                Removing an agent deletes its guardrails, tests, approvals, and activity history. This action cannot be
+                undone.
               </p>
               {!showDeleteConfirm ? (
                 <button
@@ -223,8 +227,9 @@ AGENT_PRIVATE_KEY_PATH=.gatepoint/agent.ed25519`}
               ) : (
                 <div className="mt-4 space-y-4 rounded-xl border border-red-500/50 bg-red-500/10 p-4">
                   <p className="text-sm text-red-200">
-                    Deleting this agent will remove its guardrails, test scenarios, and historical activity. This action cannot
-                    be undone. Confirm to permanently delete <span className="font-semibold text-red-100">{agent.name || agent.id}</span>.
+                    Deleting this agent will remove its guardrails, test scenarios, and historical activity. This action
+                    cannot be undone. Confirm to permanently delete{' '}
+                    <span className="font-semibold text-red-100">{agent.name || agent.id}</span>.
                   </p>
                   <div className="flex flex-wrap items-center gap-3">
                     <button

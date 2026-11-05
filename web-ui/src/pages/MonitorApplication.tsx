@@ -79,7 +79,7 @@ const MonitorApplication: React.FC = () => {
                 </div>
               </div>
               <div className="flex items-center gap-3 p-3 bg-[#070707] rounded-lg">
-              <div className="h-2 w-2 rounded-full bg-gp-primary"></div>
+                <div className="h-2 w-2 rounded-full bg-gp-primary"></div>
                 <div className="flex-1">
                   <p className="text-sm text-white">Slack integration updated</p>
                   <p className="text-xs text-gray-400">1 minute ago</p>

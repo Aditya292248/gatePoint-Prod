@@ -21,8 +21,8 @@ pre,
 code,
 kbd,
 samp {
-  font-family: 'IBM Plex Mono', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas',
-    'Liberation Mono', 'Courier New', monospace;
+  font-family:
+    'IBM Plex Mono', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', 'Courier New', monospace;
 }
 
 ::selection {
@@ -52,7 +52,8 @@ samp {
 }
 
 @keyframes pulse {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 0.8;
     transform: scale(1);
   }

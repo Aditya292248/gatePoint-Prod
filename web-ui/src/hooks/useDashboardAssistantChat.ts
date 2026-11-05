@@ -101,10 +101,7 @@ const normalizeRole = (role: string): ChatMessageRole => {
   return role === 'bot' ? 'assistant' : 'user';
 };
 
-const toChatMessage = (
-  payload: ChatStreamMessageEvent['message'],
-  overrides?: Partial<ChatMessage>,
-): ChatMessage => {
+const toChatMessage = (payload: ChatStreamMessageEvent['message'], overrides?: Partial<ChatMessage>): ChatMessage => {
   return {
     id: payload.id,
     role: normalizeRole(payload.role),

@@ -80,9 +80,7 @@ const useVoiceDashboardAssistant = ({ enabled, onTranscript }: VoiceAssistantOpt
     }
 
     const SpeechRecognitionCtor: typeof SpeechRecognition | undefined =
-      typeof window !== 'undefined'
-        ? (window.SpeechRecognition || (window as any).webkitSpeechRecognition)
-        : undefined;
+      typeof window !== 'undefined' ? window.SpeechRecognition || (window as any).webkitSpeechRecognition : undefined;
 
     if (!SpeechRecognitionCtor) {
       console.warn('Speech recognition is not supported in this browser.');

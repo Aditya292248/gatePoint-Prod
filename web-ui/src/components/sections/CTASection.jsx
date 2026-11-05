@@ -17,7 +17,8 @@ const CTASection = ({ isVisible }) => {
           Ready to put Gatepoint in front of your agents?
         </h2>
         <p className="mt-6 max-w-2xl text-lg text-white/70">
-          Join teams who deploy Gatepoint to authenticate every call, enforce guardrails, and prove compliance to stakeholders.
+          Join teams who deploy Gatepoint to authenticate every call, enforce guardrails, and prove compliance to
+          stakeholders.
         </p>
 
         <div className="mt-12 flex flex-col gap-4 sm:flex-row">

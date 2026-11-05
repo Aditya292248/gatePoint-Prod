@@ -1,13 +1,13 @@
-import bcrypt from 'bcrypt';
-import { randomBytes } from 'crypto';
-import { timingSafeEqual } from 'crypto';
+import bcrypt from "bcrypt";
+import { randomBytes } from "crypto";
+import { timingSafeEqual } from "crypto";
 
 /**
  * Generate a secure 32-byte API key encoded as base64url
  */
 export function generateApiKey(): string {
   const keyBytes = randomBytes(32);
-  return keyBytes.toString('base64url');
+  return keyBytes.toString("base64url");
 }
 
 /**
@@ -25,12 +25,12 @@ export async function verifyApiKey(apiKey: string, hash: string): Promise<boolea
   try {
     // Use bcrypt for the actual verification
     const isValid = await bcrypt.compare(apiKey, hash);
-    
+
     // Additional constant-time comparison to prevent timing attacks
     // This ensures the function always takes similar time regardless of input
-    const dummyHash = await bcrypt.hash('dummy', 12);
-    const dummyComparison = await bcrypt.compare('dummy', dummyHash);
-    
+    const dummyHash = await bcrypt.hash("dummy", 12);
+    const dummyComparison = await bcrypt.compare("dummy", dummyHash);
+
     return isValid;
   } catch (error) {
     // If verification fails for any reason, return false
@@ -42,8 +42,8 @@ export async function verifyApiKey(apiKey: string, hash: string): Promise<boolea
  * Constant-time string comparison to prevent timing attacks
  */
 export function constantTimeCompare(a: string, b: string): boolean {
-  const aBuffer = Buffer.from(a, 'utf8');
-  const bBuffer = Buffer.from(b, 'utf8');
+  const aBuffer = Buffer.from(a, "utf8");
+  const bBuffer = Buffer.from(b, "utf8");
 
   // Compare byte lengths: equal string lengths can still differ in UTF-8 bytes,
   // and timingSafeEqual throws on unequal buffer lengths.
@@ -63,10 +63,10 @@ export function validateApiKeyFormat(apiKey: string): boolean {
   if (!base64urlRegex.test(apiKey)) {
     return false;
   }
-  
+
   // Decode and check length (should be 32 bytes)
   try {
-    const decoded = Buffer.from(apiKey, 'base64url');
+    const decoded = Buffer.from(apiKey, "base64url");
     return decoded.length === 32;
   } catch {
     return false;
@@ -78,7 +78,7 @@ export function validateApiKeyFormat(apiKey: string): boolean {
  */
 export function generateRootAdminToken(): string {
   const tokenBytes = randomBytes(64);
-  return tokenBytes.toString('base64url');
+  return tokenBytes.toString("base64url");
 }
 
 /**
@@ -86,12 +86,12 @@ export function generateRootAdminToken(): string {
  */
 export function validateRootAdminToken(token: string): boolean {
   const expectedToken = process.env.ROOT_ADMIN_TOKEN;
-  
+
   if (!expectedToken) {
-    console.warn('ROOT_ADMIN_TOKEN not configured');
+    console.warn("ROOT_ADMIN_TOKEN not configured");
     return false;
   }
-  
+
   return constantTimeCompare(token, expectedToken);
 }
 
@@ -101,9 +101,9 @@ export function validateRootAdminToken(token: string): boolean {
 export function sanitizeTenantId(tenantId: string): string {
   // Only log first 4 and last 4 characters for security
   if (tenantId.length <= 8) {
-    return '****';
+    return "****";
   }
-  
+
   return `${tenantId.substring(0, 4)}...${tenantId.substring(tenantId.length - 4)}`;
 }
 
@@ -114,7 +114,7 @@ export function isApiKeyExpired(expiresAt: Date | null): boolean {
   if (!expiresAt) {
     return false; // No expiration date means it never expires
   }
-  
+
   return expiresAt < new Date();
 }
 
@@ -128,7 +128,7 @@ export function isInternalUrl(url: string): boolean {
     const hostname = urlObj.hostname.toLowerCase();
 
     // Check for localhost
-    if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') {
+    if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1") {
       return true;
     }
 
@@ -147,14 +147,7 @@ export function isInternalUrl(url: string): boolean {
     }
 
     // Check for internal domain patterns
-    const internalDomainPatterns = [
-      /\.local$/,
-      /\.internal$/,
-      /\.lan$/,
-      /\.corp$/,
-      /\.company$/,
-      /\.localdomain$/,
-    ];
+    const internalDomainPatterns = [/\.local$/, /\.internal$/, /\.lan$/, /\.corp$/, /\.company$/, /\.localdomain$/];
 
     for (const pattern of internalDomainPatterns) {
       if (pattern.test(hostname)) {

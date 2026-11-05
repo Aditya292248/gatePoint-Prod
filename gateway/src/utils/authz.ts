@@ -2,9 +2,7 @@ import { MembershipRole } from "@prisma/client";
 
 import { HttpError } from "../lib/errors";
 
-type AuthContext =
-  | { kind: "root" }
-  | { kind: "session" | "pat"; role: MembershipRole };
+type AuthContext = { kind: "root" } | { kind: "session" | "pat"; role: MembershipRole };
 
 const APPROVAL_DECIDER_ROLES: readonly MembershipRole[] = [MembershipRole.ADMIN, MembershipRole.REVIEWER];
 

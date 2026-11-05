@@ -5,14 +5,8 @@ import FeatureCard from '../ui/FeatureCard';
 
 const FeaturesSection = ({ isVisible }) => {
   const progress = useSectionProgress('features');
-  const expandedCount = Math.min(
-    features.length,
-    Math.max(1, Math.ceil(progress * features.length)),
-  );
-  const activeIndex = Math.min(
-    features.length - 1,
-    Math.floor(progress * features.length),
-  );
+  const expandedCount = Math.min(features.length, Math.max(1, Math.ceil(progress * features.length)));
+  const activeIndex = Math.min(features.length - 1, Math.floor(progress * features.length));
 
   return (
     <section
@@ -41,7 +35,7 @@ const FeaturesSection = ({ isVisible }) => {
               'md:col-span-6 xl:col-span-4',
               'md:col-span-6 xl:col-span-4',
               'md:col-span-6 xl:col-span-4',
-              'md:col-span-12 xl:col-span-8'
+              'md:col-span-12 xl:col-span-8',
             ];
             const className = layoutClasses[index] || 'md:col-span-6 xl:col-span-4';
 

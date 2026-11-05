@@ -12,13 +12,13 @@ Gatepoint is a governance gateway between AI agents and the tools they use. Agen
 
 ## Repository layout
 
-| Path | What it is |
-| --- | --- |
-| [`gateway/`](gateway/) | Express + Prisma (PostgreSQL) service: agent auth, policy evaluation, approvals, audit logs and the dashboard API. |
-| [`partner-sdk/`](partner-sdk/) | TypeScript SDK, published as the `conduit` package, that agents use to make signed calls through the gateway. |
-| [`web-ui/`](web-ui/) | React + Vite dashboard for managing agents, policies, approvals and tokens. |
-| [`create-agent-gateway-app/`](create-agent-gateway-app/) | `npx` scaffolder that generates a ready-to-run agent project. |
-| [`WEBHOOK_SETUP.md`](WEBHOOK_SETUP.md) | Webhook notifications for approval decisions. |
+| Path                                                     | What it is                                                                                                         |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| [`gateway/`](gateway/)                                   | Express + Prisma (PostgreSQL) service: agent auth, policy evaluation, approvals, audit logs and the dashboard API. |
+| [`partner-sdk/`](partner-sdk/)                           | TypeScript SDK, published as the `conduit` package, that agents use to make signed calls through the gateway.      |
+| [`web-ui/`](web-ui/)                                     | React + Vite dashboard for managing agents, policies, approvals and tokens.                                        |
+| [`create-agent-gateway-app/`](create-agent-gateway-app/) | `npx` scaffolder that generates a ready-to-run agent project.                                                      |
+| [`WEBHOOK_SETUP.md`](WEBHOOK_SETUP.md)                   | Webhook notifications for approval decisions.                                                                      |
 
 The project was originally called Conduit. Code, headers and environment variables now use Gatepoint; the npm package names (including the `conduit` SDK package used in the examples below) are renamed in a follow-up. See [Migrating from Conduit](#migrating-from-conduit).
 
@@ -41,17 +41,17 @@ node scripts/generate-admin-token.js   # writes ROOT_ADMIN_TOKEN into .env
 
 Then edit `gateway/.env`:
 
-| Variable | Required | Notes |
-| --- | --- | --- |
-| `DATABASE_URL` | Yes | e.g. `postgresql://postgres:postgres@localhost:5432/postgres` |
-| `JWT_SECRET` | Yes | Any long random string; signs agent access tokens. |
-| `ROOT_ADMIN_TOKEN` | Yes | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret. |
-| `OPENAI_API_KEY` | Yes | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it. |
-| `PORT` | No | Defaults to `3000`. |
-| `CORS_ORIGINS` | No | Defaults to `http://localhost:5173` (the web UI dev server). |
-| `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64` | No | Gateway CA key pair (standard Base64) for issuing agent certificates. |
-| `WEBHOOK_URL` / `WEBHOOK_SECRET` | No | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md). |
-| Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...) | No | See the comments in `.env.example`. |
+| Variable                                                 | Required | Notes                                                                                                           |
+| -------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                           | Yes      | e.g. `postgresql://postgres:postgres@localhost:5432/postgres`                                                   |
+| `JWT_SECRET`                                             | Yes      | Any long random string; signs agent access tokens.                                                              |
+| `ROOT_ADMIN_TOKEN`                                       | Yes      | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret.        |
+| `OPENAI_API_KEY`                                         | Yes      | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it. |
+| `PORT`                                                   | No       | Defaults to `3000`.                                                                                             |
+| `CORS_ORIGINS`                                           | No       | Defaults to `http://localhost:5173` (the web UI dev server).                                                    |
+| `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64` | No       | Gateway CA key pair (standard Base64) for issuing agent certificates.                                           |
+| `WEBHOOK_URL` / `WEBHOOK_SECRET`                         | No       | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md).                                                                       |
+| Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)      | No       | See the comments in `.env.example`.                                                                             |
 
 ### 2. Create the database schema and run the gateway
 
@@ -161,14 +161,14 @@ The CLI asks for a project name, the gateway URL and how to authenticate (a tena
 
 Code written against the Conduit names keeps working; update it when convenient.
 
-| Before | Now | Old name still works? |
-| --- | --- | --- |
-| `ConduitAgent`, `createConduitAgent`, `ConduitClient`, `ConduitHttpError`, `ConduitFetchError`, `ConduitFunctionError`, `resetConduitFetch` and the `Conduit*` types | `GatepointAgent`, `createGatepointAgent`, `GatepointClient`, ... | Yes, as deprecated aliases. Thrown errors now report `name` as `Gatepoint*`. |
-| `fetch(url, { conduit: {...} })` and `response.conduit` | `{ gatepoint: {...} }` and `response.gatepoint` | Yes. `gatepoint` wins when both are set. |
-| `X-Conduit-Date`, `X-Conduit-Nonce`, `X-Conduit-Signature`, `X-Conduit-Alg` | `X-Gatepoint-*` | Yes, the gateway accepts either set. The header names are part of the signed payload, so a request must use one set consistently; sending both with different values is rejected with `400 conflicting_signature_headers`. Upgrade the gateway before the SDK: older gateways only read `X-Conduit-*`. |
-| `CONDUIT_*` environment variables (`CONDUIT_ENV_FILE`, `CONDUIT_FUNCTION_PROXY`, `CONDUIT_SDK_DIR`, `CONDUIT_BASE_URL`, `CONDUIT_DEBUG`, ...) | `GATEPOINT_*` | Yes, with a one-time deprecation warning. |
-| Webhook `User-Agent: Conduit-Gateway/1.0` | `Gatepoint-Gateway/1.0` | No. Verify webhooks with `X-Webhook-Signature`, not the user agent. |
-| `.conduit/conduit-function-proxy.*` written by `conduit-integrate-agent` | `.gatepoint/gatepoint-function-proxy.*` | An existing `.conduit/` bootstrap is reused. |
+| Before                                                                                                                                                               | Now                                                              | Old name still works?                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ConduitAgent`, `createConduitAgent`, `ConduitClient`, `ConduitHttpError`, `ConduitFetchError`, `ConduitFunctionError`, `resetConduitFetch` and the `Conduit*` types | `GatepointAgent`, `createGatepointAgent`, `GatepointClient`, ... | Yes, as deprecated aliases. Thrown errors now report `name` as `Gatepoint*`.                                                                                                                                                                                                                           |
+| `fetch(url, { conduit: {...} })` and `response.conduit`                                                                                                              | `{ gatepoint: {...} }` and `response.gatepoint`                  | Yes. `gatepoint` wins when both are set.                                                                                                                                                                                                                                                               |
+| `X-Conduit-Date`, `X-Conduit-Nonce`, `X-Conduit-Signature`, `X-Conduit-Alg`                                                                                          | `X-Gatepoint-*`                                                  | Yes, the gateway accepts either set. The header names are part of the signed payload, so a request must use one set consistently; sending both with different values is rejected with `400 conflicting_signature_headers`. Upgrade the gateway before the SDK: older gateways only read `X-Conduit-*`. |
+| `CONDUIT_*` environment variables (`CONDUIT_ENV_FILE`, `CONDUIT_FUNCTION_PROXY`, `CONDUIT_SDK_DIR`, `CONDUIT_BASE_URL`, `CONDUIT_DEBUG`, ...)                        | `GATEPOINT_*`                                                    | Yes, with a one-time deprecation warning.                                                                                                                                                                                                                                                              |
+| Webhook `User-Agent: Conduit-Gateway/1.0`                                                                                                                            | `Gatepoint-Gateway/1.0`                                          | No. Verify webhooks with `X-Webhook-Signature`, not the user agent.                                                                                                                                                                                                                                    |
+| `.conduit/conduit-function-proxy.*` written by `conduit-integrate-agent`                                                                                             | `.gatepoint/gatepoint-function-proxy.*`                          | An existing `.conduit/` bootstrap is reused.                                                                                                                                                                                                                                                           |
 
 ## Contributing
 

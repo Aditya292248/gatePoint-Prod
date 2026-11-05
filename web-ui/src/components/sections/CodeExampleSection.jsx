@@ -10,7 +10,7 @@ const CodeExampleSection = ({ isVisible }) => {
       { question: 'Personal access token', answer: '••••-gatepoint-token' },
       { question: 'Agent display name (optional)', answer: 'My Agent' },
       { question: 'Store a local Ed25519 key for this agent?', answer: 'yes' },
-      { question: 'Save the generated policy?', answer: 'yes' }
+      { question: 'Save the generated policy?', answer: 'yes' },
     ],
     [],
   );
@@ -79,9 +79,7 @@ const CodeExampleSection = ({ isVisible }) => {
 
           charIndex += 1;
           const nextContent = `${resolvedPrefix}${text.slice(0, charIndex)}`;
-          setTerminalLines((prev) =>
-            prev.map((line, idx) => (idx === linePosition ? nextContent : line)),
-          );
+          setTerminalLines((prev) => prev.map((line, idx) => (idx === linePosition ? nextContent : line)));
 
           if (charIndex >= text.length) {
             clearInterval(interval);
@@ -152,11 +150,10 @@ const CodeExampleSection = ({ isVisible }) => {
             Launch in minutes
           </span>
           <div className="space-y-6">
-            <h2 className="text-4xl md:text-5xl font-semibold text-white">
-              Create a secured agent from the CLI
-            </h2>
+            <h2 className="text-4xl md:text-5xl font-semibold text-white">Create a secured agent from the CLI</h2>
             <p className="text-base sm:text-lg text-white/70">
-              Ship your first Gateway-protected workflow with a single command. Gatepoint provisions keys, scaffolds policies, and walks your team through reviews automatically.
+              Ship your first Gateway-protected workflow with a single command. Gatepoint provisions keys, scaffolds
+              policies, and walks your team through reviews automatically.
             </p>
           </div>
           <div className="rounded-3xl border border-gp-neutral-border bg-gp-surface/85 p-8 shadow-[0_40px_120px_-60px_rgba(0,0,0,0.75)]">
@@ -165,7 +162,9 @@ const CodeExampleSection = ({ isVisible }) => {
                 <p className="text-xs uppercase tracking-[0.3em] text-white/60">Gatepoint CLI</p>
                 <p className="mt-2 text-xl font-semibold text-white">Bootstrap an agent workspace</p>
               </div>
-              <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-medium text-white/80">npx</span>
+              <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-medium text-white/80">
+                npx
+              </span>
             </div>
             <div className="mt-6 rounded-2xl border border-gp-neutral-border bg-black/80 p-6 font-mono text-sm leading-relaxed text-white/90">
               <div className="space-y-1" aria-live="polite">
@@ -182,7 +181,8 @@ const CodeExampleSection = ({ isVisible }) => {
               </div>
             </div>
             <p className="mt-6 text-sm text-white/60">
-              The guided CLI walks you through tenant keys, agent enrollment, and policy templates so you can stay focused on product logic.
+              The guided CLI walks you through tenant keys, agent enrollment, and policy templates so you can stay
+              focused on product logic.
             </p>
           </div>
         </div>

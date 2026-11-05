@@ -5,18 +5,21 @@ A modern React landing page for Gatepoint — the Trust Gateway for AI Agents.
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Node.js 18+ 
+
+- Node.js 18+
 - npm or yarn
 
 ### Installation
 
 1. **Install dependencies:**
+
    ```bash
    pnpm install   # at the repository root
    cd web-ui
    ```
 
 2. **Start development server:**
+
    ```bash
    pnpm dev
    ```
@@ -67,10 +70,12 @@ web-ui/
 ## 🧩 Components
 
 ### Layout Components
+
 - `Navbar` - Top navigation with logo and menu
 - `Footer` - Bottom footer with branding and links
 
 ### Section Components
+
 - `HeroSection` - Main hero with CTA buttons
 - `CodeExampleSection` - Syntax-highlighted code example
 - `DemoSection` - Interactive demo with flow diagram
@@ -78,11 +83,13 @@ web-ui/
 - `CTASection` - Final call-to-action with stats
 
 ### UI Components
+
 - `FeatureCard` - Reusable feature card with hover animations
 - `DemoStateButton` - Button for demo state selection
 - `AppIcon` - SVG icons for external tools (Gmail, Slack, etc.)
 
 ### Demo Components
+
 - `FlowDiagram` - Interactive agent → gateway → tools flow
 - `AgentBox` - AI Agent visualization
 - `GatewayBox` - Gatepoint gateway with policy states
@@ -100,6 +107,7 @@ web-ui/
 ## 🎨 Styling
 
 All styling uses Tailwind CSS classes:
+
 - Dark theme (`gray-950`, `gray-900` backgrounds)
 - Purple/blue gradient accents
 - Hover animations and transitions

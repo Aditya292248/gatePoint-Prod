@@ -1,16 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  BookOpen,
-  Check,
-  Code,
-  Copy,
-  FileText,
-  Play,
-  Search,
-  Settings,
-  Shield,
-} from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, Code, Copy, FileText, Play, Search, Settings, Shield } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 
 const navigationItems = [
@@ -138,19 +127,24 @@ const docsContent: Record<string, { title: string; description?: string; content
     content: (
       <div className="space-y-8">
         <div className="grid gap-6 sm:grid-cols-2">
-          {[{
-            heading: 'Authenticate every tool call',
-            copy: 'Issue Ed25519 credentials to agents and require signed invocations before any downstream tool executes.',
-          }, {
-            heading: 'Enforce real-time policy',
-            copy: 'Model risk thresholds, allowlists, and approval escalations without redeploying your agent runtime.',
-          }, {
-            heading: 'Audit across teams',
-            copy: 'Forward structured events into your SIEM and maintain reviewer decisions for compliance reviews.',
-          }, {
-            heading: 'Integrate quickly',
-            copy: 'Use the CLI to scaffold a secured gateway, attach your agent, and invite reviewers in under ten minutes.',
-          }].map((item) => (
+          {[
+            {
+              heading: 'Authenticate every tool call',
+              copy: 'Issue Ed25519 credentials to agents and require signed invocations before any downstream tool executes.',
+            },
+            {
+              heading: 'Enforce real-time policy',
+              copy: 'Model risk thresholds, allowlists, and approval escalations without redeploying your agent runtime.',
+            },
+            {
+              heading: 'Audit across teams',
+              copy: 'Forward structured events into your SIEM and maintain reviewer decisions for compliance reviews.',
+            },
+            {
+              heading: 'Integrate quickly',
+              copy: 'Use the CLI to scaffold a secured gateway, attach your agent, and invite reviewers in under ten minutes.',
+            },
+          ].map((item) => (
             <article key={item.heading} className="rounded-2xl border border-gp-neutral-border bg-[#0f0f0f]/80 p-6">
               <h3 className="text-lg font-semibold text-white">{item.heading}</h3>
               <p className="mt-2 text-sm text-gray-400">{item.copy}</p>
@@ -166,16 +160,20 @@ const docsContent: Record<string, { title: string; description?: string; content
     content: (
       <div className="space-y-6">
         <p className="text-sm text-gray-300">
-          The CLI authenticates with your admin token, scaffolds policy templates, and registers Ed25519 key material. Run it from
-          any machine with Node.js 18+ installed.
+          The CLI authenticates with your admin token, scaffolds policy templates, and registers Ed25519 key material.
+          Run it from any machine with Node.js 18+ installed.
         </p>
-        <CodeSnippet language="bash" code={`npm install -g gatepoint-cli
+        <CodeSnippet
+          language="bash"
+          code={`npm install -g gatepoint-cli
 
 # Or run without installing globally
-npx gatepoint create-agent`} />
+npx gatepoint create-agent`}
+        />
         <div className="space-y-3 text-sm text-gray-300">
           <StepItem title="Authenticate">
-            Paste the one-time admin token from the dashboard. The CLI exchanges it for a tenant session and stores it securely.
+            Paste the one-time admin token from the dashboard. The CLI exchanges it for a tenant session and stores it
+            securely.
           </StepItem>
           <StepItem title="Confirm workspace">
             Choose a directory for generated configs and whether to persist the Ed25519 private key to disk.
@@ -229,8 +227,8 @@ npx gatepoint create-agent`} />
     content: (
       <div className="space-y-6">
         <p className="text-sm text-gray-300">
-          The SDK signs requests, injects policy context, and parses enforcement decisions. Configure it with the values shown in the
-          dashboard under <span className="font-semibold text-white">Environment template</span>.
+          The SDK signs requests, injects policy context, and parses enforcement decisions. Configure it with the values
+          shown in the dashboard under <span className="font-semibold text-white">Environment template</span>.
         </p>
         <CodeSnippet
           language="ts"
@@ -249,10 +247,11 @@ const response = await client.invoke({
 
 if (response.decision === 'allow') {
   // continue your workflow
-}`} />
+}`}
+        />
         <p className="text-xs text-gray-500">
-          Store secrets (tenant key, agent key) outside of your repository. The SDK only reads from disk and never uploads private
-          keys to Gatepoint.
+          Store secrets (tenant key, agent key) outside of your repository. The SDK only reads from disk and never
+          uploads private keys to Gatepoint.
         </p>
       </div>
     ),
@@ -290,10 +289,12 @@ if (response.decision === 'allow') {
       "reason": "File uploads disabled for this agent"
     }
   ]
-}`} />
+}`}
+        />
         <p className="text-xs text-gray-500">
-          Use the <span className="font-semibold text-white">Modify with AI</span> button in the guardrail builder to generate new
-          rules from natural language prompts. Every change is versioned and can be reviewed before publishing.
+          Use the <span className="font-semibold text-white">Modify with AI</span> button in the guardrail builder to
+          generate new rules from natural language prompts. Every change is versioned and can be reviewed before
+          publishing.
         </p>
       </div>
     ),
@@ -330,17 +331,29 @@ if (response.decision === 'allow') {
         <ExampleCard
           title="Customer support agent"
           description="Escalate high-risk conversations to humans and prevent file uploads to internal channels."
-          highlights={['Allow replies in public Slack channels', 'Require approvals for refunds over $500', 'Deny attachment uploads']}
+          highlights={[
+            'Allow replies in public Slack channels',
+            'Require approvals for refunds over $500',
+            'Deny attachment uploads',
+          ]}
         />
         <ExampleCard
           title="Finance automation"
           description="Ensure spend controls and audit trails for procurement or payment workflows."
-          highlights={['Allow invoices for approved vendors only', 'Require finance approval for payouts above thresholds', 'Sync all actions to the ledger webhook']}
+          highlights={[
+            'Allow invoices for approved vendors only',
+            'Require finance approval for payouts above thresholds',
+            'Sync all actions to the ledger webhook',
+          ]}
         />
         <ExampleCard
           title="Security reviews"
           description="Keep agents from modifying production infrastructure without human oversight."
-          highlights={['Check payloads for privileged cloud accounts', 'Route infrastructure changes to the security queue', 'Deny drift detection toggles during incidents']}
+          highlights={[
+            'Check payloads for privileged cloud accounts',
+            'Route infrastructure changes to the security queue',
+            'Deny drift detection toggles during incidents',
+          ]}
         />
       </div>
     ),
@@ -351,8 +364,9 @@ if (response.decision === 'allow') {
     content: (
       <div className="space-y-6">
         <p className="text-sm text-gray-300">
-          Use <span className="font-semibold text-white">Create Test Scenarios</span> in the dashboard to generate inputs that
-          exercise both happy paths and failure paths. Each test records the decision, reviewer, and latency.
+          Use <span className="font-semibold text-white">Create Test Scenarios</span> in the dashboard to generate
+          inputs that exercise both happy paths and failure paths. Each test records the decision, reviewer, and
+          latency.
         </p>
         <InfoCard
           title="Best practices"
@@ -385,7 +399,8 @@ if (response.decision === 'allow') {
       }'`}
         />
         <p className="text-xs text-gray-500">
-          See <span className="font-semibold text-white">/docs/api</span> in the workspace for schema definitions and full endpoint listings.
+          See <span className="font-semibold text-white">/docs/api</span> in the workspace for schema definitions and
+          full endpoint listings.
         </p>
       </div>
     ),
@@ -404,8 +419,8 @@ const DocsPage = () => {
 
     return navigationItems
       .map((group) => {
-        const items = group.items.filter((item) =>
-          item.title.toLowerCase().includes(query) || group.category.toLowerCase().includes(query),
+        const items = group.items.filter(
+          (item) => item.title.toLowerCase().includes(query) || group.category.toLowerCase().includes(query),
         );
         if (items.length === 0 && !group.category.toLowerCase().includes(query)) {
           return null;

@@ -35,7 +35,7 @@ export const prepareHttpRequestBody = (
     if (method === "GET" || method === "HEAD") {
       return undefined;
     }
-    
+
     if (!hasHeader(headers, "content-type")) {
       headers["content-type"] = "application/json";
     }
@@ -249,9 +249,7 @@ export interface ToolCallDecisionFunction extends ToolCallDecisionBase {
 
 export type ToolCallDecision = ToolCallDecisionHttp | ToolCallDecisionFunction;
 
-export type ToolCallSubmissionResponse<T = unknown> =
-  | { result: ToolCallResult<T> }
-  | { decision: ToolCallDecision };
+export type ToolCallSubmissionResponse<T = unknown> = { result: ToolCallResult<T> } | { decision: ToolCallDecision };
 
 export interface ToolCallCompletionPayload {
   status: "succeeded" | "failed";
@@ -340,9 +338,7 @@ export function deriveToolIdFromUrl(url: string): string {
   try {
     parsed = new URL(url);
   } catch (error) {
-    throw new Error(
-      `Unable to derive tool ID from request URL "${url}". Provide options.toolId explicitly.`,
-    );
+    throw new Error(`Unable to derive tool ID from request URL "${url}". Provide options.toolId explicitly.`);
   }
 
   const sanitize = (value: string) =>
@@ -358,9 +354,7 @@ export function deriveToolIdFromUrl(url: string): string {
   const candidate = segments.join("_").replace(/_{2,}/g, "_").replace(/-{2,}/g, "-");
 
   if (!candidate) {
-    throw new Error(
-      `Unable to derive tool ID from request URL "${url}". Provide options.toolId explicitly.`,
-    );
+    throw new Error(`Unable to derive tool ID from request URL "${url}". Provide options.toolId explicitly.`);
   }
 
   return candidate;
@@ -380,9 +374,7 @@ export function deriveToolIdFromFunctionName(name: string): string {
   const suffix = segments.join("_");
 
   if (!suffix) {
-    throw new Error(
-      `Unable to derive tool ID from function name "${name}". Provide options.toolId explicitly.`,
-    );
+    throw new Error(`Unable to derive tool ID from function name "${name}". Provide options.toolId explicitly.`);
   }
 
   return `fn_${suffix}`;
@@ -548,9 +540,10 @@ export class GatepointClient {
     return serializeResponseHeaders(headers);
   }
 
-  private async readHttpResponse(
-    response: { headers: Headers; arrayBuffer(): Promise<ArrayBuffer> },
-  ): Promise<{ body: unknown; encoding: "json" | "text" | "base64" }> {
+  private async readHttpResponse(response: {
+    headers: Headers;
+    arrayBuffer(): Promise<ArrayBuffer>;
+  }): Promise<{ body: unknown; encoding: "json" | "text" | "base64" }> {
     return readHttpResponse(response);
   }
 
@@ -707,11 +700,7 @@ export class GatepointClient {
   }
 
   private async getAgentCertificate(forceRefresh = false): Promise<AgentCertificateState> {
-    if (
-      !forceRefresh &&
-      this.agentCertificate &&
-      Date.now() < this.agentCertificate.expiresAt - 30_000
-    ) {
+    if (!forceRefresh && this.agentCertificate && Date.now() < this.agentCertificate.expiresAt - 30_000) {
       return this.agentCertificate;
     }
 
@@ -1112,7 +1101,6 @@ export class GatepointClient {
   async getChallenge(): Promise<ChallengeResponse> {
     return this.requestChallenge();
   }
-
 }
 
 // Deprecated names from before the Conduit -> Gatepoint rename. Kept so existing code keeps working.

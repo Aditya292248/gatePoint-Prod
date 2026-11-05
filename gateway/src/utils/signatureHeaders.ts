@@ -44,7 +44,10 @@ export interface ResolvedSignatureHeaders {
 
 type HeaderReader = (name: string) => string | undefined;
 
-const readFamily = (read: HeaderReader, prefix: SignatureHeaderPrefix): Record<SignatureHeaderField, string | undefined> => {
+const readFamily = (
+  read: HeaderReader,
+  prefix: SignatureHeaderPrefix,
+): Record<SignatureHeaderField, string | undefined> => {
   const values = {} as Record<SignatureHeaderField, string | undefined>;
 
   for (const field of SIGNATURE_HEADER_FIELDS) {

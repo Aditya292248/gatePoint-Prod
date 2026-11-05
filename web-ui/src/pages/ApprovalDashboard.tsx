@@ -6,10 +6,7 @@ import ToolList from '../components/dashboard/ToolList';
 import IntentHistory from '../components/dashboard/IntentHistory';
 import AdminTokenSetup, { type AdminAuthSession } from '../components/dashboard/AdminTokenSetup';
 import AgentIntegrationCard from '../components/dashboard/AgentIntegrationCard';
-import {
-  dashboardApi,
-  type DashboardAgent,
-} from '../services/dashboardApi';
+import { dashboardApi, type DashboardAgent } from '../services/dashboardApi';
 import { authApi } from '../services/authApi';
 import { hasPortalSession } from '../utils/adminToken';
 import useVoiceDashboardAssistant from '../hooks/useVoiceDashboardAssistant';
@@ -186,19 +183,17 @@ const ApprovalDashboard = () => {
           }
         };
 
-        audio
-          .play()
-          .catch((error) => {
-            const rejectFn = playbackRejectRef.current;
-            playbackResolverRef.current = null;
-            playbackRejectRef.current = null;
+        audio.play().catch((error) => {
+          const rejectFn = playbackRejectRef.current;
+          playbackResolverRef.current = null;
+          playbackRejectRef.current = null;
 
-            if (rejectFn) {
-              rejectFn(error);
-            } else {
-              resolve();
-            }
-          });
+          if (rejectFn) {
+            rejectFn(error);
+          } else {
+            resolve();
+          }
+        });
       });
     },
     [stopAudioPlayback],
@@ -245,7 +240,6 @@ const ApprovalDashboard = () => {
     }
   }, []);
 
-
   const refreshTenantMetadata = useCallback(async () => {
     if (!signedIn) {
       return;
@@ -281,15 +275,15 @@ const ApprovalDashboard = () => {
 
   // Tool icon mapping
   const toolIconMap = {
-    'gmail': Mail,
-    'outlook': Mail,
-    'notion': FileText,
-    'postgres': Database,
-    'mongodb': Database,
-    'google': Search,
-    'bing': Search,
-    'stripe': Code,
-    'slack': Code,
+    gmail: Mail,
+    outlook: Mail,
+    notion: FileText,
+    postgres: Database,
+    mongodb: Database,
+    google: Search,
+    bing: Search,
+    stripe: Code,
+    slack: Code,
   };
 
   // Fetch agents once an admin session token is available
@@ -473,7 +467,6 @@ const ApprovalDashboard = () => {
     }
   };
 
-
   const handleLogout = useCallback(async () => {
     try {
       if (hasPortalSession()) {
@@ -534,17 +527,17 @@ const ApprovalDashboard = () => {
       await dashboardApi.approveToolCall(intentId);
 
       // Update local state
-      setToolCalls(prev => {
+      setToolCalls((prev) => {
         const current = prev[selectedTool];
         if (!current) {
           return prev;
         }
 
-        const updatedCalls = current.calls.map(call =>
-          call.id === intentId ? { ...call, status: 'succeeded', read: true } : call
+        const updatedCalls = current.calls.map((call) =>
+          call.id === intentId ? { ...call, status: 'succeeded', read: true } : call,
         );
 
-        const unreadCount = updatedCalls.filter(call => !call.read).length;
+        const unreadCount = updatedCalls.filter((call) => !call.read).length;
 
         return {
           ...prev,
@@ -553,7 +546,7 @@ const ApprovalDashboard = () => {
             calls: updatedCalls,
             pendingCount: Math.max(0, current.pendingCount - 1),
             unreadCount,
-          }
+          },
         };
       });
 
@@ -568,17 +561,17 @@ const ApprovalDashboard = () => {
       await dashboardApi.denyToolCall(intentId);
 
       // Update local state
-      setToolCalls(prev => {
+      setToolCalls((prev) => {
         const current = prev[selectedTool];
         if (!current) {
           return prev;
         }
 
-        const updatedCalls = current.calls.map(call =>
-          call.id === intentId ? { ...call, status: 'failed', read: true } : call
+        const updatedCalls = current.calls.map((call) =>
+          call.id === intentId ? { ...call, status: 'failed', read: true } : call,
         );
 
-        const unreadCount = updatedCalls.filter(call => !call.read).length;
+        const unreadCount = updatedCalls.filter((call) => !call.read).length;
 
         return {
           ...prev,
@@ -587,7 +580,7 @@ const ApprovalDashboard = () => {
             calls: updatedCalls,
             pendingCount: Math.max(0, current.pendingCount - 1),
             unreadCount,
-          }
+          },
         };
       });
 
@@ -605,12 +598,12 @@ const ApprovalDashboard = () => {
     try {
       await dashboardApi.setAgentIntentReadStatus(selectedAgent, shouldMarkRead);
 
-      setToolCalls(prev => {
+      setToolCalls((prev) => {
         const nextState: ToolCalls = {};
 
         Object.entries(prev).forEach(([toolId, current]) => {
           const toolGroup = current as ToolGroup;
-          const updatedCalls = toolGroup.calls.map(call => ({
+          const updatedCalls = toolGroup.calls.map((call) => ({
             ...call,
             read: shouldMarkRead,
           }));
@@ -639,13 +632,13 @@ const ApprovalDashboard = () => {
     try {
       await dashboardApi.setAgentIntentReadStatus(selectedAgent, shouldMarkRead, selectedTool);
 
-      setToolCalls(prev => {
+      setToolCalls((prev) => {
         const current = prev[selectedTool];
         if (!current) {
           return prev;
         }
 
-        const updatedCalls = current.calls.map(call => ({
+        const updatedCalls = current.calls.map((call) => ({
           ...call,
           read: shouldMarkRead,
         }));
@@ -658,7 +651,7 @@ const ApprovalDashboard = () => {
             ...current,
             calls: updatedCalls,
             unreadCount,
-          }
+          },
         };
       });
 
@@ -676,17 +669,17 @@ const ApprovalDashboard = () => {
     try {
       await dashboardApi.setIntentReadStatus(intentId, shouldMarkRead);
 
-      setToolCalls(prev => {
+      setToolCalls((prev) => {
         const current = prev[selectedTool];
         if (!current) {
           return prev;
         }
 
-        const updatedCalls = current.calls.map(call =>
-          call.id === intentId ? { ...call, read: shouldMarkRead } : call
+        const updatedCalls = current.calls.map((call) =>
+          call.id === intentId ? { ...call, read: shouldMarkRead } : call,
         );
 
-        const unreadCount = updatedCalls.filter(call => !call.read).length;
+        const unreadCount = updatedCalls.filter((call) => !call.read).length;
 
         return {
           ...prev,
@@ -694,7 +687,7 @@ const ApprovalDashboard = () => {
             ...current,
             calls: updatedCalls,
             unreadCount,
-          }
+          },
         };
       });
 
@@ -755,13 +748,16 @@ const ApprovalDashboard = () => {
     [triggerQuickAction],
   );
 
-  const welcomeAssistantMessage = useMemo<ChatMessage>(() => ({
-    id: 'gatepoint-welcome-message',
-    role: 'assistant',
-    content:
-      'Welcome back Gatepoint admin. Would you like to hear about what your AI agents were doing while you were gone? Say "Gatepoint" when you want me to listen.',
-    createdAt: new Date(0).toISOString(),
-  }), []);
+  const welcomeAssistantMessage = useMemo<ChatMessage>(
+    () => ({
+      id: 'gatepoint-welcome-message',
+      role: 'assistant',
+      content:
+        'Welcome back Gatepoint admin. Would you like to hear about what your AI agents were doing while you were gone? Say "Gatepoint" when you want me to listen.',
+      createdAt: new Date(0).toISOString(),
+    }),
+    [],
+  );
 
   const assistantMessagesWithWelcome = useMemo(() => {
     if (assistantMessages.length === 0) {
@@ -841,13 +837,11 @@ const ApprovalDashboard = () => {
     icon: toolIconMap[toolId] || Code,
     count: (data as ToolGroup).totalCount,
     pending: (data as ToolGroup).pendingCount,
-    unread: (data as ToolGroup).unreadCount ?? (data as ToolGroup).calls.filter(call => !call.read).length,
+    unread: (data as ToolGroup).unreadCount ?? (data as ToolGroup).calls.filter((call) => !call.read).length,
   }));
 
   // Format intents for IntentHistory component
-  const currentIntents = selectedTool && toolCalls[selectedTool]
-    ? toolCalls[selectedTool].calls
-    : [];
+  const currentIntents = selectedTool && toolCalls[selectedTool] ? toolCalls[selectedTool].calls : [];
 
   const defaultQuickActions = useMemo<AssistantQuickAction[]>(() => {
     const actions: AssistantQuickAction[] = [];
@@ -891,15 +885,12 @@ const ApprovalDashboard = () => {
     return Array.from(merged.values()).slice(0, 8);
   }, [defaultQuickActions, serverQuickActions]);
 
-  const currentToolName = selectedTool
-    ? selectedTool.charAt(0).toUpperCase() + selectedTool.slice(1)
-    : '';
+  const currentToolName = selectedTool ? selectedTool.charAt(0).toUpperCase() + selectedTool.slice(1) : '';
 
-  const selectedAgentDetails = agents.find(agent => agent.id === selectedAgent);
+  const selectedAgentDetails = agents.find((agent) => agent.id === selectedAgent);
   const selectedAgentDisplayName = selectedAgentDetails?.name || selectedAgent;
   const resolvedTenantId = tenantMetadata.id || summary.tenantId || tenantContext.id;
   const resolvedTenantName = tenantMetadata.name || summary.tenantName || tenantContext.name;
-
 
   const handleAuthSuccess = (session: AdminAuthSession) => {
     setSignedIn(true);
@@ -990,8 +981,10 @@ const ApprovalDashboard = () => {
             {!summaryLoading && (
               <div className="flex items-center justify-between">
                 <div className="text-sm text-gray-400">
-                  <span className="font-medium text-white">{summary.unreadCount}</span> unread {summary.unreadCount === 1 ? 'intent' : 'intents'} across{' '}
-                  <span className="font-medium text-white">{summary.unreadAgents}</span> {summary.unreadAgents === 1 ? 'agent' : 'agents'}
+                  <span className="font-medium text-white">{summary.unreadCount}</span> unread{' '}
+                  {summary.unreadCount === 1 ? 'intent' : 'intents'} across{' '}
+                  <span className="font-medium text-white">{summary.unreadAgents}</span>{' '}
+                  {summary.unreadAgents === 1 ? 'agent' : 'agents'}
                 </div>
                 {selectedAgent && (
                   <div className="flex gap-2">
@@ -1038,7 +1031,8 @@ const ApprovalDashboard = () => {
             </p>
             {!summaryLoading && (
               <div className="text-sm text-gray-400">
-                <span className="font-medium text-white">{summary.pendingAgents}</span> {summary.pendingAgents === 1 ? 'agent' : 'agents'} affected
+                <span className="font-medium text-white">{summary.pendingAgents}</span>{' '}
+                {summary.pendingAgents === 1 ? 'agent' : 'agents'} affected
               </div>
             )}
           </div>
@@ -1068,11 +1062,7 @@ const ApprovalDashboard = () => {
         <div className="grid grid-cols-12 gap-8">
           <div className="col-span-12 lg:col-span-3">
             <div className="sticky top-8">
-              <ToolList
-                tools={currentTools}
-                selectedTool={selectedTool}
-                onSelect={handleToolSelect}
-              />
+              <ToolList tools={currentTools} selectedTool={selectedTool} onSelect={handleToolSelect} />
             </div>
           </div>
 

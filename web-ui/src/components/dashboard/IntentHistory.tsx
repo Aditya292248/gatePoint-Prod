@@ -1,7 +1,22 @@
 import React from 'react';
 import { API_BASE_URL } from '../../config';
 import { csrfHeaders } from '../../utils/adminToken';
-import { Check, X, FileText, Eye, EyeOff, Volume2, ChevronDown, ChevronUp, Copy, User, Mail, Globe, Settings, Bot } from 'lucide-react';
+import {
+  Check,
+  X,
+  FileText,
+  Eye,
+  EyeOff,
+  Volume2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  User,
+  Mail,
+  Globe,
+  Settings,
+  Bot,
+} from 'lucide-react';
 
 const formatJson = (value) => {
   try {
@@ -24,18 +39,18 @@ const extractBusinessContext = (args, response, intent, toolId) => {
     intent: intent || `Call to ${toolId}`,
     request: {} as Record<string, any>,
     response: {} as Record<string, any>,
-    metadata: {} as Record<string, any>
+    metadata: {} as Record<string, any>,
   };
 
   // Extract common request patterns
   if (args && typeof args === 'object') {
     const argsObj = args as any;
-    
+
     // HTTP request patterns
     if (argsObj.url) {
       context.request.url = argsObj.url;
       context.request.method = argsObj.method || 'GET';
-      
+
       // Extract payload data
       if (argsObj.payload) {
         const payload = argsObj.payload;
@@ -50,17 +65,24 @@ const extractBusinessContext = (args, response, intent, toolId) => {
           if (payload.body || payload.message || payload.content) {
             context.request.message = payload.body || payload.message || payload.content;
           }
-          
+
           // Generic key-value extraction
-          Object.keys(payload).forEach(key => {
-            if (key !== 'to' && key !== 'recipient' && key !== 'email' && 
-                key !== 'subject' && key !== 'body' && key !== 'message' && key !== 'content') {
+          Object.keys(payload).forEach((key) => {
+            if (
+              key !== 'to' &&
+              key !== 'recipient' &&
+              key !== 'email' &&
+              key !== 'subject' &&
+              key !== 'body' &&
+              key !== 'message' &&
+              key !== 'content'
+            ) {
               context.request[key] = payload[key];
             }
           });
         }
       }
-      
+
       // Extract headers for key info
       if (argsObj.headers) {
         if (argsObj.headers['Content-Type']) {
@@ -71,9 +93,9 @@ const extractBusinessContext = (args, response, intent, toolId) => {
         }
       }
     }
-    
+
     // Direct key-value patterns
-    Object.keys(args).forEach(key => {
+    Object.keys(args).forEach((key) => {
       if (key !== 'url' && key !== 'method' && key !== 'headers' && key !== 'payload' && key !== 'timeout_ms') {
         context.request[key] = args[key];
       }
@@ -83,7 +105,7 @@ const extractBusinessContext = (args, response, intent, toolId) => {
   // Extract response patterns
   if (response && typeof response === 'object') {
     const responseObj = response as any;
-    
+
     // Common response patterns
     if (responseObj.id || responseObj.messageId) {
       context.response.id = responseObj.id || responseObj.messageId;
@@ -100,11 +122,20 @@ const extractBusinessContext = (args, response, intent, toolId) => {
     if (responseObj.error || responseObj.errorMessage) {
       context.response.error = responseObj.error || responseObj.errorMessage;
     }
-    
+
     // Generic response data
-    Object.keys(responseObj).forEach(key => {
-      if (key !== 'id' && key !== 'messageId' && key !== 'status' && key !== 'statusCode' &&
-          key !== 'message' && key !== 'msg' && key !== 'success' && key !== 'error' && key !== 'errorMessage') {
+    Object.keys(responseObj).forEach((key) => {
+      if (
+        key !== 'id' &&
+        key !== 'messageId' &&
+        key !== 'status' &&
+        key !== 'statusCode' &&
+        key !== 'message' &&
+        key !== 'msg' &&
+        key !== 'success' &&
+        key !== 'error' &&
+        key !== 'errorMessage'
+      ) {
         context.response[key] = responseObj[key];
       }
     });
@@ -135,9 +166,9 @@ const formatNarrationTimestamp = (timestamp) => {
   const diffMs = now.getTime() - date.getTime();
   const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
   const diffDays = Math.floor(diffHours / 24);
-  
+
   if (diffHours < 1) {
-    return "just now";
+    return 'just now';
   } else if (diffHours < 24) {
     return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
   } else if (diffDays < 7) {
@@ -166,22 +197,22 @@ const toNarrationSnippet = (value, maxLength = 100) => {
   if (value === null || value === undefined) {
     return null;
   }
-  
+
   try {
     const serialized = typeof value === 'string' ? value : JSON.stringify(value);
     if (!serialized) {
       return null;
     }
-    
+
     const normalized = serialized.replace(/\s+/g, ' ').trim();
     if (!normalized) {
       return null;
     }
-    
+
     if (normalized.length <= maxLength) {
       return normalized;
     }
-    
+
     return `${normalized.slice(0, maxLength - 3)}...`;
   } catch (error) {
     return null;
@@ -223,21 +254,20 @@ const BusinessView = ({ intent }) => {
   const narrationContext = React.useMemo(() => getNarrationContext(narrationData), [narrationData]);
 
   const toggleShowMore = (section) => {
-    setShowMore(prev => ({ ...prev, [section]: !prev[section] }));
+    setShowMore((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
   // Generate AI-powered business summary using OpenAI
   const generateAISummary = async () => {
     if (loading || narrationData) return; // Don't fetch if already loading or loaded
-    
+
     setLoading(true);
-    
+
     // Try a simple AI test first, then detailed analysis
     try {
       // First try a simple test
       const simpleTest = `Hello, please respond with "AI is working" if you can read this message.`;
-      
-      
+
       const testResponse = await fetch(`${API_BASE_URL}/v1/dashboard/assistant/chat`, {
         method: 'POST',
         credentials: 'include',
@@ -247,24 +277,23 @@ const BusinessView = ({ intent }) => {
         },
         body: JSON.stringify({
           message: simpleTest,
-          metadata: { source: 'text' }
-        })
+          metadata: { source: 'text' },
+        }),
       });
-      
-      
+
       if (testResponse.ok) {
         const reader = testResponse.body?.getReader();
         if (reader) {
           let testResult = '';
           const decoder = new TextDecoder();
-          
+
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
-            
+
             const chunk = decoder.decode(value);
             const lines = chunk.split('\n');
-            
+
             for (const line of lines) {
               if (line.trim()) {
                 try {
@@ -278,10 +307,8 @@ const BusinessView = ({ intent }) => {
               }
             }
           }
-          
-          
+
           if (testResult && testResult.includes('AI is working')) {
-            
             // AI is working, now try detailed analysis
             const detailedMessage = `Based on this intent execution data, provide a natural business summary:
 
@@ -293,7 +320,7 @@ Request: ${JSON.stringify(intent.args)}
 Response: ${JSON.stringify(intent.response)}
 
 Please analyze the actual data and provide specific insights about what happened.`;
-            
+
             const detailedResponse = await fetch(`${API_BASE_URL}/v1/dashboard/assistant/chat`, {
               method: 'POST',
               credentials: 'include',
@@ -303,23 +330,23 @@ Please analyze the actual data and provide specific insights about what happened
               },
               body: JSON.stringify({
                 message: detailedMessage,
-                metadata: { source: 'text' }
-              })
+                metadata: { source: 'text' },
+              }),
             });
-            
+
             if (detailedResponse.ok) {
               const reader2 = detailedResponse.body?.getReader();
               if (reader2) {
                 let detailedResult = '';
                 const decoder2 = new TextDecoder();
-                
+
                 while (true) {
                   const { done, value } = await reader2.read();
                   if (done) break;
-                  
+
                   const chunk = decoder2.decode(value);
                   const lines = chunk.split('\n');
-                  
+
                   for (const line of lines) {
                     if (line.trim()) {
                       try {
@@ -333,8 +360,7 @@ Please analyze the actual data and provide specific insights about what happened
                     }
                   }
                 }
-                
-                
+
                 if (detailedResult && detailedResult.length > 10) {
                   setNarrationData(detailedResult);
                   setLoading(false);
@@ -345,12 +371,10 @@ Please analyze the actual data and provide specific insights about what happened
           }
         }
       }
-      
-      
     } catch (error) {
       console.error('AI test failed:', error);
     }
-    
+
     // Fallback to template-based narration
     await fetchTemplateNarration();
     setLoading(false);
@@ -366,9 +390,9 @@ Please analyze the actual data and provide specific insights about what happened
           'Content-Type': 'application/json',
           ...csrfHeaders('POST'),
         },
-        body: JSON.stringify({})
+        body: JSON.stringify({}),
       });
-      
+
       if (response.ok) {
         const data = await response.json();
         setNarrationData(data.narration_text);
@@ -385,107 +409,107 @@ Please analyze the actual data and provide specific insights about what happened
       // Parse the narration text to extract structured information
       const baseText = narrationContext.sanitized || narrationContext.normalized;
       const lines = baseText.split('. ');
-      const summaryParts: Array<{label: string, value: string}> = [];
-      
+      const summaryParts: Array<{ label: string; value: string }> = [];
+
       // Extract main description (usually first line)
       if (lines[0]) {
         summaryParts.push({
-          label: "What happened",
-          value: lines[0].trim()
+          label: 'What happened',
+          value: lines[0].trim(),
         });
       }
-      
+
       // Extract status and other info from remaining lines
-      lines.slice(1).forEach(line => {
+      lines.slice(1).forEach((line) => {
         const trimmed = line.trim();
         if (trimmed.includes('completed successfully') || trimmed.includes('succeeded')) {
           summaryParts.push({
-            label: "Status",
-            value: "It completed successfully"
+            label: 'Status',
+            value: 'It completed successfully',
           });
           summaryParts.push({
-            label: "Result",
-            value: "No additional action is required"
+            label: 'Result',
+            value: 'No additional action is required',
           });
         } else if (trimmed.includes('failed')) {
           summaryParts.push({
-            label: "Status",
-            value: "It failed to complete"
+            label: 'Status',
+            value: 'It failed to complete',
           });
         } else if (trimmed.includes('waiting for your approval') || trimmed.includes('pending')) {
           summaryParts.push({
-            label: "Status",
-            value: "It is currently pending"
+            label: 'Status',
+            value: 'It is currently pending',
           });
           summaryParts.push({
-            label: "Action needed",
-            value: "It is waiting for your approval"
+            label: 'Action needed',
+            value: 'It is waiting for your approval',
           });
         } else if (trimmed.includes('Inputs:')) {
           summaryParts.push({
-            label: "Inputs",
-            value: trimmed.replace('Inputs:', '').trim()
+            label: 'Inputs',
+            value: trimmed.replace('Inputs:', '').trim(),
           });
         } else if (trimmed.includes('Result:')) {
           summaryParts.push({
-            label: "Result",
-            value: trimmed.replace('Result:', '').trim()
+            label: 'Result',
+            value: trimmed.replace('Result:', '').trim(),
           });
         } else if (trimmed.includes('because')) {
           summaryParts.push({
-            label: "Error",
-            value: trimmed.replace('It failed because', '').trim()
+            label: 'Error',
+            value: trimmed.replace('It failed because', '').trim(),
           });
         }
       });
-      
+
       return summaryParts;
     }
-    
+
     // Fallback to frontend generation with available data
-    const agentName = intent.agentName || intent.agentId || "unknown agent";
+    const agentName = intent.agentName || intent.agentId || 'unknown agent';
     const intentName = intent.intent || `call to ${intent.toolId}`;
     const timestamp = formatNarrationTimestamp(intent.timestamp);
     const statusDescription = describeToolCallStatus(intent.status);
-    
-    const summaryParts: Array<{label: string, value: string}> = [];
-    
+
+    const summaryParts: Array<{ label: string; value: string }> = [];
+
     // Main description
     summaryParts.push({
-      label: "What happened",
-      value: `Intent "${intentName}" from agent ${agentName} ran ${timestamp} using the ${intent.toolId || 'unknown'} tool`
+      label: 'What happened',
+      value: `Intent "${intentName}" from agent ${agentName} ran ${timestamp} using the ${intent.toolId || 'unknown'} tool`,
     });
-    
+
     // Status
     summaryParts.push({
-      label: "Status",
-      value: statusDescription
+      label: 'Status',
+      value: statusDescription,
     });
-    
+
     // Error details if failed
     if (intent.status === 'failed' && intent.errorMessage) {
       summaryParts.push({
-        label: "Error",
-        value: intent.errorMessage
+        label: 'Error',
+        value: intent.errorMessage,
       });
     }
-    
+
     // Approval status if pending
     if (intent.status === 'pending') {
       summaryParts.push({
-        label: "Action needed",
-        value: "It is waiting for your approval"
+        label: 'Action needed',
+        value: 'It is waiting for your approval',
       });
     }
-    
+
     // Success message if succeeded
     if (intent.status === 'succeeded') {
       summaryParts.push({
-        label: "Result",
-        value: "No additional action is required"
+        label: 'Result',
+        value: 'No additional action is required',
       });
     }
-    
+
     return summaryParts;
   };
 
@@ -508,10 +532,10 @@ Please analyze the actual data and provide specific insights about what happened
         {visibleEntries.map(([key, value]) => (
           <div key={key} className="flex items-start gap-3">
             <span className="text-gray-400 text-sm font-medium min-w-0 flex-shrink-0">
-              {key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase())}:
+              {key.replace(/([A-Z])/g, ' $1').replace(/^./, (str) => str.toUpperCase())}:
             </span>
             <span className="text-gray-100 text-sm break-words">
-              {typeof value === 'string' && value.length > 100 
+              {typeof value === 'string' && value.length > 100
                 ? truncateText(value, showMore[section] ? 1000 : 100)
                 : String(value)}
             </span>
@@ -568,51 +592,55 @@ Please analyze the actual data and provide specific insights about what happened
           <div className="text-sm text-gray-100 leading-relaxed">
             {(() => {
               const parts: string[] = [];
-              
+
               // Build natural paragraph from structured data
-              const mainDesc = narrationSummary.find(item => item.label === "What happened");
-              const status = narrationSummary.find(item => item.label === "Status");
-              const error = narrationSummary.find(item => item.label === "Error");
-              const action = narrationSummary.find(item => item.label === "Action needed");
-              const result = narrationSummary.find(item => item.label === "Result");
-              const inputs = narrationSummary.find(item => item.label === "Inputs");
-              const resultData = narrationSummary.find(item => item.label === "Result");
-              
+              const mainDesc = narrationSummary.find((item) => item.label === 'What happened');
+              const status = narrationSummary.find((item) => item.label === 'Status');
+              const error = narrationSummary.find((item) => item.label === 'Error');
+              const action = narrationSummary.find((item) => item.label === 'Action needed');
+              const result = narrationSummary.find((item) => item.label === 'Result');
+              const inputs = narrationSummary.find((item) => item.label === 'Inputs');
+              const resultData = narrationSummary.find((item) => item.label === 'Result');
+
               if (mainDesc) parts.push(mainDesc.value);
               if (status) parts.push(status.value);
               if (error) parts.push(`It failed because ${error.value}`);
               if (action) parts.push(action.value);
               if (result) parts.push(result.value);
               if (inputs) parts.push(`Inputs: ${inputs.value}`);
-              if (resultData && resultData.label === "Result" && resultData.value !== "No additional action is required") {
+              if (
+                resultData &&
+                resultData.label === 'Result' &&
+                resultData.value !== 'No additional action is required'
+              ) {
                 parts.push(`Result: ${resultData.value}`);
               }
-              
-              return parts.join(". ") + ".";
+
+              return parts.join('. ') + '.';
             })()}
           </div>
         )}
       </div>
 
-
       {/* Business-Relevant Details Only */}
       {(() => {
         // Only show meaningful business data, not technical details
         const businessData: Record<string, any> = {};
-        
+
         // Extract only business-relevant fields from request
         if (businessContext.request.recipient) businessData.recipient = businessContext.request.recipient;
         if (businessContext.request.subject) businessData.subject = businessContext.request.subject;
         if (businessContext.request.message) businessData.message = businessContext.request.message;
         if (businessContext.request.amount) businessData.amount = businessContext.request.amount;
         if (businessContext.request.customer) businessData.customer = businessContext.request.customer;
-        
+
         // Extract only business-relevant fields from response
-        if (businessContext.response.id && !businessContext.response.id.includes('http')) businessData.resultId = businessContext.response.id;
+        if (businessContext.response.id && !businessContext.response.id.includes('http'))
+          businessData.resultId = businessContext.response.id;
         if (businessContext.response.message) businessData.resultMessage = businessContext.response.message;
         if (businessContext.response.amount) businessData.resultAmount = businessContext.response.amount;
         if (businessContext.response.customer) businessData.resultCustomer = businessContext.response.customer;
-        
+
         // Only show if we have meaningful business data
         if (Object.keys(businessData).length > 0) {
           return (
@@ -643,9 +671,7 @@ Please analyze the actual data and provide specific insights about what happened
       {/* No Additional Business Data Message */}
       {!intent.errorMessage && (
         <div className="text-center py-2">
-          <p className="text-gray-500 text-xs">
-            For technical details, use the "Technical Details" view
-          </p>
+          <p className="text-gray-500 text-xs">For technical details, use the "Technical Details" view</p>
         </div>
       )}
     </div>
@@ -658,11 +684,11 @@ const TechnicalDetailsView = ({ intent }) => {
     args: false,
     response: false,
     meta: false,
-    error: false
+    error: false,
   });
 
   const toggleSection = (section) => {
-    setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }));
+    setExpandedSections((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
   const copySection = (section, data) => {
@@ -671,7 +697,7 @@ const TechnicalDetailsView = ({ intent }) => {
 
   const renderCollapsibleSection = (title, data, sectionKey, icon, isEmpty = false) => {
     const hasData = data && (typeof data === 'object' ? Object.keys(data).length > 0 : true);
-    
+
     if (!hasData && !isEmpty) return null;
 
     return (
@@ -689,11 +715,11 @@ const TechnicalDetailsView = ({ intent }) => {
               </span>
             )}
           </div>
-          <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${
-            expandedSections[sectionKey] ? 'rotate-180' : ''
-          }`} />
+          <ChevronDown
+            className={`w-4 h-4 text-gray-400 transition-transform ${expandedSections[sectionKey] ? 'rotate-180' : ''}`}
+          />
         </button>
-        
+
         {expandedSections[sectionKey] && (
           <div className="border-t border-gray-600 p-3 bg-gray-900/50">
             <div className="flex justify-between items-center mb-2">
@@ -731,37 +757,28 @@ const TechnicalDetailsView = ({ intent }) => {
       </div>
 
       {/* Request Data */}
-      {renderCollapsibleSection(
-        'Request Arguments',
-        intent.args,
-        'args',
-        <Globe className="w-4 h-4 text-gray-400" />
-      )}
+      {renderCollapsibleSection('Request Arguments', intent.args, 'args', <Globe className="w-4 h-4 text-gray-400" />)}
 
       {/* Response Data */}
       {renderCollapsibleSection(
         'Response Data',
         intent.response,
         'response',
-        <Check className="w-4 h-4 text-green-400" />
+        <Check className="w-4 h-4 text-green-400" />,
       )}
 
       {/* Metadata */}
-      {renderCollapsibleSection(
-        'Metadata',
-        intent.meta,
-        'meta',
-        <Settings className="w-4 h-4 text-gray-400" />
-      )}
+      {renderCollapsibleSection('Metadata', intent.meta, 'meta', <Settings className="w-4 h-4 text-gray-400" />)}
 
       {/* Error Details */}
-      {intent.errorMessage && renderCollapsibleSection(
-        'Error Details',
-        { message: intent.errorMessage, errorCode: intent.errorCode },
-        'error',
-        <X className="w-4 h-4 text-red-400" />,
-        true
-      )}
+      {intent.errorMessage &&
+        renderCollapsibleSection(
+          'Error Details',
+          { message: intent.errorMessage, errorCode: intent.errorCode },
+          'error',
+          <X className="w-4 h-4 text-red-400" />,
+          true,
+        )}
 
       {/* Schema (if exists) */}
       {(() => {
@@ -771,13 +788,15 @@ const TechnicalDetailsView = ({ intent }) => {
         } else if (intent.meta && typeof intent.meta === 'object' && intent.meta !== null && 'schema' in intent.meta) {
           schema = intent.meta.schema;
         }
-        
-        return schema ? renderCollapsibleSection(
-          'Schema Definition',
-          schema,
-          'schema',
-          <FileText className="w-4 h-4 text-yellow-400" />
-        ) : null;
+
+        return schema
+          ? renderCollapsibleSection(
+              'Schema Definition',
+              schema,
+              'schema',
+              <FileText className="w-4 h-4 text-yellow-400" />,
+            )
+          : null;
       })()}
     </div>
   );
@@ -789,11 +808,11 @@ const TechnicalDetailsModal = ({ intent, isOpen, onClose }) => {
     args: false,
     response: false,
     meta: false,
-    error: false
+    error: false,
   });
 
   const toggleSection = (section) => {
-    setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }));
+    setExpandedSections((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
   const copyToClipboard = async (text, label) => {
@@ -816,10 +835,7 @@ const TechnicalDetailsModal = ({ intent, isOpen, onClose }) => {
             <h3 className="text-lg font-semibold text-white">Technical Details</h3>
             <span className="text-sm text-gray-400">({intent.intent || intent.toolId})</span>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-gray-800 rounded-lg transition-colors"
-          >
+          <button onClick={onClose} className="p-2 hover:bg-gray-800 rounded-lg transition-colors">
             <X className="w-5 h-5 text-gray-400" />
           </button>
         </div>
@@ -849,7 +865,11 @@ const TechnicalDetailsModal = ({ intent, isOpen, onClose }) => {
                     >
                       <Copy className="w-3 h-3 text-gray-400" />
                     </button>
-                    {expandedSections.args ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
+                    {expandedSections.args ? (
+                      <ChevronUp className="w-4 h-4 text-gray-400" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-gray-400" />
+                    )}
                   </div>
                 </button>
                 {expandedSections.args && (
@@ -884,7 +904,11 @@ const TechnicalDetailsModal = ({ intent, isOpen, onClose }) => {
                     >
                       <Copy className="w-3 h-3 text-gray-400" />
                     </button>
-                    {expandedSections.response ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
+                    {expandedSections.response ? (
+                      <ChevronUp className="w-4 h-4 text-gray-400" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-gray-400" />
+                    )}
                   </div>
                 </button>
                 {expandedSections.response && (
@@ -919,7 +943,11 @@ const TechnicalDetailsModal = ({ intent, isOpen, onClose }) => {
                     >
                       <Copy className="w-3 h-3 text-gray-400" />
                     </button>
-                    {expandedSections.meta ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
+                    {expandedSections.meta ? (
+                      <ChevronUp className="w-4 h-4 text-gray-400" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-gray-400" />
+                    )}
                   </div>
                 </button>
                 {expandedSections.meta && (
@@ -954,7 +982,11 @@ const TechnicalDetailsModal = ({ intent, isOpen, onClose }) => {
                     >
                       <Copy className="w-3 h-3 text-red-400" />
                     </button>
-                    {expandedSections.error ? <ChevronUp className="w-4 h-4 text-red-400" /> : <ChevronDown className="w-4 h-4 text-red-400" />}
+                    {expandedSections.error ? (
+                      <ChevronUp className="w-4 h-4 text-red-400" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-red-400" />
+                    )}
                   </div>
                 </button>
                 {expandedSections.error && (
@@ -981,7 +1013,7 @@ const BusinessViewModal = ({ intent, isOpen, onClose }) => {
   const [loading, setLoading] = React.useState(false);
 
   const toggleShowMore = (section) => {
-    setShowMore(prev => ({ ...prev, [section]: !prev[section] }));
+    setShowMore((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
   // Generate AI summary when modal opens
@@ -994,12 +1026,12 @@ const BusinessViewModal = ({ intent, isOpen, onClose }) => {
   // Generate AI-powered business summary using OpenAI
   const generateAISummary = async () => {
     if (loading || narrationData) return;
-    
+
     setLoading(true);
-    
+
     try {
       const simpleTest = `Hello, please respond with "AI is working" if you can read this message.`;
-      
+
       const testResponse = await fetch(`${API_BASE_URL}/v1/dashboard/assistant/chat`, {
         method: 'POST',
         credentials: 'include',
@@ -1009,23 +1041,23 @@ const BusinessViewModal = ({ intent, isOpen, onClose }) => {
         },
         body: JSON.stringify({
           message: simpleTest,
-          metadata: { source: 'text' }
-        })
+          metadata: { source: 'text' },
+        }),
       });
-      
+
       if (testResponse.ok) {
         const reader = testResponse.body?.getReader();
         if (reader) {
           let testResult = '';
           const decoder = new TextDecoder();
-          
+
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
-            
+
             const chunk = decoder.decode(value);
             const lines = chunk.split('\n');
-            
+
             for (const line of lines) {
               if (line.trim()) {
                 try {
@@ -1039,7 +1071,7 @@ const BusinessViewModal = ({ intent, isOpen, onClose }) => {
               }
             }
           }
-          
+
           if (testResult && testResult.includes('AI is working')) {
             // AI is working, now try detailed analysis
             const detailedMessage = `Based on this intent execution data, provide a natural business summary:
@@ -1052,7 +1084,7 @@ Request: ${JSON.stringify(intent.args)}
 Response: ${JSON.stringify(intent.response)}
 
 Please analyze the actual data and provide specific insights about what happened.`;
-            
+
             const detailedResponse = await fetch(`${API_BASE_URL}/v1/dashboard/assistant/chat`, {
               method: 'POST',
               credentials: 'include',
@@ -1062,23 +1094,23 @@ Please analyze the actual data and provide specific insights about what happened
               },
               body: JSON.stringify({
                 message: detailedMessage,
-                metadata: { source: 'text' }
-              })
+                metadata: { source: 'text' },
+              }),
             });
-            
+
             if (detailedResponse.ok) {
               const reader2 = detailedResponse.body?.getReader();
               if (reader2) {
                 let detailedResult = '';
                 const decoder2 = new TextDecoder();
-                
+
                 while (true) {
                   const { done, value } = await reader2.read();
                   if (done) break;
-                  
+
                   const chunk = decoder2.decode(value);
                   const lines = chunk.split('\n');
-                  
+
                   for (const line of lines) {
                     if (line.trim()) {
                       try {
@@ -1092,7 +1124,7 @@ Please analyze the actual data and provide specific insights about what happened
                     }
                   }
                 }
-                
+
                 if (detailedResult && detailedResult.length > 10) {
                   setNarrationData(detailedResult);
                   setLoading(false);
@@ -1103,10 +1135,9 @@ Please analyze the actual data and provide specific insights about what happened
           }
         }
       }
-      
+
       // Fallback to template-based narration
       await fetchTemplateNarration();
-      
     } catch (error) {
       console.error('AI test failed:', error);
       await fetchTemplateNarration();
@@ -1125,9 +1156,9 @@ Please analyze the actual data and provide specific insights about what happened
           'Content-Type': 'application/json',
           ...csrfHeaders('POST'),
         },
-        body: JSON.stringify({})
+        body: JSON.stringify({}),
       });
-      
+
       if (response.ok) {
         const data = await response.json();
         setNarrationData(data.narration_text);
@@ -1150,12 +1181,11 @@ Please analyze the actual data and provide specific insights about what happened
           <div key={key} className="flex flex-col gap-1">
             <span className="text-xs font-medium text-gray-400">{key}:</span>
             <span className="text-sm text-gray-200 pl-2">
-              {typeof value === 'string' && value.length > 100 
-                ? showMore[section] 
-                  ? value 
+              {typeof value === 'string' && value.length > 100
+                ? showMore[section]
+                  ? value
                   : truncateText(value)
-                : String(value)
-              }
+                : String(value)}
             </span>
             {typeof value === 'string' && value.length > 100 && (
               <button
@@ -1167,11 +1197,7 @@ Please analyze the actual data and provide specific insights about what happened
             )}
           </div>
         ))}
-        {hasMore && (
-          <div className="text-xs text-gray-500">
-            ... and {entries.length - maxItems} more items
-          </div>
-        )}
+        {hasMore && <div className="text-xs text-gray-500">... and {entries.length - maxItems} more items</div>}
       </div>
     );
   };
@@ -1191,10 +1217,7 @@ Please analyze the actual data and provide specific insights about what happened
               <span className="text-xs text-gray-400/70">(Powered by GPT-4o-mini)</span>
             )}
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-gray-800 rounded-lg transition-colors"
-          >
+          <button onClick={onClose} className="p-2 hover:bg-gray-800 rounded-lg transition-colors">
             <X className="w-5 h-5 text-gray-400" />
           </button>
         </div>
@@ -1235,18 +1258,19 @@ Please analyze the actual data and provide specific insights about what happened
           {/* Business-Relevant Details Only */}
           {(() => {
             const businessData: Record<string, any> = {};
-            
+
             if (businessContext.request.recipient) businessData.recipient = businessContext.request.recipient;
             if (businessContext.request.subject) businessData.subject = businessContext.request.subject;
             if (businessContext.request.message) businessData.message = businessContext.request.message;
             if (businessContext.request.amount) businessData.amount = businessContext.request.amount;
             if (businessContext.request.customer) businessData.customer = businessContext.request.customer;
-            
-            if (businessContext.response.id && !businessContext.response.id.includes('http')) businessData.resultId = businessContext.response.id;
+
+            if (businessContext.response.id && !businessContext.response.id.includes('http'))
+              businessData.resultId = businessContext.response.id;
             if (businessContext.response.message) businessData.resultMessage = businessContext.response.message;
             if (businessContext.response.amount) businessData.resultAmount = businessContext.response.amount;
             if (businessContext.response.customer) businessData.resultCustomer = businessContext.response.customer;
-            
+
             if (Object.keys(businessData).length > 0) {
               return (
                 <div>
@@ -1368,14 +1392,16 @@ const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onB
                   intent.status === 'pending'
                     ? 'bg-yellow-500/10 border-yellow-500/30'
                     : intent.status === 'succeeded'
-                    ? 'bg-green-500/10 border-green-500/30'
-                    : 'bg-red-500/10 border-red-500/30'
+                      ? 'bg-green-500/10 border-green-500/30'
+                      : 'bg-red-500/10 border-red-500/30'
                 } ${intent.read ? '' : 'border-gray-500/50 shadow-[0_0_12px_rgba(168,85,247,0.35)]'}`}
               >
                 <div className="flex items-start justify-between gap-4 mb-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className={`h-2 w-2 rounded-full ${intent.read ? 'bg-gray-600' : 'bg-gray-400 animate-pulse'}`}></span>
+                      <span
+                        className={`h-2 w-2 rounded-full ${intent.read ? 'bg-gray-600' : 'bg-gray-400 animate-pulse'}`}
+                      ></span>
                       <p className="text-sm text-gray-200 font-medium">{intent.intent}</p>
                     </div>
                   </div>
@@ -1426,20 +1452,22 @@ const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onB
                   </div>
                 ) : (
                   <div className="flex items-center justify-between mt-2">
-                    <div className={`text-sm font-semibold ${
-                    intent.status === 'succeeded' ? 'text-green-400' : 'text-red-400'
-                  }`}>
-                    {intent.status === 'succeeded' ? '✓ Succeeded' : '✗ Failed'}
-                  </div>
+                    <div
+                      className={`text-sm font-semibold ${
+                        intent.status === 'succeeded' ? 'text-green-400' : 'text-red-400'
+                      }`}
+                    >
+                      {intent.status === 'succeeded' ? '✓ Succeeded' : '✗ Failed'}
+                    </div>
                     <span className="text-xs text-gray-500">{intent.timestamp}</span>
-                </div>
-              )}
+                  </div>
+                )}
               </div>
             </div>
           ))
         )}
       </div>
-      
+
       {/* Business View Modals */}
       {intents.map((intent) => (
         <BusinessViewModal
@@ -1449,7 +1477,7 @@ const IntentHistory = ({ intents, selectedTool, toolName, onApprove, onDeny, onB
           onClose={() => closeBusinessModal(intent.id)}
         />
       ))}
-      
+
       {/* Technical Details Modals */}
       {intents.map((intent) => (
         <TechnicalDetailsModal

@@ -1,11 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Loader2, MessageCircle, Play, RotateCcw, Send, Square, Volume2 } from 'lucide-react';
 
-import type {
-  AssistantQuickAction,
-  ChatMessage,
-  SendMessageOptions,
-} from '../../hooks/useDashboardAssistantChat';
+import type { AssistantQuickAction, ChatMessage, SendMessageOptions } from '../../hooks/useDashboardAssistantChat';
 
 type DashboardAssistantChatProps = {
   messages: ChatMessage[];
@@ -125,14 +121,19 @@ const DashboardAssistantChat: React.FC<DashboardAssistantChatProps> = ({
       return (
         <div className="bg-gray-800/60 border border-dashed border-gray-700 rounded-lg p-4 text-sm text-gray-300">
           <p className="font-medium text-gray-200">Welcome back, Gatepoint admin.</p>
-          <p className="mt-2 text-sm text-gray-100">Would you like to hear about what your AI agents were doing while you were gone?</p>
+          <p className="mt-2 text-sm text-gray-100">
+            Would you like to hear about what your AI agents were doing while you were gone?
+          </p>
           <p className="mt-2 text-xs text-gray-400">Say “Gatepoint” when you speak so I know you're talking to me.</p>
         </div>
       );
     }
 
     return sortedMessages.map((message) => (
-      <div key={message.id} className={`max-w-[85%] px-4 py-3 rounded-2xl shadow-sm border ${messageContainerClasses(message.role)}`}>
+      <div
+        key={message.id}
+        className={`max-w-[85%] px-4 py-3 rounded-2xl shadow-sm border ${messageContainerClasses(message.role)}`}
+      >
         <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide">
           <span className="font-semibold text-gray-400">
             {message.role === 'assistant' ? 'Gatepoint' : message.role === 'user' ? 'You' : 'System'}

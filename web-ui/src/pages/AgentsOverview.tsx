@@ -113,9 +113,7 @@ const AgentsOverview: React.FC = () => {
             onClick={handleOpenCreatePanel}
             disabled={creatingAgent}
             className={`flex items-center gap-2 rounded-xl bg-gp-primary px-4 py-2 text-sm font-semibold text-white transition
-${
-              creatingAgent ? 'cursor-not-allowed opacity-60' : 'hover:bg-gp-primary/80'
-            }`}
+${creatingAgent ? 'cursor-not-allowed opacity-60' : 'hover:bg-gp-primary/80'}`}
           >
             <Plus className="h-4 w-4" />
             {creatingAgent ? 'Creating…' : 'New agent'}

@@ -20,17 +20,13 @@ const DemoSection = ({ isVisible }) => {
             Watch Gatepoint govern every call in real time
           </h2>
           <p className="mx-auto max-w-3xl text-base sm:text-lg text-white/70">
-            Toggle scenarios to see how Gatepoint authenticates the agent, evaluates policies, and routes approvals before your tools execute.
+            Toggle scenarios to see how Gatepoint authenticates the agent, evaluates policies, and routes approvals
+            before your tools execute.
           </p>
         </div>
         <div className="mb-10 grid gap-3 md:grid-cols-3">
           {Object.entries(demoStates).map(([key, state]) => (
-            <DemoStateButton
-              key={key}
-              state={state}
-              isActive={activeDemo === key}
-              onClick={() => setActiveDemo(key)}
-            />
+            <DemoStateButton key={key} state={state} isActive={activeDemo === key} onClick={() => setActiveDemo(key)} />
           ))}
         </div>
 

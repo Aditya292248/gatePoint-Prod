@@ -153,11 +153,7 @@ const coerceFormValue = (value: string): string | number => {
   return Number.isFinite(numeric) ? numeric : value;
 };
 
-const buildAutoMetadata = (
-  headers: Record<string, string>,
-  body: unknown,
-  method: string,
-): Record<string, unknown> => {
+const buildAutoMetadata = (headers: Record<string, string>, body: unknown, method: string): Record<string, unknown> => {
   const meta: Record<string, unknown> = { http_method: method };
   const contentType = getHeaderValue(headers, "content-type");
 
@@ -196,10 +192,7 @@ const normalizeUrl = (input: RequestInfo | URL): string => {
   return String(input);
 };
 
-const cloneRequestBody = async (
-  request: Request,
-  init?: GatepointFetchInit,
-): Promise<BodyInit | undefined> => {
+const cloneRequestBody = async (request: Request, init?: GatepointFetchInit): Promise<BodyInit | undefined> => {
   if (init?.body !== undefined) {
     return init.body as BodyInit;
   }
@@ -335,18 +328,13 @@ const buildResponse = (call: ToolCallResult<HttpToolCallData>): GatepointFetchRe
 };
 
 const getState = (): DecoratorState | undefined =>
-  (globalThis as unknown as Record<string | symbol, unknown>)[globalStateSymbol] as
-    | DecoratorState
-    | undefined;
+  (globalThis as unknown as Record<string | symbol, unknown>)[globalStateSymbol] as DecoratorState | undefined;
 
 const setState = (state: DecoratorState | undefined): void => {
   (globalThis as unknown as Record<string | symbol, unknown>)[globalStateSymbol] = state;
 };
 
-const resolveAgent = async (
-  state: DecoratorState,
-  options: DecorateFetchOptions,
-): Promise<GatepointAgent> => {
+const resolveAgent = async (state: DecoratorState, options: DecorateFetchOptions): Promise<GatepointAgent> => {
   if (options.agent) {
     return options.agent;
   }
@@ -375,9 +363,7 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
     }
 
     if (!options.agentOptions) {
-      throw new Error(
-        "decorateGlobalFetch requires agentOptions or a preconstructed agent when invoked directly.",
-      );
+      throw new Error("decorateGlobalFetch requires agentOptions or a preconstructed agent when invoked directly.");
     }
 
     return new GatepointAgent({
@@ -437,11 +423,7 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
     }
 
     if (decision.status === "requires_approval") {
-      throw new GatepointFetchError(
-        "Gateway requires approval before executing HTTP request.",
-        undefined,
-        decision,
-      );
+      throw new GatepointFetchError("Gateway requires approval before executing HTTP request.", undefined, decision);
     }
 
     if (!decision.execution || decision.execution.kind !== "http") {
@@ -468,8 +450,8 @@ export const decorateGlobalFetch = (options: DecorateFetchOptions): void => {
           typeof request.timeoutMs === "number"
             ? request.timeoutMs
             : typeof decision.execution.request.timeout_ms === "number"
-            ? decision.execution.request.timeout_ms
-            : undefined;
+              ? decision.execution.request.timeout_ms
+              : undefined;
         errorMessage =
           typeof timeoutValue === "number"
             ? `Request to ${request.url} timed out after ${timeoutValue}ms.`

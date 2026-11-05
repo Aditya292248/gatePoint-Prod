@@ -24,12 +24,7 @@ const handleResponse = async (response: Response) => {
 };
 
 export const authApi = {
-  async signup(payload: {
-    tenantName: string;
-    email: string;
-    password: string;
-    name?: string;
-  }) {
+  async signup(payload: { tenantName: string; email: string; password: string; name?: string }) {
     const response = await fetch(`${API_BASE_URL}/v1/portal/signup`, {
       method: 'POST',
       credentials: 'include',

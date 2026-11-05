@@ -43,7 +43,10 @@ describe('resolvePartnerSdkRoot', () => {
       [PARTNER_SDK_DIR_ENV]: path.join(repoRoot, 'partner-sdk'),
       [LEGACY_PARTNER_SDK_DIR_ENV]: path.join(await makeTempDir(), 'missing'),
     };
-    assert.equal(await resolvePartnerSdkRoot(env, (message) => warnings.push(message)), path.join(repoRoot, 'partner-sdk'));
+    assert.equal(
+      await resolvePartnerSdkRoot(env, (message) => warnings.push(message)),
+      path.join(repoRoot, 'partner-sdk'),
+    );
     assert.deepEqual(warnings, []);
   });
 

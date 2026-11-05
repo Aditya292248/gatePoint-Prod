@@ -31,7 +31,9 @@ const SimpleTopNav: React.FC = () => {
           className="flex items-center gap-3 text-left text-white transition hover:text-white/80"
         >
           <GatepointBrand compact subtitle="Agent workspace" />
-          <span className="rounded-full border border-white/15 bg-gp-surface px-2 py-0.5 text-xs font-medium text-white/70">Dashboard</span>
+          <span className="rounded-full border border-white/15 bg-gp-surface px-2 py-0.5 text-xs font-medium text-white/70">
+            Dashboard
+          </span>
         </button>
         <button
           type="button"
@@ -50,4 +52,3 @@ const SimpleTopNav: React.FC = () => {
 };
 
 export default SimpleTopNav;
-

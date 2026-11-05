@@ -6,7 +6,7 @@ packages:
 
 # pnpm 10 skips dependency install scripts unless listed here.
 onlyBuiltDependencies:
-  - '@prisma/engines'
+  - "@prisma/engines"
   - bcrypt
   - esbuild
   - prisma
@@ -14,4 +14,4 @@ onlyBuiltDependencies:
 # The gateway runs `prisma generate` itself (turbo `generate` task), so the
 # client's postinstall hook is not needed.
 ignoredBuiltDependencies:
-  - '@prisma/client'
+  - "@prisma/client"
