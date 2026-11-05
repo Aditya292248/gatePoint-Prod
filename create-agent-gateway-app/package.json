@@ -8,7 +8,8 @@
     "conduit-integrate-agent": "./bin/conduit-integrate-agent.mjs"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@noble/ed25519": "^3.0.0",

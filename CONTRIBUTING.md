@@ -14,7 +14,8 @@ The repository is a pnpm workspace with one lockfile. Install once at the root, 
 
 ```bash
 pnpm install
-pnpm turbo run typecheck test build   # the same checks CI runs
+pnpm turbo run lint typecheck test build   # the same checks CI runs
+pnpm format:check                          # CI also checks formatting; `pnpm format` fixes it
 ```
 
 To work on one package, filter by its name, e.g. `pnpm --filter @conduit/gateway test`.

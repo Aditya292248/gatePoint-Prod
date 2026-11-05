@@ -4,7 +4,7 @@
 
 ## Tests run
 
-<!-- For example: `pnpm turbo run typecheck test build` -->
+<!-- For example: `pnpm turbo run lint typecheck test build` and `pnpm format:check` -->
 
 -
 

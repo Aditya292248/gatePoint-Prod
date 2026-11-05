@@ -14,6 +14,7 @@ COPY create-agent-gateway-app/package.json create-agent-gateway-app/
 COPY gateway/package.json gateway/
 RUN pnpm install --frozen-lockfile --filter @conduit/gateway
 COPY gateway/prisma gateway/prisma
+COPY tsconfig.base.json ./
 COPY gateway/tsconfig.json gateway/
 COPY gateway/src gateway/src
 RUN pnpm --filter @conduit/gateway generate && pnpm --filter @conduit/gateway build

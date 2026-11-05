@@ -1,0 +1,9 @@
+dist
+node_modules
+.turbo
+coverage
+pnpm-lock.yaml
+gateway/prisma/migrations
+# Local agent worktrees (full repo copies) and settings. Git ignores them through
+# .git/info/exclude, which Prettier does not read.
+.claude
