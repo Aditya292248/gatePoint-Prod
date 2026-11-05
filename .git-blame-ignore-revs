@@ -1,2 +1,4 @@
 # style: format with Prettier (output of `pnpm format` only)
 f604096177f63abe32117bd6ab4d488594e7e3d1
+# style: format files from main with Prettier (output of `pnpm format` only)
+f3560f56d519e37e5d191810c882f60f62e0bc49
