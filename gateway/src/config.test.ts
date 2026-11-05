@@ -51,6 +51,7 @@ describe("loadConfig", () => {
       CORS_ORIGINS: "*",
       RATE_LIMIT_AGENT_AUTH_PER_MIN: "0",
       SHUTDOWN_TIMEOUT_MS: "soon",
+      SHUTDOWN_DRAIN_DELAY_MS: "-1",
     });
 
     expect(error.issues).toEqual([
@@ -61,6 +62,7 @@ describe("loadConfig", () => {
       "CORS_ORIGINS must not contain '*' because credentials are enabled; list explicit origins instead.",
       "RATE_LIMIT_AGENT_AUTH_PER_MIN must be a positive integer.",
       "SHUTDOWN_TIMEOUT_MS must be a positive integer.",
+      "SHUTDOWN_DRAIN_DELAY_MS must be a non-negative integer.",
     ]);
   });
 
@@ -76,6 +78,7 @@ describe("loadConfig", () => {
       rootAdminAllowedIps: [],
       rateLimits: { portalAuthPerMinute: 10, agentAuthPerMinute: 30 },
       shutdownTimeoutMs: 10_000,
+      shutdownDrainDelayMs: 0,
     });
     expect(config.env.DATABASE_URL).toBe(VALID_ENV.DATABASE_URL);
     expect(Object.isFrozen(config)).toBe(true);
@@ -91,6 +94,7 @@ describe("loadConfig", () => {
       COOKIE_SECURE: "TRUE",
       ROOT_ADMIN_ALLOWED_IPS: "10.0.0.1, ::FFFF:10.0.0.2",
       SHUTDOWN_TIMEOUT_MS: "2500",
+      SHUTDOWN_DRAIN_DELAY_MS: "5000",
     });
 
     expect(config).toMatchObject({
@@ -99,6 +103,8 @@ describe("loadConfig", () => {
       cookieSecure: true,
       rootAdminAllowedIps: ["10.0.0.1", "10.0.0.2"],
       shutdownTimeoutMs: 2500,
+      shutdownDrainDelayMs: 5000,
     });
+    expect(loadConfig({ ...VALID_ENV, SHUTDOWN_DRAIN_DELAY_MS: "0" }).shutdownDrainDelayMs).toBe(0);
   });
 });

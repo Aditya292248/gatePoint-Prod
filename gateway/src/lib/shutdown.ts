@@ -7,8 +7,17 @@ export interface ShutdownOptions {
   /** Releases resources after the server has stopped, e.g. prisma.$disconnect(). */
   disconnect: () => Promise<void>;
   logger: Logger;
-  /** Upper bound for draining requests plus disconnect; past it the process exits 1. */
+  /**
+   * Upper bound for in-flight requests plus disconnect, counted from server.close();
+   * past it the process exits 1.
+   */
   timeoutMs: number;
+  /**
+   * How long to keep serving after the signal, with /readyz answering 503, before
+   * server.close(). Gives a load balancer time to see the 503 and stop routing here;
+   * without it the first thing a probe sees is a refused connection. Default 0.
+   */
+  drainDelayMs?: number;
   /** process.exit in production; a spy in tests. */
   exit: (code: number) => void;
   /** Runs first, before the server stops accepting connections (flips /readyz to 503). */
@@ -19,27 +28,21 @@ export interface ShutdownOptions {
  * Returns the handler for SIGTERM and SIGINT. The first signal:
  *
  * 1. marks the process as shutting down (so /readyz answers 503),
- * 2. stops accepting connections and closes idle keep-alive sockets (server.close only
+ * 2. keeps serving for drainDelayMs, if set, so load balancers can notice the 503,
+ * 3. stops accepting connections and closes idle keep-alive sockets (server.close only
  *    waits for sockets that are in use, but idle ones would otherwise hold it open),
- * 3. once in-flight requests have finished, disconnects Prisma and exits 0.
+ * 4. once in-flight requests have finished, disconnects Prisma and exits 0.
  *
- * If that takes longer than timeoutMs, it logs and exits 1. A second signal during
+ * If step 4 takes longer than timeoutMs, it logs and exits 1. A second signal during
  * shutdown (e.g. pressing Ctrl-C twice) exits 1 immediately.
  */
 export function createShutdownHandler(options: ShutdownOptions): (signal: string) => void {
   const { server, disconnect, logger, timeoutMs, exit } = options;
+  const drainDelayMs = options.drainDelayMs ?? 0;
   let started = false;
 
-  return (signal: string) => {
-    if (started) {
-      logger.warn({ signal }, `Received ${signal} again during shutdown; exiting immediately`);
-      exit(1);
-      return;
-    }
-    started = true;
-    options.onShutdownStart?.();
-
-    logger.info({ signal, timeoutMs }, `Received ${signal}; draining in-flight requests`);
+  const closeServer = (message: string, signal: string) => {
+    logger.info({ signal, timeoutMs }, message);
 
     const timer = setTimeout(() => {
       logger.error({ timeoutMs }, `Graceful shutdown did not finish within ${timeoutMs} ms; exiting`);
@@ -65,5 +68,23 @@ export function createShutdownHandler(options: ShutdownOptions): (signal: string
       );
     });
     server.closeIdleConnections();
+  };
+
+  return (signal: string) => {
+    if (started) {
+      logger.warn({ signal }, `Received ${signal} again during shutdown; exiting immediately`);
+      exit(1);
+      return;
+    }
+    started = true;
+    options.onShutdownStart?.();
+
+    if (drainDelayMs === 0) {
+      closeServer(`Received ${signal}; draining in-flight requests`, signal);
+      return;
+    }
+
+    logger.info({ signal, drainDelayMs }, `Received ${signal}; /readyz answers 503, closing in ${drainDelayMs} ms`);
+    setTimeout(() => closeServer("Closing the server; draining in-flight requests", signal), drainDelayMs);
   };
 }

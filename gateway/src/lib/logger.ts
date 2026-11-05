@@ -1,3 +1,7 @@
+// Loads gateway/.env into process.env before `logger` below reads LOG_LEVEL and
+// NODE_ENV. Without it, values set only in .env would be ignored, because this module
+// is imported before getConfig() loads .env. Variables already set are not overridden.
+import "dotenv/config";
 import { randomUUID } from "crypto";
 import { createRequire } from "module";
 import type { IncomingMessage, ServerResponse } from "http";

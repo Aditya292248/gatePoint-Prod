@@ -58,6 +58,7 @@ const shutdown = createShutdownHandler({
   disconnect: () => prisma.$disconnect(),
   logger,
   timeoutMs: config.shutdownTimeoutMs,
+  drainDelayMs: config.shutdownDrainDelayMs,
   exit: (code) => process.exit(code),
   onShutdownStart: () => {
     shuttingDown = true;

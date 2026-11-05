@@ -76,6 +76,31 @@ describe("createShutdownHandler", () => {
     expect(ctx.messages()).toContain("Graceful shutdown did not finish within 1000 ms; exiting");
   });
 
+  it("keeps serving for drainDelayMs after the signal before closing the server", async () => {
+    const ctx = setup({ drainDelayMs: 5_000, timeoutMs: 1_000 });
+
+    ctx.shutdown("SIGTERM");
+
+    // Readiness flips at once, while the server still accepts connections.
+    expect(ctx.onShutdownStart).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(4_999);
+    expect(ctx.server.close).not.toHaveBeenCalled();
+    // The shutdown timeout counts from close(), so a long drain does not trip it.
+    expect(ctx.exit).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(ctx.server.close).toHaveBeenCalledTimes(1);
+    expect(ctx.server.closeIdleConnections).toHaveBeenCalledTimes(1);
+
+    ctx.finishRequests();
+    await vi.waitFor(() => expect(ctx.exit).toHaveBeenCalledWith(0));
+    expect(ctx.messages()).toEqual([
+      "Received SIGTERM; /readyz answers 503, closing in 5000 ms",
+      "Closing the server; draining in-flight requests",
+      "Shutdown complete",
+    ]);
+  });
+
   it("exits 1 when disconnecting fails", async () => {
     const ctx = setup({ disconnect: vi.fn(() => Promise.reject(new Error("engine gone"))) });
 

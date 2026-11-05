@@ -28,6 +28,7 @@ const envSchema = z.object({
   RATE_LIMIT_AGENT_AUTH_PER_MIN: z.string().optional(),
   COOKIE_SECURE: z.string().optional(),
   SHUTDOWN_TIMEOUT_MS: z.string().optional(),
+  SHUTDOWN_DRAIN_DELAY_MS: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -60,6 +61,12 @@ export interface Config {
   readonly rateLimits: Readonly<{ portalAuthPerMinute: number; agentAuthPerMinute: number }>;
   /** How long graceful shutdown waits for in-flight requests before exiting 1. */
   readonly shutdownTimeoutMs: number;
+  /**
+   * How long the server keeps serving after SIGTERM, with /readyz answering 503, before
+   * it stops accepting connections. 0 (the default) closes immediately; behind a load
+   * balancer, set it to at least the readiness probe interval.
+   */
+  readonly shutdownDrainDelayMs: number;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -139,6 +146,18 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     DEFAULT_SHUTDOWN_TIMEOUT_MS,
   );
 
+  const shutdownDrainDelayMs = derive(() => {
+    const value = raw.SHUTDOWN_DRAIN_DELAY_MS?.trim();
+    if (!value) {
+      return 0;
+    }
+    // Unlike the limits above, 0 is valid here: it means "close immediately".
+    if (!/^\d+$/.test(value)) {
+      throw new Error("SHUTDOWN_DRAIN_DELAY_MS must be a non-negative integer.");
+    }
+    return Number(value);
+  }, 0);
+
   if (!parsed.success || issues.length > 0) {
     throw new ConfigError(issues);
   }
@@ -153,6 +172,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     rootAdminAllowedIps: Object.freeze(parseAllowedIps(raw.ROOT_ADMIN_ALLOWED_IPS)),
     rateLimits: Object.freeze(rateLimits),
     shutdownTimeoutMs,
+    shutdownDrainDelayMs,
   });
 }
 
