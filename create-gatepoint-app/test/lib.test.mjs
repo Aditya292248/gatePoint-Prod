@@ -5,12 +5,16 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { insertFetchAutoImport } from '../lib/fetch-auto-import.mjs';
 import { ensureGitignore } from '../lib/gitignore.mjs';
 import {
   assertPartnerSdkBuilt,
   LEGACY_PARTNER_SDK_DIR_ENV,
   PARTNER_SDK_DIR_ENV,
   partnerSdkDependency,
+  partnerSdkSpecifier,
+  registryPartnerSdkRange,
+  resolvePartnerSdk,
   resolvePartnerSdkRoot,
 } from '../lib/partner-sdk.mjs';
 
@@ -59,9 +63,22 @@ describe('resolvePartnerSdkRoot', () => {
     assert.equal(warnings.length, 1, 'warns once per variable');
   });
 
-  // The root package is renamed in the package-name follow-up; until then it shares the SDK's name.
-  it('rejects the monorepo root, whose package.json is also named conduit', async () => {
+  it('rejects the monorepo root', async () => {
     await assert.rejects(resolvePartnerSdkRoot({ [PARTNER_SDK_DIR_ENV]: repoRoot }), /partner SDK not found/);
+  });
+
+  it('accepts a directory containing @gatepoint/sdk', async () => {
+    const dir = await makeTempDir();
+    const pkg = { name: '@gatepoint/sdk', exports: { '.': { import: './dist/src/index.js' } } };
+    await writeFile(path.join(dir, 'package.json'), JSON.stringify(pkg));
+    assert.equal(await resolvePartnerSdkRoot({ [PARTNER_SDK_DIR_ENV]: dir }), path.resolve(dir));
+  });
+
+  it('rejects a pre-rename SDK checkout named conduit, with an update hint', async () => {
+    const dir = await makeTempDir();
+    const pkg = { name: 'conduit', exports: { '.': { import: './dist/src/index.js' } } };
+    await writeFile(path.join(dir, 'package.json'), JSON.stringify(pkg));
+    await assert.rejects(resolvePartnerSdkRoot({ [PARTNER_SDK_DIR_ENV]: dir }), /name before it was renamed/);
   });
 
   it('rejects an unrelated package', async () => {
@@ -74,7 +91,7 @@ describe('resolvePartnerSdkRoot', () => {
 describe('assertPartnerSdkBuilt', () => {
   async function makeSdk() {
     const dir = await makeTempDir();
-    const pkg = { name: 'conduit', exports: { '.': { import: './dist/src/index.js' } } };
+    const pkg = { name: '@gatepoint/sdk', exports: { '.': { import: './dist/src/index.js' } } };
     await writeFile(path.join(dir, 'package.json'), JSON.stringify(pkg));
     return dir;
   }
@@ -96,6 +113,92 @@ describe('partnerSdkDependency', () => {
     const sdkRoot = path.join(repoRoot, 'partner-sdk');
     assert.equal(partnerSdkDependency(sdkRoot, path.join(repoRoot, 'apps', 'my-agent')), 'file:../../partner-sdk');
     assert.equal(partnerSdkDependency(sdkRoot, sdkRoot), 'file:.');
+  });
+});
+
+describe('resolvePartnerSdk', () => {
+  async function makeOwnPackage(devDependencies) {
+    const dir = await makeTempDir();
+    await writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: 'create-gatepoint-app', devDependencies }));
+    return dir;
+  }
+
+  it('uses the repository checkout, as a file: path, when it is built', async () => {
+    const sdk = await resolvePartnerSdk({ env: {} });
+    assert.deepEqual(sdk, { kind: 'local', root: path.join(repoRoot, 'partner-sdk') });
+    assert.equal(partnerSdkSpecifier(sdk, path.join(repoRoot, 'apps', 'a')), 'file:../../partner-sdk');
+  });
+
+  it('falls back to the released SDK version when installed from npm without a checkout', async () => {
+    const sdk = await resolvePartnerSdk({
+      env: {},
+      defaultSdkRoot: path.join(await makeTempDir(), 'missing'),
+      ownPackageDir: await makeOwnPackage({ '@gatepoint/sdk': '0.2.0' }),
+    });
+    assert.deepEqual(sdk, { kind: 'registry', range: '^0.2.0' });
+    assert.equal(partnerSdkSpecifier(sdk, '/anywhere'), '^0.2.0');
+  });
+
+  it('does not fall back from an unpublished workspace copy', async () => {
+    const options = {
+      env: {},
+      defaultSdkRoot: path.join(await makeTempDir(), 'missing'),
+      ownPackageDir: await makeOwnPackage({ '@gatepoint/sdk': 'workspace:*' }),
+    };
+    await assert.rejects(resolvePartnerSdk(options), /partner SDK not found/);
+  });
+
+  it('does not fall back when GATEPOINT_SDK_DIR points at a missing SDK', async () => {
+    const options = {
+      env: { [PARTNER_SDK_DIR_ENV]: path.join(await makeTempDir(), 'missing') },
+      ownPackageDir: await makeOwnPackage({ '@gatepoint/sdk': '0.2.0' }),
+    };
+    await assert.rejects(resolvePartnerSdk(options), /partner SDK not found/);
+  });
+
+  it('does not fall back over a pre-rename conduit checkout', async () => {
+    const root = await makeTempDir();
+    const pkg = { name: 'conduit', exports: { '.': { import: './dist/src/index.js' } } };
+    await writeFile(path.join(root, 'package.json'), JSON.stringify(pkg));
+    const options = { env: {}, defaultSdkRoot: root, ownPackageDir: await makeOwnPackage({ '@gatepoint/sdk': '0.2.0' }) };
+    await assert.rejects(resolvePartnerSdk(options), /name before it was renamed/);
+  });
+
+  it('only accepts an exact released version as the fallback', () => {
+    assert.equal(registryPartnerSdkRange({ devDependencies: { '@gatepoint/sdk': '1.4.0-beta.1' } }), '^1.4.0-beta.1');
+    for (const version of ['workspace:*', 'workspace:^', '^0.2.0', 'latest', '', undefined]) {
+      assert.equal(registryPartnerSdkRange({ devDependencies: { '@gatepoint/sdk': version } }), null, String(version));
+    }
+    assert.equal(registryPartnerSdkRange({ devDependencies: { conduit: '0.1.0' } }), null);
+    assert.equal(registryPartnerSdkRange(null), null);
+  });
+});
+
+describe('insertFetchAutoImport', () => {
+  it('adds the @gatepoint/sdk import after the last import', () => {
+    const { changed, updated } = insertFetchAutoImport("import a from 'a';\nimport b from 'b';\nrun();\n");
+    assert.equal(changed, true);
+    assert.equal(updated, "import a from 'a';\nimport b from 'b';\nimport '@gatepoint/sdk/fetch-auto';\nrun();\n");
+  });
+
+  it('adds the import at the top of a file without imports', () => {
+    assert.equal(insertFetchAutoImport('run();\n').updated, "import '@gatepoint/sdk/fetch-auto';\nrun();\n");
+  });
+
+  for (const existing of [
+    "import '@gatepoint/sdk/fetch-auto';",
+    'import "@gatepoint/sdk/fetch-auto"',
+    "import 'conduit/fetch-auto';",
+    "export * from 'conduit/fetch-auto';",
+  ]) {
+    it(`leaves a file that already has ${existing} unchanged`, () => {
+      const content = `${existing}\nrun();\n`;
+      assert.deepEqual(insertFetchAutoImport(content), { changed: false, updated: content });
+    });
+  }
+
+  it('does not treat an unrelated fetch-auto import as the SDK one', () => {
+    assert.equal(insertFetchAutoImport("import 'other/fetch-auto';\n").changed, true);
   });
 });
 

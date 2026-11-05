@@ -15,12 +15,12 @@ Gatepoint is a governance gateway between AI agents and the tools they use. Agen
 | Path | What it is |
 | --- | --- |
 | [`gateway/`](gateway/) | Express + Prisma (PostgreSQL) service: agent auth, policy evaluation, approvals, audit logs and the dashboard API. |
-| [`partner-sdk/`](partner-sdk/) | TypeScript SDK, published as the `conduit` package, that agents use to make signed calls through the gateway. |
+| [`partner-sdk/`](partner-sdk/) | TypeScript SDK (`@gatepoint/sdk`) that agents use to make signed calls through the gateway. |
 | [`web-ui/`](web-ui/) | React + Vite dashboard for managing agents, policies, approvals and tokens. |
-| [`create-agent-gateway-app/`](create-agent-gateway-app/) | `npx` scaffolder that generates a ready-to-run agent project. |
+| [`create-gatepoint-app/`](create-gatepoint-app/) | Scaffolder (`create-gatepoint-app`) that generates a ready-to-run agent project. |
 | [`WEBHOOK_SETUP.md`](WEBHOOK_SETUP.md) | Webhook notifications for approval decisions. |
 
-The project was originally called Conduit. Code, headers and environment variables now use Gatepoint; the npm package names (including the `conduit` SDK package used in the examples below) are renamed in a follow-up. See [Migrating from Conduit](#migrating-from-conduit).
+The project was originally called Conduit. Code, headers, environment variables and npm package names now use Gatepoint. See [Migrating from Conduit](#migrating-from-conduit).
 
 ## Quickstart
 
@@ -112,7 +112,7 @@ Policies are deterministic JSON documents evaluated on both the request and the 
 
 ```ts
 import { promises as fs } from "node:fs";
-import { GatepointAgent } from "conduit";
+import { GatepointAgent } from "@gatepoint/sdk";
 
 const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, "utf8")).trim();
 
@@ -130,10 +130,10 @@ console.log(result.status, result.data.response?.status);
 
 Pass `{ autoRegister: false }` to manage registration yourself with `await agent.register()`.
 
-To route existing `fetch` code through the gateway, import `conduit/fetch-auto`. It wraps the global `fetch` so calls get policy checks, approvals and response reporting. Attach policy metadata with a `gatepoint` field on the request init:
+To route existing `fetch` code through the gateway, import `@gatepoint/sdk/fetch-auto`. It wraps the global `fetch` so calls get policy checks, approvals and response reporting. Attach policy metadata with a `gatepoint` field on the request init:
 
 ```ts
-import "conduit/fetch-auto";
+import "@gatepoint/sdk/fetch-auto";
 
 const response = await fetch("https://api.example.com/orders", {
   method: "POST",
@@ -151,15 +151,18 @@ Agents can read their policies with `client.listPolicies({ policyId, toolId, age
 
 ## Scaffolding an agent project
 
+The packages are not on npm yet, so run the scaffolder from a repository checkout:
+
 ```bash
-npx create-agent-gateway-app
+pnpm install && pnpm build   # at the repository root; builds the SDK
+pnpm exec create-gatepoint-app
 ```
 
-The CLI asks for a project name, the gateway URL and how to authenticate (a tenant API key or a personal access token), then optionally an agent name and a starter template. It generates an Ed25519 key pair locally, registers the agent with the gateway, writes a `.env` and starter code that uses the SDK, and installs dependencies. To use the local copy before it is published, run `pnpm install && pnpm build` at the repository root; this links the bundled package and builds the SDK it depends on.
+The CLI asks for a project name, the gateway URL and how to authenticate (a tenant API key or a personal access token), then optionally an agent name and a starter template. It generates an Ed25519 key pair locally, registers the agent with the gateway, writes a `.env` and starter code that uses the SDK, and installs dependencies. From a checkout, the generated project depends on the local SDK through a `file:` path. Once the packages are published, `npx create-gatepoint-app` works without a checkout, and the project depends on the `@gatepoint/sdk` release the CLI was published with.
 
 ## Migrating from Conduit
 
-Code written against the Conduit names keeps working; update it when convenient.
+Most code written against the Conduit names keeps working. The package names are the exception: install `@gatepoint/sdk` and update imports.
 
 | Before | Now | Old name still works? |
 | --- | --- | --- |
@@ -168,6 +171,8 @@ Code written against the Conduit names keeps working; update it when convenient.
 | `X-Conduit-Date`, `X-Conduit-Nonce`, `X-Conduit-Signature`, `X-Conduit-Alg` | `X-Gatepoint-*` | Yes, the gateway accepts either set. The header names are part of the signed payload, so a request must use one set consistently; sending both with different values is rejected with `400 conflicting_signature_headers`. Upgrade the gateway before the SDK: older gateways only read `X-Conduit-*`. |
 | `CONDUIT_*` environment variables (`CONDUIT_ENV_FILE`, `CONDUIT_FUNCTION_PROXY`, `CONDUIT_SDK_DIR`, `CONDUIT_BASE_URL`, `CONDUIT_DEBUG`, ...) | `GATEPOINT_*` | Yes, with a one-time deprecation warning. |
 | Webhook `User-Agent: Conduit-Gateway/1.0` | `Gatepoint-Gateway/1.0` | No. Verify webhooks with `X-Webhook-Signature`, not the user agent. |
+| npm packages `conduit` (SDK), `create-agent-gateway-app` (scaffolder) | `@gatepoint/sdk`, `create-gatepoint-app` | No. Change imports from `conduit` and `conduit/*` to `@gatepoint/sdk` and `@gatepoint/sdk/*`. The `conduit` package on npm is unrelated to this project. |
+| `conduit-integrate-agent` CLI | `gatepoint-integrate-agent` | No. It recognises an existing `conduit/fetch-auto` import and does not add a second one. |
 | `.conduit/conduit-function-proxy.*` written by `conduit-integrate-agent` | `.gatepoint/gatepoint-function-proxy.*` | An existing `.conduit/` bootstrap is reused. |
 
 ## Contributing
