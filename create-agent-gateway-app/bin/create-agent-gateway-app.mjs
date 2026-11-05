@@ -88,7 +88,7 @@ async function promptUser(templateChoices, { templateId: presetTemplateId } = {}
   }
 
   const onCancel = () => {
-    console.log(chalk.yellow('\nSetup cancelled by user.')); // eslint-disable-line no-console
+    console.log(chalk.yellow('\nSetup cancelled by user.'));
     process.exit(1);
   };
 
@@ -125,7 +125,6 @@ async function promptUser(templateChoices, { templateId: presetTemplateId } = {}
         }
 
         try {
-          // eslint-disable-next-line no-new
           new URL(value);
           return true;
         } catch (error) {
@@ -721,7 +720,7 @@ async function main() {
     partnerSdkRoot = await resolvePartnerSdkRoot();
     await assertPartnerSdkBuilt(partnerSdkRoot);
   } catch (error) {
-    console.error(chalk.red(error instanceof Error ? error.message : String(error))); // eslint-disable-line no-console
+    console.error(chalk.red(error instanceof Error ? error.message : String(error)));
     process.exit(1);
   }
 
@@ -729,10 +728,10 @@ async function main() {
   const resolvedCliTemplateId = resolveTemplateId(cliArgs.templateId, templates);
 
   if (cliArgs.templateId && !resolvedCliTemplateId) {
-    console.error(chalk.red(`Unknown template: ${cliArgs.templateId}`)); // eslint-disable-line no-console
-    console.error('Available templates:'); // eslint-disable-line no-console
+    console.error(chalk.red(`Unknown template: ${cliArgs.templateId}`));
+    console.error('Available templates:');
     for (const template of templates) {
-      console.error(`  ${chalk.cyan(template.id)} - ${template.title}`); // eslint-disable-line no-console
+      console.error(`  ${chalk.cyan(template.id)} - ${template.title}`);
     }
     process.exit(1);
   }
@@ -857,12 +856,12 @@ async function main() {
     spinner.succeed('Project ready');
 
     console.log('');
-    console.log(`  Agent ID:   ${chalk.cyan(resolvedAgentId)}`); // eslint-disable-line no-console
+    console.log(`  Agent ID:   ${chalk.cyan(resolvedAgentId)}`);
     if (resolvedAgentName) {
-      console.log(`  Agent name: ${chalk.cyan(resolvedAgentName)}`); // eslint-disable-line no-console
+      console.log(`  Agent name: ${chalk.cyan(resolvedAgentName)}`);
     }
 
-    console.log('\nNext steps:'); // eslint-disable-line no-console
+    console.log('\nNext steps:');
     console.log(`  ${chalk.cyan(`cd ${path.relative(process.cwd(), targetDir) || '.'}`)}`);
     console.log(`  ${chalk.cyan('npm start')}`);
     console.log('\nConfiguration saved to .env. Your private key is stored at:', chalk.green(keyPath));
@@ -892,7 +891,7 @@ async function main() {
     });
   } catch (error) {
     spinner.fail('Setup failed');
-    console.error(chalk.red(error instanceof Error ? error.message : String(error))); // eslint-disable-line no-console
+    console.error(chalk.red(error instanceof Error ? error.message : String(error)));
     process.exit(1);
   }
 }

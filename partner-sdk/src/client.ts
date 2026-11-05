@@ -368,7 +368,7 @@ export function deriveToolIdFromUrl(url: string): string {
 
 export function deriveToolIdFromFunctionName(name: string): string {
   const segments = name
-    .split(/[\.\s/]+/g)
+    .split(/[.\s/]+/g)
     .map((segment) =>
       segment
         .toLowerCase()

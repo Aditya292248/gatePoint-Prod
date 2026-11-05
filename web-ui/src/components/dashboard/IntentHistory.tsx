@@ -1,7 +1,7 @@
 import React from 'react';
 import { API_BASE_URL } from '../../config';
 import { csrfHeaders } from '../../utils/adminToken';
-import { Check, X, FileText, Eye, EyeOff, Volume2, Loader2, ChevronDown, ChevronUp, Copy, Clock, User, Mail, Globe, Settings, Bot } from 'lucide-react';
+import { Check, X, FileText, Eye, EyeOff, Volume2, ChevronDown, ChevronUp, Copy, User, Mail, Globe, Settings, Bot } from 'lucide-react';
 
 const formatJson = (value) => {
   try {

@@ -110,7 +110,7 @@ const sanitizeSegment = (value: string): string =>
 
 const deriveToolIdFromName = (name: string, prefix?: string): string => {
   const segments = name
-    .split(/[\.\s/]+/g)
+    .split(/[.\s/]+/g)
     .map((segment) => sanitizeSegment(segment))
     .filter(Boolean);
 

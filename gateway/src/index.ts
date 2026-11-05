@@ -37,8 +37,7 @@ import {
   sanitizeTenantId,
   verifyApiKey,
   validateApiKeyFormat,
-  isApiKeyExpired,
-  isInternalUrl
+  isApiKeyExpired
 } from "./utils/security";
 import { toBase64Url, fromBase64Url, Base64ValidationError } from "./utils/base64";
 import {
@@ -60,7 +59,6 @@ import {
   applyRedactionsToPayload,
 } from "./policies/engine";
 import {
-  logAuditEvent,
   logAuditEventAsync,
   extractAuditContext,
   AUDIT_EVENTS

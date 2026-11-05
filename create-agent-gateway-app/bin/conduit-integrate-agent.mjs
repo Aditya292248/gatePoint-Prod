@@ -169,7 +169,6 @@ async function promptIntegrationUser() {
         }
 
         try {
-          // eslint-disable-next-line no-new
           new URL(value);
           return true;
         } catch (error) {
@@ -572,7 +571,7 @@ function buildFunctionProxyModuleContent({
   lines.push('    }');
   lines.push('');
   lines.push('    const namespaceParts = source');
-  lines.push("      .replace(/\\\.[^./]+$/u, '')");
+  lines.push("      .replace(/\\.[^./]+$/u, '')");
   lines.push('      .split(/[\\\\/]+/u)');
   lines.push('      .filter(Boolean);');
   lines.push('');
@@ -655,7 +654,7 @@ function buildFunctionProxyImportPath(targetPath, modulePath, useTypeScript) {
 }
 
 function insertSideEffectImport(content, importPath) {
-  const importPattern = new RegExp(`import\\s+['\"]${escapeRegExp(importPath)}['\"];?`, 'u');
+  const importPattern = new RegExp(`import\\s+['"]${escapeRegExp(importPath)}['"];?`, 'u');
 
   if (importPattern.test(content)) {
     return { changed: false, updated: content };
