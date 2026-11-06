@@ -27,6 +27,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    # `docker compose stop` sends SIGKILL after this (Docker's default is 10s). It must be
+    # longer than SHUTDOWN_DRAIN_DELAY_MS + SHUTDOWN_TIMEOUT_MS (0 + 10s by default), or the
+    # gateway is killed before its own shutdown timeout can log and exit.
+    stop_grace_period: 15s
     ports:
       - "3000:3000"
     environment:
