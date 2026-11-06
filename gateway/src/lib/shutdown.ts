@@ -9,7 +9,8 @@ export interface ShutdownOptions {
   logger: Logger;
   /**
    * Upper bound for in-flight requests plus disconnect, counted from server.close();
-   * past it the process exits 1.
+   * past it the process exits 1. The container's stop grace period must exceed
+   * drainDelayMs + timeoutMs, or SIGKILL arrives first and this never fires.
    */
   timeoutMs: number;
   /**
