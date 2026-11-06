@@ -47,4 +47,4 @@ EXPOSE 3000
 # and ensure-indexes.sql adds the indexes db push cannot express.
 # tsx runs the compiled output because tsc emits extensionless ESM imports that
 # plain `node` cannot resolve.
-CMD ["sh", "-c", "prisma db push --skip-generate && prisma db execute --schema prisma/schema.prisma --file docker/ensure-indexes.sql && exec tsx dist/index.js"]
+CMD ["sh", "-c", "prisma db push --skip-generate && prisma db execute --schema prisma/schema.prisma --file docker/ensure-indexes.sql && exec tsx dist/server.js"]

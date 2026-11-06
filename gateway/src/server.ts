@@ -1,0 +1,69 @@
+/**
+ * Gateway entrypoint: validates config, builds the app, listens, and shuts down
+ * gracefully. `pnpm dev` runs this file through tsx; Docker runs dist/server.js.
+ * Everything about routes and middleware lives in app.ts.
+ */
+import { ConfigError, getConfig, type Config } from "./config";
+import { logger } from "./lib/logger";
+import { createShutdownHandler } from "./lib/shutdown";
+import { prisma } from "./prisma";
+
+// Registered first so a crash anywhere below is logged before the process exits.
+// Continuing after either of these leaves the process in an unknown state.
+process.on("unhandledRejection", (reason) => {
+  logger.fatal({ err: reason }, "Unhandled promise rejection; exiting");
+  process.exit(1);
+});
+process.on("uncaughtException", (error) => {
+  logger.fatal({ err: error }, "Uncaught exception; exiting");
+  process.exit(1);
+});
+
+function loadConfigOrExit(): Config {
+  try {
+    return getConfig();
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      // Plain text on stderr rather than a log line: the message lists one problem
+      // per line, and JSON logging would fold the list into one escaped string.
+      process.stderr.write(`${error.message}\n`);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
+
+const config = loadConfigOrExit();
+
+// Imported only after validation: app.ts pulls in the routes, which read config at
+// import time (through env.ts). A static import would run that first, and an invalid
+// environment would end in a stack trace instead of the message above.
+const { createApp } = await import("./app");
+
+let shuttingDown = false;
+const app = createApp({ isShuttingDown: () => shuttingDown });
+
+const server = app.listen(config.port, () => {
+  logger.info({ port: config.port }, `Gateway listening on port ${config.port}`);
+});
+
+// e.g. EADDRINUSE. The listen callback never runs in that case.
+server.on("error", (error) => {
+  logger.fatal({ err: error }, "HTTP server failed");
+  process.exit(1);
+});
+
+const shutdown = createShutdownHandler({
+  server,
+  disconnect: () => prisma.$disconnect(),
+  logger,
+  timeoutMs: config.shutdownTimeoutMs,
+  drainDelayMs: config.shutdownDrainDelayMs,
+  exit: (code) => process.exit(code),
+  onShutdownStart: () => {
+    shuttingDown = true;
+  },
+});
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
