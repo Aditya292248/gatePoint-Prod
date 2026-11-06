@@ -5,7 +5,7 @@ import cookieParser from "cookie-parser";
 import { ZodError } from "zod";
 
 import { getConfig } from "./config";
-import { gatewayRoutes } from "./index";
+import { gatewayRoutes } from "./routes";
 import { HttpError } from "./lib/errors";
 import { createRequestLogger, logger as defaultLogger, type Logger } from "./lib/logger";
 import { createRateLimiter } from "./middleware/rateLimits";
