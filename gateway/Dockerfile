@@ -15,7 +15,9 @@ COPY create-gatepoint-app/package.json create-gatepoint-app/
 COPY partner-sdk/package.json partner-sdk/
 COPY gateway/package.json gateway/
 COPY packages/policy/package.json packages/policy/
-RUN pnpm install --frozen-lockfile --filter @gatepoint/gateway
+# `...` also installs the gateway's workspace dependencies (with their dev dependencies),
+# so @gatepoint/policy can be built below.
+RUN pnpm install --frozen-lockfile --filter "@gatepoint/gateway..."
 COPY gateway/prisma gateway/prisma
 COPY tsconfig.base.json ./
 COPY gateway/tsconfig.json gateway/
