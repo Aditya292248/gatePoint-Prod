@@ -44,6 +44,7 @@ function evaluate(policies: LoadedPolicy[], payload: Record<string, unknown>) {
     tenantId: "tenant-1",
     agentId: "agent-1",
     toolId: "tool-1",
+    surface: "legacy",
     phase: "request",
     payload,
   });

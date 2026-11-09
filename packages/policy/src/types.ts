@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isValidDomainEntry } from "./domains.js";
+
 export const policyEffectSchema = z.enum(["allow", "deny", "require_approval", "redact"]);
 
 export type PolicyEffect = z.infer<typeof policyEffectSchema>;
@@ -27,6 +29,9 @@ export const policyRuleOperatorSchema = z.enum([
   "contains",
   "contains_any",
   "hostname_in",
+  // Recipient-domain checks: match when ANY email or domain in the field is (or is not) in `values`.
+  "any_domain_in",
+  "any_domain_not_in",
 ]);
 
 export type PolicyRuleOperator = z.infer<typeof policyRuleOperatorSchema>;
@@ -65,7 +70,13 @@ const policyRuleMatchConditionSchema = z
       "hostname_in",
     ]);
 
-    const needsValues = new Set<PolicyRuleOperator>(["in", "not_in", "contains_any"]);
+    const needsValues = new Set<PolicyRuleOperator>([
+      "in",
+      "not_in",
+      "contains_any",
+      "any_domain_in",
+      "any_domain_not_in",
+    ]);
 
     if (needsValue.has(val.operator) && typeof val.value === "undefined") {
       ctx.addIssue({
@@ -79,6 +90,18 @@ const policyRuleMatchConditionSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: `operator ${val.operator} requires a non-empty values array`,
+        path: ["values"],
+      });
+    }
+
+    if (
+      (val.operator === "any_domain_in" || val.operator === "any_domain_not_in") &&
+      Array.isArray(val.values) &&
+      val.values.some((entry) => !isValidDomainEntry(entry))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `operator ${val.operator} requires values that are domains or email addresses`,
         path: ["values"],
       });
     }
@@ -137,8 +160,15 @@ export const policyRuleSchema = z
     }
   });
 
+// Which kind of call a policy governs. "legacy" policies apply only to /v1/call; "connector"
+// policies (compiled from the permission grid) apply only to connector actions. Neither affects the other.
+export const policySurfaceSchema = z.enum(["legacy", "connector"]);
+
+export type PolicySurface = z.infer<typeof policySurfaceSchema>;
+
 const policyScopeSchema = z.object({
   tenant_id: z.string().min(1),
+  surface: policySurfaceSchema.default("legacy"),
   agent_id: z.string().min(1).or(z.literal("*")).default("*"),
   tool_id: z.string().min(1).or(z.literal("*")).default("*"),
 });

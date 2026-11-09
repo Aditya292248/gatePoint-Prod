@@ -539,6 +539,7 @@ router.post(
       tenantId: req.auth.tenantId,
       agentId: req.auth.agentId,
       toolId: payload.tool_id,
+      surface: "legacy",
       phase: "request",
       payload: evaluationPayload as unknown as Record<string, unknown>,
     });
@@ -971,6 +972,7 @@ router.post(
         tenantId: toolCall.tenantId,
         agentId: toolCall.agentId,
         toolId: toolCall.toolId,
+        surface: "legacy",
         phase: "response",
         payload: responsePayload as unknown as Record<string, unknown>,
       });
@@ -1103,6 +1105,7 @@ router.post(
         tenantId: toolCall.tenantId,
         agentId: toolCall.agentId,
         toolId: toolCall.toolId,
+        surface: "legacy",
         phase: "response",
         payload: responsePayload as unknown as Record<string, unknown>,
       });

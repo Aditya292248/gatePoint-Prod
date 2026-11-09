@@ -336,6 +336,7 @@ router.post(
             tenantId: tenant.id,
             agentId: agent_id,
             toolId: "test-tool",
+            surface: "legacy" as const,
             phase: test.phase as "request" | "response",
             payload: test.mockData as unknown as Record<string, unknown>,
           };
@@ -452,6 +453,7 @@ router.post(
         tenantId: tenant.id,
         agentId: agent_id,
         toolId: test_data.tool_id || "test-tool",
+        surface: "legacy" as const,
         phase: test_data.phase || "request",
         payload: test_data.payload,
       };
