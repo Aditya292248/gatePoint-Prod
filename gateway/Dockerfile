@@ -45,12 +45,10 @@ COPY --from=build --chown=node:node /out/package.json ./
 COPY --from=build --chown=node:node /out/node_modules ./node_modules
 COPY --from=build --chown=node:node /out/prisma ./prisma
 COPY --from=build --chown=node:node /repo/gateway/dist ./dist
-COPY --chown=node:node gateway/docker/ensure-indexes.sql ./docker/ensure-indexes.sql
 USER node
 EXPOSE 3000
-# There is no baseline migration yet, so `prisma migrate deploy` fails on an empty
-# database. `db push` creates the schema instead (same as the README's manual setup),
-# and ensure-indexes.sql adds the indexes db push cannot express.
+# `migrate deploy` builds an empty database from prisma/migrations and applies new
+# migrations on later starts (same as the README's manual setup).
 # tsx runs the compiled output because tsc emits extensionless ESM imports that
 # plain `node` cannot resolve.
-CMD ["sh", "-c", "prisma db push --skip-generate && prisma db execute --schema prisma/schema.prisma --file docker/ensure-indexes.sql && exec tsx dist/server.js"]
+CMD ["sh", "-c", "prisma migrate deploy && exec tsx dist/server.js"]

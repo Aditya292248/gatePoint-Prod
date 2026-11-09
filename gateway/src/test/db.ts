@@ -1,5 +1,5 @@
 // Helpers for tests that run against a real Postgres (TEST_DATABASE_URL). The schema must
-// already exist: `pnpm --filter @gatepoint/gateway exec prisma db push --skip-generate`
+// already exist: `pnpm --filter @gatepoint/gateway exec prisma migrate deploy`
 // with DATABASE_URL pointing at the test database (CI does this before the tests).
 //
 // Import this module before anything that loads src/prisma.ts, and load the app with a

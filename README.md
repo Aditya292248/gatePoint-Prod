@@ -58,11 +58,36 @@ Then edit `gateway/.env`:
 
 ```bash
 pnpm exec prisma generate
-pnpm exec prisma db push   # creates the schema on a fresh database
-pnpm dev                   # http://localhost:3000
+pnpm exec prisma migrate deploy   # creates the schema, or applies new migrations
+pnpm dev                          # http://localhost:3000
 ```
 
-Use `prisma db push` for a fresh database. The migrations in `prisma/migrations/` assume tables that already exist, because there is no baseline migration yet, so `prisma migrate deploy` fails on an empty database. A database created with `db push` has no migration history, so keep updating it with `db push` until a baseline migration lands.
+`prisma migrate deploy` applies the migrations in `prisma/migrations/`, starting with the `0_init` baseline on an empty database. Run it again after you pull changes that add migrations. Do not use `prisma db push`: it skips the hand-written SQL in the migrations (such as the partial unique index on enabled policy versions) and records no migration history.
+
+#### Databases created before the baseline migration
+
+`0_init` was added after databases already existed, so on those databases it must be marked as applied rather than run. Otherwise `migrate deploy` fails with `type "ApprovalStatus" already exists` (P3018) or `The database schema is not empty` (P3005). Run these commands once from `gateway/`, with `DATABASE_URL` pointing at that database. Then use `migrate deploy` as usual.
+
+- **The database has migration history** (a `_prisma_migrations` table, from earlier `migrate deploy` runs):
+
+  ```bash
+  pnpm exec prisma migrate resolve --applied 0_init
+  pnpm exec prisma migrate deploy
+  ```
+
+  If `migrate deploy` already failed on `0_init`, nothing was changed, because the first statement failed. Run `pnpm exec prisma migrate resolve --rolled-back 0_init` first, then the two commands above.
+
+- **The database was created with `prisma db push`** (no `_prisma_migrations` table) and is up to date with `schema.prisma`: mark the migrations whose changes `db push` already made as applied, then deploy the rest. `20261103120000_policy_single_enabled_version` is left to run, because `db push` cannot create its partial index:
+
+  ```bash
+  pnpm exec prisma migrate resolve --applied 0_init
+  pnpm exec prisma migrate resolve --applied 20240919120000_policy_metadata
+  pnpm exec prisma migrate resolve --applied 20261102120000_approval_decided_by
+  pnpm exec prisma migrate resolve --applied 20261104120000_drop_dashboard_assistant
+  pnpm exec prisma migrate deploy
+  ```
+
+  If the database is behind `schema.prisma`, run `pnpm exec prisma db push` once first to bring it up to date.
 
 Check that it is up:
 
@@ -89,7 +114,7 @@ docker compose up --build
 
 The gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. Open `http://localhost:5173/dashboard` and sign up to create your first tenant. Root admin calls use the `ROOT_ADMIN_TOKEN` set in `docker-compose.yml`. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, set `GATEPOINT_OPENAI_API_KEY` in your shell before `docker compose up`.
 
-All credentials in `docker-compose.yml` are dev-only placeholders. Change them if the stack is reachable by anyone else, and never use them in production. On startup the gateway creates the schema with `prisma db push` (see step 2). `db push` refuses schema changes that would delete data, so if the gateway exits at startup after you pull a schema change, run `docker compose down -v` (this deletes the database volume) and start again.
+All credentials in `docker-compose.yml` are dev-only placeholders. Change them if the stack is reachable by anyone else, and never use them in production. On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
 
 ## How it works
 
