@@ -8,7 +8,9 @@ import { describe, expect, it } from "vitest";
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(join(srcDir, "..", "package.json"), "utf8")) as {
   dependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
 };
+const runtimeDeps = [...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.peerDependencies ?? {})];
 const FORBIDDEN = /^(@prisma\/|prisma$|express($|-)|@gatepoint\/gateway)|\/gateway\//;
 
 function importsOf(file: string): string[] {
@@ -17,16 +19,18 @@ function importsOf(file: string): string[] {
 }
 
 describe("@gatepoint/policy boundary", () => {
-  const sourceFiles = readdirSync(srcDir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
+  // Recursive, so files in future subfolders are checked too.
+  const sourceFiles = readdirSync(srcDir, { recursive: true, encoding: "utf8" }).filter(
+    (f) => f.endsWith(".ts") && !f.endsWith(".test.ts"),
+  );
 
   it("declares no database, HTTP or gateway dependencies", () => {
-    const deps = Object.keys(pkg.dependencies ?? {});
-    expect(deps.filter((d) => FORBIDDEN.test(d))).toEqual([]);
+    expect(runtimeDeps.filter((d) => FORBIDDEN.test(d))).toEqual([]);
   });
 
   it("imports only relative files and its declared dependencies", () => {
     expect(sourceFiles.length).toBeGreaterThan(0);
-    const declared = new Set(Object.keys(pkg.dependencies ?? {}));
+    const declared = new Set(runtimeDeps);
     const offending = sourceFiles.flatMap((file) =>
       importsOf(file)
         .filter((spec) => FORBIDDEN.test(spec) || (!spec.startsWith(".") && !declared.has(spec)))

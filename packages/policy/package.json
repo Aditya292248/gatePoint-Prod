@@ -23,12 +23,15 @@
     "lint": "eslint ."
   },
   "dependencies": {
-    "jsonpath-plus": "^10.4.0",
+    "jsonpath-plus": "^10.4.0"
+  },
+  "peerDependencies": {
     "zod": "^3.22.4"
   },
   "devDependencies": {
     "@types/node": "^20.11.30",
     "typescript": "^5.4.2",
-    "vitest": "^3.2.7"
+    "vitest": "^3.2.7",
+    "zod": "^3.22.4"
   }
 }

@@ -4,7 +4,8 @@ The Gatepoint policy engine: the policy document format (a small JSON DSL), its 
 code that turns a set of policies plus one tool call into a decision. Private workspace package; the
 gateway is its only consumer.
 
-It has no database or HTTP code. The gateway loads policy rows with Prisma
+It has no database or HTTP code. `zod` is a peer dependency: the package uses the consumer's copy, so
+`instanceof ZodError` checks in the gateway see the errors its schemas throw. The gateway loads policy rows with Prisma
 (`gateway/src/policies/load.ts`) and passes them to `toLoadedPolicies`. A lint rule and
 `src/boundary.test.ts` keep Prisma, Express and gateway imports out of this package.
 
@@ -51,8 +52,9 @@ tenant-wide, tool-scoped before any-tool, then higher version first.
 1. **Fail closed.** If any loaded policy failed validation, the result is `deny`
    (`policy_invalid:<id>`). A rule whose regex or jsonpath breaks at run time also denies.
 2. Matching rules are combined by severity: `deny` beats `require_approval` beats `allow`. The first
-   `deny` stops evaluation. `redact` rules collect redactions and do not change the decision.
-3. A policy with no matching rule contributes its `default_effect`. A `deny` or `require_approval`
+   `deny` stops evaluation. A matching `redact` rule adds its redactions without setting an
+   effect, but it still counts as a match for its policy (see step 3).
+3. A policy with no matching rule (`redact` rules included) contributes its `default_effect`. A `deny` or `require_approval`
    default counts like a rule; an `allow` default is only used if nothing else decided.
 4. If nothing decided, the most specific `allow` default applies. With no such policy (or no
    policies at all) the result is `deny`.
