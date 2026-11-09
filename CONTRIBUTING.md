@@ -26,12 +26,13 @@ To work on one package, filter by its name, e.g. `pnpm --filter @gatepoint/gatew
 
 Turbo runs `prisma generate` before the gateway's typecheck, test and build. If you run a gateway script directly, run `pnpm --filter @gatepoint/gateway generate` first.
 
-To run the gateway itself, see the quickstart in the [README](README.md#quickstart). If you change `prisma/schema.prisma`, add a migration under `prisma/migrations/<timestamp>_<name>/migration.sql` in the same PR. There is no baseline migration yet, so `prisma migrate dev` fails; generate the SQL from the schema change instead (from `gateway/`):
+To run the gateway itself, see the quickstart in the [README](README.md#quickstart). If you change `prisma/schema.prisma`, add a migration under `prisma/migrations/` in the same PR. Generate it against a local development database (from `gateway/`). `migrate dev` also needs permission to create a temporary shadow database:
 
 ```bash
-git show main:gateway/prisma/schema.prisma > /tmp/old.prisma
-pnpm exec prisma migrate diff --from-schema-datamodel /tmp/old.prisma --to-schema-datamodel prisma/schema.prisma --script
+pnpm exec prisma migrate dev --name <short_description>
 ```
+
+Prisma cannot express partial indexes in `schema.prisma`, so hand-written SQL such as the `Policy_tenantId_policyIdentifier_enabled_key` index from `20261103120000` lives only in migrations. CI builds its test database with `prisma migrate deploy`, so a migration that does not apply to an empty database fails the build.
 
 ### `packages/policy/`: the policy engine (`@gatepoint/policy`)
 

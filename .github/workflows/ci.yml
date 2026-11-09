@@ -44,9 +44,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The migrations folder has no baseline migration for the initial tables, so
-      # `prisma migrate deploy` cannot build an empty database; push the schema instead.
-      - run: pnpm --filter @gatepoint/gateway exec prisma db push --skip-generate
+      # Build the test database from the migrations (not `db push`), so CI also checks
+      # that they apply cleanly to an empty database and creates the raw-SQL indexes.
+      - run: pnpm --filter @gatepoint/gateway exec prisma migrate deploy
       - run: pnpm turbo run typecheck test build
       - run: pnpm --filter @gatepoint/gateway exec prisma validate
 
