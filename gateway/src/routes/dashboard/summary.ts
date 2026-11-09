@@ -7,7 +7,8 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { prisma } from "../../prisma";
 import { openai } from "../../services/openai";
 import { asyncHandler } from "../../lib/asyncHandler";
-import { getTenantScope, authenticateRootAdmin } from "../../middleware/portalAuth";
+import { authenticateRootAdmin } from "../../middleware/portalAuth";
+import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 
 function pluralize(word: string, count: number): string {
   return count === 1 ? word : `${word}s`;
@@ -232,8 +233,9 @@ const router = express.Router();
 router.get(
   "/v1/dashboard/summary",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
   asyncHandler(async (req, res) => {
-    const tenantScope = getTenantScope(req);
+    const tenantScope = tenantOf(req).id;
     const tenantDetailsPromise = prisma.tenant.findUnique({
       where: { id: tenantScope },
       select: {

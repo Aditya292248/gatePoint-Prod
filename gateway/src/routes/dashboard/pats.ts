@@ -1,6 +1,5 @@
 // /v1/dashboard/personal-access-tokens
 import express from "express";
-import { MembershipRole } from "@prisma/client";
 import { z } from "zod";
 
 import { HttpError } from "../../lib/errors";
@@ -9,7 +8,8 @@ import { generateApiKey, hashApiKey } from "../../utils/security";
 import { revokePersonalAccessToken } from "../../utils/personalAccessToken";
 import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "../../services/auditLog";
 import { asyncHandler } from "../../lib/asyncHandler";
-import { type PortalRequest, authenticateRootAdmin } from "../../middleware/portalAuth";
+import { authenticateRootAdmin } from "../../middleware/portalAuth";
+import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 
 const PAT_DEFAULT_TTL_MS = 60 * 60 * 1000;
 
@@ -37,19 +37,12 @@ const router = express.Router();
 router.get(
   "/v1/dashboard/personal-access-tokens",
   authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind !== "session") {
-      throw new HttpError(401, "unauthorized", "A tenant session is required to list personal access tokens.");
-    }
-
-    if (auth.role !== MembershipRole.ADMIN) {
-      throw new HttpError(403, "insufficient_role", "Only administrators can manage personal access tokens.");
-    }
+    const tenant = tenantOf(req);
 
     const tokens = await prisma.portalPersonalAccessToken.findMany({
-      where: { tenantId: auth.tenantId, revokedAt: null },
+      where: { tenantId: tenant.id, revokedAt: null },
       orderBy: { createdAt: "desc" },
     });
 
@@ -71,15 +64,14 @@ router.get(
 router.post(
   "/v1/dashboard/personal-access-tokens",
   authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
+    const tenant = tenantOf(req);
 
-    if (!auth || auth.kind !== "session") {
-      throw new HttpError(401, "unauthorized", "A tenant session is required to create personal access tokens.");
-    }
+    const { actor } = tenant;
 
-    if (auth.role !== MembershipRole.ADMIN) {
-      throw new HttpError(403, "insufficient_role", "Only administrators can create personal access tokens.");
+    if (actor.kind === "root") {
+      throw new HttpError(403, "insufficient_role", "A personal access token must belong to a user.");
     }
 
     const payload = dashboardCreatePersonalAccessTokenSchema.parse(req.body ?? {});
@@ -94,9 +86,9 @@ router.post(
 
     const record = await prisma.portalPersonalAccessToken.create({
       data: {
-        tenantId: auth.tenantId,
-        userId: auth.userId,
-        role: auth.role,
+        tenantId: tenant.id,
+        userId: actor.userId,
+        role: tenant.role,
         name: label,
         tokenHash,
         tokenPrefix,
@@ -108,8 +100,8 @@ router.post(
     logAuditEventAsync(
       AUDIT_EVENTS.PORTAL_PAT_ISSUED,
       {
-        tenantId: auth.tenantId,
-        userId: auth.userId,
+        tenantId: tenant.id,
+        userId: actor.userId,
         success: true,
         metadata: {
           tokenId: record.id,
@@ -133,21 +125,16 @@ router.post(
 router.post(
   "/v1/dashboard/personal-access-tokens/:tokenId/revoke",
   authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind !== "session") {
-      throw new HttpError(401, "unauthorized", "A tenant session is required to revoke personal access tokens.");
-    }
-
-    if (auth.role !== MembershipRole.ADMIN) {
-      throw new HttpError(403, "insufficient_role", "Only administrators can revoke personal access tokens.");
-    }
+    const tenant = tenantOf(req);
 
     const tokenId = req.params.tokenId;
-    const tokenRecord = await prisma.portalPersonalAccessToken.findUnique({ where: { id: tokenId } });
+    const tokenRecord = await prisma.portalPersonalAccessToken.findFirst({
+      where: { id: tokenId, tenantId: tenant.id },
+    });
 
-    if (!tokenRecord || tokenRecord.tenantId !== auth.tenantId) {
+    if (!tokenRecord) {
       throw new HttpError(404, "token_not_found", "Personal access token not found for this tenant.");
     }
 
@@ -163,8 +150,8 @@ router.post(
     logAuditEventAsync(
       AUDIT_EVENTS.PORTAL_PAT_REVOKED,
       {
-        tenantId: auth.tenantId,
-        userId: auth.userId,
+        tenantId: tenant.id,
+        userId: tenant.actor.userId,
         success: true,
         metadata: {
           tokenId: tokenRecord.id,

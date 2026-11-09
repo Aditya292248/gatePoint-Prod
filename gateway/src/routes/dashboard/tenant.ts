@@ -1,6 +1,5 @@
 // /v1/dashboard/tenant and the tenant API key
 import express from "express";
-import { MembershipRole } from "@prisma/client";
 import { z } from "zod";
 
 import { HttpError } from "../../lib/errors";
@@ -8,7 +7,8 @@ import { prisma } from "../../prisma";
 import { generateApiKey, hashApiKey } from "../../utils/security";
 import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "../../services/auditLog";
 import { asyncHandler } from "../../lib/asyncHandler";
-import { type PortalRequest, authenticateRootAdmin } from "../../middleware/portalAuth";
+import { authenticateRootAdmin } from "../../middleware/portalAuth";
+import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 
 const dashboardIssueTenantApiKeySchema = z
   .object({
@@ -33,15 +33,12 @@ const router = express.Router();
 router.get(
   "/v1/dashboard/tenant",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind !== "session") {
-      throw new HttpError(401, "unauthorized", "A tenant session is required to view tenant details.");
-    }
+    const tenant = tenantOf(req);
 
     const tenantRecord = await prisma.tenant.findUnique({
-      where: { id: auth.tenantId },
+      where: { id: tenant.id },
       select: {
         id: true,
         name: true,
@@ -83,20 +80,13 @@ router.get(
 router.post(
   "/v1/dashboard/tenant/api-key",
   authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind !== "session") {
-      throw new HttpError(401, "unauthorized", "A tenant session is required to manage API keys.");
-    }
-
-    if (auth.role !== MembershipRole.ADMIN) {
-      throw new HttpError(403, "insufficient_role", "Only administrators can generate tenant API keys.");
-    }
+    const tenant = tenantOf(req);
 
     const payload = dashboardIssueTenantApiKeySchema.parse(req.body ?? {});
     const existingKey = await prisma.tenantApiKey.findUnique({
-      where: { tenantId: auth.tenantId },
+      where: { tenantId: tenant.id },
     });
 
     const expiresAt = payload.expires_in_days
@@ -111,9 +101,9 @@ router.post(
     try {
       const keyHash = await hashApiKey(apiKey);
       const record = await prisma.tenantApiKey.upsert({
-        where: { tenantId: auth.tenantId },
+        where: { tenantId: tenant.id },
         create: {
-          tenantId: auth.tenantId,
+          tenantId: tenant.id,
           keyHash,
           name: label,
           expiresAt,
@@ -134,8 +124,8 @@ router.post(
       logAuditEventAsync(
         auditEvent,
         {
-          tenantId: auth.tenantId,
-          userId: auth.userId,
+          tenantId: tenant.id,
+          userId: tenant.actor.userId,
           success: true,
           metadata: {
             rotated: Boolean(existingKey),
@@ -156,8 +146,8 @@ router.post(
       logAuditEventAsync(
         auditEvent,
         {
-          tenantId: auth.tenantId,
-          userId: auth.userId,
+          tenantId: tenant.id,
+          userId: tenant.actor.userId,
           success: false,
           errorCode: error instanceof HttpError ? error.code : "unexpected_error",
           metadata: {
@@ -176,19 +166,12 @@ router.post(
 router.delete(
   "/v1/dashboard/tenant/api-key",
   authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind !== "session") {
-      throw new HttpError(401, "unauthorized", "A tenant session is required to revoke API keys.");
-    }
-
-    if (auth.role !== MembershipRole.ADMIN) {
-      throw new HttpError(403, "insufficient_role", "Only administrators can revoke tenant API keys.");
-    }
+    const tenant = tenantOf(req);
 
     const existingKey = await prisma.tenantApiKey.findUnique({
-      where: { tenantId: auth.tenantId },
+      where: { tenantId: tenant.id },
     });
 
     if (!existingKey) {
@@ -204,7 +187,7 @@ router.delete(
     const revokedAt = new Date();
 
     await prisma.tenantApiKey.update({
-      where: { tenantId: auth.tenantId },
+      where: { tenantId: tenant.id },
       data: {
         isActive: false,
         revokedAt,
@@ -216,8 +199,8 @@ router.delete(
     logAuditEventAsync(
       AUDIT_EVENTS.TENANT_API_KEY_REVOKED,
       {
-        tenantId: auth.tenantId,
-        userId: auth.userId,
+        tenantId: tenant.id,
+        userId: tenant.actor.userId,
         success: true,
         metadata: {
           label: existingKey.name,

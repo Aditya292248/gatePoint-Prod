@@ -7,10 +7,10 @@ import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { policyDocumentSchema } from "@gatepoint/policy";
 import { openai } from "../../services/openai";
-import { assertCanEditPolicies } from "../../utils/authz";
 import { latestEnabledPolicyQuery } from "../../utils/policyUpdate";
 import { asyncHandler } from "../../lib/asyncHandler";
-import { type PortalRequest, getTenantScope, authenticateRootAdmin } from "../../middleware/portalAuth";
+import { authenticateRootAdmin } from "../../middleware/portalAuth";
+import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 
 const generatePolicySchema = z
   .object({
@@ -23,20 +23,24 @@ const generatePolicySchema = z
   })
   .strict("Unknown fields are not allowed");
 
+// A policy may only target an agent of its own tenant.
+async function assertAgentInTenant(agentId: string, tenantId: string): Promise<void> {
+  const agent = await prisma.agent.findFirst({ where: { id: agentId, tenantId }, select: { id: true } });
+
+  if (!agent) {
+    throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
+  }
+}
+
 const router = express.Router();
 
 // Dashboard policy listing endpoint
 router.get(
   "/v1/dashboard/policies",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(400, "bad_request", "Tenant session required to list policies");
-    }
-
-    const tenantId = auth.tenantId;
+    const tenantId = tenantOf(req).id;
     const agentId = req.query.agent_id as string | undefined;
 
     const where: Prisma.PolicyWhereInput = {
@@ -77,64 +81,17 @@ router.get(
   }),
 );
 
-// Helper function to check if user has access to a tenant
-async function userHasTenantAccess(userId: string, tenantId: string): Promise<boolean> {
-  const membership = await prisma.tenantMembership.findUnique({
-    where: {
-      tenantId_userId: {
-        tenantId,
-        userId,
-      },
-    },
-  });
-  return Boolean(membership);
-}
-
 // Policy generation endpoint
 router.post(
   "/v1/dashboard/policies/generate",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth) {
-      throw new HttpError(401, "unauthorized", "Missing authentication");
-    }
-
+    const tenantId = tenantOf(req).id;
     const payload = generatePolicySchema.parse(req.body);
-    const requestedTenantId = payload.scope.tenant_id;
 
-    let tenantId: string;
-
-    if (auth.kind === "session") {
-      // Portal session - use authenticated tenant
-      tenantId = auth.tenantId;
-
-      // Ensure tenant_id matches authenticated tenant
-      if (requestedTenantId !== tenantId) {
-        throw new HttpError(403, "forbidden", "Cannot generate policies for a different tenant");
-      }
-    } else if (auth.kind === "pat") {
-      // Personal Access Token - validate user has access to requested tenant
-      if (!requestedTenantId) {
-        throw new HttpError(400, "bad_request", "tenant_id required when using Personal Access Token");
-      }
-
-      const hasAccess = await userHasTenantAccess(auth.userId, requestedTenantId);
-      if (!hasAccess) {
-        throw new HttpError(403, "forbidden", "User not authorized for tenant");
-      }
-
-      tenantId = requestedTenantId;
-    } else if (auth.kind === "root") {
-      // Root admin token - scoped to the tenant named in X-Gatepoint-Tenant
-      tenantId = getTenantScope(req);
-
-      if (requestedTenantId !== tenantId) {
-        throw new HttpError(403, "forbidden", "Cannot generate policies for a different tenant");
-      }
-    } else {
-      throw new HttpError(401, "unauthorized", "Unsupported auth type");
+    if (payload.scope.tenant_id !== tenantId) {
+      throw new HttpError(403, "forbidden", "Cannot generate policies for a different tenant");
     }
 
     const systemPrompt = `You are a policy generator for an AI agent gateway system. Generate a complete policy document in JSON format based on the user's description.
@@ -293,27 +250,23 @@ Return ONLY valid JSON. Do not include markdown code blocks or explanations.`;
 router.post(
   "/v1/dashboard/policies",
   authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(400, "bad_request", "Tenant session required");
-    }
-
+    const tenant = tenantOf(req);
     const { policy, is_enabled = true } = req.body;
 
     // Validate policy structure using existing schema
     const validatedPolicy = policyDocumentSchema.parse(policy);
 
     // Verify tenant matches
-    if (validatedPolicy.scope.tenant_id !== auth.tenantId) {
+    if (validatedPolicy.scope.tenant_id !== tenant.id) {
       throw new HttpError(403, "forbidden", "Cannot create policy for different tenant");
     }
 
     // Check if policy already exists for this agent
     const existingPolicy = await prisma.policy.findFirst({
       where: {
-        tenantId: auth.tenantId,
+        tenantId: tenant.id,
         agentId: validatedPolicy.scope.agent_id === "*" ? null : validatedPolicy.scope.agent_id,
         isEnabled: true,
       },
@@ -324,11 +277,11 @@ router.post(
     }
 
     // Verify tenant exists
-    const tenant = await prisma.tenant.findUnique({
-      where: { id: auth.tenantId },
+    const tenantRecord = await prisma.tenant.findUnique({
+      where: { id: tenant.id },
     });
 
-    if (!tenant) {
+    if (!tenantRecord) {
       throw new HttpError(404, "not_found", "Tenant not found");
     }
 
@@ -337,7 +290,7 @@ router.post(
       const agent = await prisma.agent.findFirst({
         where: {
           id: validatedPolicy.scope.agent_id,
-          tenantId: auth.tenantId,
+          tenantId: tenant.id,
         },
       });
 
@@ -349,7 +302,7 @@ router.post(
     // Get the latest version for this policy identifier to increment it
     const latestVersion = await prisma.policy.findFirst({
       where: {
-        tenantId: auth.tenantId,
+        tenantId: tenant.id,
         policyIdentifier: validatedPolicy.policy_id,
       },
       orderBy: { version: "desc" },
@@ -361,7 +314,7 @@ router.post(
       data: {
         policyIdentifier: validatedPolicy.policy_id,
         version: (latestVersion?.version ?? 0) + 1,
-        tenantId: auth.tenantId,
+        tenantId: tenant.id,
         agentId: validatedPolicy.scope.agent_id === "*" ? null : validatedPolicy.scope.agent_id,
         toolId: validatedPolicy.scope.tool_id === "*" ? null : validatedPolicy.scope.tool_id,
         name: validatedPolicy.name,
@@ -375,7 +328,7 @@ router.post(
     // Log audit event
     await prisma.auditLog.create({
       data: {
-        tenantId: auth.tenantId,
+        tenantId: tenant.id,
         agentId: validatedPolicy.scope.agent_id === "*" ? null : validatedPolicy.scope.agent_id,
         eventType: "POLICY_CREATED",
         success: true,
@@ -408,19 +361,19 @@ router.post(
 router.get(
   "/v1/dashboard/policies/:agentId",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(400, "bad_request", "Tenant session required");
-    }
-
+    const tenant = tenantOf(req);
     const { agentId } = req.params;
+
+    if (agentId !== "*") {
+      await assertAgentInTenant(agentId, tenant.id);
+    }
 
     // Find the active policy for this agent
     const policy = await prisma.policy.findFirst({
       where: {
-        tenantId: auth.tenantId,
+        tenantId: tenant.id,
         agentId: agentId === "*" ? null : agentId,
         isEnabled: true,
       },
@@ -463,15 +416,9 @@ router.get(
 router.put(
   "/v1/dashboard/policies/:policyId",
   authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(400, "bad_request", "Tenant session required");
-    }
-
-    assertCanEditPolicies(auth);
-
+    const tenant = tenantOf(req);
     const { policyId } = req.params;
     const { policy } = req.body;
 
@@ -479,7 +426,7 @@ router.put(
     const validatedPolicy = policyDocumentSchema.parse(policy);
 
     // Verify tenant matches
-    if (validatedPolicy.scope.tenant_id !== auth.tenantId) {
+    if (validatedPolicy.scope.tenant_id !== tenant.id) {
       throw new HttpError(403, "forbidden", "Cannot update policy for different tenant");
     }
 
@@ -490,9 +437,13 @@ router.put(
 
     const agentId = validatedPolicy.scope.agent_id === "*" ? null : validatedPolicy.scope.agent_id;
 
+    if (agentId) {
+      await assertAgentInTenant(agentId, tenant.id);
+    }
+
     const { existingPolicy, updatedPolicy } = await prisma
       .$transaction(async (tx) => {
-        const existing = await tx.policy.findFirst(latestEnabledPolicyQuery(auth.tenantId, policyId));
+        const existing = await tx.policy.findFirst(latestEnabledPolicyQuery(tenant.id, policyId));
 
         if (!existing) {
           throw new HttpError(
@@ -513,7 +464,7 @@ router.put(
           data: {
             policyIdentifier: validatedPolicy.policy_id,
             version: existing.version + 1, // Increment version
-            tenantId: auth.tenantId,
+            tenantId: tenant.id,
             agentId,
             toolId: validatedPolicy.scope.tool_id === "*" ? null : validatedPolicy.scope.tool_id,
             name: validatedPolicy.name,
@@ -537,7 +488,7 @@ router.put(
     // Log audit event
     await prisma.auditLog.create({
       data: {
-        tenantId: auth.tenantId,
+        tenantId: tenant.id,
         agentId,
         eventType: "POLICY_UPDATED",
         success: true,

@@ -183,7 +183,7 @@ async function verifyTenantApiKey(apiKey: string, tenantId: string, req: Request
     );
 
     // Add tenant info to request for later use
-    req.tenant = {
+    req.apiKeyTenant = {
       id: tenantId,
       name: tenantApiKey.tenant.name,
     };

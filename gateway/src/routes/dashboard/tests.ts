@@ -5,7 +5,8 @@ import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { openai } from "../../services/openai";
 import { asyncHandler } from "../../lib/asyncHandler";
-import { type PortalRequest, authenticateRootAdmin } from "../../middleware/portalAuth";
+import { authenticateRootAdmin } from "../../middleware/portalAuth";
+import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 
 const router = express.Router();
 
@@ -16,12 +17,9 @@ const router = express.Router();
 router.post(
   "/v1/dashboard/tests/generate",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(400, "bad_request", "Tenant session required");
-    }
+    const tenant = tenantOf(req);
 
     const { agent_id, description, num_tests = 5 } = req.body;
 
@@ -35,7 +33,7 @@ router.post(
     // Load the agent's policy
     const policyRecord = await prisma.policy.findFirst({
       where: {
-        tenantId: auth.tenantId,
+        tenantId: tenant.id,
         agentId: agent_id,
         isEnabled: true,
       },
@@ -156,12 +154,9 @@ Create diverse test cases that validate the policy rules work correctly.`;
 router.post(
   "/v1/dashboard/tests",
   authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(400, "bad_request", "Tenant session required");
-    }
+    const tenant = tenantOf(req);
 
     const { agent_id, test_scenario } = req.body;
 
@@ -169,10 +164,19 @@ router.post(
       throw new HttpError(400, "bad_request", "agent_id and test_scenario are required");
     }
 
+    const agent = await prisma.agent.findFirst({
+      where: { id: agent_id, tenantId: tenant.id },
+      select: { id: true },
+    });
+
+    if (!agent) {
+      throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
+    }
+
     // Save to database
     const savedTest = await prisma.testScenario.create({
       data: {
-        tenantId: auth.tenantId,
+        tenantId: tenant.id,
         agentId: agent_id,
         name: test_scenario.name,
         description: test_scenario.description,
@@ -197,12 +201,9 @@ router.post(
 router.get(
   "/v1/dashboard/tests",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(400, "bad_request", "Tenant session required");
-    }
+    const tenant = tenantOf(req);
 
     const { agent_id } = req.query;
 
@@ -212,7 +213,7 @@ router.get(
 
     const tests = await prisma.testScenario.findMany({
       where: {
-        tenantId: auth.tenantId,
+        tenantId: tenant.id,
         agentId: agent_id,
       },
       orderBy: {
@@ -244,21 +245,19 @@ router.get(
 router.delete(
   "/v1/dashboard/tests/:test_id",
   authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(400, "bad_request", "Tenant session required");
-    }
+    const tenant = tenantOf(req);
 
     const { test_id } = req.params;
 
-    await prisma.testScenario.delete({
-      where: {
-        id: test_id,
-        tenantId: auth.tenantId, // Ensure user owns this test
-      },
+    const { count } = await prisma.testScenario.deleteMany({
+      where: { id: test_id, tenantId: tenant.id },
     });
+
+    if (count === 0) {
+      throw new HttpError(404, "test_not_found", "Test scenario not found for this tenant.");
+    }
 
     res.json({
       success: true,
@@ -273,12 +272,9 @@ router.delete(
 router.post(
   "/v1/dashboard/tests/evaluate",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(400, "bad_request", "Tenant session required");
-    }
+    const tenant = tenantOf(req);
 
     const { agent_id, test_ids } = req.body;
 
@@ -289,7 +285,7 @@ router.post(
     // Load the agent's active policy
     const policyRecord = await prisma.policy.findFirst({
       where: {
-        tenantId: auth.tenantId,
+        tenantId: tenant.id,
         agentId: agent_id,
         isEnabled: true,
       },
@@ -309,7 +305,7 @@ router.post(
       testsToEvaluate = await prisma.testScenario.findMany({
         where: {
           id: { in: test_ids },
-          tenantId: auth.tenantId,
+          tenantId: tenant.id,
           agentId: agent_id,
         },
       });
@@ -317,7 +313,7 @@ router.post(
       // Evaluate all tests for this agent
       testsToEvaluate = await prisma.testScenario.findMany({
         where: {
-          tenantId: auth.tenantId,
+          tenantId: tenant.id,
           agentId: agent_id,
         },
         orderBy: { createdAt: "desc" },
@@ -337,7 +333,7 @@ router.post(
         try {
           // Create evaluation context
           const context = {
-            tenantId: auth.tenantId,
+            tenantId: tenant.id,
             agentId: agent_id,
             toolId: "test-tool",
             phase: test.phase as "request" | "response",
@@ -346,7 +342,7 @@ router.post(
 
           // Load active policies for evaluation
           const activePolicies = await import("../../policies/load").then((m) =>
-            m.loadActivePolicies(auth.tenantId, agent_id, "test-tool"),
+            m.loadActivePolicies(tenant.id, agent_id, "test-tool"),
           );
 
           // Evaluate policy
@@ -420,12 +416,9 @@ router.post(
 router.post(
   "/v1/dashboard/tests/evaluate-single",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(400, "bad_request", "Tenant session required");
-    }
+    const tenant = tenantOf(req);
 
     const { agent_id, test_data } = req.body;
 
@@ -436,7 +429,7 @@ router.post(
     // Load the agent's active policy
     const policyRecord = await prisma.policy.findFirst({
       where: {
-        tenantId: auth.tenantId,
+        tenantId: tenant.id,
         agentId: agent_id,
         isEnabled: true,
       },
@@ -456,7 +449,7 @@ router.post(
     try {
       // Create evaluation context
       const context = {
-        tenantId: auth.tenantId,
+        tenantId: tenant.id,
         agentId: agent_id,
         toolId: test_data.tool_id || "test-tool",
         phase: test_data.phase || "request",
@@ -464,7 +457,7 @@ router.post(
       };
 
       // Load active policies for evaluation
-      const activePolicies = await loadActivePolicies(auth.tenantId, agent_id, test_data.tool_id || "test-tool");
+      const activePolicies = await loadActivePolicies(tenant.id, agent_id, test_data.tool_id || "test-tool");
 
       // Evaluate policy
       const evaluation = evaluatePolicies(activePolicies, context);

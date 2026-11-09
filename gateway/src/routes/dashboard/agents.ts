@@ -1,7 +1,7 @@
 // /v1/dashboard/agents, /v1/dashboard/agent-setup and an agent's tool-call list
 import express from "express";
 import { randomUUID } from "crypto";
-import { Prisma, ToolCallStatus, MembershipRole } from "@prisma/client";
+import { Prisma, ToolCallStatus } from "@prisma/client";
 import { z } from "zod";
 
 import { HttpError } from "../../lib/errors";
@@ -12,12 +12,8 @@ import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "../../ser
 import { asyncHandler } from "../../lib/asyncHandler";
 import { decodeBase64Url, assertPublicKeyLength } from "../../lib/ed25519";
 import { agentIdValidator } from "../../lib/schemas";
-import {
-  type PortalRequest,
-  getTenantScope,
-  ensurePortalScope,
-  authenticateRootAdmin,
-} from "../../middleware/portalAuth";
+import { authenticateRootAdmin } from "../../middleware/portalAuth";
+import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 
 const agentSetupSchema = z
   .object({
@@ -84,16 +80,9 @@ const router = express.Router();
 router.post(
   "/v1/dashboard/agents",
   authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind !== "session") {
-      throw new HttpError(401, "unauthorized", "A tenant session is required to create agents.");
-    }
-
-    if (auth.role !== MembershipRole.ADMIN) {
-      throw new HttpError(403, "insufficient_role", "Only administrators can create agents.");
-    }
+    const tenant = tenantOf(req);
 
     const payload = dashboardCreateAgentSchema.parse(req.body ?? {});
     const normalizedName = payload.name?.trim();
@@ -105,7 +94,7 @@ router.post(
       const createdAgent = await prisma.agent.create({
         data: {
           id: agentId,
-          tenantId: auth.tenantId,
+          tenantId: tenant.id,
           name: agentName,
           slug: null,
         },
@@ -114,8 +103,8 @@ router.post(
       logAuditEventAsync(
         AUDIT_EVENTS.AGENT_CREATE_SUCCESS,
         {
-          tenantId: auth.tenantId,
-          userId: auth.userId,
+          tenantId: tenant.id,
+          userId: tenant.actor.userId,
           agentId: createdAgent.id,
           success: true,
         },
@@ -141,8 +130,8 @@ router.post(
       logAuditEventAsync(
         AUDIT_EVENTS.AGENT_CREATE_FAILURE,
         {
-          tenantId: auth.tenantId,
-          userId: auth.userId,
+          tenantId: tenant.id,
+          userId: tenant.actor.userId,
           agentId,
           success: false,
           errorCode,
@@ -158,34 +147,27 @@ router.post(
 router.delete(
   "/v1/dashboard/agents/:agentId",
   authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind !== "session") {
-      throw new HttpError(401, "unauthorized", "A tenant session is required to delete agents.");
-    }
-
-    if (auth.role !== MembershipRole.ADMIN) {
-      throw new HttpError(403, "insufficient_role", "Only administrators can delete agents.");
-    }
+    const tenant = tenantOf(req);
 
     const agentId = req.params.agentId;
     const auditContext = extractAuditContext(req);
 
-    const agentRecord = await prisma.agent.findUnique({ where: { id: agentId } });
+    const agentRecord = await prisma.agent.findFirst({ where: { id: agentId, tenantId: tenant.id } });
 
-    if (!agentRecord || agentRecord.tenantId !== auth.tenantId) {
+    if (!agentRecord) {
       throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
     }
 
     try {
-      await prisma.agent.delete({ where: { id: agentRecord.id } });
+      await prisma.agent.delete({ where: { id: agentRecord.id, tenantId: tenant.id } });
 
       logAuditEventAsync(
         AUDIT_EVENTS.AGENT_DELETE_SUCCESS,
         {
-          tenantId: auth.tenantId,
-          userId: auth.userId,
+          tenantId: tenant.id,
+          userId: tenant.actor.userId,
           agentId: agentRecord.id,
           success: true,
         },
@@ -199,8 +181,8 @@ router.delete(
       logAuditEventAsync(
         AUDIT_EVENTS.AGENT_DELETE_FAILURE,
         {
-          tenantId: auth.tenantId,
-          userId: auth.userId,
+          tenantId: tenant.id,
+          userId: tenant.actor.userId,
           agentId: agentRecord.id,
           success: false,
           errorCode,
@@ -216,21 +198,11 @@ router.delete(
 router.post(
   "/v1/dashboard/agent-setup",
   authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session", "pat"], scopes: ["agents:create", "agents:keys:attach"] }),
   asyncHandler(async (req, res) => {
-    const auth = (req as PortalRequest).portalAuth;
-
-    if (!auth || auth.kind === "root") {
-      throw new HttpError(403, "insufficient_role", "A tenant context is required to set up an agent.");
-    }
-
-    if (auth.kind === "session" && auth.role !== MembershipRole.ADMIN) {
-      throw new HttpError(403, "insufficient_role", "Only administrators can configure agents.");
-    }
-
-    ensurePortalScope(req, ["agents:create", "agents:keys:attach"]);
-
+    const tenant = tenantOf(req);
     const payload = agentSetupSchema.parse(req.body ?? {});
-    const tenantId = auth.tenantId;
+    const tenantId = tenant.id;
     const tenantRecord = await prisma.tenant.findUnique({
       where: { id: tenantId },
       select: {
@@ -258,12 +230,13 @@ router.post(
     let agentId = payload.agent_id ?? null;
 
     if (agentId) {
-      const agentRecord = await prisma.agent.findUnique({ where: { id: agentId } });
+      const agentRecord = await prisma.agent.findFirst({ where: { id: agentId, tenantId } });
 
-      if (!agentRecord || agentRecord.tenantId !== tenantId) {
+      if (!agentRecord) {
         throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
       }
     } else {
+      // Agent ids are global primary keys, so this collision check spans all tenants.
       do {
         agentId = randomUUID();
       } while (await prisma.agent.findUnique({ where: { id: agentId } }));
@@ -286,7 +259,7 @@ router.post(
     let createdKey = false;
 
     await prisma.$transaction(async (tx) => {
-      const agentRecord = await tx.agent.findUnique({ where: { id: resolvedAgentId } });
+      const agentRecord = await tx.agent.findFirst({ where: { id: resolvedAgentId, tenantId } });
       const now = new Date();
 
       if (!agentRecord) {
@@ -313,7 +286,7 @@ router.post(
 
         if (Object.keys(updates).length > 0) {
           await tx.agent.update({
-            where: { id: resolvedAgentId },
+            where: { id: resolvedAgentId, tenantId },
             data: updates,
           });
         }
@@ -323,6 +296,7 @@ router.post(
         where: {
           agentId: resolvedAgentId,
           pubkeyB64url: payload.agent_pubkey_b64url,
+          agent: { tenantId },
         },
       });
 
@@ -336,7 +310,7 @@ router.post(
         });
 
         await tx.agent.update({
-          where: { id: resolvedAgentId },
+          where: { id: resolvedAgentId, tenantId },
           data: { registeredAt: now },
         });
       }
@@ -347,7 +321,7 @@ router.post(
         AUDIT_EVENTS.AGENT_CREATE_SUCCESS,
         {
           tenantId,
-          userId: auth.userId,
+          userId: tenant.actor.userId,
           agentId: resolvedAgentId,
           success: true,
         },
@@ -425,7 +399,7 @@ router.post(
           event: "tenant_api_key_action",
           action: existingKey ? "rotated" : "issued",
           tenantId: sanitizeTenantId(tenantId),
-          userId: auth.userId,
+          userId: tenant.actor.userId,
           agentId: resolvedAgentId,
           explicit: true,
           source: "agent_setup",
@@ -437,7 +411,7 @@ router.post(
         auditEvent,
         {
           tenantId,
-          userId: auth.userId,
+          userId: tenant.actor.userId,
           success: true,
           metadata: {
             expiresAt: apiKeyRecord.expiresAt ? apiKeyRecord.expiresAt.toISOString() : null,
@@ -458,8 +432,8 @@ router.post(
       };
     }
 
-    const agentRecord = await prisma.agent.findUnique({
-      where: { id: resolvedAgentId },
+    const agentRecord = await prisma.agent.findFirst({
+      where: { id: resolvedAgentId, tenantId },
       select: {
         id: true,
         name: true,
@@ -491,8 +465,9 @@ router.post(
 router.get(
   "/v1/dashboard/agents",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
   asyncHandler(async (req, res) => {
-    const tenantScope = getTenantScope(req);
+    const tenantScope = tenantOf(req).id;
     const agents = await prisma.agent.findMany({
       where: { tenantId: tenantScope },
       include: {
@@ -540,9 +515,10 @@ router.get(
 router.get(
   "/v1/dashboard/agents/:agentId/tool-calls",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
   asyncHandler(async (req, res) => {
     const { agentId } = req.params;
-    const tenantScope = getTenantScope(req);
+    const tenantScope = tenantOf(req).id;
 
     const agent = await prisma.agent.findFirst({
       where: { id: agentId, tenantId: tenantScope },

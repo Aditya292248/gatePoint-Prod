@@ -6,10 +6,10 @@ import { z } from "zod";
 import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { sendWebhook } from "../../utils/webhook";
-import { assertCanDecideApprovals } from "../../utils/authz";
 import { assertToolCallDecidable, decidedByUserId, DECIDABLE_TOOL_CALL_STATUS } from "../../utils/decision";
 import { asyncHandler } from "../../lib/asyncHandler";
-import { type PortalRequest, getTenantScope, authenticateRootAdmin } from "../../middleware/portalAuth";
+import { authenticateRootAdmin } from "../../middleware/portalAuth";
+import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 
 const updateIntentReadStatusSchema = z
   .object({
@@ -34,10 +34,11 @@ const router = express.Router();
 router.post(
   "/v1/dashboard/agents/:agentId/read-status",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
   asyncHandler(async (req, res) => {
     const { agentId } = req.params;
     const payload = bulkIntentReadStatusSchema.parse(req.body);
-    const tenantScope = getTenantScope(req);
+    const tenantScope = tenantOf(req).id;
 
     const agent = await prisma.agent.findFirst({
       where: { id: agentId, tenantId: tenantScope },
@@ -64,10 +65,11 @@ router.post(
 router.post(
   "/v1/dashboard/tool-calls/:callId/read-status",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
   asyncHandler(async (req, res) => {
     const { callId } = req.params;
     const payload = updateIntentReadStatusSchema.parse(req.body);
-    const tenantScope = getTenantScope(req);
+    const tenantScope = tenantOf(req).id;
 
     const existing = await prisma.toolCall.findFirst({
       where: {
@@ -81,7 +83,7 @@ router.post(
     }
 
     const toolCall = await prisma.toolCall.update({
-      where: { id: callId },
+      where: { id: callId, tenantId: tenantScope },
       data: payload.read ? { readAt: new Date() } : { readAt: null },
     });
 
@@ -92,11 +94,11 @@ router.post(
 router.post(
   "/v1/dashboard/tool-calls/:callId/approve",
   authenticateRootAdmin,
+  requireTenantRole("REVIEWER"),
   asyncHandler(async (req, res) => {
     const { callId } = req.params;
-    const auth = (req as PortalRequest).portalAuth;
-    assertCanDecideApprovals(auth);
-    const tenantScope = getTenantScope(req);
+    const tenant = tenantOf(req);
+    const tenantScope = tenant.id;
 
     const toolCall = await prisma.$transaction(async (tx) => {
       const decidedAt = new Date();
@@ -116,7 +118,10 @@ router.post(
       });
 
       if (count === 0) {
-        assertToolCallDecidable(await tx.toolCall.findUnique({ where: { id: callId } }), tenantScope);
+        assertToolCallDecidable(
+          await tx.toolCall.findFirst({ where: { id: callId, tenantId: tenantScope } }),
+          tenantScope,
+        );
         throw new HttpError(409, "already_decided", "Tool call has already been decided.");
       }
 
@@ -128,12 +133,12 @@ router.post(
         },
         data: {
           status: ApprovalStatus.APPROVED,
-          decidedByUserId: decidedByUserId(auth),
+          decidedByUserId: decidedByUserId(tenant.actor),
           decidedAt,
         },
       });
 
-      return tx.toolCall.findUniqueOrThrow({ where: { id: callId } });
+      return tx.toolCall.findFirstOrThrow({ where: { id: callId, tenantId: tenantScope } });
     });
 
     // Send webhook notification asynchronously
@@ -161,11 +166,11 @@ router.post(
 router.post(
   "/v1/dashboard/tool-calls/:callId/deny",
   authenticateRootAdmin,
+  requireTenantRole("REVIEWER"),
   asyncHandler(async (req, res) => {
     const { callId } = req.params;
-    const auth = (req as PortalRequest).portalAuth;
-    assertCanDecideApprovals(auth);
-    const tenantScope = getTenantScope(req);
+    const tenant = tenantOf(req);
+    const tenantScope = tenant.id;
 
     const toolCall = await prisma.$transaction(async (tx) => {
       const decidedAt = new Date();
@@ -185,7 +190,10 @@ router.post(
       });
 
       if (count === 0) {
-        assertToolCallDecidable(await tx.toolCall.findUnique({ where: { id: callId } }), tenantScope);
+        assertToolCallDecidable(
+          await tx.toolCall.findFirst({ where: { id: callId, tenantId: tenantScope } }),
+          tenantScope,
+        );
         throw new HttpError(409, "already_decided", "Tool call has already been decided.");
       }
 
@@ -197,12 +205,12 @@ router.post(
         },
         data: {
           status: ApprovalStatus.DENIED,
-          decidedByUserId: decidedByUserId(auth),
+          decidedByUserId: decidedByUserId(tenant.actor),
           decidedAt,
         },
       });
 
-      return tx.toolCall.findUniqueOrThrow({ where: { id: callId } });
+      return tx.toolCall.findFirstOrThrow({ where: { id: callId, tenantId: tenantScope } });
     });
 
     // Send webhook notification asynchronously
