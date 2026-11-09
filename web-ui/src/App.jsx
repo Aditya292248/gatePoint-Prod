@@ -18,6 +18,10 @@ import AgentSettingsPage from './pages/AgentSettingsPage';
 import DocsPage from './pages/DocsPage';
 import DashboardPage from './pages/DashboardPage';
 import RequireAuth from './components/auth/RequireAuth';
+import AppShell from './app/shell/AppShell';
+import HomePage from './app/pages/HomePage';
+import PermissionsPage from './app/pages/permissions/PermissionsPage';
+import PlaceholderPage from './app/pages/PlaceholderPage';
 
 function LandingPage() {
   const visibleSections = useScrollAnimation(0.25);
@@ -72,6 +76,44 @@ function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/docs" element={<DocsPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route
+          element={
+            <RequireAuth>
+              <AppShell />
+            </RequireAuth>
+          }
+        >
+          <Route path="/home" element={<HomePage />} />
+          <Route
+            path="/connections"
+            element={<PlaceholderPage title="Connections" lede="Connect the tools your agents work in, like Gmail." />}
+          />
+          <Route
+            path="/agents"
+            element={
+              <PlaceholderPage title="Agents" lede="Connect an agent with one MCP URL and see what it can do." />
+            }
+          />
+          <Route path="/permissions" element={<PermissionsPage />} />
+          <Route
+            path="/approvals"
+            element={<PlaceholderPage title="Approvals" lede="Requests your agents are waiting on you to answer." />}
+          />
+          <Route
+            path="/activity"
+            element={
+              <PlaceholderPage title="Activity" lede="Every request your agents made, and what happened to it." />
+            }
+          />
+          <Route
+            path="/workspace/people"
+            element={<PlaceholderPage title="People" lede="Invite teammates and choose who can approve requests." />}
+          />
+          <Route
+            path="/workspace/settings"
+            element={<PlaceholderPage title="Settings" lede="Workspace name, sign-in and notification settings." />}
+          />
+        </Route>
         <Route
           path="/settings"
           element={
