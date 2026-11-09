@@ -2,6 +2,7 @@ import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
 import { parseCorsOrigins, parsePositiveInt, parseTrustProxy } from "./utils/httpConfig";
 import { parseAllowedIps } from "./utils/rootScope";
+import { VAULT_KEY_BYTES, VaultKeyring } from "./vault/keyring";
 
 /**
  * Gateway configuration: every environment variable the gateway reads at startup,
@@ -29,6 +30,10 @@ const envSchema = z.object({
   COOKIE_SECURE: z.string().optional(),
   SHUTDOWN_TIMEOUT_MS: z.string().optional(),
   SHUTDOWN_DRAIN_DELAY_MS: z.string().optional(),
+  NODE_ENV: z.string().optional(),
+  // The vault's KEKs are VAULT_KEK_V1, VAULT_KEK_V2, ...: parsed by parseVaultKeyring below,
+  // and deliberately not part of `env`, so the raw key strings are not passed around.
+  VAULT_KEK_CURRENT_VERSION: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -67,6 +72,12 @@ export interface Config {
    * balancer, set it to at least the readiness probe interval.
    */
   readonly shutdownDrainDelayMs: number;
+  /**
+   * The credential vault's key-encryption keys (VAULT_KEK_V<n>, base64, 32 bytes each).
+   * New records use VAULT_KEK_CURRENT_VERSION (default 1). Required in production;
+   * elsewhere the gateway starts without one and vault calls throw "not_configured".
+   */
+  readonly vault: VaultKeyring;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -81,6 +92,77 @@ export class ConfigError extends Error {
     );
     this.name = "ConfigError";
   }
+}
+
+const KEK_VARIABLE = /^VAULT_KEK_V([1-9][0-9]*)$/;
+export const KEK_GENERATE_COMMAND = "openssl rand -base64 32";
+
+/** A KEK: exactly 32 bytes in canonical standard base64 (44 characters ending in "="). */
+const kekSchema = z.string().transform((value, ctx) => {
+  const trimmed = value.trim();
+  const key = /^[A-Za-z0-9+/]+={0,2}$/.test(trimmed) ? Buffer.from(trimmed, "base64") : undefined;
+  if (!key || key.length !== VAULT_KEY_BYTES || key.toString("base64") !== trimmed) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom });
+    return z.NEVER;
+  }
+  return key;
+});
+
+const kekVersionSchema = z
+  .string()
+  .trim()
+  .regex(/^[1-9][0-9]*$/)
+  .transform(Number);
+
+/**
+ * Reads VAULT_KEK_CURRENT_VERSION and every VAULT_KEK_V<n> from `source`. Pushes one issue
+ * per problem; issues name the variable but never include its value.
+ */
+function parseVaultKeyring(source: NodeJS.ProcessEnv, issues: string[]): VaultKeyring {
+  let currentVersion = 1;
+  const rawVersion = source.VAULT_KEK_CURRENT_VERSION;
+  const versionSet = rawVersion !== undefined && rawVersion.trim() !== "";
+  if (versionSet) {
+    const parsed = kekVersionSchema.safeParse(rawVersion);
+    if (parsed.success) {
+      currentVersion = parsed.data;
+    } else {
+      issues.push("VAULT_KEK_CURRENT_VERSION must be a positive integer.");
+    }
+  }
+
+  const keys = new Map<number, Buffer>();
+  const invalidVersions = new Set<number>();
+  for (const [name, value] of Object.entries(source)) {
+    const match = KEK_VARIABLE.exec(name);
+    // An empty value (as in .env.example) counts as unset.
+    if (!match || value === undefined || value.trim() === "") {
+      continue;
+    }
+    const parsed = kekSchema.safeParse(value);
+    if (parsed.success) {
+      keys.set(Number(match[1]), parsed.data);
+    } else {
+      invalidVersions.add(Number(match[1]));
+      issues.push(
+        `${name} must be ${VAULT_KEY_BYTES} bytes, base64-encoded (generate one with: ${KEK_GENERATE_COMMAND}).`,
+      );
+    }
+  }
+
+  const currentName = `VAULT_KEK_V${currentVersion}`;
+  // A current KEK that is set but invalid was reported above.
+  if (!keys.has(currentVersion) && !invalidVersions.has(currentVersion)) {
+    if (source.NODE_ENV === "production") {
+      issues.push(
+        `${currentName} is required in production: the credential vault encrypts stored credentials with it (generate one with: ${KEK_GENERATE_COMMAND}).`,
+      );
+    } else if (versionSet) {
+      issues.push(`VAULT_KEK_CURRENT_VERSION is ${currentVersion}, but ${currentName} is not set.`);
+    }
+  }
+
+  return new VaultKeyring(currentVersion, keys);
 }
 
 function describeZodIssue(issue: z.ZodIssue): string {
@@ -158,6 +240,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     return Number(value);
   }, 0);
 
+  const vault = parseVaultKeyring(source, issues);
+
   if (!parsed.success || issues.length > 0) {
     throw new ConfigError(issues);
   }
@@ -173,6 +257,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     rateLimits: Object.freeze(rateLimits),
     shutdownTimeoutMs,
     shutdownDrainDelayMs,
+    vault,
   });
 }
 

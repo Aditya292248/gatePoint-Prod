@@ -35,6 +35,13 @@ function loadConfigOrExit(): Config {
 
 const config = loadConfigOrExit();
 
+// Production refuses to start without a KEK (config.ts); elsewhere, say so once.
+if (!config.vault.configured) {
+  logger.warn(
+    `VAULT_KEK_V${config.vault.currentVersion} is not set: the credential vault cannot store or read credentials.`,
+  );
+}
+
 // Imported only after validation: app.ts pulls in the routes, which read config at
 // import time (through env.ts). A static import would run that first, and an invalid
 // environment would end in a stack trace instead of the message above.

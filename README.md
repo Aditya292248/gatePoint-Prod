@@ -42,17 +42,18 @@ node scripts/generate-admin-token.js   # writes ROOT_ADMIN_TOKEN into .env
 
 Then edit `gateway/.env`:
 
-| Variable                                                 | Required | Notes                                                                                                           |
-| -------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                           | Yes      | e.g. `postgresql://postgres:postgres@localhost:5432/postgres`                                                   |
-| `JWT_SECRET`                                             | Yes      | Any long random string; signs agent access tokens.                                                              |
-| `ROOT_ADMIN_TOKEN`                                       | Yes      | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret.        |
-| `OPENAI_API_KEY`                                         | Yes      | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it. |
-| `PORT`                                                   | No       | Defaults to `3000`.                                                                                             |
-| `CORS_ORIGINS`                                           | No       | Defaults to `http://localhost:5173` (the web UI dev server).                                                    |
-| `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64` | No       | Gateway CA key pair (standard Base64) for issuing agent certificates.                                           |
-| `WEBHOOK_URL` / `WEBHOOK_SECRET`                         | No       | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md).                                                                       |
-| Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)      | No       | See the comments in `.env.example`.                                                                             |
+| Variable                                                 | Required      | Notes                                                                                                           |
+| -------------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                           | Yes           | e.g. `postgresql://postgres:postgres@localhost:5432/postgres`                                                   |
+| `JWT_SECRET`                                             | Yes           | Any long random string; signs agent access tokens.                                                              |
+| `ROOT_ADMIN_TOKEN`                                       | Yes           | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret.        |
+| `OPENAI_API_KEY`                                         | Yes           | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it. |
+| `VAULT_KEK_V1`                                           | In production | Key that encrypts stored OAuth credentials: 32 random bytes, base64 (`openssl rand -base64 32`).                |
+| `PORT`                                                   | No            | Defaults to `3000`.                                                                                             |
+| `CORS_ORIGINS`                                           | No            | Defaults to `http://localhost:5173` (the web UI dev server).                                                    |
+| `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64` | No            | Gateway CA key pair (standard Base64) for issuing agent certificates.                                           |
+| `WEBHOOK_URL` / `WEBHOOK_SECRET`                         | No            | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md).                                                                       |
+| Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)      | No            | See the comments in `.env.example`.                                                                             |
 
 ### 2. Create the database schema and run the gateway
 
@@ -130,6 +131,7 @@ Policies are deterministic JSON documents evaluated on both the request and the 
 
 - **Root admin token** (`ROOT_ADMIN_TOKEN`): server-side admin credential, used to create tenants. Never ship it to agents or browsers.
 - **Tenant API keys**: register agents. Random 32-byte keys, stored bcrypt-hashed, compared in constant time, with optional expiry. Generate one from the dashboard's **Connect partner SDK** card.
+- **Credential vault**: OAuth refresh tokens the gateway holds for a tenant are stored encrypted (AES-256-GCM with a per-record key, wrapped by `VAULT_KEK_V1`) and bound to their tenant and owner, so a row copied elsewhere does not decrypt. Keep the key out of the database and its backups; losing it makes stored credentials unreadable.
 - **Personal access tokens**: short-lived tokens issued from the dashboard for development CLIs, so you don't have to hand out long-lived tenant API keys. Each token is shown once.
 
 ## Using the partner SDK

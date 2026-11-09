@@ -46,6 +46,10 @@ services:
       # The stack serves plain HTTP on localhost, so session cookies must not be
       # Secure-only. Set to "true" behind HTTPS.
       COOKIE_SECURE: "false"
+      # Credential vault KEK (base64 of the 32-byte string "dev-only-vault-kek-change-me-32b").
+      # The image runs with NODE_ENV=production, which requires one. Generate a real key
+      # with `openssl rand -base64 32` for anything but local development.
+      VAULT_KEK_V1: ${GATEPOINT_VAULT_KEK_V1:-ZGV2LW9ubHktdmF1bHQta2VrLWNoYW5nZS1tZS0zMmI=}
     # /readyz also checks the database (/health and /healthz only check the process).
     healthcheck:
       test:
