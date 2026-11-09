@@ -6,8 +6,10 @@ import {
   PolicyEffect,
   PolicyRule,
   PolicyRuleMatchCondition,
+  PolicySurface,
   policyDocumentSchema,
 } from "./types.js";
+import { UNRECOGNIZED, domainSet, recipientDomains } from "./domains.js";
 
 export interface LoadedPolicy {
   dbId: string;
@@ -17,6 +19,8 @@ export interface LoadedPolicy {
   version: number;
   identifier: string;
   name: string;
+  // From the document's scope.surface; null when the document failed validation.
+  surface: PolicySurface | null;
   defaultEffect: "allow" | "deny" | "require_approval";
   ruleSet: PolicyDocument["rules"];
   document: PolicyDocument | null;
@@ -39,6 +43,8 @@ export interface PolicyEvaluationContext {
   tenantId: string;
   agentId: string;
   toolId: string;
+  // Only policies of this surface are evaluated. /v1/call passes "legacy".
+  surface: PolicySurface;
   phase: "request" | "response";
   payload: Record<string, unknown>;
 }
@@ -249,6 +255,15 @@ function matchesCondition(condition: PolicyRuleMatchCondition, payload: Record<s
 
         return ensureArray(condition.value).some((candidate) => candidate === hostname);
       });
+    case "any_domain_in": {
+      const listed = domainSet(condition.values);
+      return recipientDomains(values).some((domain) => domain !== UNRECOGNIZED && listed.has(domain));
+    }
+    case "any_domain_not_in": {
+      // One recipient outside the list is enough: an internal CC cannot hide an external To.
+      const listed = domainSet(condition.values);
+      return recipientDomains(values).some((domain) => domain === UNRECOGNIZED || !listed.has(domain));
+    }
     default:
       return false;
   }
@@ -366,6 +381,7 @@ export function toLoadedPolicies(rows: StoredPolicyRow[]): LoadedPolicy[] {
         ...base,
         identifier: row.policyIdentifier || row.id,
         name: row.name,
+        surface: null,
         defaultEffect: "deny",
         ruleSet: [],
         document: null,
@@ -373,11 +389,12 @@ export function toLoadedPolicies(rows: StoredPolicyRow[]): LoadedPolicy[] {
       };
     }
 
-    const { policy_id, name, default_effect, rules } = parsed.data;
+    const { policy_id, name, default_effect, rules, scope } = parsed.data;
     return {
       ...base,
       identifier: row.policyIdentifier || policy_id,
       name: row.name || name,
+      surface: scope.surface,
       defaultEffect: default_effect,
       ruleSet: rules,
       document: parsed.data,
@@ -388,15 +405,44 @@ export function toLoadedPolicies(rows: StoredPolicyRow[]): LoadedPolicy[] {
   return results.sort((a, b) => comparePolicySpecificity(a, b));
 }
 
+// A policy applies to a call when its tenant matches and its agent/tool are either the call's or "*" (null).
+function appliesToCall(policy: LoadedPolicy, context: PolicyEvaluationContext): boolean {
+  return (
+    policy.tenantId === context.tenantId &&
+    (policy.agentId === null || policy.agentId === context.agentId) &&
+    (policy.toolId === null || policy.toolId === context.toolId)
+  );
+}
+
+// The single policy whose default_effect is used when no rule matched: agent+tool > agent+* >
+// *+tool > *+*, then the higher version. Remaining ties go to the stricter default.
+function mostSpecificPolicy(policies: LoadedPolicy[]): LoadedPolicy {
+  return policies.reduce((best, policy) => {
+    const order = comparePolicySpecificity(policy, best);
+    if (order < 0) {
+      return policy;
+    }
+    if (order === 0 && EFFECT_PRIORITY[policy.defaultEffect] > EFFECT_PRIORITY[best.defaultEffect]) {
+      return policy;
+    }
+    return best;
+  });
+}
+
+// How policies combine (see README "Evaluation"):
+// 1. Only policies for this tenant, agent, tool and surface take part. None means deny.
+// 2. Matched rules from all of them combine: deny > require_approval > allow. Redactions accumulate.
+// 3. If no rule matched, the request phase uses the default_effect of the most specific policy only.
+//    The response phase has no default: without a matching rule the response passes (with redactions).
+// Invalid policies, regexes and jsonpaths deny, as before.
 export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvaluationContext): EvaluationResult {
-  // Start with no decision - we'll build it up from policies
-  // If no policies match any rules, we'll apply the most specific policy's default effect
   let decision: EvaluationResult["decision"] | null = null;
   const redactions: AppliedRedaction[] = [];
-  // Track the most specific policy with default_effect: "allow" in case no rules match
-  let mostSpecificAllowPolicy: LoadedPolicy | null = null;
 
-  const invalidPolicies = policies.filter((policy) => policy.invalidReason !== undefined);
+  const inScope = policies.filter((policy) => appliesToCall(policy, context));
+
+  // An invalid document has no readable surface, so it denies calls on every surface.
+  const invalidPolicies = inScope.filter((policy) => policy.invalidReason !== undefined);
   if (invalidPolicies.length > 0) {
     const [first] = invalidPolicies;
     console.error("[PolicyEngine] Denying: stored policy failed validation", {
@@ -416,20 +462,30 @@ export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvalua
     };
   }
 
+  const applicable = inScope.filter((policy) => policy.surface === context.surface);
+
   if (process.env.DEBUG_POLICIES === "true") {
     console.log(
-      `[PolicyEngine] Evaluating ${policies.length} policy(ies) for tool_id="${context.toolId}", phase="${context.phase}"`,
+      `[PolicyEngine] Evaluating ${applicable.length} of ${policies.length} policy(ies) for tool_id="${context.toolId}", surface="${context.surface}", phase="${context.phase}"`,
     );
   }
 
-  for (const policy of policies) {
+  if (applicable.length === 0) {
+    return {
+      decision: {
+        effect: "deny",
+        reason: `No ${context.surface} policy applies to this agent and tool - default deny`,
+      },
+      redactions: [],
+    };
+  }
+
+  for (const policy of applicable) {
     if (process.env.DEBUG_POLICIES === "true") {
       console.log(
         `[PolicyEngine] Processing policy: ${policy.identifier} (${policy.ruleSet.length} rules, default: ${policy.defaultEffect})`,
       );
     }
-
-    let matched = false;
 
     for (const rule of policy.ruleSet) {
       let outcome: ReturnType<typeof evaluateRule>;
@@ -466,71 +522,36 @@ export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvalua
         continue;
       }
 
-      matched = true;
-
-      if (outcome.effect === "redact" && outcome.redactions) {
-        redactions.push(...outcome.redactions);
+      // A redact rule adds redactions but does not decide the effect.
+      if (outcome.effect === "redact") {
+        redactions.push(...(outcome.redactions ?? []));
         continue;
       }
 
-      const effect = outcome.effect === "redact" ? "allow" : outcome.effect;
+      const effect = outcome.effect;
       const reason = outcome.reason ?? `Policy ${policy.identifier} rule ${rule.id} triggered`;
 
       if (!decision || EFFECT_PRIORITY[effect] > EFFECT_PRIORITY[decision.effect]) {
-        decision = {
-          effect,
-          reason,
-          policy,
-          rule,
-        };
+        decision = { effect, reason, policy, rule };
       }
 
       if (effect === "deny") {
         return { decision, redactions };
       }
     }
-
-    if (!matched) {
-      const defaultOutcome = applyDefaultEffect(policy);
-      const effect = defaultOutcome.effect === "redact" ? "allow" : defaultOutcome.effect;
-
-      if (effect !== "allow") {
-        if (!decision || EFFECT_PRIORITY[effect] >= EFFECT_PRIORITY[decision.effect]) {
-          decision = {
-            effect,
-            reason: defaultOutcome.reason,
-            policy,
-            rule: undefined,
-          };
-
-          if (effect === "deny") {
-            return { decision, redactions };
-          }
-        }
-      } else {
-        // Track policies with default_effect: "allow" for fallback decision
-        if (!mostSpecificAllowPolicy) {
-          mostSpecificAllowPolicy = policy;
-        }
-      }
-    }
   }
 
-  // If no decision was made, use the most specific policy's default effect, or deny if no policies
   if (!decision) {
-    if (mostSpecificAllowPolicy) {
-      const defaultOutcome = applyDefaultEffect(mostSpecificAllowPolicy);
+    if (context.phase === "response") {
+      decision = { effect: "allow", reason: "No response rule matched; defaults apply to requests only" };
+    } else {
+      const policy = mostSpecificPolicy(applicable);
+      const defaultOutcome = applyDefaultEffect(policy);
       decision = {
         effect: defaultOutcome.effect === "redact" ? "allow" : defaultOutcome.effect,
         reason: defaultOutcome.reason,
-        policy: mostSpecificAllowPolicy,
+        policy,
         rule: undefined,
-      };
-    } else {
-      // No policies or all policies had deny defaults - default to deny (security-first)
-      decision = {
-        effect: "deny",
-        reason: "No matching policy rules found and no allow default - default deny for security",
       };
     }
   }
