@@ -73,6 +73,28 @@ export default defineConfig(
     },
   },
 
+  // Connector definitions stay free of the database, the HTTP layer and gateway code; the gateway
+  // supplies the upstream client and the vault-backed tokens.
+  {
+    name: "gatepoint/connectors-boundary",
+    files: ["packages/connectors/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            { group: ["@prisma/*", "prisma"], message: "@gatepoint/connectors must not touch the database." },
+            { group: ["express", "express-*"], message: "@gatepoint/connectors must not depend on the HTTP layer." },
+            {
+              group: ["@gatepoint/gateway", "**/gateway/**"],
+              message: "@gatepoint/connectors must not import gateway code.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   {
     name: "gatepoint/web-ui",
     files: ["web-ui/**/*.{js,jsx,ts,tsx}"],

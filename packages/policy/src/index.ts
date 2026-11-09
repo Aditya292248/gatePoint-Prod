@@ -10,3 +10,6 @@ export {
   type StoredPolicyRow,
 } from "./engine.js";
 export * from "./types.js";
+// Recipient parsing shared with @gatepoint/connectors, so the facts a connector derives and the
+// any_domain_* operators normalize domains the same way.
+export { domainSet, recipientDomains, UNRECOGNIZED, type RecipientDomain } from "./domains.js";
