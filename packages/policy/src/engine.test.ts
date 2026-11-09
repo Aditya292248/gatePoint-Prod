@@ -6,8 +6,8 @@ import {
   toLoadedPolicies,
   type LoadedPolicy,
   type StoredPolicyRow,
-} from "./engine";
-import { policyDocumentSchema } from "./types";
+} from "./engine.js";
+import { policyDocumentSchema } from "./types.js";
 
 function row(id: string, policyJson: unknown): StoredPolicyRow {
   return {

@@ -33,6 +33,10 @@ git show main:gateway/prisma/schema.prisma > /tmp/old.prisma
 pnpm exec prisma migrate diff --from-schema-datamodel /tmp/old.prisma --to-schema-datamodel prisma/schema.prisma --script
 ```
 
+### `packages/policy/`: the policy engine (`@gatepoint/policy`)
+
+Pure TypeScript with vitest tests; it must not import Prisma, Express or gateway code (a lint rule and `src/boundary.test.ts` check this). The gateway imports its built `dist/`, so run `pnpm --filter @gatepoint/policy build` before running gateway scripts directly. See [its README](packages/policy/README.md) for how evaluation works.
+
 ### `partner-sdk/`: the partner SDK (`@gatepoint/sdk`)
 
 The SDK has no test suite yet; its build is the required check. `partner-sdk/dist/` is a build output and is not committed.

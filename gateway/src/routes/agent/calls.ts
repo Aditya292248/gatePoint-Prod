@@ -9,12 +9,9 @@ import { env } from "../../env";
 import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { toBase64Url } from "../../utils/base64";
-import {
-  loadActivePolicies,
-  evaluatePolicies,
-  createApprovalRecord,
-  applyRedactionsToPayload,
-} from "../../policies/engine";
+import { evaluatePolicies, applyRedactionsToPayload } from "@gatepoint/policy";
+import { loadActivePolicies } from "../../policies/load";
+import { createApprovalRecord } from "../../policies/approvals";
 import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "../../services/auditLog";
 import { asyncHandler } from "../../lib/asyncHandler";
 import {

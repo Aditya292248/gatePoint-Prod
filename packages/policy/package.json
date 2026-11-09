@@ -1,0 +1,37 @@
+{
+  "name": "@gatepoint/policy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Gatepoint policy DSL: document schema, validation and evaluation (no database access)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "jsonpath-plus": "^10.4.0"
+  },
+  "peerDependencies": {
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.30",
+    "typescript": "^5.4.2",
+    "vitest": "^3.2.7",
+    "zod": "^3.22.4"
+  }
+}

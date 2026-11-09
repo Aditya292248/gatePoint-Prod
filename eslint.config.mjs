@@ -48,8 +48,29 @@ export default defineConfig(
 
   {
     name: "gatepoint/node",
-    files: ["gateway/**", "partner-sdk/**", "create-gatepoint-app/**", "*.{js,mjs,cjs}"],
+    files: ["gateway/**", "packages/**", "partner-sdk/**", "create-gatepoint-app/**", "*.{js,mjs,cjs}"],
     languageOptions: { globals: globals.node },
+  },
+
+  // The policy engine stays pure: no database, no HTTP framework, no gateway code.
+  {
+    name: "gatepoint/policy-boundary",
+    files: ["packages/policy/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            { group: ["@prisma/*", "prisma"], message: "@gatepoint/policy must not touch the database." },
+            { group: ["express", "express-*"], message: "@gatepoint/policy must not depend on the HTTP layer." },
+            {
+              group: ["@gatepoint/gateway", "**/gateway/**"],
+              message: "@gatepoint/policy must not import gateway code.",
+            },
+          ],
+        },
+      ],
+    },
   },
 
   {

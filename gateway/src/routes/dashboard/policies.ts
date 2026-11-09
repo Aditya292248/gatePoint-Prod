@@ -5,7 +5,7 @@ import { z, ZodError } from "zod";
 
 import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
-import { policyDocumentSchema } from "../../policies/types";
+import { policyDocumentSchema } from "@gatepoint/policy";
 import { openai } from "../../services/openai";
 import { assertCanEditPolicies } from "../../utils/authz";
 import { latestEnabledPolicyQuery } from "../../utils/policyUpdate";
