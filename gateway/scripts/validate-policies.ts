@@ -5,7 +5,7 @@
 import "dotenv/config";
 
 import { prisma } from "../src/prisma";
-import { policyDocumentSchema } from "../src/policies/types";
+import { policyDocumentSchema } from "@gatepoint/policy";
 
 async function main(): Promise<number> {
   const disable = process.argv.includes("--disable");

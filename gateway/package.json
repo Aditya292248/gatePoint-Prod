@@ -15,6 +15,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@gatepoint/policy": "workspace:*",
     "@noble/ed25519": "^3.0.0",
     "@prisma/client": "^5.12.1",
     "@types/cors": "^2.8.19",
@@ -26,7 +27,6 @@
     "express-rate-limit": "^8.7.3",
     "helmet": "^8.3.0",
     "json-canonicalize": "^1.0.6",
-    "jsonpath-plus": "^10.4.0",
     "jsonwebtoken": "^9.0.2",
     "openai": "^4.52.7",
     "pino": "^10.4.0",

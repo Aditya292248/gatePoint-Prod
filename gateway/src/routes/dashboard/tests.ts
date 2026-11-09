@@ -329,7 +329,7 @@ router.post(
     }
 
     // Import policy evaluation engine
-    const { evaluatePolicies } = await import("../../policies/engine");
+    const { evaluatePolicies } = await import("@gatepoint/policy");
 
     // Evaluate each test
     const results = await Promise.all(
@@ -345,7 +345,7 @@ router.post(
           };
 
           // Load active policies for evaluation
-          const activePolicies = await import("../../policies/engine").then((m) =>
+          const activePolicies = await import("../../policies/load").then((m) =>
             m.loadActivePolicies(auth.tenantId, agent_id, "test-tool"),
           );
 
@@ -450,7 +450,8 @@ router.post(
     const policy = policyRecord.policyJson as any;
 
     // Import policy evaluation engine
-    const { evaluatePolicies, loadActivePolicies } = await import("../../policies/engine");
+    const { evaluatePolicies } = await import("@gatepoint/policy");
+    const { loadActivePolicies } = await import("../../policies/load");
 
     try {
       // Create evaluation context

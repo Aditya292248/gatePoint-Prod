@@ -1,7 +1,5 @@
 import { JSONPath } from "jsonpath-plus";
-import { Prisma, ApprovalKind, ApprovalStatus } from "@prisma/client";
 
-import { prisma } from "../prisma";
 import {
   AppliedRedaction,
   PolicyDocument,
@@ -9,7 +7,7 @@ import {
   PolicyRule,
   PolicyRuleMatchCondition,
   policyDocumentSchema,
-} from "./types";
+} from "./types.js";
 
 export interface LoadedPolicy {
   dbId: string;
@@ -351,22 +349,6 @@ function comparePolicySpecificity(a: LoadedPolicy, b: LoadedPolicy): number {
   return b.version - a.version;
 }
 
-export async function loadActivePolicies(tenantId: string, agentId: string, toolId: string): Promise<LoadedPolicy[]> {
-  // Load tenant-specific policies from database
-  // Note: Internal Gateway routes are handled by isInternalGatewayRoute()
-  // in utils/security.ts before policy evaluation, so no system policies needed
-  const rows = await prisma.policy.findMany({
-    where: {
-      tenantId,
-      isEnabled: true,
-      AND: [{ OR: [{ agentId: null }, { agentId }] }, { OR: [{ toolId: null }, { toolId }] }],
-    },
-    orderBy: [{ createdAt: "desc" }],
-  });
-
-  return toLoadedPolicies(rows);
-}
-
 // Pure parse step: invalid documents are kept as marked entries, never skipped.
 export function toLoadedPolicies(rows: StoredPolicyRow[]): LoadedPolicy[] {
   const results: LoadedPolicy[] = rows.map((row) => {
@@ -560,31 +542,6 @@ export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvalua
   }
 
   return { decision, redactions };
-}
-
-export async function createApprovalRecord(options: {
-  tenantId: string;
-  agentId: string;
-  toolCallId: string;
-  toolId: string;
-  kind: ApprovalKind;
-  args?: Prisma.InputJsonValue;
-  result?: Prisma.InputJsonValue;
-  reason?: string | null;
-}): Promise<void> {
-  await prisma.approval.create({
-    data: {
-      tenantId: options.tenantId,
-      agentId: options.agentId,
-      toolCallId: options.toolCallId,
-      toolId: options.toolId,
-      kind: options.kind,
-      status: ApprovalStatus.PENDING,
-      argsRedacted: options.args ?? Prisma.DbNull,
-      resultRedacted: options.result ?? Prisma.DbNull,
-      reason: options.reason ?? null,
-    },
-  });
 }
 
 export function applyRedactionsToPayload(target: Record<string, unknown>, redactions: AppliedRedaction[]): void {
