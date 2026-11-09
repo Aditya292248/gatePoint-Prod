@@ -10,6 +10,10 @@ export default {
         'gp-primary': '#3a8cff',
         'gp-highlight': '#6ce5e8',
         'gp-neutral-border': 'rgba(255,255,255,0.08)',
+        // Rule and request status: text (emerald/amber/rose-300), dot (-400), tint (-500, used at /10 and /30).
+        'gp-allow': { DEFAULT: '#6ee7b7', dot: '#34d399', tint: '#10b981' },
+        'gp-ask': { DEFAULT: '#fcd34d', dot: '#fbbf24', tint: '#f59e0b' },
+        'gp-block': { DEFAULT: '#fda4af', dot: '#fb7185', tint: '#f43f5e' },
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],

@@ -1,6 +1,6 @@
 import React from 'react';
+import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import AgentsOverview from './AgentsOverview';
 import AuthPage from './AuthPage';
 
 const DashboardPage: React.FC = () => {
@@ -21,7 +21,7 @@ const DashboardPage: React.FC = () => {
     return <AuthPage />;
   }
 
-  return <AgentsOverview />;
+  return <Navigate to="/home" replace />;
 };
 
 export default DashboardPage;
