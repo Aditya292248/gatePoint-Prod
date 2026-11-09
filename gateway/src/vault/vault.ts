@@ -101,21 +101,44 @@ function isUniqueViolation(error: unknown): boolean {
 export function createVault({ db, keyring, logger }: VaultOptions): Vault {
   const log = logger.child({ component: "vault" });
 
-  async function upsert(binding: RecordBinding, plaintext: Buffer): Promise<number> {
-    // Sealed again on every attempt: a fresh DEK and IVs per write.
+  /**
+   * Replaces the owner's record in this tenant, or creates it. The update is filtered by
+   * tenantId, so an owner whose credential is in another tenant matches nothing here and
+   * the create then fails on the unique (ownerType, ownerId) index: the row is never moved
+   * into this tenant. Sealed fresh (new DEK and IVs) for every write.
+   */
+  async function write(binding: RecordBinding, plaintext: Buffer): Promise<number> {
+    const update = async () => {
+      const sealed = seal(plaintext, binding, keyring);
+      const { count } = await db.vaultedCredential.updateMany({ where: binding, data: sealed });
+      return count > 0 ? sealed.kekVersion : undefined;
+    };
+
+    const updated = await update();
+    if (updated !== undefined) {
+      return updated;
+    }
+
     const sealed = seal(plaintext, binding, keyring);
-    await db.vaultedCredential.upsert({
-      // tenantId in the filter: an owner that already has a credential in another tenant
-      // does not match, so the create below fails on the unique (ownerType, ownerId)
-      // index instead of moving that row into this tenant.
-      where: {
-        ownerType_ownerId: { ownerType: binding.ownerType, ownerId: binding.ownerId },
-        tenantId: binding.tenantId,
-      },
-      create: { ...binding, ...sealed },
-      update: sealed,
-    });
-    return sealed.kekVersion;
+    try {
+      await db.vaultedCredential.create({ data: { ...binding, ...sealed } });
+      return sealed.kekVersion;
+    } catch (error) {
+      if (!isUniqueViolation(error)) {
+        throw error;
+      }
+    }
+
+    // The owner has a record after all: a concurrent first write in this tenant (update
+    // it), or a record in another tenant (nothing matches, so refuse).
+    const retried = await update();
+    if (retried === undefined) {
+      throw new VaultError(
+        "owner_conflict",
+        `${binding.ownerType} ${binding.ownerId} already has a credential in another tenant.`,
+      );
+    }
+    return retried;
   }
 
   return {
@@ -123,27 +146,7 @@ export function createVault({ db, keyring, logger }: VaultOptions): Vault {
       const binding = parseRef(input);
       const plaintext = serializeSecret(input.secret);
       try {
-        let kekVersion: number;
-        try {
-          kekVersion = await upsert(binding, plaintext);
-        } catch (error) {
-          if (!isUniqueViolation(error)) {
-            throw error;
-          }
-          // Either a concurrent first write for the same owner (the retry updates it),
-          // or the owner belongs to another tenant (the retry fails the same way).
-          try {
-            kekVersion = await upsert(binding, plaintext);
-          } catch (retryError) {
-            if (isUniqueViolation(retryError)) {
-              throw new VaultError(
-                "owner_conflict",
-                `${binding.ownerType} ${binding.ownerId} already has a credential in another tenant.`,
-              );
-            }
-            throw retryError;
-          }
-        }
+        const kekVersion = await write(binding, plaintext);
         log.info({ ...binding, kekVersion }, "Vault credential stored");
       } finally {
         plaintext.fill(0);
