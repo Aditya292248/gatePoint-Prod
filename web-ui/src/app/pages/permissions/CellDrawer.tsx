@@ -4,6 +4,7 @@ import { FlaskConical, Hash, X } from 'lucide-react';
 import { previewRule } from '../../data/api';
 import {
   ALL_AGENTS,
+  type Approver,
   type ConditionText,
   type Decision,
   type PermissionsData,
@@ -138,17 +139,23 @@ const CellDrawerBody: React.FC<{
   const [decision, setDecision] = useState<Decision>(base.decision);
   const [conditions, setConditions] = useState<string[]>(base.conditions ?? []);
   const [inherit, setInherit] = useState(base.inherit);
-  const [approver, setApprover] = useState<'owner' | 'admins'>('owner');
-  const [feedback, setFeedback] = useState(data.feedback[target.verb] ?? '');
+  const defaultFeedback = data.feedback[target.verb] ?? '';
+  const [approver, setApprover] = useState<Approver>(base.approver ?? 'owner');
+  const [feedback, setFeedback] = useState(base.feedback ?? defaultFeedback);
   const [preview, setPreview] = useState<{ draft: RulePreview | null; base: RulePreview | null } | undefined>();
 
   useEffect(() => {
     let active = true;
     const ask = (d: Decision, c: string[]) =>
       previewRule({ agentId: target.agentId, toolId: target.toolId, verb: target.verb, decision: d, conditions: c });
-    Promise.all([ask(decision, conditions), ask(base.decision, base.conditions ?? [])]).then(([draft, baseline]) => {
-      if (active) setPreview({ draft, base: baseline });
-    });
+    Promise.all([ask(decision, conditions), ask(base.decision, base.conditions ?? [])]).then(
+      ([draft, baseline]) => {
+        if (active) setPreview({ draft, base: baseline });
+      },
+      () => {
+        if (active) setPreview({ draft: null, base: null });
+      },
+    );
     return () => {
       active = false;
     };
@@ -162,8 +169,19 @@ const CellDrawerBody: React.FC<{
     sentence = `${decision === 'ask' ? 'Asks you' : 'Blocked'} outside ${insideDomain}, allowed inside`;
   }
 
+  // Any edit gives the agent its own rule, so Save keeps it.
   const chooseDecision = (next: Decision) => {
     setDecision(next);
+    setInherit(false);
+  };
+
+  const chooseApprover = (next: Approver) => {
+    setApprover(next);
+    setInherit(false);
+  };
+
+  const editFeedback = (next: string) => {
+    setFeedback(next);
     setInherit(false);
   };
 
@@ -173,11 +191,15 @@ const CellDrawerBody: React.FC<{
       const fallback = resolveRule(data.rules, ALL_AGENTS, key);
       setDecision(fallback.decision);
       setConditions(fallback.conditions ?? []);
+      setApprover(fallback.approver ?? 'owner');
+      setFeedback(fallback.feedback ?? defaultFeedback);
     }
   };
 
-  const toggleCondition = (id: string, on: boolean) =>
+  const toggleCondition = (id: string, on: boolean) => {
     setConditions((list) => (on ? [...list, id] : list.filter((c) => c !== id)));
+    setInherit(false);
+  };
 
   const save = () => {
     if (inherit && !isDefaultRow) {
@@ -185,6 +207,8 @@ const CellDrawerBody: React.FC<{
       return;
     }
     const rule: Rule = { decision, conditions: [...conditions] };
+    if (approver !== 'owner') rule.approver = approver;
+    if (feedback.trim() !== defaultFeedback.trim()) rule.feedback = feedback.trim();
     if (sameAsBase) {
       rule.short = base.short;
       rule.long = base.long;
@@ -269,7 +293,7 @@ const CellDrawerBody: React.FC<{
                 type="radio"
                 name="approver"
                 checked={approver === 'owner'}
-                onChange={() => setApprover('owner')}
+                onChange={() => chooseApprover('owner')}
                 className="mt-[3px] h-4 w-4 shrink-0 accent-gp-primary"
               />
               <span className="text-sm/normal text-white">{agent.owner}, who owns this agent</span>
@@ -279,7 +303,7 @@ const CellDrawerBody: React.FC<{
                 type="radio"
                 name="approver"
                 checked={approver === 'admins'}
-                onChange={() => setApprover('admins')}
+                onChange={() => chooseApprover('admins')}
                 className="mt-[3px] h-4 w-4 shrink-0 accent-gp-primary"
               />
               <span className="text-sm/normal text-white">Any admin at {workspace.name}</span>
@@ -301,7 +325,7 @@ const CellDrawerBody: React.FC<{
             id="cell-feedback"
             rows={3}
             value={feedback}
-            onChange={(e) => setFeedback(e.target.value)}
+            onChange={(e) => editFeedback(e.target.value)}
             className="min-w-0 resize-y rounded-lg border border-gp-muted/70 bg-[#070707] px-3 py-2 text-sm/normal leading-normal text-white placeholder:text-gray-500 focus:border-gp-primary focus:outline-none"
           />
           <p className="text-xs/normal text-gray-500">The agent reads this and can try the allowed option instead.</p>

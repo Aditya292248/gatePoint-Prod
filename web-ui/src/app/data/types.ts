@@ -128,9 +128,16 @@ export interface PermissionAgent {
 /** `${toolId}.${verbId}` */
 export type RuleKey = string;
 
+/** Who answers "Ask me" requests: the agent's owner, or any workspace admin. */
+export type Approver = 'owner' | 'admins';
+
 export interface Rule {
   decision: Decision;
   conditions?: string[];
+  /** Defaults to the agent's owner. */
+  approver?: Approver;
+  /** Message the agent gets when blocked or denied. Defaults to PermissionsData.feedback for the verb. */
+  feedback?: string;
   /** Short note shown in the grid cell. */
   short?: string;
   /** Full sentence shown in the tooltip and the drawer. */

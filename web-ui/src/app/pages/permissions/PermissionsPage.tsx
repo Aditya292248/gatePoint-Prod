@@ -30,7 +30,7 @@ import { Dot, Pill, Tile } from '../../ui/primitives';
 import { button, card, cx, iconButton, kbd, pillBase, pillNeutral, tone } from '../../ui/styles';
 import { useToast } from '../../ui/toastContext';
 import CellDrawerBody, { type CellTarget } from './CellDrawer';
-import { describeRule, nextDecision, resolveRule, ruleKey, type ResolvedRule } from './rules';
+import { cycledRule, describeRule, resolveRule, ruleKey, type ResolvedRule } from './rules';
 
 const VERB_ICONS: Record<VerbId, LucideIcon> = {
   read: Eye,
@@ -451,8 +451,9 @@ const PermissionsPage: React.FC = () => {
   const cycle = (t: CellTarget) => {
     if (!currentRules) return;
     const key = ruleKey(t.toolId, t.verb);
-    const next = nextDecision(resolveRule(currentRules, t.agentId, key).decision);
-    writeRule(t.agentId, key, { decision: next });
+    const rule = cycledRule(resolveRule(currentRules, t.agentId, key), resolveRule(data?.rules ?? {}, t.agentId, key));
+    const next = rule.decision;
+    writeRule(t.agentId, key, rule);
     const pos = cellPosition(t);
     if (pos) setFlash((f) => ({ ...pos, n: (f?.n ?? 0) + 1 }));
     toast(`${DECISION_META[next].label} · saved`);
