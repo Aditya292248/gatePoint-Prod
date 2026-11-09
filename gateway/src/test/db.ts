@@ -1,0 +1,165 @@
+// Helpers for tests that run against a real Postgres (TEST_DATABASE_URL). The schema must
+// already exist: `pnpm --filter @gatepoint/gateway exec prisma db push --skip-generate`
+// with DATABASE_URL pointing at the test database (CI does this before the tests).
+//
+// Import this module before anything that loads src/prisma.ts, and load the app with a
+// dynamic import() after calling useTestDatabase(), so Prisma picks up the test URL.
+import { randomBytes, randomUUID } from "crypto";
+import { MembershipRole, type PrismaClient } from "@prisma/client";
+
+export const ROOT_TOKEN = "test-root-admin-token";
+
+/**
+ * Points the app at TEST_DATABASE_URL and returns it, or returns undefined (the caller
+ * skips its DB tests) when it is unset. In CI an unset URL is an error, so the isolation
+ * tests can never be skipped silently there.
+ */
+export function useTestDatabase(): string | undefined {
+  const url = process.env.TEST_DATABASE_URL;
+
+  if (!url && process.env.CI) {
+    throw new Error("TEST_DATABASE_URL must be set in CI; the tenant isolation tests need a real database.");
+  }
+
+  process.env.DATABASE_URL = url ?? "postgresql://test:test@localhost:5432/test";
+  process.env.JWT_SECRET ??= "test-jwt-secret";
+  process.env.ROOT_ADMIN_TOKEN = ROOT_TOKEN;
+  process.env.OPENAI_API_KEY ??= "test-openai-key";
+  delete process.env.ROOT_ADMIN_ALLOWED_IPS;
+
+  return url;
+}
+
+export interface SeededTenant {
+  tenantId: string;
+  tenantName: string;
+  agentId: string;
+  agentName: string;
+  /** An agent with no policy, for policy-create tests. */
+  spareAgentId: string;
+  /** PENDING tool calls, each with a PENDING approval. */
+  toolCallIds: string[];
+  policyIdentifier: string;
+  testId: string;
+  patId: string;
+  /** Header credentials (X-Root-Admin-Token) for each role, plus an ADMIN PAT. */
+  tokens: { admin: string; reviewer: string; viewer: string; pat: string };
+}
+
+export function policyDocument(tenantId: string, policyId: string, agentId: string) {
+  return {
+    policy_id: policyId,
+    schema_version: "2024-05-01",
+    name: `Policy ${policyId}`,
+    scope: { tenant_id: tenantId, agent_id: agentId, tool_id: "*" },
+    default_effect: "allow",
+    rules: [],
+  };
+}
+
+/** Creates a tenant with users of every role, an agent, tool calls, a policy, a test and a PAT. */
+export async function seedTenant(prisma: PrismaClient, label: string, toolCallCount = 1): Promise<SeededTenant> {
+  const { createPortalSession } = await import("../utils/session");
+  const { generateApiKey, hashApiKey } = await import("../utils/security");
+
+  const suffix = randomBytes(4).toString("hex");
+  const tenantId = `iso-${label}-${suffix}`;
+  const tenantName = `Isolation ${label} ${suffix}`;
+  const agentId = randomUUID();
+  const agentName = `agent-${label}-${suffix}`;
+  const spareAgentId = randomUUID();
+  const policyIdentifier = `policy-${label}-${suffix}`;
+
+  await prisma.tenant.create({ data: { id: tenantId, name: tenantName } });
+
+  const sessionFor = async (role: MembershipRole) => {
+    const user = await prisma.portalUser.create({
+      data: { email: `${role.toLowerCase()}-${label}-${suffix}@example.test`, passwordHash: "not-a-real-hash" },
+    });
+    await prisma.tenantMembership.create({ data: { tenantId, userId: user.id, role } });
+    const { token } = await createPortalSession({ tenantId, userId: user.id, role });
+    return { userId: user.id, token };
+  };
+
+  const admin = await sessionFor(MembershipRole.ADMIN);
+  const reviewer = await sessionFor(MembershipRole.REVIEWER);
+  const viewer = await sessionFor(MembershipRole.VIEWER);
+
+  const patToken = generateApiKey();
+  const pat = await prisma.portalPersonalAccessToken.create({
+    data: {
+      tenantId,
+      userId: admin.userId,
+      role: MembershipRole.ADMIN,
+      name: "isolation test",
+      tokenHash: await hashApiKey(patToken),
+      tokenPrefix: patToken.slice(0, 8),
+      scopes: ["agents:create", "agents:keys:attach", "agents:keys:verify"],
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    },
+  });
+
+  await prisma.agent.create({ data: { id: agentId, tenantId, name: agentName, registeredAt: new Date() } });
+  await prisma.agent.create({ data: { id: spareAgentId, tenantId, name: `spare-${label}-${suffix}` } });
+
+  const toolCallIds: string[] = [];
+  for (let i = 0; i < toolCallCount; i++) {
+    const call = await prisma.toolCall.create({
+      data: { tenantId, agentId, toolId: "http", intent: `secret intent ${label} ${suffix}`, args: { label } },
+    });
+    await prisma.approval.create({
+      data: { tenantId, agentId, toolCallId: call.id, toolId: "http", kind: "PRE_EXECUTION" },
+    });
+    toolCallIds.push(call.id);
+  }
+
+  await prisma.policy.create({
+    data: {
+      tenantId,
+      agentId,
+      policyIdentifier,
+      version: 1,
+      name: `Policy ${policyIdentifier}`,
+      schemaVersion: "2024-05-01",
+      policyJson: policyDocument(tenantId, policyIdentifier, agentId),
+    },
+  });
+
+  const test = await prisma.testScenario.create({
+    data: {
+      tenantId,
+      agentId,
+      name: `test-${label}-${suffix}`,
+      description: "isolation test scenario",
+      phase: "request",
+      mockData: { args: {} },
+      expectedEffect: "allow",
+    },
+  });
+
+  return {
+    tenantId,
+    tenantName,
+    agentId,
+    agentName,
+    spareAgentId,
+    toolCallIds,
+    policyIdentifier,
+    testId: test.id,
+    patId: pat.id,
+    tokens: { admin: admin.token, reviewer: reviewer.token, viewer: viewer.token, pat: patToken },
+  };
+}
+
+/** Deletes seeded tenants (cascading to their rows), their users and their audit logs. */
+export async function cleanupTenants(prisma: PrismaClient, tenantIds: string[]): Promise<void> {
+  const memberships = await prisma.tenantMembership.findMany({
+    where: { tenantId: { in: tenantIds } },
+    select: { userId: true },
+  });
+  await prisma.auditLog.deleteMany({ where: { tenantId: { in: tenantIds } } });
+  // Policies reference agents without a cascade, so remove them before the tenant.
+  await prisma.policy.deleteMany({ where: { tenantId: { in: tenantIds } } });
+  await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
+  await prisma.portalUser.deleteMany({ where: { id: { in: memberships.map((m) => m.userId) } } });
+}

@@ -1,6 +1,8 @@
 import type { Express } from "express";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { appLayerNames, listRoutes } from "../test/routeTable";
+
 // The routes validate env at import time; these placeholders only let the modules load.
 // Nothing here opens a database connection or starts the HTTP listener.
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
@@ -8,30 +10,12 @@ process.env.JWT_SECRET ??= "test-jwt-secret";
 process.env.ROOT_ADMIN_TOKEN ??= "test-root-admin-token";
 process.env.OPENAI_API_KEY ??= "test-openai-key";
 
-type Layer = {
-  name: string;
-  route?: { path: string; methods: Record<string, boolean>; stack: Layer[] };
-  handle?: { stack?: Layer[] };
-};
-
-function stackOf(app: Express): Layer[] {
-  return (app as unknown as { _router: { stack: Layer[] } })._router.stack;
-}
-
 // One line per route, in the order Express matches them: method, path and the names of
-// the route's handlers ("<anonymous>" for asyncHandler-wrapped functions). Routers
-// mounted without a path are flattened, so how routes are grouped into router modules
-// does not show up here; only what a request sees does.
-function describeRoutes(stack: Layer[]): string[] {
-  return stack.flatMap((layer) => {
-    if (layer.route) {
-      const handlers = layer.route.stack.map((handler) => handler.name).join(", ");
-      return Object.keys(layer.route.methods).map(
-        (method) => `${method.toUpperCase()} ${layer.route!.path} [${handlers}]`,
-      );
-    }
-    return layer.handle?.stack ? describeRoutes(layer.handle.stack) : [];
-  });
+// the route's handlers ("<anonymous>" for asyncHandler-wrapped functions). The
+// requireTenantRole guard is named after its arguments, so this also pins the role,
+// accepted credential kinds and PAT scopes of every dashboard route.
+function describeRoutes(app: Express): string[] {
+  return listRoutes(app).map((route) => `${route.method} ${route.path} [${route.handlers.join(", ")}]`);
 }
 
 let app: Express;
@@ -43,7 +27,7 @@ beforeAll(async () => {
 
 describe("route table", () => {
   it("keeps the app-level middleware order", () => {
-    expect(stackOf(app).map((layer) => layer.name)).toMatchInlineSnapshot(`
+    expect(appLayerNames(app)).toMatchInlineSnapshot(`
       [
         "query",
         "expressInit",
@@ -66,7 +50,7 @@ describe("route table", () => {
   });
 
   it("keeps every route, its order and its handlers", () => {
-    expect(describeRoutes(stackOf(app))).toMatchInlineSnapshot(`
+    expect(describeRoutes(app)).toMatchInlineSnapshot(`
       [
         "GET /health [<anonymous>]",
         "GET /healthz [<anonymous>]",
@@ -75,33 +59,33 @@ describe("route table", () => {
         "POST /v1/portal/login [<anonymous>]",
         "POST /v1/portal/logout [<anonymous>]",
         "POST /v1/tenants [authenticateRootAdmin, <anonymous>]",
-        "GET /v1/dashboard/tenant [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/tenant/api-key [authenticateRootAdmin, <anonymous>]",
-        "DELETE /v1/dashboard/tenant/api-key [authenticateRootAdmin, <anonymous>]",
-        "GET /v1/dashboard/personal-access-tokens [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/personal-access-tokens [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/personal-access-tokens/:tokenId/revoke [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/agents [authenticateRootAdmin, <anonymous>]",
-        "DELETE /v1/dashboard/agents/:agentId [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/agent-setup [authenticateRootAdmin, <anonymous>]",
-        "GET /v1/dashboard/agents [authenticateRootAdmin, <anonymous>]",
-        "GET /v1/dashboard/agents/:agentId/tool-calls [authenticateRootAdmin, <anonymous>]",
-        "GET /v1/dashboard/summary [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/agents/:agentId/read-status [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/tool-calls/:callId/read-status [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/tool-calls/:callId/approve [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/tool-calls/:callId/deny [authenticateRootAdmin, <anonymous>]",
-        "GET /v1/dashboard/policies [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/policies/generate [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/policies [authenticateRootAdmin, <anonymous>]",
-        "GET /v1/dashboard/policies/:agentId [authenticateRootAdmin, <anonymous>]",
-        "PUT /v1/dashboard/policies/:policyId [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/tests/generate [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/tests [authenticateRootAdmin, <anonymous>]",
-        "GET /v1/dashboard/tests [authenticateRootAdmin, <anonymous>]",
-        "DELETE /v1/dashboard/tests/:test_id [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/tests/evaluate [authenticateRootAdmin, <anonymous>]",
-        "POST /v1/dashboard/tests/evaluate-single [authenticateRootAdmin, <anonymous>]",
+        "GET /v1/dashboard/tenant [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "POST /v1/dashboard/tenant/api-key [authenticateRootAdmin, requireTenantRole(ADMIN, session), <anonymous>]",
+        "DELETE /v1/dashboard/tenant/api-key [authenticateRootAdmin, requireTenantRole(ADMIN, session), <anonymous>]",
+        "GET /v1/dashboard/personal-access-tokens [authenticateRootAdmin, requireTenantRole(ADMIN, session), <anonymous>]",
+        "POST /v1/dashboard/personal-access-tokens [authenticateRootAdmin, requireTenantRole(ADMIN, session), <anonymous>]",
+        "POST /v1/dashboard/personal-access-tokens/:tokenId/revoke [authenticateRootAdmin, requireTenantRole(ADMIN, session), <anonymous>]",
+        "POST /v1/dashboard/agents [authenticateRootAdmin, requireTenantRole(ADMIN, session), <anonymous>]",
+        "DELETE /v1/dashboard/agents/:agentId [authenticateRootAdmin, requireTenantRole(ADMIN, session), <anonymous>]",
+        "POST /v1/dashboard/agent-setup [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat, scopes=agents:create,agents:keys:attach), <anonymous>]",
+        "GET /v1/dashboard/agents [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
+        "GET /v1/dashboard/agents/:agentId/tool-calls [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
+        "GET /v1/dashboard/summary [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
+        "POST /v1/dashboard/agents/:agentId/read-status [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
+        "POST /v1/dashboard/tool-calls/:callId/read-status [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
+        "POST /v1/dashboard/tool-calls/:callId/approve [authenticateRootAdmin, requireTenantRole(REVIEWER), <anonymous>]",
+        "POST /v1/dashboard/tool-calls/:callId/deny [authenticateRootAdmin, requireTenantRole(REVIEWER), <anonymous>]",
+        "GET /v1/dashboard/policies [authenticateRootAdmin, requireTenantRole(VIEWER, session|pat), <anonymous>]",
+        "POST /v1/dashboard/policies/generate [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
+        "POST /v1/dashboard/policies [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat), <anonymous>]",
+        "GET /v1/dashboard/policies/:agentId [authenticateRootAdmin, requireTenantRole(VIEWER, session|pat), <anonymous>]",
+        "PUT /v1/dashboard/policies/:policyId [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat), <anonymous>]",
+        "POST /v1/dashboard/tests/generate [authenticateRootAdmin, requireTenantRole(VIEWER, session|pat), <anonymous>]",
+        "POST /v1/dashboard/tests [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat), <anonymous>]",
+        "GET /v1/dashboard/tests [authenticateRootAdmin, requireTenantRole(VIEWER, session|pat), <anonymous>]",
+        "DELETE /v1/dashboard/tests/:test_id [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat), <anonymous>]",
+        "POST /v1/dashboard/tests/evaluate [authenticateRootAdmin, requireTenantRole(VIEWER, session|pat), <anonymous>]",
+        "POST /v1/dashboard/tests/evaluate-single [authenticateRootAdmin, requireTenantRole(VIEWER, session|pat), <anonymous>]",
         "POST /v1/agents/register [authenticateTenantApiKey, <anonymous>]",
         "POST /v1/auth/challenge [<anonymous>]",
         "POST /v1/auth/verify [<anonymous>]",
@@ -111,7 +95,7 @@ describe("route table", () => {
         "POST /v1/call/complete [authenticateAgent, <anonymous>, <anonymous>]",
         "POST /v1/agent/keys/:keyId/revoke [authenticateAgent, <anonymous>, <anonymous>]",
         "GET /v1/agent/keys [authenticateAgent, <anonymous>, <anonymous>]",
-        "GET /v1/audit-logs [authenticateRootAdmin, <anonymous>]",
+        "GET /v1/audit-logs [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
       ]
     `);
   });

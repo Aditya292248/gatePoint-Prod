@@ -1,0 +1,226 @@
+// Tenant isolation for every dashboard and audit-log route, against a real Postgres.
+//
+// For each route in the app's route table, tenant B's credentials (an ADMIN session, an
+// ADMIN personal access token and the root token scoped to B) call it with tenant A's
+// resource IDs in the path, query and body. A route with a path parameter must answer 403
+// or 404; any other route may succeed, but never with tenant A's data in the response.
+// Afterwards tenant A's rows must be unchanged. New routes are picked up automatically:
+// one with an unknown path parameter, or whose probe gets a 400, fails until it is added
+// to PARAM_VALUES / PROBES below.
+import type { Express } from "express";
+import type { PrismaClient } from "@prisma/client";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  ROOT_TOKEN,
+  cleanupTenants,
+  policyDocument,
+  seedTenant,
+  useTestDatabase,
+  type SeededTenant,
+} from "../../test/db";
+import { isDashboardRoute, listRoutes, pathParams, type RouteEntry } from "../../test/routeTable";
+
+// The summary, policy generation and test generation routes call OpenAI; fail fast instead.
+vi.mock("../../services/openai", () => {
+  const disabled = () => Promise.reject(new Error("OpenAI is disabled in tests"));
+  return { openai: { responses: { parse: disabled }, chat: { completions: { create: disabled } } } };
+});
+
+const databaseUrl = useTestDatabase();
+
+const { createApp } = await import("../../app");
+const app: Express = createApp();
+const dashboardRoutes = listRoutes(app).filter(isDashboardRoute);
+
+const routeKey = (route: Pick<RouteEntry, "method" | "path">) => `${route.method} ${route.path}`;
+
+// Tenant A's resource for each path parameter name.
+const PARAM_VALUES: Record<string, (a: SeededTenant) => string> = {
+  agentId: (a) => a.agentId,
+  callId: (a) => a.toolCallIds[0],
+  policyId: (a) => a.policyIdentifier,
+  tokenId: (a) => a.patId,
+  test_id: (a) => a.testId,
+};
+
+type Probe = { query?: Record<string, string>; body?: unknown };
+
+// A query and body per route that pass validation and point at tenant A's resources, so
+// the request reaches the tenant check instead of stopping at a 400.
+const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
+  "POST /v1/dashboard/agents": () => ({ body: { name: "isolation probe" } }),
+  "POST /v1/dashboard/agent-setup": (a) => ({
+    body: { agent_id: a.agentId, agent_pubkey_b64url: "A".repeat(43) },
+  }),
+  "POST /v1/dashboard/agents/:agentId/read-status": () => ({ body: { read: true } }),
+  "POST /v1/dashboard/tool-calls/:callId/read-status": () => ({ body: { read: true } }),
+  "GET /v1/dashboard/policies": (a) => ({ query: { agent_id: a.agentId } }),
+  "POST /v1/dashboard/policies/generate": (a) => ({
+    body: { description: "Block every outbound request.", scope: { tenant_id: a.tenantId, agent_id: a.agentId } },
+  }),
+  "POST /v1/dashboard/policies": (a, b) => ({
+    body: { policy: policyDocument(b.tenantId, `probe-${b.tenantId}`, a.agentId) },
+  }),
+  "PUT /v1/dashboard/policies/:policyId": (a, b) => ({
+    body: { policy: policyDocument(b.tenantId, a.policyIdentifier, "*") },
+  }),
+  "POST /v1/dashboard/tests/generate": (a) => ({ body: { agent_id: a.agentId, description: "probe" } }),
+  "POST /v1/dashboard/tests": (a) => ({
+    body: {
+      agent_id: a.agentId,
+      test_scenario: {
+        name: "probe",
+        description: "probe",
+        phase: "request",
+        mock_data: {},
+        expected_effect: "allow",
+      },
+    },
+  }),
+  "GET /v1/dashboard/tests": (a) => ({ query: { agent_id: a.agentId } }),
+  "POST /v1/dashboard/tests/evaluate": (a) => ({ body: { agent_id: a.agentId, test_ids: [a.testId] } }),
+  "POST /v1/dashboard/tests/evaluate-single": (a) => ({ body: { agent_id: a.agentId, test_data: { payload: {} } } }),
+  "GET /v1/audit-logs": (a) => ({ query: { tenantId: a.tenantId } }),
+};
+
+// Routes allowed to answer 2xx to tenant B even with tenant A's IDs in the request:
+// none of them read or change a tenant A row. Listed so a new route that answers 2xx to
+// a cross-tenant request is a deliberate decision, not an accident.
+const NO_TENANT_RESOURCE = new Set([
+  // Tenant B's own tenant record and API key; takes no resource ID.
+  "GET /v1/dashboard/tenant",
+  "POST /v1/dashboard/tenant/api-key",
+  "DELETE /v1/dashboard/tenant/api-key",
+  // Lists or creates tenant B's own PATs and agents; takes no resource ID.
+  "GET /v1/dashboard/personal-access-tokens",
+  "POST /v1/dashboard/personal-access-tokens",
+  "GET /v1/dashboard/agents",
+  "POST /v1/dashboard/agents",
+  // Tenant B's own summary; takes no resource ID.
+  "GET /v1/dashboard/summary",
+  // Filters tenant B's rows by agent_id; tenant A's agent matches nothing.
+  "GET /v1/dashboard/policies",
+  "GET /v1/dashboard/tests",
+]);
+
+describe("dashboard route guard coverage", () => {
+  it("finds the dashboard routes in the route table", () => {
+    expect(dashboardRoutes.length).toBeGreaterThanOrEqual(28);
+  });
+
+  it.each(dashboardRoutes.map((route) => [routeKey(route), route] as const))(
+    "%s runs authenticateRootAdmin then requireTenantRole",
+    (_key, route) => {
+      expect(route.handlers[0]).toBe("authenticateRootAdmin");
+      expect(route.handlers[1]).toMatch(/^requireTenantRole\(/);
+    },
+  );
+});
+
+describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
+  let prisma: PrismaClient;
+  let a: SeededTenant;
+  let b: SeededTenant;
+
+  beforeAll(async () => {
+    ({ prisma } = await import("../../prisma"));
+    a = await seedTenant(prisma, "a");
+    b = await seedTenant(prisma, "b");
+  }, 60_000);
+
+  afterAll(async () => {
+    if (prisma) {
+      await cleanupTenants(prisma, [a?.tenantId, b?.tenantId].filter(Boolean));
+      await prisma.$disconnect();
+    }
+  });
+
+  const credentials: Array<[string, (b: SeededTenant) => Record<string, string>]> = [
+    ["tenant B ADMIN session", (b) => ({ "X-Root-Admin-Token": b.tokens.admin })],
+    ["tenant B ADMIN personal access token", (b) => ({ "X-Root-Admin-Token": b.tokens.pat })],
+    ["root token scoped to tenant B", (b) => ({ "X-Root-Admin-Token": ROOT_TOKEN, "X-Gatepoint-Tenant": b.tenantId })],
+  ];
+
+  function tenantAMarkers(): string[] {
+    return [
+      a.tenantId,
+      a.tenantName,
+      a.agentId,
+      a.agentName,
+      a.spareAgentId,
+      a.policyIdentifier,
+      a.testId,
+      a.patId,
+      ...a.toolCallIds,
+    ];
+  }
+
+  describe.each(credentials)("%s", (_label, headersFor) => {
+    it.each(dashboardRoutes.map((route) => [routeKey(route), route] as const))(
+      "%s never returns tenant A's data",
+      async (key, route) => {
+        const params = pathParams(route.path);
+        let path = route.path;
+
+        for (const param of params) {
+          const valueFor = PARAM_VALUES[param];
+          expect(valueFor, `add path parameter :${param} to PARAM_VALUES`).toBeDefined();
+          path = path.replace(`:${param}`, encodeURIComponent(valueFor(a)));
+        }
+
+        const probe = PROBES[key]?.(a, b) ?? {};
+        const method = route.method.toLowerCase() as "get" | "post" | "put" | "delete";
+        let call = request(app)[method](path).set(headersFor(b));
+        if (probe.query) {
+          call = call.query(probe.query);
+        }
+        const response = probe.body === undefined ? await call : await call.send(probe.body as object);
+
+        const status = response.status;
+        const body = JSON.stringify(response.body);
+
+        expect(status, `${key} answered ${status}: ${body}`).not.toBe(400);
+        expect(status, `${key} answered ${status}: ${body}`).toBeLessThan(500);
+
+        if (status >= 200 && status < 300) {
+          expect(params, `${key} has a tenant A resource in its path but answered ${status}`).toEqual([]);
+          expect(
+            NO_TENANT_RESOURCE.has(key),
+            `${key} answered ${status}; add it to NO_TENANT_RESOURCE only if it touches no tenant A row`,
+          ).toBe(true);
+          for (const marker of tenantAMarkers()) {
+            expect(body, `${key} leaked tenant A value ${marker}`).not.toContain(marker);
+          }
+        } else {
+          expect([403, 404], `${key} answered ${status}: ${body}`).toContain(status);
+        }
+      },
+      30_000,
+    );
+  });
+
+  // Runs after the sweeps above (vitest runs tests in a file in order).
+  it("left every tenant A row unchanged", async () => {
+    const [agents, calls, approvals, policies, tests, pat] = await Promise.all([
+      prisma.agent.findMany({ where: { tenantId: a.tenantId }, select: { id: true } }),
+      prisma.toolCall.findMany({ where: { tenantId: a.tenantId } }),
+      prisma.approval.findMany({ where: { tenantId: a.tenantId } }),
+      prisma.policy.findMany({ where: { tenantId: a.tenantId } }),
+      prisma.testScenario.findMany({ where: { tenantId: a.tenantId } }),
+      prisma.portalPersonalAccessToken.findUniqueOrThrow({ where: { id: a.patId } }),
+    ]);
+
+    expect(agents.map((agent) => agent.id).sort()).toEqual([a.agentId, a.spareAgentId].sort());
+    expect(calls.map((call) => [call.status, call.readAt])).toEqual([["PENDING", null]]);
+    expect(approvals.map((approval) => [approval.status, approval.decidedByUserId])).toEqual([["PENDING", null]]);
+    expect(policies.map((policy) => [policy.policyIdentifier, policy.version, policy.isEnabled])).toEqual([
+      [a.policyIdentifier, 1, true],
+    ]);
+    expect(tests.map((test) => test.id)).toEqual([a.testId]);
+    expect(pat.revokedAt).toBeNull();
+    expect(await prisma.testScenario.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
+    expect(await prisma.policy.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
+  });
+});

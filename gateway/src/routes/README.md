@@ -25,7 +25,15 @@ handlers. `index.ts` mounts the modules below in this order.
 
 Authentication lives in `../middleware/`: `portalAuth.ts` (root token, portal session or
 personal access token, plus CSRF for cookie sessions), `tenantApiKey.ts` and `agentAuth.ts`
-(Bearer token, then the Ed25519 request signature). Shared helpers live in `../lib/`:
+(Bearer token, then the Ed25519 request signature).
+
+Every dashboard and audit-log route runs `authenticateRootAdmin`, then
+`requireTenantRole(minRole, { actors?, scopes? })` from `../middleware/requireTenantRole.ts`.
+The guard sets `req.tenant` (`id`, `role`, `actor`); handlers read it with `tenantOf(req)`
+and put `tenantId: tenant.id` in every Prisma `where`. Roles rank `VIEWER < REVIEWER <
+ADMIN`; the root token counts as ADMIN of the tenant named in `X-Gatepoint-Tenant`.
+`dashboard/isolation.test.ts` fails for a dashboard route without the guard, and calls
+every dashboard route with another tenant's IDs against a real database. Shared helpers live in `../lib/`:
 `asyncHandler.ts`, `ed25519.ts` (key and signature decoding) and `schemas.ts` (tenant and
 agent ID validators).
 

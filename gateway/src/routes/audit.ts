@@ -6,7 +6,8 @@ import { HttpError } from "../lib/errors";
 import { prisma } from "../prisma";
 import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "../services/auditLog";
 import { asyncHandler } from "../lib/asyncHandler";
-import { getTenantScope, authenticateRootAdmin } from "../middleware/portalAuth";
+import { authenticateRootAdmin } from "../middleware/portalAuth";
+import { requireTenantRole, tenantOf } from "../middleware/requireTenantRole";
 
 const auditLogsQuerySchema = z
   .object({
@@ -26,10 +27,11 @@ const router = express.Router();
 router.get(
   "/v1/audit-logs",
   authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
   asyncHandler(async (req, res) => {
     const query = auditLogsQuerySchema.parse(req.query);
     const auditContext = extractAuditContext(req);
-    const tenantScope = getTenantScope(req);
+    const tenantScope = tenantOf(req).id;
 
     if (query.tenantId && query.tenantId !== tenantScope) {
       throw new HttpError(403, "forbidden", "Cannot read audit logs for a different tenant");

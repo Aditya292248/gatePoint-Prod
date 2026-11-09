@@ -1,5 +1,7 @@
 import "express";
 
+import type { TenantContext } from "../middleware/requireTenantRole";
+
 declare module "express-serve-static-core" {
   interface Request {
     auth?: {
@@ -8,10 +10,13 @@ declare module "express-serve-static-core" {
       tokenNonce: string;
     };
     agentPublicKeyB64Url?: string;
-    tenant?: {
+    /** Set by authenticateTenantApiKey (agent registration). */
+    apiKeyTenant?: {
       id: string;
       name: string;
     };
+    /** Set by requireTenantRole (dashboard and audit routes). */
+    tenant?: TenantContext;
     rawBody?: string;
   }
 }

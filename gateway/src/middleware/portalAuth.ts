@@ -1,6 +1,6 @@
 // Portal (dashboard) authentication: root admin token, portal session (header or
-// gp_session cookie) or personal access token, plus the helpers handlers use to read
-// the resulting req.portalAuth.
+// gp_session cookie) or personal access token. requireTenantRole.ts turns the resulting
+// req.portalAuth into the tenant and role a route acts with.
 import { NextFunction, Request, Response as ExpressResponse } from "express";
 import { MembershipRole } from "@prisma/client";
 
@@ -26,61 +26,6 @@ type PortalAuthContext =
 type PortalAuth = PortalAuthContext & { via: AuthTransport };
 
 type PortalRequest = Request & { portalAuth?: PortalAuth };
-
-// Every portal caller, including the root token, acts on exactly one tenant.
-const getTenantScope = (req: Request): string => {
-  const auth = (req as PortalRequest).portalAuth;
-
-  if (!auth) {
-    throw new HttpError(401, "unauthorized", "Admin authentication is required.");
-  }
-
-  if (!auth.tenantId) {
-    throw new HttpError(
-      400,
-      "tenant_required",
-      "Root admin requests must name a tenant with the X-Gatepoint-Tenant header.",
-    );
-  }
-
-  return auth.tenantId;
-};
-
-function ensurePortalScope(req: Request, scopes: readonly string[]): void {
-  const auth = (req as PortalRequest).portalAuth;
-
-  if (!auth) {
-    throw new HttpError(401, "unauthorized", "Admin authentication is required.");
-  }
-
-  if (auth.kind === "root") {
-    return;
-  }
-
-  if (auth.kind === "session") {
-    if (auth.role !== MembershipRole.ADMIN) {
-      throw new HttpError(403, "insufficient_role", "Only administrators can perform this action.");
-    }
-
-    return;
-  }
-
-  if (auth.kind === "pat") {
-    const missingScope = scopes.find((scope) => !auth.scopes.includes(scope));
-
-    if (missingScope) {
-      throw new HttpError(
-        403,
-        "insufficient_scope",
-        `Personal access token is missing required scope: ${missingScope}.`,
-      );
-    }
-
-    return;
-  }
-
-  throw new HttpError(403, "insufficient_role", "Insufficient permissions for this action.");
-}
 
 /**
  * Authenticates a portal request, then applies the CSRF check (cookie sessions only).
@@ -227,4 +172,4 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
   })().catch(next);
 }
 
-export { type PortalRequest, getTenantScope, ensurePortalScope, authenticateRootAdmin };
+export { type PortalRequest, authenticateRootAdmin };
