@@ -92,6 +92,22 @@ export class FakeGoogle {
     return code;
   }
 
+  /**
+   * A refresh token as if a user had already connected with `scope` (space-separated), for
+   * tests that start from a stored connection instead of running the consent flow.
+   */
+  issueRefreshToken(scope: string): string {
+    const refreshToken = `fake-refresh-${randomBytes(16).toString("hex")}`;
+    this.refreshTokens.set(refreshToken, scope);
+    this.issuedSecrets.push(refreshToken);
+    return refreshToken;
+  }
+
+  /** Whether `token` is an access token this fake issued (the Gmail fake checks bearer tokens with it). */
+  isAccessToken(token: string): boolean {
+    return token.startsWith("fake-access-") && this.issuedSecrets.includes(token);
+  }
+
   /** Makes later refreshes with this token fail with invalid_grant (the user revoked access). */
   rejectRefreshToken(refreshToken: string): void {
     this.rejectedRefreshTokens.add(refreshToken);

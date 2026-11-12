@@ -242,4 +242,34 @@ describe("loadConfig", () => {
       );
     });
   });
+
+  describe("connectors", () => {
+    it("calls the real Gmail API by default, in production too", () => {
+      expect(loadConfig(VALID_ENV).connectors).toEqual({ mode: "real", gmailApiUrl: "https://gmail.googleapis.com" });
+      expect(
+        loadConfig({ ...VALID_ENV, NODE_ENV: "production", VAULT_KEK_V1: randomBytes(32).toString("base64") })
+          .connectors.mode,
+      ).toBe("real");
+    });
+
+    it("accepts CONNECTOR_MODE=fake and a GMAIL_API_URL override", () => {
+      expect(
+        loadConfig({ ...VALID_ENV, CONNECTOR_MODE: " Fake ", GMAIL_API_URL: "http://127.0.0.1:9999/" }).connectors,
+      ).toEqual({ mode: "fake", gmailApiUrl: "http://127.0.0.1:9999" });
+    });
+
+    it("rejects an unknown mode and a plain-http Gmail URL in production", () => {
+      expect(configError({ ...VALID_ENV, CONNECTOR_MODE: "mock" }).issues).toEqual([
+        "CONNECTOR_MODE must be one of real, fake.",
+      ]);
+      expect(
+        configError({
+          ...VALID_ENV,
+          NODE_ENV: "production",
+          VAULT_KEK_V1: randomBytes(32).toString("base64"),
+          GMAIL_API_URL: "http://gmail.example.test",
+        }).issues,
+      ).toEqual(["GMAIL_API_URL must use https in production."]);
+    });
+  });
 });

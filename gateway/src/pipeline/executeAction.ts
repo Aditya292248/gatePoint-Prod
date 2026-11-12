@@ -1,0 +1,503 @@
+/**
+ * executeAction: runs one connector action (gmail.forward, ...) for a user, through an agent,
+ * with the gateway as the enforcement point. Transport-agnostic: the MCP `tools/call` handler
+ * (M4) calls it with the caller's resolved identity; nothing here knows about HTTP.
+ *
+ *   1. find the action in the connector manifests          (unknown_action)
+ *   2. validate the arguments with its zod schema           (invalid_args; nothing recorded but audit)
+ *   3. pick the user's ACTIVE connection with the scopes    (connection_required)
+ *   4. derive policy facts server-side, from validated args only
+ *   5. evaluate the tenant's connector-surface policies (request phase)
+ *        deny             -> ToolCall DENIED, nothing executed
+ *        require_approval -> ToolCall APPROVAL_PENDING + Approval PENDING, nothing executed
+ *        allow            -> ToolCall EXECUTING, then call the upstream API
+ *   6. response phase: apply matched redactions, validate with the result schema
+ *   7. ToolCall SUCCEEDED/FAILED with the (redacted) result, Connection.lastUsedAt, audit entry
+ *
+ * ToolCall.status records the upstream outcome: SUCCEEDED means the upstream call completed,
+ * even when the result was then withheld (errorCode response_withheld / result_invalid).
+ *
+ * M6 seam: an approved call is executed server-side by a worker that claims the
+ * APPROVAL_PENDING/APPROVED row and calls runUpstream() with the stored args (bound by argsHash).
+ */
+import { createHash } from "crypto";
+import {
+  GmailApiError,
+  gmailConnector,
+  type AnyActionDefinition,
+  type ConnectorManifest,
+  type DerivedFacts,
+  type GmailClient,
+} from "@gatepoint/connectors";
+import {
+  applyRedactionsToPayload,
+  evaluatePolicies,
+  type EvaluationResult,
+  type LoadedPolicy,
+} from "@gatepoint/policy";
+import {
+  ApprovalKind,
+  ApprovalStatus,
+  ConnectionStatus,
+  Prisma,
+  ToolCallStatus,
+  type Connection,
+} from "@prisma/client";
+import { canonicalize } from "json-canonicalize";
+
+import { GoogleConnectionError } from "../connections/google";
+import { logger as defaultLogger, type Logger } from "../lib/logger";
+import { loadActivePolicies } from "../policies/load";
+import { prisma } from "../prisma";
+import { logAuditEvent, type AuditEventType } from "../services/auditLog";
+import { defaultGmailClientFactory, type GmailClientFactory } from "./clients";
+import { GmailTimeoutError } from "./gmailRestClient";
+
+export interface ExecuteActionInput {
+  tenantId: string;
+  agentId: string;
+  /** The PortalUser the agent acts for; their connection is used. */
+  userId: string;
+  /** e.g. "gmail.forward". */
+  actionId: string;
+  /** The agent's raw arguments. Validated here; nothing else from the agent is trusted. */
+  args: unknown;
+}
+
+export interface ExecuteActionDeps {
+  /** Overrides the CONNECTOR_MODE client (tests). */
+  gmailClient?: GmailClientFactory;
+  log?: Logger;
+}
+
+export type ExecuteActionErrorCode = "unknown_action" | "unknown_agent" | "invalid_args" | "connection_required";
+
+/**
+ * The call was refused before policy evaluation, so no ToolCall was recorded (an audit
+ * entry was). `details` is safe to show the agent: zod issues, or why no connection fits.
+ */
+export class ExecuteActionError extends Error {
+  constructor(
+    readonly code: ExecuteActionErrorCode,
+    message: string,
+    readonly details?: unknown,
+  ) {
+    super(message);
+    this.name = "ExecuteActionError";
+  }
+}
+
+export type ExecutionFailureCode =
+  /** The connection broke while fetching a token (e.g. invalid_grant); the user must reconnect. */
+  | "connection_required"
+  /** The gateway could not get a token right now (Google unreachable, OAuth not configured). */
+  | "upstream_unavailable"
+  /** The upstream API answered with an error. */
+  | "upstream_error"
+  /** The upstream API did not answer in time; for a send, it may or may not have happened. */
+  | "upstream_timeout"
+  /** The action ran, but its result did not match the result schema (after redaction). */
+  | "result_invalid"
+  | "internal_error";
+
+interface Recorded {
+  toolCallId: string;
+  actionId: string;
+}
+
+export type ExecuteActionResult =
+  | (Recorded & { status: "succeeded"; result: unknown })
+  | (Recorded & { status: "denied"; phase: "request" | "response"; reason: string })
+  | (Recorded & { status: "approval_pending"; approvalId: string; reason: string })
+  | (Recorded & { status: "failed"; code: ExecutionFailureCode; message: string });
+
+// Manifests in code are the source of truth for which actions exist.
+const MANIFESTS: readonly ConnectorManifest<GmailClient>[] = [gmailConnector];
+
+export function findConnectorAction(actionId: string): AnyActionDefinition<GmailClient> | undefined {
+  for (const manifest of MANIFESTS) {
+    const action = manifest.actions.find((candidate) => candidate.id === actionId);
+    if (action) return action;
+  }
+  return undefined;
+}
+
+/** sha256 (hex) of the RFC 8785 canonical JSON of the validated arguments. */
+export function hashArgs(args: unknown): string {
+  return createHash("sha256").update(canonicalize(args)).digest("hex");
+}
+
+// Longest string kept in evaluatedPayload, the reviewer's view of the args and stored args of
+// calls that will not run later (attachments can be megabytes of base64).
+const MAX_STORED_STRING = 8 * 1024;
+
+/** A copy of `value` with strings over MAX_STORED_STRING replaced by a length and hash marker. */
+export function boundForStorage(value: unknown): unknown {
+  if (typeof value === "string") {
+    if (value.length <= MAX_STORED_STRING) return value;
+    const digest = createHash("sha256").update(value).digest("hex").slice(0, 16);
+    return `[omitted: ${value.length} characters, sha256 ${digest}]`;
+  }
+  if (Array.isArray(value)) return value.map(boundForStorage);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, boundForStorage(entry)]));
+  }
+  return value;
+}
+
+const asJson = (value: unknown) => value as Prisma.InputJsonValue;
+
+function decisionMetadata(evaluation: EvaluationResult) {
+  const { decision } = evaluation;
+  return {
+    effect: decision.effect,
+    reason: decision.reason ?? null,
+    policyIdentifier: decision.policy?.identifier ?? null,
+    policyVersion: decision.policy?.version ?? null,
+    ruleId: decision.rule?.id ?? null,
+  };
+}
+
+async function audit(
+  eventType: AuditEventType,
+  input: ExecuteActionInput,
+  success: boolean,
+  metadata: Record<string, unknown>,
+  errorCode?: string,
+): Promise<void> {
+  // logAuditEvent never throws; awaited so the entry exists when executeAction returns.
+  await logAuditEvent(
+    eventType,
+    { tenantId: input.tenantId, agentId: input.agentId, userId: input.userId, success, errorCode, metadata },
+    {},
+  );
+}
+
+async function reject(
+  input: ExecuteActionInput,
+  code: ExecuteActionErrorCode,
+  message: string,
+  details?: unknown,
+): Promise<never> {
+  await audit("connector.action.rejected", input, false, { actionId: input.actionId, details: details ?? null }, code);
+  throw new ExecuteActionError(code, message, details);
+}
+
+/**
+ * The newest ACTIVE connection of the user for this connector that has every scope the action
+ * needs. Users can untick scopes on Google's consent screen, so ACTIVE alone is not enough.
+ */
+async function selectConnection(
+  input: ExecuteActionInput,
+  action: AnyActionDefinition<GmailClient>,
+): Promise<Connection> {
+  const connections = await prisma.connection.findMany({
+    where: { tenantId: input.tenantId, userId: input.userId, connectorId: action.connectorId },
+    orderBy: { createdAt: "desc" },
+  });
+  const active = connections.filter((connection) => connection.status === ConnectionStatus.ACTIVE);
+  const usable = active.find((connection) => action.scopes.every((scope) => connection.grantedScopes.includes(scope)));
+  if (usable) return usable;
+
+  if (active.length > 0) {
+    const missingScopes = action.scopes.filter((scope) => !active[0].grantedScopes.includes(scope));
+    return reject(
+      input,
+      "connection_required",
+      `Your ${action.connectorId} connection does not grant everything ${action.id} needs; reconnect it and allow all permissions.`,
+      { connectorId: action.connectorId, reason: "missing_scopes", missingScopes },
+    );
+  }
+  const inactive = connections[0];
+  return reject(
+    input,
+    "connection_required",
+    inactive
+      ? `Your ${action.connectorId} connection is ${inactive.status.toLowerCase()}; reconnect it to use ${action.id}.`
+      : `Connect ${action.connectorId} to use ${action.id}.`,
+    { connectorId: action.connectorId, reason: inactive ? inactive.status.toLowerCase() : "not_connected" },
+  );
+}
+
+function failureOf(error: unknown): { code: ExecutionFailureCode; message: string } {
+  if (error instanceof GoogleConnectionError) {
+    const broken = ["invalid_grant", "credential_missing", "connection_inactive", "connection_not_found"];
+    return broken.includes(error.code)
+      ? { code: "connection_required", message: `${error.message} (${error.code})` }
+      : { code: "upstream_unavailable", message: `${error.message} (${error.code})` };
+  }
+  if (error instanceof GmailTimeoutError) {
+    return { code: "upstream_timeout", message: error.message };
+  }
+  if (error instanceof GmailApiError) {
+    return { code: "upstream_error", message: error.message };
+  }
+  return { code: "internal_error", message: "The action failed inside the gateway." };
+}
+
+export async function executeAction(
+  input: ExecuteActionInput,
+  deps: ExecuteActionDeps = {},
+): Promise<ExecuteActionResult> {
+  const log = (deps.log ?? defaultLogger).child({
+    component: "execute-action",
+    tenantId: input.tenantId,
+    agentId: input.agentId,
+    actionId: input.actionId,
+  });
+
+  const action = findConnectorAction(input.actionId);
+  if (!action) {
+    return reject(input, "unknown_action", `There is no action called ${input.actionId}.`);
+  }
+
+  const agent = await prisma.agent.findFirst({
+    where: { id: input.agentId, tenantId: input.tenantId },
+    select: { id: true },
+  });
+  if (!agent) {
+    return reject(input, "unknown_agent", "The agent does not exist in this tenant.");
+  }
+
+  // .strict() schemas: an agent cannot slip extra fields (such as its own "derived" facts) in.
+  const parsedArgs = action.args.safeParse(input.args);
+  if (!parsedArgs.success) {
+    return reject(input, "invalid_args", `The arguments for ${action.id} are invalid.`, parsedArgs.error.issues);
+  }
+  const args: unknown = parsedArgs.data;
+
+  const connection = await selectConnection(input, action);
+
+  // Facts come from the validated args and tenant settings only, never from the agent.
+  const tenant = await prisma.tenant.findUnique({ where: { id: input.tenantId }, select: { verifiedDomains: true } });
+  const tenantVerifiedDomains = tenant?.verifiedDomains ?? [];
+  const derived: DerivedFacts = action.derive(args, { tenantVerifiedDomains });
+
+  const requestPayload = {
+    tenant_id: input.tenantId,
+    agent_id: input.agentId,
+    user_id: input.userId,
+    connector_id: action.connectorId,
+    action_id: action.id,
+    args,
+    derived,
+  };
+
+  const policies = await loadActivePolicies(input.tenantId, input.agentId, action.id);
+  const evaluation = evaluatePolicies(policies, {
+    tenantId: input.tenantId,
+    agentId: input.agentId,
+    toolId: action.id,
+    surface: "connector",
+    phase: "request",
+    payload: requestPayload,
+  });
+  const decision = decisionMetadata(evaluation);
+  const reason = evaluation.decision.reason ?? `Decided by policy: ${evaluation.decision.effect}`;
+
+  const base = {
+    tenantId: input.tenantId,
+    agentId: input.agentId,
+    userId: input.userId,
+    toolId: action.id,
+    actionId: action.id,
+    connectionId: connection.id,
+    intent: "connector_action",
+    argsHash: hashArgs(args),
+    evaluatedPayload: asJson(boundForStorage(requestPayload)),
+    meta: asJson({ decision }),
+  };
+  const auditBase = { actionId: action.id, connectionId: connection.id, derived, decision };
+
+  if (evaluation.decision.effect === "deny") {
+    const toolCall = await prisma.toolCall.create({
+      data: {
+        ...base,
+        args: asJson(boundForStorage(args)),
+        status: ToolCallStatus.DENIED,
+        errorCode: "policy_denied",
+        errorMessage: reason,
+        completedAt: new Date(),
+      },
+    });
+    await audit("connector.action.denied", input, true, { toolCallId: toolCall.id, ...auditBase });
+    log.info(
+      { toolCallId: toolCall.id, policy: decision.policyIdentifier, rule: decision.ruleId },
+      "Connector action denied",
+    );
+    return { status: "denied", phase: "request", reason, toolCallId: toolCall.id, actionId: action.id };
+  }
+
+  if (evaluation.decision.effect === "require_approval") {
+    // The full args are kept: an approved call runs later from exactly these (see argsHash).
+    // Holding the caller and executing on approve are M6.
+    const toolCall = await prisma.toolCall.create({
+      data: {
+        ...base,
+        args: asJson(args),
+        status: ToolCallStatus.APPROVAL_PENDING,
+        approvals: {
+          create: {
+            tenantId: input.tenantId,
+            agentId: input.agentId,
+            toolId: action.id,
+            kind: ApprovalKind.PRE_EXECUTION,
+            status: ApprovalStatus.PENDING,
+            argsRedacted: asJson(boundForStorage(args)),
+            reason,
+          },
+        },
+      },
+      include: { approvals: { select: { id: true } } },
+    });
+    const approvalId = toolCall.approvals[0].id;
+    await audit("connector.action.approval_requested", input, true, {
+      toolCallId: toolCall.id,
+      approvalId,
+      ...auditBase,
+    });
+    log.info(
+      { toolCallId: toolCall.id, approvalId, policy: decision.policyIdentifier },
+      "Connector action needs approval",
+    );
+    return { status: "approval_pending", approvalId, reason, toolCallId: toolCall.id, actionId: action.id };
+  }
+
+  const toolCall = await prisma.toolCall.create({
+    data: { ...base, args: asJson(boundForStorage(args)), status: ToolCallStatus.EXECUTING },
+  });
+  const outcome = await runUpstream({
+    action,
+    args,
+    connection,
+    tenantVerifiedDomains,
+    requestPayload,
+    policies,
+    clientFactory: deps.gmailClient ?? defaultGmailClientFactory(),
+    log,
+  });
+
+  const recorded = { toolCallId: toolCall.id, actionId: action.id };
+  await prisma.$transaction([
+    prisma.toolCall.update({
+      where: { id: toolCall.id },
+      data: {
+        status: outcome.upstreamCompleted ? ToolCallStatus.SUCCEEDED : ToolCallStatus.FAILED,
+        response: outcome.kind === "succeeded" ? asJson(outcome.result) : Prisma.DbNull,
+        errorCode: outcome.kind === "succeeded" ? null : outcome.code,
+        errorMessage: outcome.kind === "succeeded" ? null : outcome.message,
+        durationMs: outcome.durationMs,
+        completedAt: new Date(),
+      },
+    }),
+    prisma.connection.updateMany({
+      where: { id: connection.id, tenantId: input.tenantId },
+      data: { lastUsedAt: new Date() },
+    }),
+  ]);
+
+  const outcomeAudit = { toolCallId: toolCall.id, ...auditBase, durationMs: outcome.durationMs };
+  if (outcome.kind === "succeeded") {
+    await audit("connector.action.succeeded", input, true, {
+      ...outcomeAudit,
+      redactionCount: outcome.redactionCount,
+    });
+    log.info({ toolCallId: toolCall.id, durationMs: outcome.durationMs }, "Connector action succeeded");
+    return { status: "succeeded", result: outcome.result, ...recorded };
+  }
+
+  await audit("connector.action.failed", input, false, outcomeAudit, outcome.code);
+  log.warn(
+    { toolCallId: toolCall.id, code: outcome.code, upstreamCompleted: outcome.upstreamCompleted },
+    "Connector action did not return a result",
+  );
+  if (outcome.kind === "withheld") {
+    return { status: "denied", phase: "response", reason: outcome.message, ...recorded };
+  }
+  return { status: "failed", code: outcome.code, message: outcome.message, ...recorded };
+}
+
+type UpstreamOutcome = { durationMs: number; upstreamCompleted: boolean } & (
+  | { kind: "succeeded"; result: unknown; redactionCount: number }
+  | { kind: "withheld"; code: "response_withheld"; message: string }
+  | { kind: "failed"; code: ExecutionFailureCode; message: string }
+);
+
+/**
+ * Calls the upstream API for an allowed (or, from M6, approved) call, then runs the response
+ * phase: the result is parsed with the action's schema (dropping anything unexpected), matched
+ * redact rules are applied, and the redacted result must still match the schema.
+ */
+export async function runUpstream(options: {
+  action: AnyActionDefinition<GmailClient>;
+  args: unknown;
+  connection: Pick<Connection, "id" | "tenantId">;
+  tenantVerifiedDomains: readonly string[];
+  requestPayload: Record<string, unknown> & { agent_id: string };
+  /** The policies the request phase was evaluated with; their response rules apply now. */
+  policies: LoadedPolicy[];
+  clientFactory: GmailClientFactory;
+  log: Logger;
+}): Promise<UpstreamOutcome> {
+  const { action, connection, log } = options;
+  const startedAt = Date.now();
+  const elapsed = () => Date.now() - startedAt;
+
+  let raw: unknown;
+  try {
+    const client = options.clientFactory({ tenantId: connection.tenantId, connectionId: connection.id }, log);
+    raw = await action.execute({ client, tenantVerifiedDomains: options.tenantVerifiedDomains }, options.args);
+  } catch (error) {
+    const failure = failureOf(error);
+    if (failure.code === "internal_error") {
+      log.error({ err: error instanceof Error ? error.name : "unknown" }, "Connector action threw");
+    }
+    return { kind: "failed", ...failure, upstreamCompleted: false, durationMs: elapsed() };
+  }
+
+  const resultInvalid = (stage: string): UpstreamOutcome => ({
+    kind: "failed",
+    code: "result_invalid",
+    message: `The action ran, but its result ${stage} did not match the ${action.id} result schema, so it is not returned.`,
+    upstreamCompleted: true,
+    durationMs: elapsed(),
+  });
+
+  const parsed = action.result.safeParse(raw);
+  if (!parsed.success) {
+    return resultInvalid("from the upstream API");
+  }
+
+  const responsePayload: Record<string, unknown> = { ...options.requestPayload, result: structuredClone(parsed.data) };
+  const evaluation = evaluatePolicies(options.policies, {
+    tenantId: connection.tenantId,
+    agentId: options.requestPayload.agent_id,
+    toolId: action.id,
+    surface: "connector",
+    phase: "response",
+    payload: responsePayload,
+  });
+  if (evaluation.decision.effect !== "allow") {
+    // A response rule that denies (or asks) withholds the result; asking after the fact is not supported.
+    return {
+      kind: "withheld",
+      code: "response_withheld",
+      message: evaluation.decision.reason ?? "A response policy withheld the result.",
+      upstreamCompleted: true,
+      durationMs: elapsed(),
+    };
+  }
+
+  applyRedactionsToPayload(responsePayload, evaluation.redactions);
+  const redacted = action.result.safeParse(responsePayload.result);
+  if (!redacted.success) {
+    return resultInvalid("after redaction");
+  }
+  return {
+    kind: "succeeded",
+    result: redacted.data,
+    redactionCount: evaluation.redactions.length,
+    upstreamCompleted: true,
+    durationMs: elapsed(),
+  };
+}

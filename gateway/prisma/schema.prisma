@@ -18,10 +18,16 @@ enum ApprovalKind {
   POST_EXECUTION
 }
 
+// PENDING is the legacy /v1/call hold. Connector actions (pipeline/executeAction) use
+// APPROVAL_PENDING while waiting for a reviewer, EXECUTING while the gateway calls the
+// upstream API, then SUCCEEDED or FAILED; DENIED when policy refused the call.
 enum ToolCallStatus {
   PENDING
   SUCCEEDED
   FAILED
+  APPROVAL_PENDING
+  EXECUTING
+  DENIED
 }
 
 enum ConnectionStatus {
@@ -40,6 +46,9 @@ model Tenant {
   id         String     @id
   name       String     @unique
   createdAt  DateTime   @default(now())
+  // Email domains the tenant owns. Connector policies see a recipient outside them as
+  // external ($.derived.external_recipients); empty means every recipient is external.
+  verifiedDomains String[] @default([])
   agents     Agent[]
   policies   Policy[]
   approvals  Approval[]
@@ -188,6 +197,15 @@ model ToolCall {
   agentId      String
   agent        Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
   toolId       String
+  // Set for connector actions (pipeline/executeAction); null for legacy /v1/call rows.
+  // Plain ids, not relations, so the record outlives a deleted user or connection.
+  userId       String?
+  actionId     String?
+  connectionId String?
+  // The policy input (args plus server-derived facts) as evaluated, for previews and audit.
+  evaluatedPayload Json?
+  // sha256 of the canonical (RFC 8785) validated args; binds an approval to these exact args.
+  argsHash     String?
   intent       String?
   args         Json
   meta         Json?
@@ -204,6 +222,7 @@ model ToolCall {
   @@index([tenantId])
   @@index([agentId])
   @@index([tenantId, toolId])
+  @@index([tenantId, actionId, createdAt])
 }
 
 model AuditLog {

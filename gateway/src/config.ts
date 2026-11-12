@@ -38,6 +38,9 @@ const envSchema = z.object({
   // are parsed by parseGoogleOAuth below into `google`, and deliberately not part of `env`, so
   // the client secret is not passed around.
   WEB_APP_URL: z.string().optional(),
+  // CONNECTOR_MODE and GMAIL_API_URL are parsed by parseConnectors below into `connectors`.
+  CONNECTOR_MODE: z.string().optional(),
+  GMAIL_API_URL: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -66,6 +69,22 @@ export interface GoogleOAuthConfig {
   readonly revokeUrl: string;
 }
 export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
+
+export const CONNECTOR_MODES = ["real", "fake"] as const;
+export type ConnectorMode = (typeof CONNECTOR_MODES)[number];
+export const DEFAULT_GMAIL_API_URL = "https://gmail.googleapis.com";
+
+/** How connector actions reach their upstream APIs. */
+export interface ConnectorsConfig {
+  /**
+   * "real" (the default): call Gmail's REST API with the user's vaulted Google credential.
+   * "fake": an in-memory demo mailbox per connection (FakeGmailClient), for tests, CI and the
+   * offline demo. Nothing leaves the process and no Google credential is read.
+   */
+  readonly mode: ConnectorMode;
+  /** Gmail REST API base URL. Overridable so tests can point at a local stand-in. */
+  readonly gmailApiUrl: string;
+}
 
 export interface Config {
   /** The validated raw variables, for code that reads a string directly. */
@@ -108,6 +127,7 @@ export interface Config {
    * back to. WEB_APP_URL, or the first CORS origin when unset.
    */
   readonly webAppUrl: string;
+  readonly connectors: ConnectorsConfig;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -256,6 +276,22 @@ function parseGoogleOAuth(source: NodeJS.ProcessEnv, issues: string[]): GoogleOA
   });
 }
 
+/** Reads CONNECTOR_MODE (default "real") and GMAIL_API_URL (https only in production). */
+function parseConnectors(source: NodeJS.ProcessEnv, issues: string[]): ConnectorsConfig {
+  const rawMode = optional(source.CONNECTOR_MODE)?.toLowerCase() ?? "real";
+  const mode = (CONNECTOR_MODES as readonly string[]).includes(rawMode) ? (rawMode as ConnectorMode) : undefined;
+  if (!mode) {
+    issues.push(`CONNECTOR_MODE must be one of ${CONNECTOR_MODES.join(", ")}.`);
+  }
+  const gmailApiUrl = parseHttpUrl(
+    "GMAIL_API_URL",
+    optional(source.GMAIL_API_URL) ?? DEFAULT_GMAIL_API_URL,
+    source.NODE_ENV === "production",
+    issues,
+  );
+  return Object.freeze({ mode: mode ?? "real", gmailApiUrl });
+}
+
 function describeZodIssue(issue: z.ZodIssue): string {
   const name = issue.path.join(".");
   // A variable that is not set at all fails the string type check before min(1)
@@ -335,6 +371,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const google = parseGoogleOAuth(source, issues);
 
+  const connectors = parseConnectors(source, issues);
+
   const webAppUrl = (() => {
     const value = optional(raw.WEB_APP_URL);
     if (value) {
@@ -361,6 +399,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     vault,
     google,
     webAppUrl,
+    connectors,
   });
 }
 
