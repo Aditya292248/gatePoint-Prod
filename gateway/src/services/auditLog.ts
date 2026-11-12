@@ -28,7 +28,12 @@ export type AuditEventType =
   | "root_token.used"
   | "root_token.denied"
   | "connection.connected"
-  | "connection.revoked";
+  | "connection.revoked"
+  | "connector.action.rejected"
+  | "connector.action.denied"
+  | "connector.action.approval_requested"
+  | "connector.action.succeeded"
+  | "connector.action.failed";
 
 export interface AuditEventData {
   tenantId: string;
@@ -173,4 +178,9 @@ export const AUDIT_EVENTS = {
   ROOT_TOKEN_DENIED: "root_token.denied" as const,
   CONNECTION_CONNECTED: "connection.connected" as const,
   CONNECTION_REVOKED: "connection.revoked" as const,
+  CONNECTOR_ACTION_REJECTED: "connector.action.rejected" as const,
+  CONNECTOR_ACTION_DENIED: "connector.action.denied" as const,
+  CONNECTOR_ACTION_APPROVAL_REQUESTED: "connector.action.approval_requested" as const,
+  CONNECTOR_ACTION_SUCCEEDED: "connector.action.succeeded" as const,
+  CONNECTOR_ACTION_FAILED: "connector.action.failed" as const,
 } as const;
