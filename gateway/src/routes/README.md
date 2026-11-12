@@ -6,7 +6,8 @@ handlers. `index.ts` mounts the modules below in this order.
 
 | File                       | URLs                                                                  | Who calls it                      |
 | -------------------------- | --------------------------------------------------------------------- | --------------------------------- |
-| `../mcp/router.ts`         | `/mcp` (MCP streamable HTTP; mounted by `app.ts` before `health.ts`)  | MCP clients (agent grant token)   |
+| `../oauth/router.ts`       | `/.well-known/*`, `/authorize`, `/token`, `/register`, `/revoke`      | MCP clients (OAuth 2.1)           |
+| `../mcp/router.ts`         | `/mcp` (MCP streamable HTTP; mounted by `app.ts` before `health.ts`)  | MCP clients (grant/OAuth token)   |
 | `health.ts`                | `/health`, `/healthz`, `/readyz`                                      | Load balancers, Docker            |
 | `portal.ts`                | `/v1/portal/signup`, `/login`, `/logout`                              | Web UI (sign-in and sign-out)     |
 | `tenants.ts`               | `POST /v1/tenants`                                                    | Operators (root admin token)      |
@@ -20,6 +21,7 @@ handlers. `index.ts` mounts the modules below in this order.
 | `dashboard/tests.ts`       | `/v1/dashboard/tests`, `/tests/generate`, `/tests/evaluate`           | Web UI (portal auth)              |
 | `dashboard/connections.ts` | `/v1/dashboard/connections`, `/connections/:connectionId` (DELETE)    | Web UI (portal auth)              |
 | `connections/google.ts`    | `/v1/connections/google/start`, `/callback` (302 redirects)           | Browser (signed-in session)       |
+| `oauth/consent.ts`         | `/v1/oauth/consent/:requestId` (GET details, POST approve or deny)    | Consent screen (session)          |
 | `agent/register.ts`        | `POST /v1/agents/register`                                            | SDK (tenant API key)              |
 | `agent/auth.ts`            | `/v1/auth/challenge`, `/verify`, `/certificate`                       | SDK (agent key, then agent token) |
 | `agent/policies.ts`        | `GET /v1/policies` (read-only)                                        | SDK (signed agent request)        |

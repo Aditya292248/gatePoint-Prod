@@ -35,7 +35,11 @@ export type AuditEventType =
   | "connector.action.denied"
   | "connector.action.approval_requested"
   | "connector.action.succeeded"
-  | "connector.action.failed";
+  | "connector.action.failed"
+  | "oauth.client.registered"
+  | "oauth.authorization.approved"
+  | "oauth.authorization.denied"
+  | "oauth.token_family.revoked";
 
 export interface AuditEventData {
   tenantId: string;
@@ -187,4 +191,8 @@ export const AUDIT_EVENTS = {
   CONNECTOR_ACTION_APPROVAL_REQUESTED: "connector.action.approval_requested" as const,
   CONNECTOR_ACTION_SUCCEEDED: "connector.action.succeeded" as const,
   CONNECTOR_ACTION_FAILED: "connector.action.failed" as const,
+  OAUTH_CLIENT_REGISTERED: "oauth.client.registered" as const,
+  OAUTH_AUTHORIZATION_APPROVED: "oauth.authorization.approved" as const,
+  OAUTH_AUTHORIZATION_DENIED: "oauth.authorization.denied" as const,
+  OAUTH_TOKEN_FAMILY_REVOKED: "oauth.token_family.revoked" as const,
 } as const;

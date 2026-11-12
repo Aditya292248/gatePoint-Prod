@@ -56,6 +56,9 @@ services:
       GOOGLE_CLIENT_SECRET: ${GATEPOINT_GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: http://localhost:3000/v1/connections/google/callback
       WEB_APP_URL: http://localhost:5173
+      # Where MCP clients reach the gateway (OAuth tokens are bound to <this>/mcp). Required
+      # with NODE_ENV=production; point it at a public https URL (a tunnel) for Claude or ChatGPT.
+      PUBLIC_BASE_URL: ${GATEPOINT_PUBLIC_BASE_URL:-http://localhost:3000}
     # /readyz also checks the database (/health and /healthz only check the process).
     healthcheck:
       test:

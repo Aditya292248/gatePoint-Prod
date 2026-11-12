@@ -10,6 +10,9 @@ const VALID_ENV = {
   OPENAI_API_KEY: "test-openai-key",
 };
 
+// Production also requires PUBLIC_BASE_URL.
+const PRODUCTION = { NODE_ENV: "production", PUBLIC_BASE_URL: "https://gatepoint.example.com" };
+
 function configError(source: NodeJS.ProcessEnv): ConfigError {
   try {
     loadConfig(source);
@@ -77,7 +80,8 @@ describe("loadConfig", () => {
       trustProxy: false,
       cookieSecure: false,
       rootAdminAllowedIps: [],
-      rateLimits: { portalAuthPerMinute: 10, agentAuthPerMinute: 30 },
+      rateLimits: { portalAuthPerMinute: 10, agentAuthPerMinute: 30, oauthPerMinute: 60 },
+      oauth: { publicBaseUrl: "http://localhost:3000", cimdDevAllowHosts: [] },
       shutdownTimeoutMs: 10_000,
       shutdownDrainDelayMs: 0,
     });
@@ -113,12 +117,12 @@ describe("loadConfig", () => {
     const kek = () => randomBytes(32).toString("base64");
 
     it("refuses to start in production without VAULT_KEK_V1", () => {
-      const error = configError({ ...VALID_ENV, NODE_ENV: "production" });
+      const error = configError({ ...VALID_ENV, ...PRODUCTION });
 
       expect(error.issues).toEqual([
         "VAULT_KEK_V1 is required in production: the credential vault encrypts stored credentials with it (generate one with: openssl rand -base64 32).",
       ]);
-      expect(configError({ ...VALID_ENV, NODE_ENV: "production", VAULT_KEK_V1: "" }).issues).toHaveLength(1);
+      expect(configError({ ...VALID_ENV, ...PRODUCTION, VAULT_KEK_V1: "" }).issues).toHaveLength(1);
     });
 
     it("starts without a KEK outside production, with the vault unconfigured", () => {
@@ -133,7 +137,7 @@ describe("loadConfig", () => {
       const v2 = kek();
       const config = loadConfig({
         ...VALID_ENV,
-        NODE_ENV: "production",
+        ...PRODUCTION,
         VAULT_KEK_V1: v1,
         VAULT_KEK_V2: ` ${v2} `,
         VAULT_KEK_CURRENT_VERSION: "2",
@@ -215,7 +219,7 @@ describe("loadConfig", () => {
         configError({
           ...VALID_ENV,
           ...google,
-          NODE_ENV: "production",
+          ...PRODUCTION,
           VAULT_KEK_V1: randomBytes(32).toString("base64"),
           ...overrides,
         }).issues,
@@ -247,8 +251,7 @@ describe("loadConfig", () => {
     it("calls the real Gmail API by default, in production too", () => {
       expect(loadConfig(VALID_ENV).connectors).toEqual({ mode: "real", gmailApiUrl: "https://gmail.googleapis.com" });
       expect(
-        loadConfig({ ...VALID_ENV, NODE_ENV: "production", VAULT_KEK_V1: randomBytes(32).toString("base64") })
-          .connectors.mode,
+        loadConfig({ ...VALID_ENV, ...PRODUCTION, VAULT_KEK_V1: randomBytes(32).toString("base64") }).connectors.mode,
       ).toBe("real");
     });
 
@@ -265,11 +268,63 @@ describe("loadConfig", () => {
       expect(
         configError({
           ...VALID_ENV,
-          NODE_ENV: "production",
+          ...PRODUCTION,
           VAULT_KEK_V1: randomBytes(32).toString("base64"),
           GMAIL_API_URL: "http://gmail.example.test",
         }).issues,
       ).toEqual(["GMAIL_API_URL must use https in production."]);
+    });
+  });
+
+  describe("OAuth authorization server", () => {
+    it("takes PUBLIC_BASE_URL as an origin, without a trailing slash", () => {
+      const config = loadConfig({
+        ...VALID_ENV,
+        PUBLIC_BASE_URL: "https://Gatepoint.Example.com/",
+        RATE_LIMIT_OAUTH_PER_MIN: "5",
+      });
+      expect(config.oauth.publicBaseUrl).toBe("https://gatepoint.example.com");
+      expect(config.rateLimits.oauthPerMinute).toBe(5);
+      expect(loadConfig({ ...VALID_ENV, PORT: "8080" }).oauth.publicBaseUrl).toBe("http://localhost:8080");
+      expect(loadConfig({ ...VALID_ENV, PUBLIC_BASE_URL: "http://127.0.0.1:3000" }).oauth.publicBaseUrl).toBe(
+        "http://127.0.0.1:3000",
+      );
+    });
+
+    it("requires it in production, and allows plain http only on loopback", () => {
+      const production = { ...VALID_ENV, ...PRODUCTION, VAULT_KEK_V1: randomBytes(32).toString("base64") };
+      expect(configError({ ...production, PUBLIC_BASE_URL: undefined }).issues).toEqual([
+        "PUBLIC_BASE_URL is required in production: MCP clients connect to <PUBLIC_BASE_URL>/mcp.",
+      ]);
+      // The docker compose stack runs with NODE_ENV=production on http://localhost.
+      expect(loadConfig({ ...production, PUBLIC_BASE_URL: "http://localhost:3000" }).oauth.publicBaseUrl).toBe(
+        "http://localhost:3000",
+      );
+      expect(configError({ ...VALID_ENV, PUBLIC_BASE_URL: "http://gatepoint.example.com" }).issues).toEqual([
+        "PUBLIC_BASE_URL must use https (http is accepted only for localhost, 127.0.0.1 and [::1]).",
+      ]);
+      for (const value of ["https://gatepoint.example.com/gw", "https://gatepoint.example.com/?a=1", "not a url"]) {
+        expect(configError({ ...VALID_ENV, PUBLIC_BASE_URL: value }).issues[0]).toMatch(/^PUBLIC_BASE_URL must be/);
+      }
+    });
+
+    it("accepts OAUTH_CIMD_DEV_ALLOW_HOSTS outside production only", () => {
+      expect(
+        loadConfig({ ...VALID_ENV, OAUTH_CIMD_DEV_ALLOW_HOSTS: "127.0.0.1:4555, Localhost:80" }).oauth,
+      ).toMatchObject({
+        cimdDevAllowHosts: ["127.0.0.1:4555", "localhost:80"],
+      });
+      expect(configError({ ...VALID_ENV, OAUTH_CIMD_DEV_ALLOW_HOSTS: "127.0.0.1" }).issues).toEqual([
+        'OAUTH_CIMD_DEV_ALLOW_HOSTS entries must be host:port (got "127.0.0.1").',
+      ]);
+      expect(
+        configError({
+          ...VALID_ENV,
+          ...PRODUCTION,
+          VAULT_KEK_V1: randomBytes(32).toString("base64"),
+          OAUTH_CIMD_DEV_ALLOW_HOSTS: "127.0.0.1:4555",
+        }).issues,
+      ).toEqual(["OAUTH_CIMD_DEV_ALLOW_HOSTS must not be set in production."]);
     });
   });
 });

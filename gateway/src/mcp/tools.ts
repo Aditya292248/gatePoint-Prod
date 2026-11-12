@@ -44,34 +44,53 @@ function toTool(action: AnyActionDefinition, policy: RequestPolicySummary): Tool
   };
 }
 
+export interface ActionAvailability {
+  action: AnyActionDefinition;
+  policy: RequestPolicySummary;
+  /** The user has an ACTIVE connection with every scope the action needs. */
+  connected: boolean;
+}
+
 /**
- * The tools for this caller: actions that the user's ACTIVE connections have every scope for,
- * and that the agent's connector policies do not hard-block (a Block default with no rule that
- * could allow or ask, or no policy at all). A user with no connection sees no tools.
+ * Every connector action the agent's connector policies do not hard-block (a Block default
+ * with no rule that could allow or ask, or no policy at all), with whether the user's ACTIVE
+ * connections cover its scopes. Also used by the OAuth consent screen, before the agent exists
+ * (pass an agentId no policy names, so only tenant-wide policies apply).
  */
-export async function listToolsFor(auth: McpAuthContext): Promise<Tool[]> {
+export async function availableActionsFor(
+  subject: Pick<McpAuthContext, "tenantId" | "agentId" | "userId">,
+): Promise<ActionAvailability[]> {
   const [connections, policies] = await Promise.all([
     prisma.connection.findMany({
-      where: { tenantId: auth.tenantId, userId: auth.userId, status: ConnectionStatus.ACTIVE },
+      where: { tenantId: subject.tenantId, userId: subject.userId, status: ConnectionStatus.ACTIVE },
       select: { connectorId: true, grantedScopes: true },
     }),
-    loadAgentPolicies(auth.tenantId, auth.agentId),
+    loadAgentPolicies(subject.tenantId, subject.agentId),
   ]);
 
   return ALL_ACTIONS.flatMap((action) => {
+    const policy = summarizeRequestPolicies(policies, {
+      tenantId: subject.tenantId,
+      agentId: subject.agentId,
+      toolId: action.id,
+      surface: "connector",
+    });
+    if (policy.hardBlocked) return [];
     const connected = connections.some(
       (connection) =>
         connection.connectorId === action.connectorId &&
         action.scopes.every((scope) => connection.grantedScopes.includes(scope)),
     );
-    if (!connected) return [];
-
-    const policy = summarizeRequestPolicies(policies, {
-      tenantId: auth.tenantId,
-      agentId: auth.agentId,
-      toolId: action.id,
-      surface: "connector",
-    });
-    return policy.hardBlocked ? [] : [toTool(action, policy)];
+    return [{ action, policy, connected }];
   });
+}
+
+/**
+ * The tools for this caller: actions that the user's ACTIVE connections have every scope for,
+ * and that the agent's connector policies do not hard-block. A user with no connection sees no
+ * tools.
+ */
+export async function listToolsFor(auth: McpAuthContext): Promise<Tool[]> {
+  const actions = await availableActionsFor(auth);
+  return actions.filter(({ connected }) => connected).map(({ action, policy }) => toTool(action, policy));
 }

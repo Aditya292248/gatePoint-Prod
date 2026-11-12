@@ -9,6 +9,7 @@ import { gatewayRoutes } from "./routes";
 import { HttpError } from "./lib/errors";
 import { createRequestLogger, logger as defaultLogger, type Logger } from "./lib/logger";
 import { createMcpRouter } from "./mcp/router";
+import { createOAuthServer } from "./oauth/router";
 import { createRateLimiter } from "./middleware/rateLimits";
 import type { GmailClientFactory } from "./pipeline/clients";
 import { prisma } from "./prisma";
@@ -40,7 +41,8 @@ const pingDatabase = () => prisma.$queryRaw`SELECT 1`;
  * does those; tests call createApp() and drive it with supertest.
  *
  * Middleware order matters and is unchanged from the old index.ts, except that the
- * request logger now runs first.
+ * request logger now runs first, and helmet and the OAuth authorization server run before
+ * CORS.
  */
 export function createApp(options: AppOptions = {}): Express {
   const config = getConfig();
@@ -51,6 +53,14 @@ export function createApp(options: AppOptions = {}): Express {
   // First, so every request (including CORS preflights and requests rejected by later
   // middleware) gets a request id and a completion log line.
   app.use(createRequestLogger(options.logger ?? defaultLogger));
+
+  app.use(helmet());
+
+  // The MCP OAuth authorization server (discovery documents, /authorize, /token, /register,
+  // /revoke). Its handlers allow any origin themselves (browser-based MCP clients), so it comes
+  // before the credentialed CORS below, which would answer their preflights without the headers.
+  const oauth = createOAuthServer({ config, log: options.logger ?? defaultLogger });
+  app.use(oauth.router);
 
   // Configure CORS for web-ui (origins from CORS_ORIGINS)
   app.use(
@@ -69,8 +79,6 @@ export function createApp(options: AppOptions = {}): Express {
     }),
   );
 
-  app.use(helmet());
-
   app.use(cookieParser());
 
   // Per-IP rate limits on authentication endpoints (in-memory store, single instance).
@@ -83,7 +91,12 @@ export function createApp(options: AppOptions = {}): Express {
 
   // /mcp authenticates from the Authorization header, then parses its own (larger) body, so it
   // is mounted before the global JSON parser.
-  app.use(createMcpRouter({ gmailClient: options.gmailClient }));
+  app.use(
+    createMcpRouter({
+      gmailClient: options.gmailClient,
+      oauth: { resource: oauth.urls.resource, protectedResourceMetadata: oauth.urls.protectedResourceMetadata },
+    }),
+  );
 
   app.use(
     express.json({

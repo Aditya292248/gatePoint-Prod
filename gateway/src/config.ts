@@ -41,6 +41,10 @@ const envSchema = z.object({
   // CONNECTOR_MODE and GMAIL_API_URL are parsed by parseConnectors below into `connectors`.
   CONNECTOR_MODE: z.string().optional(),
   GMAIL_API_URL: z.string().optional(),
+  // PUBLIC_BASE_URL and OAUTH_CIMD_DEV_ALLOW_HOSTS are parsed by parseOAuthServer below.
+  PUBLIC_BASE_URL: z.string().optional(),
+  OAUTH_CIMD_DEV_ALLOW_HOSTS: z.string().optional(),
+  RATE_LIMIT_OAUTH_PER_MIN: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -86,6 +90,22 @@ export interface ConnectorsConfig {
   readonly gmailApiUrl: string;
 }
 
+/** The MCP OAuth 2.1 authorization server (src/oauth). */
+export interface OAuthServerConfig {
+  /**
+   * The gateway's public origin, as MCP clients reach it (PUBLIC_BASE_URL, no path and no
+   * trailing slash). The issuer, the endpoints in the discovery documents and the /mcp
+   * audience tokens are bound to are all built from it, so it must be the URL people paste.
+   */
+  readonly publicBaseUrl: string;
+  /**
+   * host:port pairs (OAUTH_CIMD_DEV_ALLOW_HOSTS) whose Client ID Metadata Documents may be
+   * fetched over http and from a private address. For tests and local development only;
+   * refused in production. Empty by default: documents must be https on a public address.
+   */
+  readonly cimdDevAllowHosts: readonly string[];
+}
+
 export interface Config {
   /** The validated raw variables, for code that reads a string directly. */
   readonly env: Readonly<Env>;
@@ -105,7 +125,7 @@ export interface Config {
    * ROOT_ADMIN_TOKEN. Empty means no restriction.
    */
   readonly rootAdminAllowedIps: readonly string[];
-  readonly rateLimits: Readonly<{ portalAuthPerMinute: number; agentAuthPerMinute: number }>;
+  readonly rateLimits: Readonly<{ portalAuthPerMinute: number; agentAuthPerMinute: number; oauthPerMinute: number }>;
   /** How long graceful shutdown waits for in-flight requests before exiting 1. */
   readonly shutdownTimeoutMs: number;
   /**
@@ -128,6 +148,7 @@ export interface Config {
    */
   readonly webAppUrl: string;
   readonly connectors: ConnectorsConfig;
+  readonly oauth: OAuthServerConfig;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -292,6 +313,61 @@ function parseConnectors(source: NodeJS.ProcessEnv, issues: string[]): Connector
   return Object.freeze({ mode: mode ?? "real", gmailApiUrl });
 }
 
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Reads PUBLIC_BASE_URL (default http://localhost:<PORT>; required in production) and
+ * OAUTH_CIMD_DEV_ALLOW_HOSTS. The base URL must be an origin: https, or http on a loopback
+ * host (local development, including the docker compose stack, which runs with
+ * NODE_ENV=production); the OAuth discovery documents refuse anything else.
+ */
+function parseOAuthServer(source: NodeJS.ProcessEnv, port: number, issues: string[]): OAuthServerConfig {
+  const production = source.NODE_ENV === "production";
+  const raw = optional(source.PUBLIC_BASE_URL);
+  let publicBaseUrl = `http://localhost:${port}`;
+
+  if (!raw) {
+    if (production) {
+      issues.push("PUBLIC_BASE_URL is required in production: MCP clients connect to <PUBLIC_BASE_URL>/mcp.");
+    }
+  } else {
+    let url: URL | undefined;
+    try {
+      url = new URL(raw);
+    } catch {
+      issues.push("PUBLIC_BASE_URL must be an absolute URL.");
+    }
+    if (url) {
+      if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) {
+        issues.push(
+          "PUBLIC_BASE_URL must be an origin (scheme, host and port only), e.g. https://gatepoint.example.com.",
+        );
+      } else if (url.protocol === "https:") {
+        publicBaseUrl = url.origin;
+      } else if (url.protocol === "http:" && LOOPBACK_HOSTNAMES.has(url.hostname)) {
+        publicBaseUrl = url.origin;
+      } else {
+        issues.push("PUBLIC_BASE_URL must use https (http is accepted only for localhost, 127.0.0.1 and [::1]).");
+      }
+    }
+  }
+
+  const cimdDevAllowHosts = (optional(source.OAUTH_CIMD_DEV_ALLOW_HOSTS) ?? "")
+    .split(",")
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean);
+  if (cimdDevAllowHosts.length > 0 && production) {
+    issues.push("OAUTH_CIMD_DEV_ALLOW_HOSTS must not be set in production.");
+  }
+  for (const host of cimdDevAllowHosts) {
+    if (!/^[a-z0-9.-]+:[0-9]{1,5}$|^\[[0-9a-f:]+\]:[0-9]{1,5}$/.test(host)) {
+      issues.push(`OAUTH_CIMD_DEV_ALLOW_HOSTS entries must be host:port (got "${host}").`);
+    }
+  }
+
+  return Object.freeze({ publicBaseUrl, cimdDevAllowHosts: Object.freeze(cimdDevAllowHosts) });
+}
+
 function describeZodIssue(issue: z.ZodIssue): string {
   const name = issue.path.join(".");
   // A variable that is not set at all fails the string type check before min(1)
@@ -348,6 +424,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       () => parsePositiveInt(raw.RATE_LIMIT_AGENT_AUTH_PER_MIN, "RATE_LIMIT_AGENT_AUTH_PER_MIN", 30),
       30,
     ),
+    oauthPerMinute: derive(() => parsePositiveInt(raw.RATE_LIMIT_OAUTH_PER_MIN, "RATE_LIMIT_OAUTH_PER_MIN", 60), 60),
   };
 
   const shutdownTimeoutMs = derive(
@@ -372,6 +449,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   const google = parseGoogleOAuth(source, issues);
 
   const connectors = parseConnectors(source, issues);
+
+  const oauth = parseOAuthServer(source, port, issues);
 
   const webAppUrl = (() => {
     const value = optional(raw.WEB_APP_URL);
@@ -400,6 +479,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     google,
     webAppUrl,
     connectors,
+    oauth,
   });
 }
 
