@@ -511,12 +511,19 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       expect(reapproved.body).toMatchObject({ agent_id: agent.id, grant_id: grant.id });
       secrets.push(new URL(reapproved.body.redirect_to).searchParams.get("code")!);
 
-      const audit = await prisma.auditLog.findMany({
-        where: { tenantId: t.tenantId, eventType: "oauth.authorization.approved" },
-      });
-      expect(audit.length).toBeGreaterThanOrEqual(2);
-      const registered = await prisma.auditLog.findMany({ where: { eventType: "oauth.client.registered" } });
-      expect(registered.some((row) => (row.metadata as { clientId?: string }).clientId === clientId)).toBe(true);
+      // Audit entries are written fire-and-forget, so wait for them.
+      await expect
+        .poll(() =>
+          prisma.auditLog.count({ where: { tenantId: t.tenantId, eventType: "oauth.authorization.approved" } }),
+        )
+        .toBeGreaterThanOrEqual(2);
+      await expect
+        .poll(async () =>
+          (await prisma.auditLog.findMany({ where: { eventType: "oauth.client.registered" } })).some(
+            (row) => (row.metadata as { clientId?: string }).clientId === clientId,
+          ),
+        )
+        .toBe(true);
     });
   });
 
@@ -804,10 +811,13 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       expect(params.get("state")).toBe("deny-state");
       expect(params.get("code")).toBeNull();
       expect((await consentPost(requestId, "approve")).status).toBe(409);
-      const audit = await prisma.auditLog.findMany({
-        where: { tenantId: t.tenantId, eventType: "oauth.authorization.denied" },
-      });
-      expect(audit.some((row) => (row.metadata as { requestId?: string }).requestId === requestId)).toBe(true);
+      await expect
+        .poll(async () =>
+          (
+            await prisma.auditLog.findMany({ where: { tenantId: t.tenantId, eventType: "oauth.authorization.denied" } })
+          ).some((row) => (row.metadata as { requestId?: string }).requestId === requestId),
+        )
+        .toBe(true);
     });
 
     it("refuses an expired request (410)", async () => {
