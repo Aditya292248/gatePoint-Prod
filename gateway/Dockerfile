@@ -15,17 +15,21 @@ COPY create-gatepoint-app/package.json create-gatepoint-app/
 COPY partner-sdk/package.json partner-sdk/
 COPY gateway/package.json gateway/
 COPY packages/policy/package.json packages/policy/
+COPY packages/connectors/package.json packages/connectors/
 # `...` also installs the gateway's workspace dependencies (with their dev dependencies),
-# so @gatepoint/policy can be built below.
+# so @gatepoint/policy and @gatepoint/connectors can be built below.
 RUN pnpm install --frozen-lockfile --filter "@gatepoint/gateway..."
 COPY gateway/prisma gateway/prisma
 COPY tsconfig.base.json ./
 COPY gateway/tsconfig.json gateway/
 COPY gateway/src gateway/src
-# The gateway imports the policy engine from this workspace package's dist/.
+# The gateway imports the policy engine and the connector manifests from these workspace
+# packages' dist/ (connectors depends on policy, so policy builds first).
 COPY packages/policy/tsconfig.json packages/policy/
 COPY packages/policy/src packages/policy/src
-RUN pnpm --filter @gatepoint/policy build   && pnpm --filter @gatepoint/gateway generate && pnpm --filter @gatepoint/gateway build
+COPY packages/connectors/tsconfig.json packages/connectors/
+COPY packages/connectors/src packages/connectors/src
+RUN pnpm --filter @gatepoint/policy build   && pnpm --filter @gatepoint/connectors build   && pnpm --filter @gatepoint/gateway generate   && pnpm --filter @gatepoint/gateway build
 # Production dependencies only, in a standalone node_modules for the runtime stage,
 # then the Prisma client generated into it with the build stage's Prisma CLI.
 RUN pnpm --filter @gatepoint/gateway deploy --prod --legacy /out \

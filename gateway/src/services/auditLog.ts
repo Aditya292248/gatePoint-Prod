@@ -26,7 +26,9 @@ export type AuditEventType =
   | "policy.evaluate.deny"
   | "policy.evaluate.require_approval"
   | "root_token.used"
-  | "root_token.denied";
+  | "root_token.denied"
+  | "connection.connected"
+  | "connection.revoked";
 
 export interface AuditEventData {
   tenantId: string;
@@ -169,4 +171,6 @@ export const AUDIT_EVENTS = {
   POLICY_EVALUATE_REQUIRE_APPROVAL: "policy.evaluate.require_approval" as const,
   ROOT_TOKEN_USED: "root_token.used" as const,
   ROOT_TOKEN_DENIED: "root_token.denied" as const,
+  CONNECTION_CONNECTED: "connection.connected" as const,
+  CONNECTION_REVOKED: "connection.revoked" as const,
 } as const;

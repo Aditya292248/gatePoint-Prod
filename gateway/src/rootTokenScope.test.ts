@@ -15,7 +15,8 @@ process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
 process.env.JWT_SECRET ??= "test-jwt-secret";
 process.env.ROOT_ADMIN_TOKEN = "test-root-admin-token";
 process.env.OPENAI_API_KEY ??= "test-openai-key";
-delete process.env.ROOT_ADMIN_ALLOWED_IPS;
+// Empty, not deleted, so a value in a local gateway/.env cannot come back (empty means no allowlist).
+process.env.ROOT_ADMIN_ALLOWED_IPS = "";
 
 const ROOT_TOKEN = "test-root-admin-token";
 
