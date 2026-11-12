@@ -619,6 +619,21 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       });
     });
 
+    it("stops accepting a cached client once its document is gone", async () => {
+      serve("removed", validDoc("removed"));
+      const clientId = docUrl("removed");
+      expect((await authorizeAs(clientId)).status).toBe(302);
+
+      cimdDocs.delete("/clients/removed.json");
+      await prisma.oAuthClient.update({
+        where: { clientId },
+        data: { metadataExpiresAt: new Date(Date.now() - 1000) },
+      });
+      const response = await authorizeAs(clientId);
+      expect(response.status).toBe(400);
+      expect(response.body.error).toBe("invalid_client");
+    });
+
     it("refuses a redirect_uri the document does not list", async () => {
       serve("strict", validDoc("strict"));
       const response = await authorizeAs(docUrl("strict"), OTHER_REDIRECT);

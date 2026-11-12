@@ -28,7 +28,11 @@ import type { Logger } from "../lib/logger";
 import { prisma } from "../prisma";
 import { AUDIT_EVENTS, logAuditEventAsync } from "../services/auditLog";
 import { currentAuditContext } from "./auditContext";
-import { ClientMetadataFetchError, fetchClientMetadataDocument } from "./clientMetadataDocument";
+import {
+  ClientMetadataFetchError,
+  fetchClientMetadataDocument,
+  type ClientMetadataFetchFailure,
+} from "./clientMetadataDocument";
 import { matchesHash, sha256Hex } from "./secrets";
 
 export const SUPPORTED_AUTH_METHODS = ["none", "client_secret_post"] as const;
@@ -40,6 +44,7 @@ const MAX_CLIENT_ID_URL_LENGTH = 2048;
 const CIMD_DEFAULT_TTL_SECONDS = 60 * 60;
 const CIMD_MIN_TTL_SECONDS = 5 * 60;
 const CIMD_MAX_TTL_SECONDS = 24 * 60 * 60;
+const TRANSIENT_FETCH_FAILURES = new Set<ClientMetadataFetchFailure>(["timeout", "network_error", "dns_failed"]);
 
 /** True when the client_id is a URL, i.e. should be resolved as a Client ID Metadata Document. */
 export function isUrlClientId(clientId: string): boolean {
@@ -259,13 +264,17 @@ export class PrismaClientsStore implements OAuthRegisteredClientsStore {
       });
     } catch (error) {
       if (!(error instanceof ClientMetadataFetchError)) throw error;
-      // A document that was valid before keeps working through a transient outage of its host.
-      if (cached && error.reason !== "not_https" && error.reason !== "private_address") {
+      // A document that was valid before keeps working through a transient outage of its host
+      // (not when the host answers that it is gone). Retry in 5 minutes rather than on every call.
+      if (cached && TRANSIENT_FETCH_FAILURES.has(error.reason)) {
         this.options.log.warn(
           { clientId, reason: error.reason },
           "Client metadata document refresh failed; using the cached copy",
         );
-        return cached;
+        return prisma.oAuthClient.update({
+          where: { clientId },
+          data: { metadataExpiresAt: new Date(Date.now() + CIMD_MIN_TTL_SECONDS * 1000) },
+        });
       }
       throw new InvalidClientError(`Could not use the client metadata document: ${error.message}`);
     }
