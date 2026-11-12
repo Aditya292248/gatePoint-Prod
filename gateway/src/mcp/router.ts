@@ -14,10 +14,12 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 
 import { asyncHandler } from "../lib/asyncHandler";
 import type { GmailClientFactory } from "../pipeline/clients";
-import { createMcpAuthMiddleware, mcpAuthOf, verifyAgentGrantToken } from "./auth";
+import { createMcpAuthMiddleware, createOAuthAccessTokenVerifier, mcpAuthOf, verifyAgentGrantToken } from "./auth";
 import { createMcpServer } from "./server";
 
-export const MCP_PATH = "/mcp";
+import { MCP_PATH } from "./paths";
+
+export { MCP_PATH };
 
 // gmail.create_draft takes base64 attachments of up to 10 MB each.
 const MCP_BODY_LIMIT = "16mb";
@@ -25,6 +27,8 @@ const MCP_BODY_LIMIT = "16mb";
 export interface McpRouterOptions {
   /** Overrides the CONNECTOR_MODE Gmail client (tests). */
   gmailClient?: GmailClientFactory;
+  /** The OAuth audience (this gateway's /mcp URL) and where its RFC 9728 metadata is. */
+  oauth: { resource: URL; protectedResourceMetadata: URL };
 }
 
 function methodNotAllowed(_req: Request, res: Response): void {
@@ -49,9 +53,12 @@ function mcpBodyErrors(err: unknown, _req: Request, res: Response, next: NextFun
   });
 }
 
-export function createMcpRouter(options: McpRouterOptions = {}) {
+export function createMcpRouter(options: McpRouterOptions) {
   const router = express.Router();
-  const authenticateMcp = createMcpAuthMiddleware({ verifiers: [verifyAgentGrantToken] });
+  const authenticateMcp = createMcpAuthMiddleware({
+    verifiers: [verifyAgentGrantToken, createOAuthAccessTokenVerifier(options.oauth.resource)],
+    challengeParams: () => ({ resource_metadata: options.oauth.protectedResourceMetadata.href }),
+  });
 
   router.post(
     MCP_PATH,

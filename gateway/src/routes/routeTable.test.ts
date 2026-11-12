@@ -32,8 +32,9 @@ describe("route table", () => {
         "query",
         "expressInit",
         "result",
-        "corsMiddleware",
         "helmetMiddleware",
+        "router",
+        "corsMiddleware",
         "cookieParser",
         "<anonymous>",
         "<anonymous>",
@@ -53,6 +54,13 @@ describe("route table", () => {
   it("keeps every route, its order and its handlers", () => {
     expect(describeRoutes(app)).toMatchInlineSnapshot(`
       [
+        "GET / [<anonymous>]",
+        "GET / [<anonymous>]",
+        "GET / [<anonymous>]",
+        "_ALL / [<anonymous>]",
+        "POST / [<anonymous>]",
+        "POST / [<anonymous>]",
+        "POST / [<anonymous>]",
         "POST /mcp [authenticateMcp, jsonParser, <anonymous>]",
         "GET /mcp [authenticateMcp, methodNotAllowed]",
         "DELETE /mcp [authenticateMcp, methodNotAllowed]",
@@ -97,6 +105,8 @@ describe("route table", () => {
         "DELETE /v1/dashboard/connections/:connectionId [authenticateRootAdmin, requireTenantRole(VIEWER, root|session), <anonymous>]",
         "GET /v1/connections/google/start [requireGoogleOAuth, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/connections/google/callback [requireGoogleOAuth, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "GET /v1/oauth/consent/:requestId [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "POST /v1/oauth/consent/:requestId [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "POST /v1/agents/register [authenticateTenantApiKey, <anonymous>]",
         "POST /v1/auth/challenge [<anonymous>]",
         "POST /v1/auth/verify [<anonymous>]",

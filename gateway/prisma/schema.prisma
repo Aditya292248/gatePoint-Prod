@@ -36,6 +36,26 @@ enum ConnectionStatus {
   ERROR
 }
 
+// SDK: a legacy agent (Ed25519 keys, /v1/call) or one created in the dashboard.
+// MCP_CLIENT: created when a user authorizes an OAuth MCP client (Claude, ChatGPT, ...) for a
+// workspace; one per (client, user), named "<client> · <user>".
+enum AgentKind {
+  SDK
+  MCP_CLIENT
+}
+
+// How an OAuth client got its client_id: RFC 7591 Dynamic Client Registration (a generated id),
+// or a Client ID Metadata Document (the client_id is the https URL of the document).
+enum OAuthClientRegistration {
+  DYNAMIC
+  METADATA_DOCUMENT
+}
+
+enum OAuthTokenKind {
+  ACCESS
+  REFRESH
+}
+
 enum MembershipRole {
   ADMIN
   REVIEWER
@@ -64,6 +84,8 @@ model Tenant {
   connections Connection[]
   oauthStates OAuthState[]
   agentGrants AgentUserGrant[]
+  oauthAuthCodes OAuthAuthCode[]
+  oauthTokens OAuthToken[]
 }
 
 model Agent {
@@ -83,8 +105,13 @@ model Agent {
   toolCalls  ToolCall[]
   testScenarios TestScenario[]
   userGrants AgentUserGrant[]
+  kind       AgentKind @default(SDK)
+  // The OAuth client (client_id) an MCP_CLIENT agent was created for.
+  oauthClientId String?
+  oauthClient   OAuthClient? @relation(fields: [oauthClientId], references: [clientId], onDelete: SetNull)
 
   @@index([tenantId])
+  @@index([oauthClientId])
   @@unique([tenantId, slug])
 }
 
@@ -401,24 +428,135 @@ model OAuthState {
   @@index([expiresAt])
 }
 
-// A user's authorization for an agent to act for them: the bearer credential of the MCP server
-// (Authorization: Bearer gp_agt_<tokenPrefix>_<secret>). Only sha256(token) is stored; the token is
-// shown once, when the grant is created. Revoked grants stay for the audit trail.
+// A user's authorization for an agent to act for them over MCP. Two kinds:
+// - a header token grant (Authorization: Bearer gp_agt_<tokenPrefix>_<secret>): only
+//   sha256(token) is stored, and the token is shown once, when the grant is created;
+// - an OAuth grant (oauthClientId set, no token): created when the user approves an OAuth MCP
+//   client on the consent screen. The client's access and refresh tokens (OAuthToken) hang off
+//   it, so revoking the grant ends them.
+// Revoked grants stay for the audit trail.
 model AgentUserGrant {
-  id          String     @id @default(cuid())
-  tenantId    String
-  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  userId      String
-  user        PortalUser @relation(fields: [userId], references: [id], onDelete: Cascade)
-  agentId     String
-  agent       Agent      @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  tokenPrefix String     @unique
-  tokenHash   String
-  createdAt   DateTime   @default(now())
-  lastUsedAt  DateTime?
-  revokedAt   DateTime?
+  id             String          @id @default(cuid())
+  tenantId       String
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId         String
+  user           PortalUser      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId        String
+  agent          Agent           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  tokenPrefix    String?         @unique
+  tokenHash      String?
+  oauthClientId  String?
+  oauthClient    OAuthClient?    @relation(fields: [oauthClientId], references: [clientId], onDelete: Cascade)
+  createdAt      DateTime        @default(now())
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  oauthAuthCodes OAuthAuthCode[]
+  oauthTokens    OAuthToken[]
 
   @@index([tenantId])
   @@index([userId])
   @@index([agentId])
+  @@index([oauthClientId])
+}
+
+// An OAuth client of the gateway's authorization server (MCP clients: Claude, ChatGPT, Claude
+// Code, ...). Not tenant-scoped: a client is chosen by the user on the consent screen, for the
+// workspace they are signed in to. For a Client ID Metadata Document client, the row is a cache
+// of the fetched document, refreshed after metadataExpiresAt.
+model OAuthClient {
+  id                      String                      @id @default(cuid())
+  clientId                String                      @unique
+  registration            OAuthClientRegistration
+  name                    String
+  logoUri                 String?
+  clientUri               String?
+  redirectUris            String[]
+  // "none" (public client, PKCE only) or "client_secret_post".
+  tokenEndpointAuthMethod String
+  // sha256 of the DCR client secret (shown once, in the registration response).
+  clientSecretHash        String?
+  // The registered or fetched client metadata, without any secret.
+  metadata                Json
+  metadataExpiresAt       DateTime?
+  createdAt               DateTime                    @default(now())
+  updatedAt               DateTime                    @updatedAt
+  agents                  Agent[]
+  grants                  AgentUserGrant[]
+  authorizationRequests   OAuthAuthorizationRequest[]
+  authCodes               OAuthAuthCode[]
+  tokens                  OAuthToken[]
+}
+
+// A validated /authorize request waiting on the consent screen (WEB_APP_URL/connect/consent?request=<id>).
+// The first signed-in user to open it binds it to their workspace and themselves (tenantId,
+// userId); nobody else can see or decide it. Deciding it sets decidedAt, so it works once.
+model OAuthAuthorizationRequest {
+  id            String      @id
+  clientId      String
+  client        OAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  redirectUri   String
+  codeChallenge String
+  state         String?
+  scopes        String[]
+  resource      String
+  tenantId      String?
+  userId        String?
+  expiresAt     DateTime
+  decidedAt     DateTime?
+  createdAt     DateTime    @default(now())
+
+  @@index([expiresAt])
+}
+
+// A one-time authorization code, keyed by its sha256. usedAt is set when it is exchanged; a
+// second exchange revokes every token issued from it (the token family).
+model OAuthAuthCode {
+  codeHash      String         @id
+  clientId      String
+  client        OAuthClient    @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  tenantId      String
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId        String
+  agentId       String
+  grantId       String
+  grant         AgentUserGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  codeChallenge String
+  redirectUri   String
+  resource      String
+  scopes        String[]
+  familyId      String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime       @default(now())
+
+  @@index([expiresAt])
+}
+
+// An opaque OAuth access or refresh token, keyed by its sha256. Every token from one
+// authorization code shares a familyId; refresh tokens rotate (usedAt is set when one is
+// exchanged), and presenting a used one revokes the whole family.
+model OAuthToken {
+  id        String         @id @default(cuid())
+  tokenHash String         @unique
+  kind      OAuthTokenKind
+  familyId  String
+  clientId  String
+  client    OAuthClient    @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  tenantId  String
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId    String
+  agentId   String
+  grantId   String
+  grant     AgentUserGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  // The audience (RFC 8707 resource) the token was issued for: the gateway's /mcp URL.
+  resource  String
+  scopes    String[]
+  expiresAt DateTime
+  usedAt    DateTime?
+  revokedAt DateTime?
+  createdAt DateTime       @default(now())
+
+  @@index([familyId])
+  @@index([grantId])
+  @@index([expiresAt])
 }
