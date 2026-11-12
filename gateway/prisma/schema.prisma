@@ -45,6 +45,7 @@ model Tenant {
   sessions   PortalSession[]
   personalAccessTokens PortalPersonalAccessToken[]
   testScenarios TestScenario[]
+  vaultedCredentials VaultedCredential[]
 }
 
 model Agent {
@@ -298,4 +299,27 @@ model TestScenario {
   @@index([tenantId])
   @@index([agentId])
   @@index([tenantId, agentId])
+}
+
+// An encrypted secret (an OAuth refresh token, a Slack bot token) owned by one row of
+// another model, written and read only through gateway/src/vault. The plaintext is
+// AES-256-GCM encrypted under a per-row data key (DEK); the DEK is stored wrapped by the
+// key-encryption key VAULT_KEK_V<kekVersion>. Both encryptions bind the row to its
+// tenantId, ownerType and ownerId, so a ciphertext copied to another row fails to decrypt.
+model VaultedCredential {
+  id         String   @id @default(cuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ownerType  String   // "connection" | "slack_installation"
+  ownerId    String
+  ciphertext Bytes
+  iv         Bytes
+  authTag    Bytes
+  wrappedDek Bytes
+  kekVersion Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([ownerType, ownerId])
+  @@index([tenantId])
 }

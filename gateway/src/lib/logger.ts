@@ -27,8 +27,25 @@ const SECRET_HEADERS = [
   "x-conduit-signature",
 ];
 
+/**
+ * Credential fields (OAuth token responses, vault secrets) censored wherever they appear
+ * at the top level of a log object or one level down, e.g. `{ secret }` or
+ * `{ tokens: { refreshToken } }`. The vault never logs these; this is the backstop.
+ */
+const SECRET_FIELDS = [
+  "refreshToken",
+  "refresh_token",
+  "accessToken",
+  "access_token",
+  "idToken",
+  "id_token",
+  "secret",
+  "authorization",
+];
+
 export const REDACT_PATHS = [
   ...SECRET_HEADERS.map((header) => `req.headers["${header}"]`),
+  ...SECRET_FIELDS.flatMap((field) => [field, `*.${field}`]),
   // Login responses set the gp_session cookie. The request logger below logs only the
   // response status, so this applies if response headers are ever logged again.
   'res.headers["set-cookie"]',
