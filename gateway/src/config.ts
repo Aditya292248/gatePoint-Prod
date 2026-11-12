@@ -1,5 +1,5 @@
+import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
-import { loadEnvFile } from "./lib/loadEnvFile";
 import { parseCorsOrigins, parsePositiveInt, parseTrustProxy } from "./utils/httpConfig";
 import { parseAllowedIps } from "./utils/rootScope";
 import { VAULT_KEY_BYTES, VaultKeyring } from "./vault/keyring";
@@ -368,12 +368,12 @@ let cached: Config | undefined;
 
 /**
  * The process-wide config: loads gateway/.env into process.env (without overriding
- * variables that are already set; skipped under vitest), validates once, and returns
- * the same object on every later call. Throws ConfigError when the environment is invalid.
+ * variables that are already set), validates once, and returns the same object
+ * on every later call. Throws ConfigError when the environment is invalid.
  */
 export function getConfig(): Config {
   if (!cached) {
-    loadEnvFile();
+    loadDotenv();
     cached = loadConfig(process.env);
   }
   return cached;

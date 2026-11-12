@@ -9,9 +9,14 @@ process.env.ROOT_ADMIN_TOKEN ??= "test-root-admin-token";
 process.env.OPENAI_API_KEY ??= "test-openai-key";
 process.env.GOOGLE_CLIENT_ID = "client.apps.googleusercontent.com";
 process.env.GOOGLE_CLIENT_SECRET = "client-secret";
+// Empty, not deleted: getConfig() and Prisma Client both load gateway/.env without overriding
+// variables that are present, so a deleted key would come back from a developer's local .env.
+// The config treats an empty key (and an empty current version) as unset.
 for (const name of Object.keys(process.env).filter((key) => key.startsWith("VAULT_KEK_"))) {
-  delete process.env[name];
+  process.env[name] = "";
 }
+process.env.VAULT_KEK_V1 = "";
+process.env.VAULT_KEK_CURRENT_VERSION = "";
 
 const { createApp } = await import("../../app");
 

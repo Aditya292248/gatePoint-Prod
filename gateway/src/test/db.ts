@@ -25,7 +25,8 @@ export function useTestDatabase(): string | undefined {
   process.env.JWT_SECRET ??= "test-jwt-secret";
   process.env.ROOT_ADMIN_TOKEN = ROOT_TOKEN;
   process.env.OPENAI_API_KEY ??= "test-openai-key";
-  delete process.env.ROOT_ADMIN_ALLOWED_IPS;
+  // Empty, not deleted, so a value in a local gateway/.env cannot come back (empty means no allowlist).
+  process.env.ROOT_ADMIN_ALLOWED_IPS = "";
 
   return url;
 }
