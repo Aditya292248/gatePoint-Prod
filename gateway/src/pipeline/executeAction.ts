@@ -112,10 +112,10 @@ export type ExecuteActionResult =
   | (Recorded & { status: "failed"; code: ExecutionFailureCode; message: string });
 
 // Manifests in code are the source of truth for which actions exist.
-const MANIFESTS: readonly ConnectorManifest<GmailClient>[] = [gmailConnector];
+export const CONNECTOR_MANIFESTS: readonly ConnectorManifest<GmailClient>[] = [gmailConnector];
 
 export function findConnectorAction(actionId: string): AnyActionDefinition<GmailClient> | undefined {
-  for (const manifest of MANIFESTS) {
+  for (const manifest of CONNECTOR_MANIFESTS) {
     const action = manifest.actions.find((candidate) => candidate.id === actionId);
     if (action) return action;
   }

@@ -40,6 +40,7 @@ describe("route table", () => {
         "<anonymous>",
         "<anonymous>",
         "<anonymous>",
+        "router",
         "jsonParser",
         "router",
         "router",
@@ -52,6 +53,9 @@ describe("route table", () => {
   it("keeps every route, its order and its handlers", () => {
     expect(describeRoutes(app)).toMatchInlineSnapshot(`
       [
+        "POST /mcp [authenticateMcp, jsonParser, <anonymous>]",
+        "GET /mcp [authenticateMcp, methodNotAllowed]",
+        "DELETE /mcp [authenticateMcp, methodNotAllowed]",
         "GET /health [<anonymous>]",
         "GET /healthz [<anonymous>]",
         "GET /readyz [<anonymous>]",
@@ -70,6 +74,9 @@ describe("route table", () => {
         "POST /v1/dashboard/agent-setup [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat, scopes=agents:create,agents:keys:attach), <anonymous>]",
         "GET /v1/dashboard/agents [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "GET /v1/dashboard/agents/:agentId/tool-calls [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
+        "GET /v1/dashboard/agents/:agentId/grants [authenticateRootAdmin, requireTenantRole(VIEWER, root|session), <anonymous>]",
+        "POST /v1/dashboard/agents/:agentId/grants [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "DELETE /v1/dashboard/agents/:agentId/grants/:grantId [authenticateRootAdmin, requireTenantRole(VIEWER, root|session), <anonymous>]",
         "GET /v1/dashboard/summary [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "POST /v1/dashboard/agents/:agentId/read-status [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "POST /v1/dashboard/tool-calls/:callId/read-status [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",

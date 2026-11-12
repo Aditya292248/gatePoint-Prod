@@ -43,6 +43,9 @@ export interface SeededTenant {
   policyIdentifier: string;
   testId: string;
   patId: string;
+  /** An active MCP grant of the REVIEWER for agentId (its token is grantToken). */
+  grantId: string;
+  grantToken: string;
   /** An ACTIVE Gmail connection owned by the REVIEWER (no vaulted credential). */
   connectionId: string;
   connectionEmail: string;
@@ -69,6 +72,7 @@ export function policyDocument(tenantId: string, policyId: string, agentId: stri
 export async function seedTenant(prisma: PrismaClient, label: string, toolCallCount = 1): Promise<SeededTenant> {
   const { createPortalSession } = await import("../utils/session");
   const { generateApiKey, hashApiKey } = await import("../utils/security");
+  const { generateAgentGrantToken } = await import("../mcp/grantTokens");
 
   const suffix = randomBytes(4).toString("hex");
   const tenantId = `iso-${label}-${suffix}`;
@@ -109,6 +113,17 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
 
   await prisma.agent.create({ data: { id: agentId, tenantId, name: agentName, registeredAt: new Date() } });
   await prisma.agent.create({ data: { id: spareAgentId, tenantId, name: `spare-${label}-${suffix}` } });
+
+  const grantToken = generateAgentGrantToken();
+  const grant = await prisma.agentUserGrant.create({
+    data: {
+      tenantId,
+      userId: reviewer.userId,
+      agentId,
+      tokenPrefix: grantToken.tokenPrefix,
+      tokenHash: grantToken.tokenHash,
+    },
+  });
 
   const toolCallIds: string[] = [];
   for (let i = 0; i < toolCallCount; i++) {
@@ -167,6 +182,8 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
     policyIdentifier,
     testId: test.id,
     patId: pat.id,
+    grantId: grant.id,
+    grantToken: grantToken.token,
     connectionId: connection.id,
     connectionEmail,
     userIds: { admin: admin.userId, reviewer: reviewer.userId, viewer: viewer.userId },

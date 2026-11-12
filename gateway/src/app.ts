@@ -8,7 +8,9 @@ import { getConfig } from "./config";
 import { gatewayRoutes } from "./routes";
 import { HttpError } from "./lib/errors";
 import { createRequestLogger, logger as defaultLogger, type Logger } from "./lib/logger";
+import { createMcpRouter } from "./mcp/router";
 import { createRateLimiter } from "./middleware/rateLimits";
+import type { GmailClientFactory } from "./pipeline/clients";
 import { prisma } from "./prisma";
 import { createHealthRouter } from "./routes/health";
 import { CSRF_HEADER } from "./utils/sessionCookie";
@@ -24,6 +26,8 @@ export interface AppOptions {
   isShuttingDown?: () => boolean;
   /** Base logger for request logs. Defaults to the process-wide logger. */
   logger?: Logger;
+  /** Overrides the CONNECTOR_MODE Gmail client for MCP tool calls (tests). */
+  gmailClient?: GmailClientFactory;
 }
 
 const pingDatabase = () => prisma.$queryRaw`SELECT 1`;
@@ -76,6 +80,10 @@ export function createApp(options: AppOptions = {}): Express {
   app.use("/v1/auth/challenge", createRateLimiter({ limit: config.rateLimits.agentAuthPerMinute }));
   app.use("/v1/auth/verify", createRateLimiter({ limit: config.rateLimits.agentAuthPerMinute }));
   app.use("/v1/auth/certificate", createRateLimiter({ limit: config.rateLimits.agentAuthPerMinute }));
+
+  // /mcp authenticates from the Authorization header, then parses its own (larger) body, so it
+  // is mounted before the global JSON parser.
+  app.use(createMcpRouter({ gmailClient: options.gmailClient }));
 
   app.use(
     express.json({

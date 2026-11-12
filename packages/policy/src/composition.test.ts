@@ -2,7 +2,13 @@
 // the call, and the expected effect plus which policy decided it. See README "Evaluation".
 import { describe, expect, it } from "vitest";
 
-import { evaluatePolicies, toLoadedPolicies, type LoadedPolicy, type StoredPolicyRow } from "./engine.js";
+import {
+  evaluatePolicies,
+  summarizeRequestPolicies,
+  toLoadedPolicies,
+  type LoadedPolicy,
+  type StoredPolicyRow,
+} from "./engine.js";
 import type { PolicySurface } from "./types.js";
 
 type Effect = "allow" | "deny" | "require_approval";
@@ -340,5 +346,98 @@ describe("policy composition", () => {
 
     expect(result.decision.effect).toBe("deny");
     expect(result.decision.reason).toBe("regex_invalid:bad-regex");
+  });
+});
+
+// summarizeRequestPolicies: what the MCP server uses to hide tools that every request would be
+// denied for. evaluatePolicies still decides each call.
+describe("summarizeRequestPolicies", () => {
+  const summarize = (rows: StoredPolicyRow[], call: Pick<Call, "agent" | "tool" | "surface"> = {}) =>
+    summarizeRequestPolicies(toLoadedPolicies(rows), {
+      tenantId: TENANT,
+      agentId: call.agent ?? AGENT,
+      toolId: call.tool ?? TOOL,
+      surface: call.surface ?? "connector",
+    });
+
+  const cases: Array<{
+    name: string;
+    policies: StoredPolicyRow[];
+    call?: Call;
+    defaultEffect: Effect;
+    hardBlocked: boolean;
+    from?: string;
+  }> = [
+    { name: "no policy -> hard block", policies: [], defaultEffect: "deny", hardBlocked: true },
+    {
+      name: "only a legacy policy -> hard block for the connector surface",
+      policies: [policy("legacy-allow", "allow")],
+      defaultEffect: "deny",
+      hardBlocked: true,
+    },
+    {
+      name: "wildcard Block -> hard block",
+      policies: [policy("all-block", "deny", [], connector)],
+      defaultEffect: "deny",
+      hardBlocked: true,
+      from: "all-block",
+    },
+    {
+      name: "wildcard Block + agent-specific Ask -> listed, ask",
+      policies: [policy("all-block", "deny", [], connector), policy("priya-ask", "require_approval", [], forPriya)],
+      defaultEffect: "require_approval",
+      hardBlocked: false,
+      from: "priya-ask",
+    },
+    {
+      name: "wildcard Allow + agent-specific Block -> hard block",
+      policies: [policy("all-allow", "allow", [], connector), policy("priya-block", "deny", [], forPriya)],
+      defaultEffect: "deny",
+      hardBlocked: true,
+      from: "priya-block",
+    },
+    {
+      name: "Block default with a request rule that allows -> listed (some calls get through)",
+      policies: [policy("priya-block", "deny", [rule("internal-ok", "allow")], forPriya)],
+      defaultEffect: "deny",
+      hardBlocked: false,
+    },
+    {
+      name: "Block default with only a response rule -> hard block",
+      policies: [policy("priya-block", "deny", [rule("redact", "redact", "response")], forPriya)],
+      defaultEffect: "deny",
+      hardBlocked: true,
+    },
+    {
+      name: "another agent's Allow does not apply",
+      policies: [
+        policy("all-block", "deny", [], connector),
+        policy("other-allow", "allow", [], { ...connector, agent: "other" }),
+      ],
+      defaultEffect: "deny",
+      hardBlocked: true,
+      from: "all-block",
+    },
+    {
+      name: "another tool's Allow does not apply",
+      policies: [policy("drafts-allow", "allow", [], { ...forPriya, tool: "gmail.create_draft" })],
+      defaultEffect: "deny",
+      hardBlocked: true,
+    },
+  ];
+
+  it.each(cases)("$name", ({ policies, call, defaultEffect, hardBlocked, from }) => {
+    const summary = summarize(policies, call);
+    expect(summary.defaultEffect).toBe(defaultEffect);
+    expect(summary.hardBlocked).toBe(hardBlocked);
+    if (from) expect(summary.policy?.identifier).toBe(from);
+  });
+
+  it("an invalid policy in scope -> hard block", () => {
+    const invalid: StoredPolicyRow = { ...policy("broken", "allow", [], forPriya), policyJson: { not: "a policy" } };
+    expect(summarize([policy("all-allow", "allow", [], connector), invalid])).toMatchObject({
+      defaultEffect: "deny",
+      hardBlocked: true,
+    });
   });
 });

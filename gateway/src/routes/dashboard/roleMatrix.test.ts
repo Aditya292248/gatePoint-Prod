@@ -2,7 +2,8 @@
 // VIEWER (list agents), REVIEWER (approve and deny tool calls) and ADMIN (update and
 // create policies, save and delete policy tests), plus connections (listed by any role,
 // disconnected by their owner or an ADMIN). Negative cases: a VIEWER cannot approve, a
-// REVIEWER cannot update a policy, and a VIEWER cannot disconnect another user's Gmail.
+// REVIEWER cannot update a policy, a VIEWER cannot disconnect another user's Gmail, and a VIEWER
+// can neither see nor revoke another user's agent grant.
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
@@ -209,6 +210,72 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
       const response = await request(app).delete(`/v1/dashboard/connections/${other.id}`).set(as(t.tokens.admin));
       expect(response.status).toBe(200);
       expect((await prisma.connection.findUniqueOrThrow({ where: { id: other.id } })).status).toBe("REVOKED");
+    });
+  });
+
+  describe("agent grants: create for yourself, list your own (ADMIN: all), revoke your own (ADMIN: any)", () => {
+    const grantsPath = () => `/v1/dashboard/agents/${t.agentId}/grants`;
+
+    it("lets a VIEWER create a grant for themselves and returns the token once", async () => {
+      const response = await request(app).post(grantsPath()).set(as(t.tokens.viewer));
+      expect(response.status).toBe(201);
+      expect(response.body.token).toMatch(/^gp_agt_[0-9a-f]{12}_[A-Za-z0-9_-]{43}$/);
+      expect(response.body.grant).toMatchObject({ agent_id: t.agentId, user_id: t.userIds.viewer, revoked_at: null });
+      expect(response.body.claude_code_command).toContain(`Authorization: Bearer ${response.body.token}`);
+
+      const stored = await prisma.agentUserGrant.findUniqueOrThrow({ where: { id: response.body.grant.id } });
+      expect(stored.tokenHash).not.toContain(response.body.token);
+      expect(JSON.stringify(stored)).not.toContain(response.body.token);
+
+      const list = await request(app).get(grantsPath()).set(as(t.tokens.viewer));
+      expect(JSON.stringify(list.body)).not.toContain(response.body.token);
+    });
+
+    it("rejects a personal access token and the root token creating a grant", async () => {
+      const pat = await request(app).post(grantsPath()).set(as(t.tokens.pat));
+      const root = await request(app)
+        .post(grantsPath())
+        .set({ "X-Root-Admin-Token": ROOT_TOKEN, "X-Gatepoint-Tenant": t.tenantId });
+      expect([pat.status, root.status]).toEqual([403, 403]);
+    });
+
+    it("answers 404 for an agent that is not in the tenant", async () => {
+      const response = await request(app).post("/v1/dashboard/agents/no-such-agent/grants").set(as(t.tokens.viewer));
+      expect(response.status).toBe(404);
+    });
+
+    it("lists only the caller's own grants for a VIEWER, and every grant for an ADMIN", async () => {
+      const viewer = await request(app).get(grantsPath()).set(as(t.tokens.viewer));
+      const admin = await request(app).get(grantsPath()).set(as(t.tokens.admin));
+      const ids = (body: { grants: { id: string; user_id: string }[] }) => body.grants.map((grant) => grant.id);
+
+      expect(viewer.status).toBe(200);
+      expect(viewer.body.grants.every((grant: { user_id: string }) => grant.user_id === t.userIds.viewer)).toBe(true);
+      expect(ids(viewer.body)).not.toContain(t.grantId);
+      expect(ids(admin.body)).toContain(t.grantId);
+    });
+
+    it("rejects a VIEWER revoking the REVIEWER's grant and leaves it active", async () => {
+      const response = await request(app).delete(`${grantsPath()}/${t.grantId}`).set(as(t.tokens.viewer));
+      expect(response.status).toBe(403);
+      expect(response.body.error.code).toBe("insufficient_role");
+      expect((await prisma.agentUserGrant.findUniqueOrThrow({ where: { id: t.grantId } })).revokedAt).toBeNull();
+    });
+
+    it("lets the owner revoke their grant, then reports it already revoked", async () => {
+      const created = await request(app).post(grantsPath()).set(as(t.tokens.reviewer));
+      const path = `${grantsPath()}/${created.body.grant.id}`;
+      const first = await request(app).delete(path).set(as(t.tokens.reviewer));
+      const second = await request(app).delete(path).set(as(t.tokens.reviewer));
+      expect([first.status, first.body.revoked, second.status, second.body.revoked]).toEqual([200, true, 200, false]);
+      expect(first.body.grant.revoked_at).not.toBeNull();
+    });
+
+    it("lets an ADMIN revoke another user's grant", async () => {
+      const created = await request(app).post(grantsPath()).set(as(t.tokens.viewer));
+      const response = await request(app).delete(`${grantsPath()}/${created.body.grant.id}`).set(as(t.tokens.admin));
+      expect(response.status).toBe(200);
+      expect(response.body.revoked).toBe(true);
     });
   });
 });
