@@ -34,6 +34,10 @@ const envSchema = z.object({
   // The vault's KEKs are VAULT_KEK_V1, VAULT_KEK_V2, ...: parsed by parseVaultKeyring below,
   // and deliberately not part of `env`, so the raw key strings are not passed around.
   VAULT_KEK_CURRENT_VERSION: z.string().optional(),
+  // GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI and GOOGLE_{AUTH,TOKEN,REVOKE}_URL
+  // are parsed by parseGoogleOAuth below into `google`, and deliberately not part of `env`, so
+  // the client secret is not passed around.
+  WEB_APP_URL: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -42,6 +46,25 @@ export type Env = z.infer<typeof envSchema>;
 export const CORS_CREDENTIALS = true;
 
 export const DEFAULT_PORT = 3000;
+
+export const DEFAULT_GOOGLE_REDIRECT_URI = "http://localhost:3000/v1/connections/google/callback";
+export const GOOGLE_ENDPOINT_DEFAULTS = Object.freeze({
+  authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+  tokenUrl: "https://oauth2.googleapis.com/token",
+  revokeUrl: "https://oauth2.googleapis.com/revoke",
+});
+
+/** Google OAuth client settings, present only when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set. */
+export interface GoogleOAuthConfig {
+  readonly clientId: string;
+  readonly clientSecret: string;
+  /** Must match an "Authorized redirect URI" of the OAuth client exactly. */
+  readonly redirectUri: string;
+  /** Overridable so tests (and staging) can point at a stand-in for Google. */
+  readonly authUrl: string;
+  readonly tokenUrl: string;
+  readonly revokeUrl: string;
+}
 export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 
 export interface Config {
@@ -78,6 +101,13 @@ export interface Config {
    * elsewhere the gateway starts without one and vault calls throw "not_configured".
    */
   readonly vault: VaultKeyring;
+  /** Google OAuth for user connections, or null when not configured (the routes answer 503). */
+  readonly google: GoogleOAuthConfig | null;
+  /**
+   * The web UI's base URL (no trailing slash), where the OAuth callback sends the browser
+   * back to. WEB_APP_URL, or the first CORS origin when unset.
+   */
+  readonly webAppUrl: string;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -165,6 +195,67 @@ function parseVaultKeyring(source: NodeJS.ProcessEnv, issues: string[]): VaultKe
   return new VaultKeyring(currentVersion, keys);
 }
 
+function optional(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+/** An absolute http(s) URL; https only in production. Returns it without a trailing slash. */
+function parseHttpUrl(name: string, value: string, production: boolean, issues: string[]): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    issues.push(`${name} must be an absolute URL.`);
+    return value;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    issues.push(`${name} must be an http or https URL.`);
+  } else if (production && url.protocol !== "https:") {
+    issues.push(`${name} must use https in production.`);
+  }
+  return value.replace(/\/+$/, "");
+}
+
+/**
+ * Reads the GOOGLE_* variables. Unset (or empty) client id and secret mean "not configured";
+ * setting only one of them is an error. Endpoint overrides must be https in production.
+ */
+function parseGoogleOAuth(source: NodeJS.ProcessEnv, issues: string[]): GoogleOAuthConfig | null {
+  const clientId = optional(source.GOOGLE_CLIENT_ID);
+  const clientSecret = optional(source.GOOGLE_CLIENT_SECRET);
+  const production = source.NODE_ENV === "production";
+
+  if (!clientId && !clientSecret) {
+    return null;
+  }
+  if (!clientId || !clientSecret) {
+    issues.push("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together (or both left unset).");
+    return null;
+  }
+
+  const url = (name: string, fallback: string) =>
+    parseHttpUrl(name, optional(source[name]) ?? fallback, production, issues);
+
+  return Object.freeze({
+    clientId,
+    clientSecret,
+    // Keeps the secret out of JSON.stringify(config) and anything that logs the config.
+    toJSON() {
+      return { ...this, clientSecret: "[REDACTED]" };
+    },
+    // The redirect URI is compared byte for byte by Google, so it is kept as given.
+    redirectUri: (() => {
+      const value = optional(source.GOOGLE_REDIRECT_URI) ?? DEFAULT_GOOGLE_REDIRECT_URI;
+      parseHttpUrl("GOOGLE_REDIRECT_URI", value, false, issues);
+      return value;
+    })(),
+    authUrl: url("GOOGLE_AUTH_URL", GOOGLE_ENDPOINT_DEFAULTS.authUrl),
+    tokenUrl: url("GOOGLE_TOKEN_URL", GOOGLE_ENDPOINT_DEFAULTS.tokenUrl),
+    revokeUrl: url("GOOGLE_REVOKE_URL", GOOGLE_ENDPOINT_DEFAULTS.revokeUrl),
+  });
+}
+
 function describeZodIssue(issue: z.ZodIssue): string {
   const name = issue.path.join(".");
   // A variable that is not set at all fails the string type check before min(1)
@@ -242,6 +333,16 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const vault = parseVaultKeyring(source, issues);
 
+  const google = parseGoogleOAuth(source, issues);
+
+  const webAppUrl = (() => {
+    const value = optional(raw.WEB_APP_URL);
+    if (value) {
+      return parseHttpUrl("WEB_APP_URL", value, false, issues);
+    }
+    return corsOrigins[0] ?? "http://localhost:5173";
+  })();
+
   if (!parsed.success || issues.length > 0) {
     throw new ConfigError(issues);
   }
@@ -258,6 +359,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     shutdownTimeoutMs,
     shutdownDrainDelayMs,
     vault,
+    google,
+    webAppUrl,
   });
 }
 

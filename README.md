@@ -42,18 +42,22 @@ node scripts/generate-admin-token.js   # writes ROOT_ADMIN_TOKEN into .env
 
 Then edit `gateway/.env`:
 
-| Variable                                                 | Required      | Notes                                                                                                           |
-| -------------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                           | Yes           | e.g. `postgresql://postgres:postgres@localhost:5432/postgres`                                                   |
-| `JWT_SECRET`                                             | Yes           | Any long random string; signs agent access tokens.                                                              |
-| `ROOT_ADMIN_TOKEN`                                       | Yes           | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret.        |
-| `OPENAI_API_KEY`                                         | Yes           | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it. |
-| `VAULT_KEK_V1`                                           | In production | Key that encrypts stored OAuth credentials: 32 random bytes, base64 (`openssl rand -base64 32`).                |
-| `PORT`                                                   | No            | Defaults to `3000`.                                                                                             |
-| `CORS_ORIGINS`                                           | No            | Defaults to `http://localhost:5173` (the web UI dev server).                                                    |
-| `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64` | No            | Gateway CA key pair (standard Base64) for issuing agent certificates.                                           |
-| `WEBHOOK_URL` / `WEBHOOK_SECRET`                         | No            | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md).                                                                       |
-| Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)      | No            | See the comments in `.env.example`.                                                                             |
+| Variable                                                     | Required      | Notes                                                                                                           |
+| ------------------------------------------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                               | Yes           | e.g. `postgresql://postgres:postgres@localhost:5432/postgres`                                                   |
+| `JWT_SECRET`                                                 | Yes           | Any long random string; signs agent access tokens.                                                              |
+| `ROOT_ADMIN_TOKEN`                                           | Yes           | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret.        |
+| `OPENAI_API_KEY`                                             | Yes           | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it. |
+| `VAULT_KEK_V1`                                               | In production | Key that encrypts stored OAuth credentials: 32 random bytes, base64 (`openssl rand -base64 32`).                |
+| `PORT`                                                       | No            | Defaults to `3000`.                                                                                             |
+| `CORS_ORIGINS`                                               | No            | Defaults to `http://localhost:5173` (the web UI dev server).                                                    |
+| `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64`     | No            | Gateway CA key pair (standard Base64) for issuing agent certificates.                                           |
+| `WEBHOOK_URL` / `WEBHOOK_SECRET`                             | No            | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md).                                                                       |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`                  | No            | Google OAuth web client for "Connect Gmail" (see below). Unset: the Google connection routes answer 503.        |
+| `GOOGLE_REDIRECT_URI`                                        | No            | Defaults to `http://localhost:3000/v1/connections/google/callback`. Must match the client's redirect URI.       |
+| `GOOGLE_AUTH_URL` / `GOOGLE_TOKEN_URL` / `GOOGLE_REVOKE_URL` | No            | Google's OAuth endpoints by default. Override only to point at a stand-in (the tests do); https in production.  |
+| `WEB_APP_URL`                                                | No            | Web UI base URL the browser returns to after connecting. Defaults to the first `CORS_ORIGINS` entry.            |
+| Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)          | No            | See the comments in `.env.example`.                                                                             |
 
 ### 2. Create the database schema and run the gateway
 
@@ -117,6 +121,22 @@ The gateway is at `http://localhost:3000` and the web UI at `http://localhost:51
 
 All credentials in `docker-compose.yml` are dev-only placeholders. Change them if the stack is reachable by anyone else, and never use them in production. On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
 
+### Connect Gmail (Google OAuth)
+
+Users connect their own Gmail account; the gateway keeps the refresh token in its credential vault and makes the Gmail calls itself, so agents never hold Google credentials. To try it with a real account, create a Google OAuth client once:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project (or pick one).
+2. **APIs & Services > Library**: enable the **Gmail API**.
+3. **Google Auth Platform** (the OAuth consent screen): click **Get started**, enter an app name and support email, choose audience **External**, and finish. Leave the publishing status on **Testing**.
+4. **Audience > Test users**: add the Google account you will connect. In Testing mode only test users can consent, and Google shows a "Google hasn't verified this app" warning: choose **Continue**.
+5. **Data Access > Add or remove scopes**: add `.../auth/gmail.readonly`, `.../auth/gmail.compose` and `.../auth/gmail.send` (plus `openid` and `email`). These are the scopes the Gmail connector's actions need; the gateway requests exactly these.
+6. **Clients > Create client**: application type **Web application**, and under **Authorized redirect URIs** add `http://localhost:3000/v1/connections/google/callback` (or your `GOOGLE_REDIRECT_URI`, character for character). No JavaScript origins are needed.
+7. Copy the client ID and secret into `gateway/.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, make sure `VAULT_KEK_V1` is set, run `pnpm --filter @gatepoint/gateway exec prisma migrate deploy`, and restart the gateway.
+
+Refresh tokens for an External app in Testing mode expire after 7 days; the connection then shows status `ERROR` (`invalid_grant`) and has to be reconnected. An **Internal** app avoids that, but needs your own Google Workspace organization. Publishing an External app for other users requires Google's verification, including a security assessment for the restricted Gmail scopes.
+
+The flow is a browser navigation, not an API call: while signed in to the web UI, open `http://localhost:3000/v1/connections/google/start` in the same browser (a **Connect Gmail** button in the web UI comes later). It redirects to Google's consent screen; afterwards Google sends the browser to the gateway's callback, which stores the connection and redirects to `WEB_APP_URL/connections?connected=gmail`, or to `?error=<code>&connector=gmail` if nothing was stored (`invalid_state`, `state_expired`, `access_denied`, `no_refresh_token`, `scope_not_granted`, ...). `GET /v1/dashboard/connections` lists the tenant's connections (no secrets); `DELETE /v1/dashboard/connections/:connectionId` (the owner or an ADMIN) revokes the token at Google and deletes it from the vault.
+
 ## How it works
 
 ### Agents and signed requests
@@ -132,6 +152,7 @@ Policies are deterministic JSON documents evaluated on both the request and the 
 - **Root admin token** (`ROOT_ADMIN_TOKEN`): server-side admin credential, used to create tenants. Never ship it to agents or browsers.
 - **Tenant API keys**: register agents. Random 32-byte keys, stored bcrypt-hashed, compared in constant time, with optional expiry. Generate one from the dashboard's **Connect partner SDK** card.
 - **Credential vault**: OAuth refresh tokens the gateway holds for a tenant are stored encrypted (AES-256-GCM with a per-record key, wrapped by `VAULT_KEK_V1`) and bound to their tenant and owner, so a row copied elsewhere does not decrypt. Keep the key out of the database and its backups; losing it makes stored credentials unreadable.
+- **User connections**: when a user connects Gmail, only the refresh token is kept, in the vault, under the `Connection` row it belongs to. Access tokens are fetched from Google when the gateway needs one, cached in memory for at most 50 minutes, and never stored or logged. The OAuth flow uses PKCE and a one-time `state` bound to the signed-in user, valid for 10 minutes.
 - **Personal access tokens**: short-lived tokens issued from the dashboard for development CLIs, so you don't have to hand out long-lived tenant API keys. Each token is shown once.
 
 ## Using the partner SDK

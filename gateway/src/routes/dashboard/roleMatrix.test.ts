@@ -1,7 +1,8 @@
 // Role matrix for one representative route per role level, against a real Postgres:
 // VIEWER (list agents), REVIEWER (approve and deny tool calls) and ADMIN (update and
-// create policies, save and delete policy tests). Negative cases: a VIEWER cannot approve,
-// and a REVIEWER cannot update a policy.
+// create policies, save and delete policy tests), plus connections (listed by any role,
+// disconnected by their owner or an ADMIN). Negative cases: a VIEWER cannot approve, a
+// REVIEWER cannot update a policy, and a VIEWER cannot disconnect another user's Gmail.
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
@@ -160,6 +161,54 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
       const first = await request(app).delete(`/v1/dashboard/tests/${t.testId}`).set(as(t.tokens.admin));
       const second = await request(app).delete(`/v1/dashboard/tests/${t.testId}`).set(as(t.tokens.admin));
       expect([first.status, second.status]).toEqual([200, 404]);
+    });
+  });
+
+  describe("connections: list (VIEWER+) and disconnect (owner or ADMIN)", () => {
+    it.each(["viewer", "reviewer", "admin"] as const)("lists the tenant's connections for %s", async (role) => {
+      const response = await request(app).get("/v1/dashboard/connections").set(as(t.tokens[role]));
+      expect(response.status).toBe(200);
+      const ids = response.body.connections.map((connection: { id: string }) => connection.id);
+      expect(ids).toContain(t.connectionId);
+    });
+
+    it("rejects a VIEWER disconnecting the REVIEWER's connection and leaves it ACTIVE", async () => {
+      const response = await request(app)
+        .delete(`/v1/dashboard/connections/${t.connectionId}`)
+        .set(as(t.tokens.viewer));
+      expect(response.status).toBe(403);
+      expect(response.body.error.code).toBe("insufficient_role");
+      expect((await prisma.connection.findUniqueOrThrow({ where: { id: t.connectionId } })).status).toBe("ACTIVE");
+    });
+
+    it("rejects a personal access token, even an ADMIN one", async () => {
+      const response = await request(app).delete(`/v1/dashboard/connections/${t.connectionId}`).set(as(t.tokens.pat));
+      expect(response.status).toBe(403);
+    });
+
+    it("lets the owner (a REVIEWER) disconnect it", async () => {
+      const response = await request(app)
+        .delete(`/v1/dashboard/connections/${t.connectionId}`)
+        .set(as(t.tokens.reviewer));
+      expect(response.status).toBe(200);
+      expect(response.body.revoked).toBe(true);
+      expect((await prisma.connection.findUniqueOrThrow({ where: { id: t.connectionId } })).status).toBe("REVOKED");
+    });
+
+    it("lets an ADMIN disconnect another user's connection", async () => {
+      const other = await prisma.connection.create({
+        data: {
+          tenantId: t.tenantId,
+          userId: t.userIds.viewer,
+          connectorId: "gmail",
+          externalAccountId: `viewer-sub-${t.tenantId}`,
+          externalEmail: "viewer-mailbox@gmail.example.test",
+          grantedScopes: [],
+        },
+      });
+      const response = await request(app).delete(`/v1/dashboard/connections/${other.id}`).set(as(t.tokens.admin));
+      expect(response.status).toBe(200);
+      expect((await prisma.connection.findUniqueOrThrow({ where: { id: other.id } })).status).toBe("REVOKED");
     });
   });
 });

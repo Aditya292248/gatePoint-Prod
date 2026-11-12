@@ -42,6 +42,10 @@ export interface SeededTenant {
   policyIdentifier: string;
   testId: string;
   patId: string;
+  /** An ACTIVE Gmail connection owned by the REVIEWER (no vaulted credential). */
+  connectionId: string;
+  connectionEmail: string;
+  userIds: { admin: string; reviewer: string; viewer: string };
   /** Header credentials (X-Root-Admin-Token) for each role, plus an ADMIN PAT. */
   tokens: { admin: string; reviewer: string; viewer: string; pat: string };
 }
@@ -57,7 +61,10 @@ export function policyDocument(tenantId: string, policyId: string, agentId: stri
   };
 }
 
-/** Creates a tenant with users of every role, an agent, tool calls, a policy, a test and a PAT. */
+/**
+ * Creates a tenant with users of every role, an agent, tool calls, a policy, a test, a PAT
+ * and a Gmail connection.
+ */
 export async function seedTenant(prisma: PrismaClient, label: string, toolCallCount = 1): Promise<SeededTenant> {
   const { createPortalSession } = await import("../utils/session");
   const { generateApiKey, hashApiKey } = await import("../utils/security");
@@ -137,6 +144,18 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
     },
   });
 
+  const connectionEmail = `mailbox-${label}-${suffix}@gmail.example.test`;
+  const connection = await prisma.connection.create({
+    data: {
+      tenantId,
+      userId: reviewer.userId,
+      connectorId: "gmail",
+      externalAccountId: `google-sub-${label}-${suffix}`,
+      externalEmail: connectionEmail,
+      grantedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+    },
+  });
+
   return {
     tenantId,
     tenantName,
@@ -147,6 +166,9 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
     policyIdentifier,
     testId: test.id,
     patId: pat.id,
+    connectionId: connection.id,
+    connectionEmail,
+    userIds: { admin: admin.userId, reviewer: reviewer.userId, viewer: viewer.userId },
     tokens: { admin: admin.token, reviewer: reviewer.token, viewer: viewer.token, pat: patToken },
   };
 }

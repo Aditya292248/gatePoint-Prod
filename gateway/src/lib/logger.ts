@@ -43,8 +43,15 @@ const SECRET_FIELDS = [
   "authorization",
 ];
 
+/**
+ * Query parameters that carry credentials or one-time codes (the Google OAuth callback's
+ * `code` and `state`). Censored in the logged `req.query` and in the logged URL.
+ */
+const SECRET_QUERY_PARAMS = ["code", "state", "token", "access_token", "refresh_token", "id_token", "client_secret"];
+
 export const REDACT_PATHS = [
   ...SECRET_HEADERS.map((header) => `req.headers["${header}"]`),
+  ...SECRET_QUERY_PARAMS.map((param) => `req.query.${param}`),
   ...SECRET_FIELDS.flatMap((field) => [field, `*.${field}`]),
   // Login responses set the gp_session cookie. The request logger below logs only the
   // response status, so this applies if response headers are ever logged again.
@@ -111,6 +118,25 @@ export function resolveRequestId(incoming: string | string[] | undefined): strin
   return value && SAFE_REQUEST_ID.test(value) ? value : randomUUID();
 }
 
+const SECRET_QUERY_PARAM_SET = new Set(SECRET_QUERY_PARAMS);
+
+/** The URL with the values of SECRET_QUERY_PARAMS replaced by [REDACTED]. */
+export function scrubUrl(url: string): string {
+  const queryStart = url.indexOf("?");
+  if (queryStart < 0) {
+    return url;
+  }
+  const params = new URLSearchParams(url.slice(queryStart + 1));
+  let changed = false;
+  for (const key of new Set(params.keys())) {
+    if (SECRET_QUERY_PARAM_SET.has(key.toLowerCase())) {
+      params.set(key, "[REDACTED]");
+      changed = true;
+    }
+  }
+  return changed ? `${url.slice(0, queryStart)}?${params.toString()}` : url;
+}
+
 /** Probe paths log at debug when they succeed, so container healthchecks do not flood the log. */
 const PROBE_PATHS = new Set(["/health", "/healthz", "/readyz"]);
 
@@ -138,7 +164,11 @@ export function createRequestLogger(baseLogger: Logger): HttpLogger {
     },
     // Request headers stay (redacted above); response headers are mostly helmet's
     // fixed security headers and would only bloat every line.
-    serializers: { res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }) },
+    serializers: {
+      // pino-http passes the standard serialized request; only its URL needs scrubbing.
+      req: (req: { url?: string }) => (req.url ? { ...req, url: scrubUrl(req.url) } : req),
+      res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
+    },
     customProps: (req) => ({ route: matchedRoute(req) }),
     customLogLevel: (req, res, err) => {
       const path = (req.url ?? "").split("?")[0];
@@ -152,7 +182,8 @@ export function createRequestLogger(baseLogger: Logger): HttpLogger {
       }
       return res.statusCode >= 400 ? "warn" : "info";
     },
-    customSuccessMessage: (req, res) => `${req.method} ${matchedRoute(req) ?? req.url} ${res.statusCode}`,
-    customErrorMessage: (req, res) => `${req.method} ${matchedRoute(req) ?? req.url} ${res.statusCode}`,
+    customSuccessMessage: (req, res) =>
+      `${req.method} ${matchedRoute(req) ?? scrubUrl(req.url ?? "")} ${res.statusCode}`,
+    customErrorMessage: (req, res) => `${req.method} ${matchedRoute(req) ?? scrubUrl(req.url ?? "")} ${res.statusCode}`,
   });
 }

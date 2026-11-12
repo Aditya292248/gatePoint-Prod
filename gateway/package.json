@@ -15,6 +15,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@gatepoint/connectors": "workspace:*",
     "@gatepoint/policy": "workspace:*",
     "@noble/ed25519": "^3.0.0",
     "@prisma/client": "^5.12.1",

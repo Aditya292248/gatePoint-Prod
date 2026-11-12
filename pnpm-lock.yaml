@@ -72,6 +72,9 @@ importers:
 
   gateway:
     dependencies:
+      '@gatepoint/connectors':
+        specifier: workspace:*
+        version: link:../packages/connectors
       '@gatepoint/policy':
         specifier: workspace:*
         version: link:../packages/policy

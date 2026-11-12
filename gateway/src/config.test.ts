@@ -177,4 +177,69 @@ describe("loadConfig", () => {
       expect(config.env).not.toHaveProperty("VAULT_KEK_V1");
     });
   });
+
+  describe("Google OAuth", () => {
+    const google = {
+      GOOGLE_CLIENT_ID: "client.apps.googleusercontent.com",
+      GOOGLE_CLIENT_SECRET: "client-secret-value",
+    };
+
+    it("is unconfigured (null) when the client id and secret are unset or empty", () => {
+      expect(loadConfig(VALID_ENV).google).toBeNull();
+      expect(loadConfig({ ...VALID_ENV, GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: " " }).google).toBeNull();
+    });
+
+    it("uses Google's endpoints and the local callback by default", () => {
+      expect(loadConfig({ ...VALID_ENV, ...google }).google).toMatchObject({
+        clientId: google.GOOGLE_CLIENT_ID,
+        clientSecret: google.GOOGLE_CLIENT_SECRET,
+        redirectUri: "http://localhost:3000/v1/connections/google/callback",
+        authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+        tokenUrl: "https://oauth2.googleapis.com/token",
+        revokeUrl: "https://oauth2.googleapis.com/revoke",
+      });
+    });
+
+    it("rejects a client id without a secret", () => {
+      expect(configError({ ...VALID_ENV, GOOGLE_CLIENT_ID: "client" }).issues).toEqual([
+        "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together (or both left unset).",
+      ]);
+    });
+
+    it("accepts endpoint overrides, but only https ones in production", () => {
+      const overrides = { GOOGLE_TOKEN_URL: "http://127.0.0.1:9999/token", GOOGLE_AUTH_URL: "not a url" };
+      expect(configError({ ...VALID_ENV, ...google, ...overrides }).issues).toEqual([
+        "GOOGLE_AUTH_URL must be an absolute URL.",
+      ]);
+      expect(
+        configError({
+          ...VALID_ENV,
+          ...google,
+          NODE_ENV: "production",
+          VAULT_KEK_V1: randomBytes(32).toString("base64"),
+          ...overrides,
+        }).issues,
+      ).toEqual(["GOOGLE_AUTH_URL must be an absolute URL.", "GOOGLE_TOKEN_URL must use https in production."]);
+      expect(
+        loadConfig({ ...VALID_ENV, ...google, GOOGLE_TOKEN_URL: overrides.GOOGLE_TOKEN_URL }).google?.tokenUrl,
+      ).toBe(overrides.GOOGLE_TOKEN_URL);
+    });
+
+    it("keeps the client secret out of the serialized config", () => {
+      const config = loadConfig({ ...VALID_ENV, ...google });
+      expect(JSON.stringify(config)).not.toContain(google.GOOGLE_CLIENT_SECRET);
+      expect(JSON.stringify(config)).toContain(google.GOOGLE_CLIENT_ID);
+      expect(config.env).not.toHaveProperty("GOOGLE_CLIENT_SECRET");
+    });
+
+    it("sends the browser back to WEB_APP_URL, or else the first CORS origin", () => {
+      expect(loadConfig(VALID_ENV).webAppUrl).toBe("http://localhost:5173");
+      expect(
+        loadConfig({ ...VALID_ENV, CORS_ORIGINS: "https://app.example.com,https://b.example.com" }).webAppUrl,
+      ).toBe("https://app.example.com");
+      expect(loadConfig({ ...VALID_ENV, WEB_APP_URL: "https://app.example.com/" }).webAppUrl).toBe(
+        "https://app.example.com",
+      );
+    });
+  });
 });

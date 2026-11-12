@@ -24,6 +24,12 @@ enum ToolCallStatus {
   FAILED
 }
 
+enum ConnectionStatus {
+  ACTIVE
+  REVOKED
+  ERROR
+}
+
 enum MembershipRole {
   ADMIN
   REVIEWER
@@ -46,6 +52,8 @@ model Tenant {
   personalAccessTokens PortalPersonalAccessToken[]
   testScenarios TestScenario[]
   vaultedCredentials VaultedCredential[]
+  connections Connection[]
+  oauthStates OAuthState[]
 }
 
 model Agent {
@@ -228,6 +236,8 @@ model PortalUser {
   memberships  TenantMembership[]
   sessions     PortalSession[]
   personalAccessTokens PortalPersonalAccessToken[]
+  connections  Connection[]
+  oauthStates  OAuthState[]
 }
 
 model TenantMembership {
@@ -322,4 +332,49 @@ model VaultedCredential {
 
   @@unique([ownerType, ownerId])
   @@index([tenantId])
+}
+
+// One user's delegated account at an upstream provider (their Gmail, through Google OAuth).
+// The refresh token is not here: it is in VaultedCredential with ownerType "connection" and
+// ownerId = Connection.id, and access tokens are only cached in memory. Revoking keeps the
+// row (status REVOKED) and deletes the credential; reconnecting the same account reuses it.
+// A raw-SQL trigger from migration 20261111120000 deletes the credential when the row is
+// deleted (directly or by a tenant or user cascade).
+model Connection {
+  id                String           @id @default(cuid())
+  tenantId          String
+  tenant            Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId            String
+  user              PortalUser       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connectorId       String           // "gmail"
+  externalAccountId String           // Google's stable account id (the id_token "sub")
+  externalEmail     String
+  grantedScopes     String[]
+  status            ConnectionStatus @default(ACTIVE)
+  lastError         String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  lastUsedAt        DateTime?
+
+  @@unique([tenantId, userId, connectorId, externalAccountId])
+  @@index([tenantId])
+  @@index([userId])
+}
+
+// A pending OAuth authorization: one row per "connect" click, keyed by the SHA-256 of the
+// state parameter. The callback deletes it (so a state works once), then checks it belongs to
+// the same tenant and user and has not expired. codeVerifier is the PKCE verifier: useless
+// without the authorization code, and gone within minutes.
+model OAuthState {
+  stateHash    String     @id
+  tenantId     String
+  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId       String
+  user         PortalUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connectorId  String
+  codeVerifier String
+  expiresAt    DateTime
+  createdAt    DateTime   @default(now())
+
+  @@index([expiresAt])
 }

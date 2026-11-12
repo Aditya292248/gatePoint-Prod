@@ -43,6 +43,7 @@ const PARAM_VALUES: Record<string, (a: SeededTenant) => string> = {
   policyId: (a) => a.policyIdentifier,
   tokenId: (a) => a.patId,
   test_id: (a) => a.testId,
+  connectionId: (a) => a.connectionId,
 };
 
 type Probe = { query?: Record<string, string>; body?: unknown };
@@ -103,11 +104,13 @@ const NO_TENANT_RESOURCE = new Set([
   // Filters tenant B's rows by agent_id; tenant A's agent matches nothing.
   "GET /v1/dashboard/policies",
   "GET /v1/dashboard/tests",
+  // Lists tenant B's own connections; takes no resource ID.
+  "GET /v1/dashboard/connections",
 ]);
 
 describe("dashboard route guard coverage", () => {
   it("finds the dashboard routes in the route table", () => {
-    expect(dashboardRoutes.length).toBeGreaterThanOrEqual(28);
+    expect(dashboardRoutes.length).toBeGreaterThanOrEqual(30);
   });
 
   it.each(dashboardRoutes.map((route) => [routeKey(route), route] as const))(
@@ -153,6 +156,8 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
       a.policyIdentifier,
       a.testId,
       a.patId,
+      a.connectionId,
+      a.connectionEmail,
       ...a.toolCallIds,
     ];
   }
@@ -203,13 +208,14 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
 
   // Runs after the sweeps above (vitest runs tests in a file in order).
   it("left every tenant A row unchanged", async () => {
-    const [agents, calls, approvals, policies, tests, pat] = await Promise.all([
+    const [agents, calls, approvals, policies, tests, pat, connection] = await Promise.all([
       prisma.agent.findMany({ where: { tenantId: a.tenantId }, select: { id: true } }),
       prisma.toolCall.findMany({ where: { tenantId: a.tenantId } }),
       prisma.approval.findMany({ where: { tenantId: a.tenantId } }),
       prisma.policy.findMany({ where: { tenantId: a.tenantId } }),
       prisma.testScenario.findMany({ where: { tenantId: a.tenantId } }),
       prisma.portalPersonalAccessToken.findUniqueOrThrow({ where: { id: a.patId } }),
+      prisma.connection.findUniqueOrThrow({ where: { id: a.connectionId } }),
     ]);
 
     expect(agents.map((agent) => agent.id).sort()).toEqual([a.agentId, a.spareAgentId].sort());
@@ -220,6 +226,7 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
     ]);
     expect(tests.map((test) => test.id)).toEqual([a.testId]);
     expect(pat.revokedAt).toBeNull();
+    expect(connection.status).toBe("ACTIVE");
     expect(await prisma.testScenario.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
     expect(await prisma.policy.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
   });
