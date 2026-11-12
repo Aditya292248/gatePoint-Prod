@@ -55,10 +55,12 @@ export interface ActionAvailability {
  * Every connector action the agent's connector policies do not hard-block (a Block default
  * with no rule that could allow or ask, or no policy at all), with whether the user's ACTIVE
  * connections cover its scopes. Also used by the OAuth consent screen, before the agent exists
- * (pass an agentId no policy names, so only tenant-wide policies apply).
+ * (pass an agentId no policy names, so only tenant-wide policies apply), which also asks for
+ * the hard-blocked actions (`includeHardBlocked`) so it can say what the client can't do.
  */
 export async function availableActionsFor(
   subject: Pick<McpAuthContext, "tenantId" | "agentId" | "userId">,
+  options: { includeHardBlocked?: boolean } = {},
 ): Promise<ActionAvailability[]> {
   const [connections, policies] = await Promise.all([
     prisma.connection.findMany({
@@ -75,7 +77,7 @@ export async function availableActionsFor(
       toolId: action.id,
       surface: "connector",
     });
-    if (policy.hardBlocked) return [];
+    if (policy.hardBlocked && !options.includeHardBlocked) return [];
     const connected = connections.some(
       (connection) =>
         connection.connectorId === action.connectorId &&

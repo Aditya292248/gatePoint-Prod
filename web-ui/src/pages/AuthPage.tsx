@@ -1,16 +1,15 @@
 import React from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import type { Location } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import AdminTokenSetup, { type AdminAuthSession } from '../components/dashboard/AdminTokenSetup';
+import { useReturnTo } from '../components/auth/useReturnTo';
 import { useAuth } from '../context/AuthContext';
+import { LOGIN_PATH, safeReturnTo } from '../utils/returnTo';
 
 const AuthPage: React.FC = () => {
   const { setSession } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-
-  const fromPath = (location.state as { from?: Location } | undefined)?.from?.pathname;
-  const destination = fromPath && fromPath !== '/dashboard' ? fromPath : '/dashboard';
+  const returnTo = useReturnTo();
+  const connectingApp = returnTo?.startsWith('/connect/') ?? false;
 
   const handleAuthSuccess = (session: AdminAuthSession) => {
     setSession({
@@ -19,10 +18,17 @@ const AuthPage: React.FC = () => {
       email: session.email,
       name: session.name,
     });
-    navigate(destination, { replace: true });
+    // The gateway echoes return_to only when it passed the same checks; checked again here.
+    navigate(safeReturnTo(session.returnTo) ?? LOGIN_PATH, { replace: true });
   };
 
-  return <AdminTokenSetup onAuthSuccess={handleAuthSuccess} />;
+  return (
+    <AdminTokenSetup
+      onAuthSuccess={handleAuthSuccess}
+      returnTo={returnTo}
+      notice={connectingApp ? 'Sign in, or create a workspace, to finish connecting your app.' : undefined}
+    />
+  );
 };
 
 export default AuthPage;

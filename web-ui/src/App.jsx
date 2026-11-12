@@ -17,6 +17,7 @@ import CreateTest from './pages/CreateTest';
 import AgentSettingsPage from './pages/AgentSettingsPage';
 import DocsPage from './pages/DocsPage';
 import DashboardPage from './pages/DashboardPage';
+import ConsentPage from './pages/connect/Consent';
 import RequireAuth from './components/auth/RequireAuth';
 import AppShell from './app/shell/AppShell';
 import HomePage from './app/pages/HomePage';
@@ -76,6 +77,7 @@ function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/docs" element={<DocsPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/connect/consent" element={<ConsentPage />} />
         <Route
           element={
             <RequireAuth>

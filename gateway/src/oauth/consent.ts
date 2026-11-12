@@ -7,6 +7,7 @@
 // AgentUserGrant, then issues a one-time authorization code for the client's redirect_uri.
 import { randomUUID } from "crypto";
 import { mcpToolName } from "@gatepoint/connectors";
+import type { RequestPolicySummary } from "@gatepoint/policy";
 import {
   AgentKind,
   OAuthClientRegistration,
@@ -16,8 +17,10 @@ import {
   type Prisma,
 } from "@prisma/client";
 
+import { getConfig } from "../config";
 import { HttpError } from "../lib/errors";
 import { availableActionsFor } from "../mcp/tools";
+import { CONNECTOR_MANIFESTS } from "../pipeline/executeAction";
 import { prisma } from "../prisma";
 import { AUDIT_EVENTS, logAuditEventAsync, type AuditLogContext } from "../services/auditLog";
 import { isLoopbackRedirect } from "./clientsStore";
@@ -108,6 +111,20 @@ function hostOf(uri: string): string {
   }
 }
 
+function connectorNameOf(connectorId: string): string {
+  return CONNECTOR_MANIFESTS.find((manifest) => manifest.id === connectorId)?.name ?? connectorId;
+}
+
+function hasExceptions(summary: RequestPolicySummary): boolean {
+  if (summary.hardBlocked || !summary.policy) return false;
+  return summary.policy.ruleSet.some(
+    (rule) =>
+      rule.phase !== "response" &&
+      (rule.effect === "allow" || rule.effect === "deny" || rule.effect === "require_approval") &&
+      rule.effect !== summary.defaultEffect,
+  );
+}
+
 /** The JSON the consent screen renders (GET /v1/oauth/consent/:requestId). */
 export async function describeAuthorizationRequest(request: PendingRequest, actor: ConsentActor) {
   const [tenant, user, agent, gmail] = await Promise.all([
@@ -123,11 +140,10 @@ export async function describeAuthorizationRequest(request: PendingRequest, acto
       select: { status: true, externalEmail: true },
     }),
   ]);
-  const actions = await availableActionsFor({
-    tenantId: actor.tenantId,
-    userId: actor.userId,
-    agentId: agent?.id ?? NOT_YET_CREATED_AGENT,
-  });
+  const actions = await availableActionsFor(
+    { tenantId: actor.tenantId, userId: actor.userId, agentId: agent?.id ?? NOT_YET_CREATED_AGENT },
+    { includeHardBlocked: true },
+  );
   const { client } = request;
 
   return {
@@ -154,11 +170,16 @@ export async function describeAuthorizationRequest(request: PendingRequest, acto
       name: mcpToolName(action),
       action_id: action.id,
       connector_id: action.connectorId,
+      connector_name: connectorNameOf(action.connectorId),
       title: action.title,
       risk_tier: action.riskTier,
       // What the rules do when no condition matches: allow, require_approval, or deny (with a
       // rule that can still allow or ask for some calls).
       default_effect: policy.defaultEffect,
+      // Some request rules lead to a different outcome than the default for some calls.
+      has_exceptions: hasExceptions(policy),
+      // Every call is denied whatever its arguments; the client never sees this tool.
+      blocked: policy.hardBlocked,
       // Needs a connection (or more scopes) before the client can use it.
       available: connected,
     })),
@@ -167,6 +188,8 @@ export async function describeAuthorizationRequest(request: PendingRequest, acto
         connected: gmail?.status === "ACTIVE",
         status: gmail?.status ?? null,
         email: gmail?.externalEmail ?? null,
+        // "Connect Gmail" works on this gateway (a Google OAuth client and a vault key are set).
+        can_connect: Boolean(getConfig().google) && getConfig().vault.configured,
       },
     },
   };

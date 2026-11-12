@@ -1,10 +1,12 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
+import { useReturnTo } from '../components/auth/useReturnTo';
 import { useAuth } from '../context/AuthContext';
 import AuthPage from './AuthPage';
 
 const DashboardPage: React.FC = () => {
   const { isAuthenticated, loading } = useAuth();
+  const returnTo = useReturnTo();
 
   if (loading) {
     return (
@@ -21,7 +23,7 @@ const DashboardPage: React.FC = () => {
     return <AuthPage />;
   }
 
-  return <Navigate to="/home" replace />;
+  return <Navigate to={returnTo ?? '/home'} replace />;
 };
 
 export default DashboardPage;

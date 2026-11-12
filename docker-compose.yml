@@ -1,9 +1,15 @@
 # Local development stack: Postgres, the gateway and the web UI.
 #   docker compose up --build
 # Gateway: http://localhost:3000   Web UI: http://localhost:5173
+# The web UI's nginx also proxies the gateway (/v1, /mcp, OAuth) on its own origin.
+#
+# Optional public HTTPS URL for claude.ai / ChatGPT (a Cloudflare quick tunnel to the web UI):
+#   docker compose --profile tunnel up --build
+# then set GATEPOINT_PUBLIC_BASE_URL and GATEPOINT_WEB_APP_URL to the tunnel URL; see
+# "Connect Claude or ChatGPT through a tunnel" in the README.
 #
 # Every credential below is a dev-only placeholder. Change them before exposing
-# this stack anywhere, and never reuse them in production.
+# this stack anywhere (the tunnel does), and never reuse them in production.
 
 services:
   postgres:
@@ -36,15 +42,18 @@ services:
     environment:
       DATABASE_URL: postgresql://gatepoint:change-me@postgres:5432/gatepoint
       PORT: "3000"
-      JWT_SECRET: change-me-dev-only-jwt-secret
-      ROOT_ADMIN_TOKEN: change-me-dev-only-root-token
+      JWT_SECRET: ${GATEPOINT_JWT_SECRET:-change-me-dev-only-jwt-secret}
+      ROOT_ADMIN_TOKEN: ${GATEPOINT_ROOT_ADMIN_TOKEN:-change-me-dev-only-root-token}
       # Required at startup; only dashboard summaries use it. A dedicated variable
       # keeps a shell-wide OPENAI_API_KEY from being picked up by accident.
       OPENAI_API_KEY: ${GATEPOINT_OPENAI_API_KEY:-change-me}
       CORS_ORIGINS: http://localhost:5173
-      TRUST_PROXY: "false"
-      # The stack serves plain HTTP on localhost, so session cookies must not be
-      # Secure-only. Set to "true" behind HTTPS.
+      # Trust X-Forwarded-* from the compose network only: the web UI's nginx and cloudflared.
+      # Then req.ip is the real client (per-IP rate limits) and req.secure is true for requests
+      # that reached the tunnel over HTTPS, so their session cookies are Secure.
+      TRUST_PROXY: "loopback, linklocal, uniquelocal"
+      # Plain HTTP on localhost, so cookies are not forced Secure-only; HTTPS requests through
+      # the tunnel get Secure cookies anyway (TRUST_PROXY above).
       COOKIE_SECURE: "false"
       # Credential vault KEK (base64 of the 32-byte string "dev-only-vault-kek-change-me-32b").
       # The image runs with NODE_ENV=production, which requires one. Generate a real key
@@ -54,11 +63,15 @@ services:
       # connection routes answer 503. See "Connect Gmail (Google OAuth)" in the README.
       GOOGLE_CLIENT_ID: ${GATEPOINT_GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GATEPOINT_GOOGLE_CLIENT_SECRET:-}
-      GOOGLE_REDIRECT_URI: http://localhost:3000/v1/connections/google/callback
-      WEB_APP_URL: http://localhost:5173
+      # With the tunnel: <tunnel URL>/v1/connections/google/callback (and register it at Google).
+      GOOGLE_REDIRECT_URI: ${GATEPOINT_GOOGLE_REDIRECT_URI:-http://localhost:3000/v1/connections/google/callback}
+      # The web UI as the browser sees it (the consent screen lives there). The tunnel URL with the tunnel.
+      WEB_APP_URL: ${GATEPOINT_WEB_APP_URL:-http://localhost:5173}
       # Where MCP clients reach the gateway (OAuth tokens are bound to <this>/mcp). Required
-      # with NODE_ENV=production; point it at a public https URL (a tunnel) for Claude or ChatGPT.
+      # with NODE_ENV=production; the tunnel URL for Claude or ChatGPT.
       PUBLIC_BASE_URL: ${GATEPOINT_PUBLIC_BASE_URL:-http://localhost:3000}
+      # "real" calls Gmail with users' connections; "fake" uses an in-memory demo mailbox.
+      CONNECTOR_MODE: ${GATEPOINT_CONNECTOR_MODE:-real}
     # /readyz also checks the database (/health and /healthz only check the process).
     healthcheck:
       test:
@@ -78,12 +91,26 @@ services:
       context: .
       dockerfile: web-ui/Dockerfile
       args:
-        # Gateway URL as the browser sees it; baked in at build time.
-        VITE_API_URL: ${GATEPOINT_WEB_API_URL:-http://localhost:3000}
+        # Gateway URL as the browser sees it; baked in at build time. "/" means this origin:
+        # nginx proxies the gateway, so the same bundle works on localhost and on the tunnel.
+        VITE_API_URL: ${GATEPOINT_WEB_API_URL:-/}
     depends_on:
-      - gateway
+      # nginx resolves the gateway's hostname when it starts.
+      gateway:
+        condition: service_healthy
     ports:
       - "5173:80"
+
+  # A Cloudflare quick tunnel: a random https://<name>.trycloudflare.com URL for the web UI's
+  # origin (which proxies the gateway), no account needed. Only with --profile tunnel.
+  # The URL is printed in its log: docker compose logs tunnel
+  tunnel:
+    image: cloudflare/cloudflared:2026.10.7
+    profiles: ["tunnel"]
+    command: ["tunnel", "--no-autoupdate", "--url", "http://web:80"]
+    depends_on:
+      - web
+    restart: unless-stopped
 
 volumes:
   postgres-data:

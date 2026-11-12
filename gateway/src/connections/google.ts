@@ -16,6 +16,7 @@ import { z } from "zod";
 import { getConfig, type GoogleOAuthConfig } from "../config";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
+import { safeReturnPath } from "../lib/returnPath";
 import { prisma } from "../prisma";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
 
@@ -68,8 +69,12 @@ export type GoogleAuthorizationErrorCode =
 /**
  * Why the OAuth callback refused to create a connection. The route sends the browser back
  * to the web UI with `?error=<code>`; nothing was stored. Messages never contain tokens.
+ * `returnPath` is the stored return path of the flow, set only once the state was found to
+ * belong to this session (a forged or foreign state never picks where the browser goes).
  */
 export class GoogleAuthorizationError extends Error {
+  returnPath: string | null = null;
+
   constructor(
     readonly code: GoogleAuthorizationErrorCode,
     message: string,
@@ -158,10 +163,20 @@ function oauthErrorOf(body: unknown): { error: string; description?: string } | 
 
 /**
  * Starts "Connect Gmail" for a signed-in user: stores a one-time state bound to the user and
- * tenant (with the PKCE verifier) and returns Google's authorization URL to redirect to.
+ * tenant (with the PKCE verifier and where to return to) and returns Google's authorization URL
+ * to redirect to. `returnPath` must be a same-origin relative path in the web app (400
+ * invalid_return_to otherwise); without one the callback returns to the Connections page.
  */
-export async function startGoogleAuthorization(input: { tenantId: string; userId: string }): Promise<string> {
+export async function startGoogleAuthorization(input: {
+  tenantId: string;
+  userId: string;
+  returnPath?: string;
+}): Promise<string> {
   const google = requireGoogleConfig();
+  const returnPath = input.returnPath === undefined ? null : safeReturnPath(input.returnPath);
+  if (returnPath === undefined) {
+    throw new HttpError(400, "invalid_return_to", "return_to must be a relative path in the web app.");
+  }
   const state = randomBytes(32).toString("base64url");
   // 64 characters, inside RFC 7636's 43-128.
   const codeVerifier = randomBytes(48).toString("base64url");
@@ -177,6 +192,7 @@ export async function startGoogleAuthorization(input: { tenantId: string; userId
       userId: input.userId,
       connectorId: GMAIL_CONNECTOR_ID,
       codeVerifier,
+      returnPath,
       createdAt: new Date(now),
       expiresAt: new Date(now + OAUTH_STATE_TTL_MS),
     },
@@ -201,9 +217,14 @@ export async function startGoogleAuthorization(input: { tenantId: string; userId
 
 /**
  * Deletes the state row (so it can be used once, even by a failing attempt), then checks
- * that it was issued to this tenant and user and has not expired. Returns the PKCE verifier.
+ * that it was issued to this tenant and user and has not expired. Returns the PKCE verifier and
+ * the stored return path.
  */
-async function consumeState(state: string | undefined, tenantId: string, userId: string): Promise<string> {
+async function consumeState(
+  state: string | undefined,
+  tenantId: string,
+  userId: string,
+): Promise<{ codeVerifier: string; returnPath: string | null }> {
   if (!state || state.length > 256) {
     throw new GoogleAuthorizationError("invalid_state", "The OAuth state is missing.");
   }
@@ -219,10 +240,14 @@ async function consumeState(state: string | undefined, tenantId: string, userId:
   if (row.tenantId !== tenantId || row.userId !== userId || row.connectorId !== GMAIL_CONNECTOR_ID) {
     throw new GoogleAuthorizationError("invalid_state", "The OAuth state was issued to a different session.");
   }
+  // Checked again here: the column is only ever written by startGoogleAuthorization.
+  const returnPath = row.returnPath === null ? null : (safeReturnPath(row.returnPath) ?? null);
   if (row.expiresAt.getTime() <= Date.now()) {
-    throw new GoogleAuthorizationError("state_expired", "The OAuth state has expired; start again.");
+    const error = new GoogleAuthorizationError("state_expired", "The OAuth state has expired; start again.");
+    error.returnPath = returnPath;
+    throw error;
   }
-  return row.codeVerifier;
+  return { codeVerifier: row.codeVerifier, returnPath };
 }
 
 /**
@@ -270,23 +295,42 @@ export interface GoogleCallbackQuery {
 export interface CompletedAuthorization {
   connection: Connection;
   created: boolean;
+  /** Where the flow was started from (the stored return path), or null for the Connections page. */
+  returnPath: string | null;
+}
+
+interface CallbackInput {
+  tenantId: string;
+  userId: string;
+  query: GoogleCallbackQuery;
+  log?: Logger;
 }
 
 /**
  * Finishes "Connect Gmail": validates the state, exchanges the code (with the PKCE verifier),
  * identifies the Google account, then upserts the Connection and vaults `{ refreshToken, scope }`.
- * Throws GoogleAuthorizationError, with nothing stored, when any step fails.
+ * Throws GoogleAuthorizationError, with nothing stored, when any step fails; once the state is
+ * known to be this session's, the error carries its return path.
  */
-export async function completeGoogleAuthorization(input: {
-  tenantId: string;
-  userId: string;
-  query: GoogleCallbackQuery;
-  log?: Logger;
-}): Promise<CompletedAuthorization> {
+export async function completeGoogleAuthorization(input: CallbackInput): Promise<CompletedAuthorization> {
   const google = requireGoogleConfig();
   const log = (input.log ?? defaultLogger).child({ component: "google-oauth" });
-  const codeVerifier = await consumeState(input.query.state, input.tenantId, input.userId);
+  const { codeVerifier, returnPath } = await consumeState(input.query.state, input.tenantId, input.userId);
 
+  try {
+    return { ...(await exchangeAndSave(google, log, input, codeVerifier)), returnPath };
+  } catch (error) {
+    if (error instanceof GoogleAuthorizationError) error.returnPath = returnPath;
+    throw error;
+  }
+}
+
+async function exchangeAndSave(
+  google: GoogleOAuthConfig,
+  log: Logger,
+  input: CallbackInput,
+  codeVerifier: string,
+): Promise<Omit<CompletedAuthorization, "returnPath">> {
   if (input.query.error) {
     const code = input.query.error === "access_denied" ? "access_denied" : "google_error";
     throw new GoogleAuthorizationError(code, `Google returned an error: ${input.query.error.slice(0, 64)}.`);
@@ -350,7 +394,7 @@ async function saveConnection(input: {
   externalEmail: string;
   grantedScopes: string[];
   refreshToken: string;
-}): Promise<CompletedAuthorization> {
+}): Promise<Omit<CompletedAuthorization, "returnPath">> {
   const secret = { refreshToken: input.refreshToken, scope: input.grantedScopes.join(" ") };
   const fields = {
     externalEmail: input.externalEmail,

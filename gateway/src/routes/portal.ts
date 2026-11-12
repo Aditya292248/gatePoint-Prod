@@ -13,6 +13,21 @@ import { prisma } from "../prisma";
 import { createPortalSession, findActivePortalSession, revokePortalSession } from "../utils/session";
 import { asyncHandler } from "../lib/asyncHandler";
 import { tenantIdValidator, tenantNameValidator } from "../lib/schemas";
+import { safeReturnPath } from "../lib/returnPath";
+
+// Where the web app goes after signing in (e.g. back to the MCP consent screen): only a
+// same-origin relative path. The response echoes it normalized and the web app navigates there.
+const returnToValidator = z
+  .string()
+  .transform((value, ctx) => {
+    const path = safeReturnPath(value);
+    if (!path) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "return_to must be a relative path in the web app" });
+      return z.NEVER;
+    }
+    return path;
+  })
+  .optional();
 
 type MembershipWithTenant = Prisma.TenantMembershipGetPayload<{
   include: {
@@ -41,6 +56,7 @@ const portalSignupSchema = z
       .min(1, "Name must be at least 1 character")
       .max(128, "Name must be at most 128 characters")
       .optional(),
+    return_to: returnToValidator,
   })
   .strict("Unknown fields are not allowed");
 
@@ -53,6 +69,7 @@ const portalLoginSchema = z
       .string()
       .min(8, "Password must be at least 8 characters")
       .max(128, "Password must be at most 128 characters"),
+    return_to: returnToValidator,
   })
   .strict("Unknown fields are not allowed");
 
@@ -138,6 +155,7 @@ router.post(
       user_id: user.id,
       email,
       expires_at: session.expiresAt.toISOString(),
+      ...(payload.return_to ? { return_to: payload.return_to } : {}),
     });
   }),
 );
@@ -260,6 +278,7 @@ router.post(
       expires_at: session.expiresAt.toISOString(),
       role: membership.role,
       available_tenants: availableTenants,
+      ...(payload.return_to ? { return_to: payload.return_to } : {}),
     });
   }),
 );

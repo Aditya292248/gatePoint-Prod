@@ -1,30 +1,39 @@
 import { API_BASE_URL } from '../config';
 import { csrfHeaders } from '../utils/adminToken';
 
-const handleResponse = async (response: Response) => {
-  if (response.ok) {
-    return response.json();
-  }
+/** What /v1/portal/login and /v1/portal/signup answer. */
+export interface PortalAuthResponse {
+  tenant_id: string;
+  tenant_name: string;
+  user_id: string;
+  email: string;
+  name?: string | null;
+  expires_at: string;
+  /** The return_to that was sent, normalized; only present when it passed the gateway's checks. */
+  return_to?: string;
+}
 
-  let errorMessage = 'Request failed';
-
+const handleResponse = async <T = unknown>(response: Response): Promise<T> => {
+  const text = await response.text();
+  let data: unknown = null;
   try {
-    const data = await response.json();
-    if (typeof data?.message === 'string') {
-      errorMessage = data.message;
-    }
-  } catch (error) {
-    const text = await response.text();
-    if (text) {
-      errorMessage = text;
-    }
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // Not JSON; fall back to the raw text below.
   }
 
-  throw new Error(errorMessage);
+  if (response.ok) {
+    return data as T;
+  }
+
+  // The gateway answers { error: { code, message } }.
+  const body = data as { error?: { message?: unknown }; message?: unknown } | null;
+  const message = body?.error?.message ?? body?.message;
+  throw new Error(typeof message === 'string' && message ? message : text || 'Request failed');
 };
 
 export const authApi = {
-  async signup(payload: { tenantName: string; email: string; password: string; name?: string }) {
+  async signup(payload: { tenantName: string; email: string; password: string; name?: string; returnTo?: string }) {
     const response = await fetch(`${API_BASE_URL}/v1/portal/signup`, {
       method: 'POST',
       credentials: 'include',
@@ -34,12 +43,13 @@ export const authApi = {
         email: payload.email,
         password: payload.password,
         name: payload.name,
+        return_to: payload.returnTo,
       }),
     });
 
-    return handleResponse(response);
+    return handleResponse<PortalAuthResponse>(response);
   },
-  async login(payload: { tenantId?: string; email: string; password: string }) {
+  async login(payload: { tenantId?: string; email: string; password: string; returnTo?: string }) {
     const response = await fetch(`${API_BASE_URL}/v1/portal/login`, {
       method: 'POST',
       credentials: 'include',
@@ -48,10 +58,11 @@ export const authApi = {
         tenant_id: payload.tenantId,
         email: payload.email,
         password: payload.password,
+        return_to: payload.returnTo,
       }),
     });
 
-    return handleResponse(response);
+    return handleResponse<PortalAuthResponse>(response);
   },
   async logout() {
     const response = await fetch(`${API_BASE_URL}/v1/portal/logout`, {

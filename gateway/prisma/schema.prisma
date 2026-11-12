@@ -413,7 +413,9 @@ model Connection {
 // A pending OAuth authorization: one row per "connect" click, keyed by the SHA-256 of the
 // state parameter. The callback deletes it (so a state works once), then checks it belongs to
 // the same tenant and user and has not expired. codeVerifier is the PKCE verifier: useless
-// without the authorization code, and gone within minutes.
+// without the authorization code, and gone within minutes. returnPath is where the callback
+// sends the browser in the web app (a same-origin relative path checked at start, e.g. the MCP
+// consent screen); null means the Connections page. It is never read from the callback's query.
 model OAuthState {
   stateHash    String     @id
   tenantId     String
@@ -422,6 +424,7 @@ model OAuthState {
   user         PortalUser @relation(fields: [userId], references: [id], onDelete: Cascade)
   connectorId  String
   codeVerifier String
+  returnPath   String?
   expiresAt    DateTime
   createdAt    DateTime   @default(now())
 
