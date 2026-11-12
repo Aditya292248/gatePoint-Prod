@@ -44,6 +44,7 @@ const PARAM_VALUES: Record<string, (a: SeededTenant) => string> = {
   tokenId: (a) => a.patId,
   test_id: (a) => a.testId,
   connectionId: (a) => a.connectionId,
+  grantId: (a) => a.grantId,
 };
 
 type Probe = { query?: Record<string, string>; body?: unknown };
@@ -156,6 +157,7 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
       a.policyIdentifier,
       a.testId,
       a.patId,
+      a.grantId,
       a.connectionId,
       a.connectionEmail,
       ...a.toolCallIds,
@@ -208,7 +210,7 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
 
   // Runs after the sweeps above (vitest runs tests in a file in order).
   it("left every tenant A row unchanged", async () => {
-    const [agents, calls, approvals, policies, tests, pat, connection] = await Promise.all([
+    const [agents, calls, approvals, policies, tests, pat, connection, grants] = await Promise.all([
       prisma.agent.findMany({ where: { tenantId: a.tenantId }, select: { id: true } }),
       prisma.toolCall.findMany({ where: { tenantId: a.tenantId } }),
       prisma.approval.findMany({ where: { tenantId: a.tenantId } }),
@@ -216,6 +218,7 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
       prisma.testScenario.findMany({ where: { tenantId: a.tenantId } }),
       prisma.portalPersonalAccessToken.findUniqueOrThrow({ where: { id: a.patId } }),
       prisma.connection.findUniqueOrThrow({ where: { id: a.connectionId } }),
+      prisma.agentUserGrant.findMany({ where: { tenantId: a.tenantId } }),
     ]);
 
     expect(agents.map((agent) => agent.id).sort()).toEqual([a.agentId, a.spareAgentId].sort());
@@ -227,6 +230,8 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
     expect(tests.map((test) => test.id)).toEqual([a.testId]);
     expect(pat.revokedAt).toBeNull();
     expect(connection.status).toBe("ACTIVE");
+    expect(grants.map((grant) => [grant.id, grant.revokedAt])).toEqual([[a.grantId, null]]);
+    expect(await prisma.agentUserGrant.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
     expect(await prisma.testScenario.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
     expect(await prisma.policy.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
   });

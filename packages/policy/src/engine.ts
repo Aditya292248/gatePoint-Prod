@@ -565,6 +565,42 @@ export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvalua
   return { decision, redactions };
 }
 
+export interface RequestPolicySummary {
+  /** The request-phase effect when no rule matches (deny when no policy applies or one is invalid). */
+  defaultEffect: "allow" | "deny" | "require_approval";
+  /** The policy that default comes from; undefined when none applies. */
+  policy?: LoadedPolicy;
+  /**
+   * True when every request is denied whatever its arguments: no applicable policy, an invalid
+   * one, or a deny default with no request rule that could allow or ask. The MCP server hides
+   * such actions; evaluatePolicies still decides every call.
+   */
+  hardBlocked: boolean;
+}
+
+// What evaluatePolicies would do for a tool before seeing any payload: the default effect and
+// whether any request can get past a deny default (a rule that allows or asks may match).
+export function summarizeRequestPolicies(
+  policies: LoadedPolicy[],
+  context: Omit<PolicyEvaluationContext, "phase" | "payload">,
+): RequestPolicySummary {
+  const inScope = policies.filter((policy) => appliesToCall(policy, { ...context, phase: "request", payload: {} }));
+  if (inScope.some((policy) => policy.invalidReason !== undefined)) {
+    return { defaultEffect: "deny", hardBlocked: true };
+  }
+  const applicable = inScope.filter((policy) => policy.surface === context.surface);
+  if (applicable.length === 0) {
+    return { defaultEffect: "deny", hardBlocked: true };
+  }
+  const policy = mostSpecificPolicy(applicable);
+  const escapable = applicable.some((candidate) =>
+    candidate.ruleSet.some(
+      (rule) => rule.phase !== "response" && (rule.effect === "allow" || rule.effect === "require_approval"),
+    ),
+  );
+  return { defaultEffect: policy.defaultEffect, policy, hardBlocked: policy.defaultEffect === "deny" && !escapable };
+}
+
 export function applyRedactionsToPayload(target: Record<string, unknown>, redactions: AppliedRedaction[]): void {
   for (const redaction of redactions) {
     try {

@@ -11,6 +11,8 @@ export type AuditEventType =
   | "agent.delete.failure"
   | "agent.key.add"
   | "agent.key.revoke"
+  | "agent.grant.created"
+  | "agent.grant.revoked"
   | "rate_limit.exceeded"
   | "tenant_auth.failure"
   | "tenant.create"
@@ -161,6 +163,8 @@ export const AUDIT_EVENTS = {
   AGENT_DELETE_FAILURE: "agent.delete.failure" as const,
   AGENT_KEY_ADD: "agent.key.add" as const,
   AGENT_KEY_REVOKE: "agent.key.revoke" as const,
+  AGENT_GRANT_CREATED: "agent.grant.created" as const,
+  AGENT_GRANT_REVOKED: "agent.grant.revoked" as const,
   RATE_LIMIT_EXCEEDED: "rate_limit.exceeded" as const,
   TENANT_AUTH_FAILURE: "tenant_auth.failure" as const,
   TENANT_CREATE: "tenant.create" as const,

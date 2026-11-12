@@ -17,6 +17,7 @@
   "dependencies": {
     "@gatepoint/connectors": "workspace:*",
     "@gatepoint/policy": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@noble/ed25519": "^3.0.0",
     "@prisma/client": "^5.12.1",
     "@types/cors": "^2.8.19",

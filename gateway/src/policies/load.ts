@@ -19,3 +19,12 @@ export async function loadActivePolicies(tenantId: string, agentId: string, tool
 
   return toLoadedPolicies(rows);
 }
+
+/** Every enabled policy for one agent (agent-specific or tenant-wide), across all tools. */
+export async function loadAgentPolicies(tenantId: string, agentId: string): Promise<LoadedPolicy[]> {
+  const rows = await prisma.policy.findMany({
+    where: { tenantId, isEnabled: true, OR: [{ agentId: null }, { agentId }] },
+    orderBy: [{ createdAt: "desc" }],
+  });
+  return toLoadedPolicies(rows);
+}

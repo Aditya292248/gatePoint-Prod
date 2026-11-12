@@ -6,12 +6,14 @@ handlers. `index.ts` mounts the modules below in this order.
 
 | File                       | URLs                                                                  | Who calls it                      |
 | -------------------------- | --------------------------------------------------------------------- | --------------------------------- |
+| `../mcp/router.ts`         | `/mcp` (MCP streamable HTTP; mounted by `app.ts` before `health.ts`)  | MCP clients (agent grant token)   |
 | `health.ts`                | `/health`, `/healthz`, `/readyz`                                      | Load balancers, Docker            |
 | `portal.ts`                | `/v1/portal/signup`, `/login`, `/logout`                              | Web UI (sign-in and sign-out)     |
 | `tenants.ts`               | `POST /v1/tenants`                                                    | Operators (root admin token)      |
 | `dashboard/tenant.ts`      | `/v1/dashboard/tenant`, `/v1/dashboard/tenant/api-key`                | Web UI (portal auth)              |
 | `dashboard/pats.ts`        | `/v1/dashboard/personal-access-tokens`                                | Web UI (portal auth)              |
 | `dashboard/agents.ts`      | `/v1/dashboard/agents`, `/agent-setup`, `/agents/:agentId/tool-calls` | Web UI (portal auth)              |
+| `dashboard/agentGrants.ts` | `/v1/dashboard/agents/:agentId/grants`, `/grants/:grantId` (DELETE)   | Web UI (portal auth)              |
 | `dashboard/summary.ts`     | `GET /v1/dashboard/summary`                                           | Web UI (portal auth)              |
 | `dashboard/toolCalls.ts`   | read status, `/v1/dashboard/tool-calls/:callId/approve`, `/deny`      | Web UI (portal auth)              |
 | `dashboard/policies.ts`    | `/v1/dashboard/policies`, `/policies/generate`                        | Web UI (portal auth)              |

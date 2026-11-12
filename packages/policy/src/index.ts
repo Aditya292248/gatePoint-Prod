@@ -3,10 +3,12 @@
 export {
   applyRedactionsToPayload,
   evaluatePolicies,
+  summarizeRequestPolicies,
   toLoadedPolicies,
   type EvaluationResult,
   type LoadedPolicy,
   type PolicyEvaluationContext,
+  type RequestPolicySummary,
   type StoredPolicyRow,
 } from "./engine.js";
 export * from "./types.js";
