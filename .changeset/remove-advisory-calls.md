@@ -3,4 +3,15 @@
 "@gatepoint/policy": minor
 ---
 
-Remove the advisory `/v1/call` path. The SDK drops `callTool`, `callHttp`, `preflightHttp`, `preflightFunction`, `submitIntent`, `completeToolCallDecision`, the `GatepointAgent` tool and HTTP methods, and the `fetch-auto`, `fetch/decorator`, `function/decorator` and `function/auto` entry points; agents call tools through the gateway's MCP server instead. `@gatepoint/policy` drops `scope.surface`, `PolicySurface` and the evaluation context's `surface`: every policy applies to connector actions, and a stored `surface` key is ignored.
+Remove the advisory `/v1/call` path. Agents call tools through the gateway's MCP server instead.
+
+`@gatepoint/sdk` removes:
+
+- `GatepointClient` methods `callTool`, `callHttp`, `preflightHttp`, `preflightFunction`, `submitIntent` and `completeToolCallDecision`.
+- `GatepointAgent` methods `invokeTool`, `http`, `httpJson`, `get`, `post`, `put`, `patch`, `delete`, `head` and `options`.
+- The `fetch-auto`, `fetch/decorator`, `function/decorator` and `function/auto` entry points, with `decorateGlobalFetch`, `getOriginalFetch`, `resetGatepointFetch`, `isFetchDecorated`, `GatepointFetchError`, `createFunctionProxy`, `registerFunctionProxy`, `GatepointFunctionError` and their deprecated `Conduit*` aliases (`resetConduitFetch`, `ConduitFetchError`, `ConduitFunctionError`).
+- `deriveToolIdFromFunctionName` and the types `ToolCallRequest`, `ToolCallResponse`, `ToolCallResult`, `GatewayHttpRequest`, `HttpToolCallData`, `FunctionToolCallData`, `GatewayFunctionInvocation`, `HttpAliasOptions`, `HttpCallOptions`, `HttpRequestOptions`, `HttpRequestConfig`, `FunctionInvocationOptions`, and the `GatepointFetch*` / `ConduitFetch*` types.
+
+Registration, certificates, `listPolicies`, `listKeys` and `revokeKey` are unchanged.
+
+`@gatepoint/policy` removes `scope.surface`, `PolicySurface`, `policySurfaceSchema` and the evaluation context's `surface`: every policy applies to connector actions, and a stored `surface` key is ignored.

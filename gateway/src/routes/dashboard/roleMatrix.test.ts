@@ -142,6 +142,23 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
         .send({ policy: policyDocument(t.tenantId, "new-admin", t.spareAgentId) });
       expect(response.status).toBe(200);
     });
+
+    // Every policy governs connector actions, so a tool_id from the old HTTP tools is refused.
+    it("rejects a policy whose tool_id is not a connector action", async () => {
+      const policy = {
+        ...policyDocument(t.tenantId, "old-http-tool", t.spareAgentId),
+        scope: {
+          tenant_id: t.tenantId,
+          agent_id: t.spareAgentId,
+          tool_id: "http.fetch",
+        },
+      };
+      const response = await request(app).post("/v1/dashboard/policies").set(as(t.tokens.admin)).send({ policy });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe("unknown_tool");
+      expect(await prisma.policy.count({ where: { tenantId: t.tenantId, policyIdentifier: "old-http-tool" } })).toBe(0);
+    });
   });
 
   describe("connections: list (VIEWER+) and disconnect (owner or ADMIN)", () => {

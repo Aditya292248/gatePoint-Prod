@@ -11,6 +11,21 @@ import { latestEnabledPolicyQuery } from "../../utils/policyUpdate";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
+import { CONNECTOR_MANIFESTS } from "../../pipeline/executeAction";
+
+// Every policy governs connector actions, so a policy names one of them or "*".
+const CONNECTOR_ACTIONS = CONNECTOR_MANIFESTS.flatMap((manifest) => manifest.actions);
+const CONNECTOR_ACTION_IDS = new Set(CONNECTOR_ACTIONS.map((action) => action.id));
+
+function assertKnownToolId(toolId: string): void {
+  if (toolId !== "*" && !CONNECTOR_ACTION_IDS.has(toolId)) {
+    throw new HttpError(
+      400,
+      "unknown_tool",
+      `tool_id must be "*" or a connector action id (${[...CONNECTOR_ACTION_IDS].join(", ")})`,
+    );
+  }
+}
 
 const generatePolicySchema = z
   .object({
@@ -105,7 +120,7 @@ POLICY SCHEMA:
   "scope": {
     "tenant_id": "provided-by-system",
     "agent_id": "*" or "specific-agent-id",
-    "tool_id": "*" or "specific-tool-id"
+    "tool_id": "*" or one of the connector action ids below
   },
   "default_effect": "allow" | "deny" | "require_approval",
   "rules": [/* array of rule objects */]
@@ -143,18 +158,19 @@ AVAILABLE OPERATORS:
 - greater_than, greater_than_or_equal, less_than, less_than_or_equal: Numeric comparisons
 - length_greater_than, length_less_than: String/array length
 - hostname_in: URL hostname in list (use "value": ["host1.com", "host2.com"])
+- any_domain_in, any_domain_not_in: Any recipient's domain is in / not in the list (use "values": ["acme.com"])
 
-JSONPATH EXAMPLES:
-- $.args.url - The URL being called
-- $.args.method - HTTP method (GET, POST, etc)
-- $.args.headers - Request headers object
-- $.args.headers['user-agent'] - Specific header
-- $.args.payload - Request body
-- $.args.payload.amount - Nested field in payload
-- $.meta.* - Custom metadata fields (e.g., $.meta.stage, $.meta.total_amount_usd)
-- $.http_response.status - Response status code
-- $.http_response.body - Response body
-- $.http_response.body[*].field - Array element fields
+CONNECTOR ACTIONS (the only valid tool_id values besides "*"):
+${CONNECTOR_ACTIONS.map((action) => `- ${action.id}: ${action.title} (${action.riskTier})`).join("\n")}
+
+JSONPATH EXAMPLES (request phase):
+- $.action_id - The action being called, e.g. "gmail.forward"
+- $.args.to, $.args.cc, $.args.bcc - Recipient lists (gmail.create_draft, gmail.forward)
+- $.args.subject, $.args.body, $.args.note - Message fields
+- $.args.query - Gmail search query (gmail.search_messages)
+- $.derived.external_recipients - true when any recipient is outside the tenant's verified domains
+- $.derived.recipient_domains - Sorted recipient domains
+- $.derived.recipient_count - Number of distinct recipients
 
 JSONPATH RULES:
 - Use simple paths only: dot names ($.a.b), wildcards ($.a.*, $.a[*]), array indexes ($.a[0]) and quoted keys ($['key'])
@@ -173,12 +189,9 @@ IMPORTANT GUIDELINES:
 10. For default allow policies, explicitly deny/require approval for risky operations
 
 COMMON PATTERNS:
-- Payment limits: Check $.meta.total_amount_usd with greater_than operator
-- URL restrictions: Use hostname_in to whitelist/blacklist domains
-- Quantity limits: Check $.args.payload.quantity with numeric operators
-- Time-based rules: Check $.meta.days_since_delivery for refund windows
-- Stage-based routing: Use $.meta.stage with equals to identify workflow steps
-- User agent blocking: Use $.args.headers['user-agent'] with regex
+- Ask before mail leaves the company: gmail.forward with $.derived.external_recipients equals true -> require_approval
+- Limit recipients: $.derived.recipient_count greater_than 5 -> deny
+- Allowlist domains: any_domain_not_in on $.args.to with "values": ["acme.com"] -> require_approval
 
 Return ONLY valid JSON. Do not include markdown code blocks or explanations.`;
 
@@ -257,6 +270,7 @@ router.post(
 
     // Validate policy structure using existing schema
     const validatedPolicy = policyDocumentSchema.parse(policy);
+    assertKnownToolId(validatedPolicy.scope.tool_id);
 
     // Verify tenant matches
     if (validatedPolicy.scope.tenant_id !== tenant.id) {
@@ -424,6 +438,7 @@ router.put(
 
     // Validate policy structure
     const validatedPolicy = policyDocumentSchema.parse(policy);
+    assertKnownToolId(validatedPolicy.scope.tool_id);
 
     // Verify tenant matches
     if (validatedPolicy.scope.tenant_id !== tenant.id) {

@@ -105,8 +105,14 @@ like a matched rule, and specificity only picked which `allow` default to fall b
 M2-5 split policies into `legacy` ones (for the advisory `/v1/call` endpoint) and `connector` ones
 through `scope.surface`. `/v1/call` is gone, so the field, the context's `surface` and the filter are
 removed: every policy applies to connector actions. A document that still has `scope.surface` parses
-as before, with the key dropped. The gateway migration `remove_advisory_call_path` disables enabled
-policies that were not `connector` ones, so a policy written for `/v1/call` doesn't start to govern Gmail.
+as before, with the key dropped. In the gateway:
+
+- The migration `remove_advisory_call_path` disables enabled policies that were not `connector` ones,
+  so a policy written for `/v1/call` doesn't start to govern Gmail. A row with no `scope` object stays
+  enabled and keeps denying (run `validate-policies` to find it).
+- Policies created or updated in the dashboard, including from the Create Guardrail page and its
+  generator, now govern Gmail. Their `tool_id` must be `*` or a connector action id such as
+  `gmail.forward`; anything else is refused with `400 unknown_tool`.
 
 ## Scripts
 
