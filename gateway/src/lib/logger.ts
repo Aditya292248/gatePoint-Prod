@@ -25,6 +25,7 @@ const SECRET_HEADERS = [
   "x-csrf-token",
   "x-gatepoint-signature",
   "x-conduit-signature",
+  "x-slack-signature",
 ];
 
 /**
@@ -41,6 +42,8 @@ const SECRET_FIELDS = [
   "id_token",
   "secret",
   "authorization",
+  "botToken",
+  "bot_token",
 ];
 
 /**

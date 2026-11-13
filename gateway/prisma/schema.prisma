@@ -85,6 +85,7 @@ model Tenant {
   agentGrants AgentUserGrant[]
   oauthAuthCodes OAuthAuthCode[]
   oauthTokens OAuthToken[]
+  slackInstallation SlackInstallation?
 }
 
 model Agent {
@@ -557,4 +558,22 @@ model OAuthToken {
   @@index([familyId])
   @@index([grantId])
   @@index([expiresAt])
+}
+
+// The tenant's Slack app install (one workspace per tenant), made by an ADMIN through Slack
+// OAuth v2 (src/slack). The bot token is not here: it is in VaultedCredential with ownerType
+// "slack_installation" and ownerId = SlackInstallation.id. channelId is where approval cards
+// go, picked after install. installedByUserId has no foreign key: the install belongs to the
+// tenant and outlives the admin who made it. A raw-SQL trigger from migration 20261122120000
+// deletes the credential when the row is deleted (directly or by a tenant cascade).
+model SlackInstallation {
+  id                String   @id @default(cuid())
+  tenantId          String   @unique
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  teamId            String
+  teamName          String?
+  channelId         String?
+  installedByUserId String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 }

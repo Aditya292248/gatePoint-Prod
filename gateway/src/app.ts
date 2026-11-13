@@ -13,6 +13,7 @@ import { createOAuthServer } from "./oauth/router";
 import { createRateLimiter } from "./middleware/rateLimits";
 import type { GmailClientFactory } from "./pipeline/clients";
 import { prisma } from "./prisma";
+import { SLACK_ROUTE_PREFIX, slackRawBody } from "./slack/requests";
 import { createHealthRouter } from "./routes/health";
 import { CSRF_HEADER } from "./utils/sessionCookie";
 import { SIGNATURE_CORS_HEADERS } from "./utils/signatureHeaders";
@@ -98,6 +99,10 @@ export function createApp(options: AppOptions = {}): Express {
       oauth: { resource: oauth.urls.resource, protectedResourceMetadata: oauth.urls.protectedResourceMetadata },
     }),
   );
+
+  // Requests from Slack (/v1/slack/*) are signed over their raw bytes, so they are read raw
+  // here and the JSON parser below skips them; see src/slack/requests.ts.
+  app.use(SLACK_ROUTE_PREFIX, slackRawBody);
 
   app.use(
     express.json({

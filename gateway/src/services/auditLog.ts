@@ -39,7 +39,10 @@ export type AuditEventType =
   | "oauth.client.registered"
   | "oauth.authorization.approved"
   | "oauth.authorization.denied"
-  | "oauth.token_family.revoked";
+  | "oauth.token_family.revoked"
+  | "slack.installed"
+  | "slack.channel_set"
+  | "slack.uninstalled";
 
 export interface AuditEventData {
   tenantId: string;
@@ -195,4 +198,7 @@ export const AUDIT_EVENTS = {
   OAUTH_AUTHORIZATION_APPROVED: "oauth.authorization.approved" as const,
   OAUTH_AUTHORIZATION_DENIED: "oauth.authorization.denied" as const,
   OAUTH_TOKEN_FAMILY_REVOKED: "oauth.token_family.revoked" as const,
+  SLACK_INSTALLED: "slack.installed" as const,
+  SLACK_CHANNEL_SET: "slack.channel_set" as const,
+  SLACK_UNINSTALLED: "slack.uninstalled" as const,
 } as const;

@@ -74,11 +74,17 @@ services:
       # Where MCP clients reach the gateway (OAuth tokens are bound to <this>/mcp). Required
       # with NODE_ENV=production; the tunnel URL for Claude or ChatGPT.
       PUBLIC_BASE_URL: ${GATEPOINT_PUBLIC_BASE_URL:-http://localhost:3000}
-      # "real" calls Gmail with users' connections; "fake" uses an in-memory demo mailbox.
+      # "real" calls Gmail with users' connections; "fake" uses an in-memory demo mailbox
+      # (and an in-process demo Slack workspace for "Connect Slack").
       CONNECTOR_MODE: ${GATEPOINT_CONNECTOR_MODE:-real}
       # "true" (offline demos only, never on a reachable stack such as the tunnel): without a Google
       # client, "Continue with Google" signs every visitor in as one shared demo user.
       GOOGLE_SIGNIN_FAKE: ${GATEPOINT_GOOGLE_SIGNIN_FAKE:-false}
+      # Slack approvals (optional): the Slack app's credentials. Left empty in real mode, Slack
+      # shows as not configured. See "Connect Slack" in the README.
+      SLACK_CLIENT_ID: ${GATEPOINT_SLACK_CLIENT_ID:-}
+      SLACK_CLIENT_SECRET: ${GATEPOINT_SLACK_CLIENT_SECRET:-}
+      SLACK_SIGNING_SECRET: ${GATEPOINT_SLACK_SIGNING_SECRET:-}
     # /readyz also checks the database (/health and /healthz only check the process).
     healthcheck:
       test:

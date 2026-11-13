@@ -285,6 +285,67 @@ describe("loadConfig", () => {
     });
   });
 
+  describe("Slack", () => {
+    const slack = {
+      SLACK_CLIENT_ID: "1234.5678",
+      SLACK_CLIENT_SECRET: "slack-client-secret-value",
+      SLACK_SIGNING_SECRET: "slack-signing-secret-value",
+    };
+
+    it("is not configured in real mode without SLACK_* variables", () => {
+      expect(loadConfig(VALID_ENV).slack).toBeNull();
+      expect(loadConfig({ ...VALID_ENV, SLACK_CLIENT_ID: " ", SLACK_SIGNING_SECRET: "" }).slack).toBeNull();
+    });
+
+    it("reads the app credentials, with slack.com endpoints and a callback on PUBLIC_BASE_URL", () => {
+      expect(loadConfig({ ...VALID_ENV, ...slack, PUBLIC_BASE_URL: "https://gp.example.com" }).slack).toMatchObject({
+        mode: "real",
+        clientId: slack.SLACK_CLIENT_ID,
+        clientSecret: slack.SLACK_CLIENT_SECRET,
+        signingSecret: slack.SLACK_SIGNING_SECRET,
+        redirectUri: "https://gp.example.com/v1/dashboard/slack/callback",
+        authorizeUrl: "https://slack.com/oauth/v2/authorize",
+        apiUrl: "https://slack.com/api",
+      });
+    });
+
+    it("requires the client id, client secret and signing secret together", () => {
+      const { SLACK_SIGNING_SECRET: _omitted, ...partial } = slack;
+      expect(configError({ ...VALID_ENV, ...partial }).issues).toEqual([
+        "SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_SIGNING_SECRET must be set together (or all left unset).",
+      ]);
+    });
+
+    it("is always available in fake mode, without a signing secret unless one is given", () => {
+      const config = loadConfig({ ...VALID_ENV, CONNECTOR_MODE: "fake" }).slack;
+      expect(config).toMatchObject({ mode: "fake", signingSecret: null });
+      expect(loadConfig({ ...VALID_ENV, CONNECTOR_MODE: "fake", ...slack }).slack?.signingSecret).toBe(
+        slack.SLACK_SIGNING_SECRET,
+      );
+    });
+
+    it("refuses http endpoint overrides in production", () => {
+      expect(
+        configError({
+          ...VALID_ENV,
+          ...slack,
+          ...PRODUCTION,
+          VAULT_KEK_V1: randomBytes(32).toString("base64"),
+          SLACK_API_URL: "http://127.0.0.1:9999/api",
+        }).issues,
+      ).toEqual(["SLACK_API_URL must use https in production."]);
+    });
+
+    it("keeps the secrets out of the serialized config", () => {
+      const config = loadConfig({ ...VALID_ENV, ...slack });
+      const serialized = JSON.stringify(config);
+      expect(serialized).not.toContain(slack.SLACK_CLIENT_SECRET);
+      expect(serialized).not.toContain(slack.SLACK_SIGNING_SECRET);
+      expect(serialized).toContain(slack.SLACK_CLIENT_ID);
+      expect(config.env).not.toHaveProperty("SLACK_CLIENT_SECRET");
+    });
+  });
+
   describe("connectors", () => {
     it("calls the real Gmail API by default, in production too", () => {
       expect(loadConfig(VALID_ENV).connectors).toEqual({ mode: "real", gmailApiUrl: "https://gmail.googleapis.com" });
