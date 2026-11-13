@@ -99,6 +99,13 @@ describe('SegmentedToggle', () => {
     expect(segment('Ask me')).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('requires an accessible name at compile time', () => {
+    // @ts-expect-error a radiogroup needs aria-label or aria-labelledby
+    render(<SegmentedToggle value="allow" onValueChange={() => undefined} />);
+    render(<SegmentedToggle aria-labelledby="cell-label" value="allow" onValueChange={() => undefined} />);
+    expect(screen.getAllByRole('radiogroup')).toHaveLength(2);
+  });
+
   it('skips a disabled option', async () => {
     const user = userEvent.setup();
     render(

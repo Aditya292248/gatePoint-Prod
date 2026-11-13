@@ -8,8 +8,6 @@
  * "solid" fills and the focus token are new.
  */
 :root {
-  color-scheme: dark;
-
   /* Brand */
   --gp-background: 7 7 7; /* #070707 page, inner wells */
   --gp-surface: 13 13 13; /* #0d0d0d raised surfaces */

@@ -6,18 +6,24 @@ import { DECISION_OPTIONS, DECISION_TEXT, DECISION_TONE, type SegmentedOption } 
 import { transitionFor } from './motion';
 import { focusRing } from './styles';
 
-export interface SegmentedToggleProps<T extends string> {
+interface SegmentedToggleBaseProps<T extends string> {
   value: T;
   onValueChange: (value: T) => void;
   /** Defaults to Allow / Ask me / Block. */
   options?: SegmentedOption<T>[];
-  /** Names the choice for screen readers, for example "Send email". */
-  'aria-label'?: string;
-  'aria-labelledby'?: string;
   size?: 'sm' | 'md';
   disabled?: boolean;
   className?: string;
 }
+
+/**
+ * Names the choice for screen readers, for example "Send email for Inbox agent".
+ * One of the two is required: a radiogroup without a name is not usable with a screen reader.
+ */
+type SegmentedToggleLabel =
+  { 'aria-label': string; 'aria-labelledby'?: string } | { 'aria-label'?: string; 'aria-labelledby': string };
+
+export type SegmentedToggleProps<T extends string> = SegmentedToggleBaseProps<T> & SegmentedToggleLabel;
 
 /**
  * One-of-N choice, Allow / Ask me / Block by default. Tab moves focus to the selected segment,

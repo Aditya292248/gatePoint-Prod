@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import * as RadixToast from '@radix-ui/react-toast';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { AlertTriangle, CheckCircle2, Info, X, XCircle, type LucideIcon } from 'lucide-react';
 import { cx } from './cx';
 import { useMotionPreset } from './motion';
@@ -31,6 +31,8 @@ export const ToastProvider: React.FC<ToastProviderProps> = ({ children, duration
   const [items, setItems] = useState<ToastItem[]>([]);
   const nextId = useRef(0);
   const itemMotion = useMotionPreset('slideUp');
+  // Sliding the remaining toasts into place is movement too, so skip it under reduced motion.
+  const reduced = useReducedMotion() ?? false;
 
   const dismiss = useCallback((id: string) => setItems((list) => list.filter((item) => item.id !== id)), []);
   const toast = useCallback((options: ToastOptions) => {
@@ -61,7 +63,7 @@ export const ToastProvider: React.FC<ToastProviderProps> = ({ children, duration
               }}
             >
               <motion.li
-                layout="position"
+                layout={reduced ? false : 'position'}
                 {...itemMotion}
                 className={cx(
                   'flex items-start gap-3 rounded-xl border bg-gp-card px-4 py-3 text-sm/normal text-gray-200 shadow-gp-pop',
