@@ -2,8 +2,9 @@ packages:
   - gateway
   - partner-sdk
   - web-ui
-  - scripts/setup
+  - create-gatepoint-app
   - packages/*
+  - scripts/setup
   - examples/*
 
 # pnpm 10 skips dependency install scripts unless listed here.

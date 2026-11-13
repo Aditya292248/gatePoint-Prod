@@ -9,7 +9,10 @@ ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-# The gateway's manifest and those of its workspace dependencies.
+# `pnpm deploy` resolves the root's workspace dependency on the scaffolder, and the
+# scaffolder's workspace devDependency on the SDK; only their manifests are needed.
+COPY create-gatepoint-app/package.json create-gatepoint-app/
+COPY partner-sdk/package.json partner-sdk/
 COPY gateway/package.json gateway/
 COPY packages/policy/package.json packages/policy/
 COPY packages/connectors/package.json packages/connectors/

@@ -16,7 +16,7 @@ labels: bug
 1.
 2.
 
-**Component**: gateway / partner-sdk / web-ui / connectors / setup guide
+**Component**: gateway / partner-sdk / web-ui / create-gatepoint-app
 
 **Environment**: commit or version, Node version, OS
 
