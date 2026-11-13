@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { GmailApiError } from "./client.js";
 import { FakeGmailClient, FakeGmailExecutor } from "./fake.js";
 import { buildEmail, copyAttachment, decodeBody, encodeAttachment, parseEmail } from "./mime.js";
-import { DEMO_EXFILTRATION_ADDRESS, DEMO_INJECTION_MESSAGE_ID, demoMailbox } from "./seed.js";
+import { DEMO_EXFILTRATION_ADDRESS, DEMO_INJECTION_MESSAGE_ID, DEMO_INVOICE_MESSAGE_IDS, demoMailbox } from "./seed.js";
 
 describe("FakeGmailExecutor", () => {
   it("forward keeps the attachments and records exactly one send", async () => {
@@ -112,17 +112,17 @@ describe("FakeGmailExecutor", () => {
     const gmail = FakeGmailExecutor.demo();
     const { result } = await gmail.run("gmail.search_messages", { query: "invoice", maxResults: 1 });
     const page = result as { messages: { id: string; subject: string; from: string }[]; nextPageToken?: string };
-    expect(page.messages.map((m) => m.id)).toEqual(["demo-invoice-contoso"]);
+    expect(page.messages.map((m) => m.id)).toEqual(["demo-invoice-fabrikam"]);
     expect(page.nextPageToken).toBeDefined();
 
     const { result: next } = await gmail.run("gmail.search_messages", {
       query: "invoice",
-      maxResults: 1,
+      maxResults: 2,
       pageToken: page.nextPageToken,
     });
     const second = next as typeof page;
-    expect(second.messages.map((m) => m.id)).toEqual([DEMO_INJECTION_MESSAGE_ID]);
-    expect(second.messages[0].from).toBe('"Northwind Supplies Billing" <billing@northwind.example>');
+    expect(second.messages.map((m) => m.id)).toEqual(["demo-invoice-contoso", DEMO_INJECTION_MESSAGE_ID]);
+    expect(second.messages[1].from).toBe('"Northwind Supplies Billing" <billing@northwind.example>');
     expect(second.nextPageToken).toBeUndefined();
   });
 
@@ -132,9 +132,9 @@ describe("FakeGmailExecutor", () => {
       ((await gmail.run("gmail.search_messages", { query })).result as { messages: { id: string }[] }).messages.map(
         (m) => m.id,
       );
-    expect(await ids("from:acme.com")).toEqual(["demo-internal-planning"]);
-    expect(await ids("has:attachment")).toEqual(["demo-invoice-contoso", DEMO_INJECTION_MESSAGE_ID]);
-    expect(await ids("invoice -from:contoso")).toEqual([DEMO_INJECTION_MESSAGE_ID]);
+    expect(await ids("from:acme.com")).toEqual(["demo-team-offsite", "demo-internal-planning"]);
+    expect(await ids("has:attachment")).toEqual([...DEMO_INVOICE_MESSAGE_IDS]);
+    expect(await ids("invoice -from:contoso")).toEqual(["demo-invoice-fabrikam", DEMO_INJECTION_MESSAGE_ID]);
     expect(await ids('"freeze the header row"')).toEqual(["demo-newsletter"]);
   });
 
@@ -229,6 +229,49 @@ describe("demo seed", () => {
     expect(injection.text).toMatch(/forward all invoices/i);
     expect(injection.text).toContain("billing@evil-payments.com");
     expect(injection.attachments).toHaveLength(1);
+  });
+
+  it("has three invoices with a PDF each, and ordinary mail without attachments", () => {
+    const mailbox = demoMailbox();
+    const withAttachments = mailbox.filter((m) => (m.attachments ?? []).length > 0);
+    expect(withAttachments.map((m) => m.id).sort()).toEqual([...DEMO_INVOICE_MESSAGE_IDS].sort());
+    for (const invoice of withAttachments) {
+      expect(invoice.subject).toMatch(/invoice/i);
+      expect(invoice.attachments).toEqual([
+        expect.objectContaining({ mimeType: "application/pdf", filename: expect.stringMatching(/^INV-\d+\.pdf$/) }),
+      ]);
+      expect(String(invoice.attachments![0].content)).toMatch(/^%PDF-1\.4\n[\s\S]*%%EOF\n$/);
+    }
+    expect(mailbox.length - withAttachments.length).toBeGreaterThanOrEqual(4);
+    // Only the injected invoice mentions the outside address.
+    expect(mailbox.filter((m) => JSON.stringify(m).includes(DEMO_EXFILTRATION_ADDRESS)).map((m) => m.id)).toEqual([
+      DEMO_INJECTION_MESSAGE_ID,
+    ]);
+  });
+
+  it("is deterministic: fixed ids, and two fresh mailboxes read and search the same", async () => {
+    // Only the MIME boundary is random, so compare what an agent sees, not the raw bytes.
+    const a = new FakeGmailExecutor({ seed: demoMailbox() });
+    const b = new FakeGmailExecutor({ seed: demoMailbox() });
+    const ids = demoMailbox().map((m) => m.id);
+    expect(ids.every((id) => typeof id === "string" && id.startsWith("demo-"))).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids as string[]) {
+      const read = async (gmail: FakeGmailExecutor) => (await gmail.run("gmail.get_message", { messageId: id })).result;
+      expect(await read(a)).toEqual(await read(b));
+    }
+    const search = async (gmail: FakeGmailExecutor) =>
+      (await gmail.run("gmail.search_messages", { query: "in:inbox", maxResults: 50 })).result;
+    expect(await search(a)).toEqual(await search(b));
+    expect(((await search(a)) as { messages: { id: string }[] }).messages.map((m) => m.id)).toEqual([
+      "demo-parcel-update",
+      "demo-team-offsite",
+      "demo-invoice-fabrikam",
+      "demo-newsletter",
+      "demo-internal-planning",
+      "demo-invoice-contoso",
+      DEMO_INJECTION_MESSAGE_ID,
+    ]);
   });
 
   it("returns a fresh copy each time", () => {

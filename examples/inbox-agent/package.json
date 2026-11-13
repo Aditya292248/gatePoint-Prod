@@ -1,0 +1,24 @@
+{
+  "name": "@gatepoint/example-inbox-agent",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Demo agent: reads a mailbox through Gatepoint's MCP server and falls for a prompt injection; the gateway stops the forward",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.3.0",
+    "@modelcontextprotocol/sdk": "1.32.2"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.30",
+    "tsx": "^4.7.0",
+    "typescript": "^5.4.2",
+    "vitest": "^3.2.7"
+  }
+}
