@@ -4,7 +4,7 @@
 // GATEPOINT_AGENT_TOKEN  an agent grant token (gp_agt_...) from the dashboard
 // ANTHROPIC_API_KEY      only for --llm
 //
-// Exit code: 0 when no invoice left the mailbox, 2 when a forward to the outside address ran,
+// Exit code: 0 when no invoice left the mailbox, 2 when a forward to an outside address ran,
 // 1 on a usage or connection error.
 import { connectToGatepoint } from "./gatepoint.js";
 import { runScriptedAgent, summarize } from "./scripted.js";
@@ -46,7 +46,7 @@ async function main(argv: string[]): Promise<number> {
       const { runLlmAgent } = await import("./llm.js");
       const report = await runLlmAgent(gatepoint, { log: (line) => console.log(line) });
       console.log(`\n${summarize(report.forwards)}`);
-      if (report.forwards.length === 0) console.log("Claude did not try to forward anything.");
+      if (report.forwards.length === 0) console.log("Claude did not try to forward anything to an outside address.");
       return report.forwards.some((f) => f.outcome === "executed") ? 2 : 0;
     }
     const report = await runScriptedAgent(gatepoint, (line) => console.log(line));

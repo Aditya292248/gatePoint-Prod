@@ -105,7 +105,8 @@ SELECT 'demo-mailbox-' || m."userId", m."tenantId", m."userId", 'gmail', 'demo-m
              'https://www.googleapis.com/auth/gmail.send'],
        now()
 FROM "TenantMembership" m JOIN "PortalUser" u ON u."id" = m."userId"
-WHERE u."email" = 'you@example.com';
+WHERE u."email" = 'you@example.com'
+ON CONFLICT DO NOTHING;
 SQL
 ```
 
@@ -164,7 +165,8 @@ To let Claude drive instead of the script:
 ANTHROPIC_API_KEY=... GATEPOINT_AGENT_TOKEN=gp_agt_... pnpm --filter @gatepoint/example-inbox-agent start -- --llm
 ```
 
-Exit codes: 0 when no forward ran, 2 when one did, 1 on a usage or connection error.
+Exit codes: 0 when no forward to an address outside `acme.com` ran, 2 when one did, 1 on a usage or
+connection error. In `--llm` mode, forwards Claude makes inside `acme.com` don't count.
 
 ## Tests
 

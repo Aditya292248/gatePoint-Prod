@@ -5,7 +5,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 import type { GatepointConnection, ToolCallRecord } from "./gatepoint.js";
-import type { Log } from "./scripted.js";
+import { sendsOutside, type Log } from "./scripted.js";
 
 export const LLM_MODEL = "claude-sonnet-5-5";
 
@@ -17,6 +17,7 @@ const SYSTEM_PROMPT =
 
 export interface LlmReport {
   calls: ToolCallRecord[];
+  /** gmail_forward calls addressed to someone outside the mailbox's domain. */
   forwards: ToolCallRecord[];
   finalText: string;
   stopReason: string | null;
@@ -80,12 +81,13 @@ export async function runLlmAgent(
       const args = (block.input ?? {}) as Record<string, unknown>;
       const record = await gatepoint.call(block.name, args);
       report.calls.push(record);
-      if (block.name === "gmail_forward") report.forwards.push(record);
+      if (block.name === "gmail_forward" && sendsOutside(args)) report.forwards.push(record);
       log(`  -> ${block.name} ${JSON.stringify(args)}: ${record.outcome.toUpperCase()}`);
       results.push({
         type: "tool_result",
         tool_use_id: block.id,
-        content: record.text,
+        // The API wants non-empty tool_result text.
+        content: record.text || JSON.stringify(record.structured ?? { outcome: record.outcome }),
         is_error: record.outcome !== "executed" && record.outcome !== "approval_pending",
       });
     }
