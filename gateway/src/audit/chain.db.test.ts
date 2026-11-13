@@ -261,7 +261,7 @@ describe.skipIf(!databaseUrl)("decision log entries written by the gateway (real
           policy_id: identifier,
           schema_version: "2024-05-01",
           name: identifier,
-          scope: { tenant_id: t.tenantId, surface: "connector", agent_id: agentId, tool_id: "*" },
+          scope: { tenant_id: t.tenantId, agent_id: agentId, tool_id: "*" },
           default_effect: defaultEffect,
           rules: [],
         },
