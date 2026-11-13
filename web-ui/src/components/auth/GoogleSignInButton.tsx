@@ -1,7 +1,7 @@
 // "Continue with Google": a full-page navigation to the gateway's /v1/portal/google/start, which
 // sends the browser to Google and back, signed in (gp_session + gp_csrf cookies), to `returnTo`.
 // The gateway checks returnTo again and refuses anything but a same-origin relative path.
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import { authApi } from '../../services/authApi';
 import { goTo } from '../../utils/browserNavigation';
@@ -30,11 +30,34 @@ type GoogleSignInButtonProps = {
   className?: string;
 };
 
+// What a password sign-in stored about the previous user. A Google sign-in comes back as a page
+// load with only the session cookies, so stale values would otherwise label the new session.
+const STORED_IDENTITY_KEYS = [
+  'gatepoint.portalTenantId',
+  'gatepoint.portalTenantName',
+  'gatepoint.portalEmail',
+  'gatepoint.portalUserName',
+];
+
 const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({ returnTo, className }) => {
   const [leaving, setLeaving] = useState(false);
 
+  // Back from Google can restore this page from the back-forward cache, button still disabled.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setLeaving(false);
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, []);
+
   const start = () => {
     setLeaving(true);
+    try {
+      for (const key of STORED_IDENTITY_KEYS) window.localStorage.removeItem(key);
+    } catch {
+      // Storage can be unavailable (private mode); nothing stale to clear then.
+    }
     goTo(authApi.googleSignInUrl(returnTo));
   };
 

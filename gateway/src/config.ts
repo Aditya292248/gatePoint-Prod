@@ -41,6 +41,8 @@ const envSchema = z.object({
   // CONNECTOR_MODE and GMAIL_API_URL are parsed by parseConnectors below into `connectors`.
   CONNECTOR_MODE: z.string().optional(),
   GMAIL_API_URL: z.string().optional(),
+  // "true" makes Sign in with Google use a fixed fake identity when no Google client is set.
+  GOOGLE_SIGNIN_FAKE: z.string().optional(),
   // PUBLIC_BASE_URL and OAUTH_CIMD_DEV_ALLOW_HOSTS are parsed by parseOAuthServer below.
   PUBLIC_BASE_URL: z.string().optional(),
   OAUTH_CIMD_DEV_ALLOW_HOSTS: z.string().optional(),
@@ -154,9 +156,15 @@ export interface Config {
   readonly vault: VaultKeyring;
   /**
    * Google OAuth for user connections and "Sign in with Google", or null when not configured
-   * (the routes answer 503; sign-in uses a fake identity instead under CONNECTOR_MODE=fake).
+   * (the routes answer 503; sign-in uses a fake identity instead with GOOGLE_SIGNIN_FAKE=true).
    */
   readonly google: GoogleOAuthConfig | null;
+  /**
+   * GOOGLE_SIGNIN_FAKE=true: without a Google client, "Continue with Google" signs every visitor
+   * in as one fixed demo user, without calling Google (tests, offline demos). Default false; a
+   * configured Google client always wins.
+   */
+  readonly googleSignInFake: boolean;
   /**
    * The web UI's base URL (no trailing slash), where the OAuth callback sends the browser
    * back to. WEB_APP_URL, or the first CORS origin when unset.
@@ -476,6 +484,14 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const google = parseGoogleOAuth(source, issues);
 
+  const googleSignInFake = (() => {
+    const value = optional(raw.GOOGLE_SIGNIN_FAKE)?.toLowerCase();
+    if (value === undefined || value === "false") return false;
+    if (value === "true") return true;
+    issues.push("GOOGLE_SIGNIN_FAKE must be true or false.");
+    return false;
+  })();
+
   const connectors = parseConnectors(source, issues);
 
   const oauth = parseOAuthServer(source, port, issues);
@@ -505,6 +521,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     shutdownDrainDelayMs,
     vault,
     google,
+    googleSignInFake,
     webAppUrl,
     connectors,
     oauth,

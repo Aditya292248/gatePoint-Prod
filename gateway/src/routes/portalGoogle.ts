@@ -10,7 +10,7 @@
 //
 // return_to must be a same-origin relative path (400 invalid_return_to otherwise). It is stored
 // with the state; the callback only ever uses the stored value, never its own query.
-// Without GOOGLE_CLIENT_ID/SECRET (and not in CONNECTOR_MODE=fake) both answer 503.
+// Without GOOGLE_CLIENT_ID/SECRET (and without GOOGLE_SIGNIN_FAKE=true) both answer 503.
 import express, { type NextFunction, type Request, type Response } from "express";
 
 import { getConfig } from "../config";
@@ -91,14 +91,19 @@ router.get(
   requireSignInConfigured,
   asyncHandler(async (req, res) => {
     const boundState = readCookie(req, GOOGLE_SIGNIN_COOKIE);
-    res.clearCookie(GOOGLE_SIGNIN_COOKIE, bindingCookieOptions(req));
+    const state = stringParam(req.query.state);
+    // Only the attempt this callback is for ends here: a stray or forged callback must not
+    // clear the binding of a sign-in this browser still has in progress.
+    if (boundState !== undefined && boundState === state) {
+      res.clearCookie(GOOGLE_SIGNIN_COOKIE, bindingCookieOptions(req));
+    }
     res.set("Cache-Control", "no-store");
 
     try {
       const result = await completeGoogleSignIn({
         query: {
           code: stringParam(req.query.code),
-          state: stringParam(req.query.state),
+          state,
           error: stringParam(req.query.error),
         },
         boundState,
@@ -117,7 +122,10 @@ router.get(
       res.redirect(302, `${getConfig().webAppUrl}${result.returnPath ?? SIGN_IN_PATH}`);
     } catch (error) {
       if (!(error instanceof GoogleSignInError)) {
-        throw error;
+        // A browser navigation should not end on a JSON error page. Nothing was signed in.
+        req.log.error({ err: error }, "Google sign-in failed unexpectedly");
+        res.redirect(302, errorRedirect("server_error", null));
+        return;
       }
       req.log.warn({ code: error.code, reason: error.message }, "Google sign-in refused");
       res.redirect(302, errorRedirect(error.code, error.returnPath));

@@ -3,10 +3,12 @@
 // mocked: the gateway's own fetch calls reach the fake through the GOOGLE_*_URL settings.
 //
 // Negative cases: an unverified email matching an existing user neither links nor signs in to
-// that account (nor creates one); a replayed state, a state from another browser (cookie
-// mismatch or missing), an expired state, a wrong nonce, a forged signature and a foreign
-// audience each create no session; an unsafe return_to is refused before anything is stored,
-// and a return_to on the callback's own query is ignored.
+// that account (nor creates one); a verified email matching a password account is refused too
+// (signup does not verify emails, so linking could hand over an account someone else holds the
+// password to); a replayed state, a state from another browser (cookie mismatch or missing), an
+// expired state, a wrong nonce, a forged signature and a foreign audience each create no session;
+// a forged callback does not cancel the real attempt; an unsafe return_to is refused before
+// anything is stored, and a return_to on the callback's own query is ignored.
 import { createHash, randomBytes } from "crypto";
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
@@ -159,6 +161,18 @@ describe.skipIf(!databaseUrl)("Sign in with Google (real database, fake Google)"
     return { user, tenantId: signup.body.tenant_id as string };
   }
 
+  /** A user with neither a password nor a Google link (no flow creates one today), in its own workspace. */
+  async function passwordlessUser(label: string) {
+    const email = newEmail(label);
+    const tenant = await prisma.tenant.create({
+      data: { id: `gsi-${randomBytes(6).toString("hex")}`, name: `${label} ${randomBytes(4).toString("hex")}` },
+    });
+    tenantIds.push(tenant.id);
+    const user = await prisma.portalUser.create({ data: { email, passwordHash: null } });
+    await prisma.tenantMembership.create({ data: { tenantId: tenant.id, userId: user.id, role: "VIEWER" } });
+    return { user, tenantId: tenant.id };
+  }
+
   describe("GET /v1/portal/google/start", () => {
     it("redirects to Google for openid email profile with PKCE S256, a nonce and a browser-bound state", async () => {
       const response = await request(app).get("/v1/portal/google/start").query({ return_to: CONSENT_PATH });
@@ -255,17 +269,30 @@ describe.skipIf(!databaseUrl)("Sign in with Google (real database, fake Google)"
       expect(user.memberships).toHaveLength(1);
     });
 
-    it("links an existing password account when Google says the email is verified", async () => {
-      const { user, tenantId } = await passwordUser("linkable");
+    it("does NOT link a password account even when Google says the email is verified", async () => {
+      // Signup does not verify emails: whoever created this account may not own the address, and
+      // their password would keep working on the linked account.
+      const { user } = await passwordUser("prehijack");
+      const sessionsBefore = await sessionCount(user.id);
+      const sub = newSub();
+
+      const response = await signIn({ sub, email: user.email.toUpperCase() });
+
+      expectRefused(response, "account_conflict");
+      const after = await prisma.portalUser.findUniqueOrThrow({ where: { id: user.id } });
+      expect(after.googleSub).toBeNull();
+      expect(await sessionCount(user.id)).toBe(sessionsBefore);
+      expect(await prisma.portalUser.count({ where: { googleSub: sub } })).toBe(0);
+    });
+
+    it("links an account with neither a password nor a Google link when the email is verified", async () => {
+      const { user, tenantId } = await passwordlessUser("linkable");
       const sub = newSub();
 
       const response = await signIn({ sub, email: user.email.toUpperCase() });
 
       expect((await tenantOfSession(response)).id).toBe(tenantId);
-      const after = await prisma.portalUser.findUniqueOrThrow({ where: { id: user.id } });
-      expect(after.googleSub).toBe(sub);
-      // The password still works.
-      expect(after.passwordHash).toBe(user.passwordHash);
+      expect((await prisma.portalUser.findUniqueOrThrow({ where: { id: user.id } })).googleSub).toBe(sub);
     });
 
     it("does NOT link or sign in to an existing account when the Google email is unverified", async () => {
@@ -280,6 +307,15 @@ describe.skipIf(!databaseUrl)("Sign in with Google (real database, fake Google)"
       expect(after.googleSub).toBeNull();
       expect(await sessionCount(user.id)).toBe(sessionsBefore);
       expect(await prisma.portalUser.count({ where: { googleSub: sub } })).toBe(0);
+    });
+
+    it("treats an id_token without email_verified as unverified", async () => {
+      const sub = newSub();
+      const email = newEmail("no-claim");
+      const response = await signIn({ sub, email, idTokenClaims: { email_verified: undefined } });
+
+      expectRefused(response, "email_not_verified");
+      expect(await prisma.portalUser.count({ where: { OR: [{ googleSub: sub }, { email }] } })).toBe(0);
     });
 
     it("does not create an account for an unverified email either", async () => {
@@ -328,6 +364,20 @@ describe.skipIf(!databaseUrl)("Sign in with Google (real database, fake Google)"
       expect(await prisma.portalUser.count({ where: { googleSub: sub } })).toBe(0);
     });
 
+    it("a forged callback with the state but not the cookie leaves the real attempt usable", async () => {
+      const victim = await start();
+      const sub = newSub();
+
+      // Someone who learned the state value, without the victim's cookie.
+      const forged = await callback({ code: "forged", state: victim.state });
+      expectRefused(forged, "invalid_state");
+      expect(cookiesOf(forged).find((c) => c.startsWith(`${BINDING_COOKIE}=`))).toBeUndefined();
+
+      const real = await callback({ code: consent(victim, { sub }), state: victim.state }, victim.cookie);
+      await tenantOfSession(real);
+      expect(await prisma.portalUser.count({ where: { googleSub: sub } })).toBe(1);
+    });
+
     it("rejects an unknown state", async () => {
       expectRefused(await callback({ code: "x", state: "forged" }, `${BINDING_COOKIE}=forged`), "invalid_state");
     });
@@ -372,6 +422,21 @@ describe.skipIf(!databaseUrl)("Sign in with Google (real database, fake Google)"
       expectRefused(await signIn({ idTokenClaims: { iss: "https://evil.example" } }), "invalid_id_token");
       const now = Math.floor(Date.now() / 1000);
       expectRefused(await signIn({ idTokenClaims: { exp: now - 600, iat: now - 4200 } }), "invalid_id_token");
+    });
+
+    it("checks azp when the id_token has several audiences", async () => {
+      const sub = newSub();
+      expectRefused(
+        await signIn({ sub, idTokenClaims: { aud: [CLIENT_ID, "other-client"], azp: "other-client" } }),
+        "invalid_id_token",
+      );
+      expectRefused(
+        await signIn({ sub, idTokenClaims: { aud: [CLIENT_ID, "other-client"], azp: undefined } }),
+        "invalid_id_token",
+      );
+      expect(await prisma.portalUser.count({ where: { googleSub: sub } })).toBe(0);
+
+      await tenantOfSession(await signIn({ sub, idTokenClaims: { aud: [CLIENT_ID, "other-client"], azp: CLIENT_ID } }));
     });
 
     it("passes on Google's access_denied, back to where the user was headed", async () => {

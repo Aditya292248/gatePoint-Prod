@@ -1,4 +1,4 @@
-// "Sign in with Google" under CONNECTOR_MODE=fake without a Google client (tests, CI, the offline
+// "Sign in with Google" with GOOGLE_SIGNIN_FAKE=true and no Google client (tests, CI, the offline
 // docker compose demo): /start goes straight to the callback, which signs in as the fixed fake
 // identity. The state checks still apply. Negative case: fake mode never links by email, so an
 // existing account with the fake identity's email is not signed in to.
@@ -11,7 +11,7 @@ import { cleanupTenants, useTestDatabase } from "../test/db";
 
 process.env.GOOGLE_CLIENT_ID = "";
 process.env.GOOGLE_CLIENT_SECRET = "";
-process.env.CONNECTOR_MODE = "fake";
+process.env.GOOGLE_SIGNIN_FAKE = "true";
 process.env.WEB_APP_URL = "http://web.test";
 process.env.RATE_LIMIT_PORTAL_AUTH_PER_MIN = "1000";
 const databaseUrl = useTestDatabase();

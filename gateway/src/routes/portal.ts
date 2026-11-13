@@ -13,7 +13,7 @@ import { createPortalSession, findActivePortalSession, revokePortalSession } fro
 import { asyncHandler } from "../lib/asyncHandler";
 import { tenantIdValidator, tenantNameValidator } from "../lib/schemas";
 import { safeReturnPath } from "../lib/returnPath";
-import { createPortalAccount } from "../portal/accounts";
+import { createPortalAccount, uniqueViolationOf } from "../portal/accounts";
 
 // Where the web app goes after signing in (e.g. back to the MCP consent screen): only a
 // same-origin relative path. The response echoes it normalized and the web app navigates there.
@@ -95,6 +95,15 @@ router.post(
       email,
       passwordHash,
       displayName: payload.name ?? null,
+    }).catch((error: unknown) => {
+      switch (uniqueViolationOf(error)) {
+        case "tenant_name":
+          throw new HttpError(409, "tenant_exists", "A workspace with this name already exists. Choose another name.");
+        case "email":
+          throw new HttpError(409, "user_exists", "An account with this email already exists. Please sign in instead.");
+        default:
+          throw error;
+      }
     });
 
     const session = await createPortalSession({

@@ -1,10 +1,13 @@
 // Creating a portal account: a new tenant, its first user and that user's ADMIN membership,
 // in one transaction. Used by /v1/portal/signup (email and password) and by "Sign in with
 // Google" for a Google account seen for the first time.
+//
+// A unique violation (tenant name, email, Google account) aborts the whole transaction in
+// Postgres, so it is not retried in here: it leaves as Prisma's P2002 and the caller decides
+// (409 for signup, start over with a fresh name for Google sign-in).
 import { randomUUID } from "crypto";
 import { MembershipRole, Prisma, type PortalUser } from "@prisma/client";
 
-import { HttpError } from "../lib/errors";
 import { prisma } from "../prisma";
 
 export interface NewPortalAccount {
@@ -23,38 +26,12 @@ export interface CreatedPortalAccount {
 
 export async function createPortalAccount(input: NewPortalAccount): Promise<CreatedPortalAccount> {
   return prisma.$transaction(async (tx) => {
-    let tenantRecord: { id: string; name: string } | null = null;
+    const tenant = await tx.tenant.create({
+      data: { id: randomUUID(), name: input.tenantName },
+      select: { id: true, name: true },
+    });
 
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      try {
-        tenantRecord = await tx.tenant.create({
-          data: {
-            id: randomUUID(),
-            name: input.tenantName,
-          },
-        });
-        break;
-      } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-          if (attempt === 4) {
-            throw new HttpError(
-              500,
-              "tenant_id_collision",
-              "We couldn't allocate a unique tenant ID. Please try signing up again.",
-            );
-          }
-          continue;
-        }
-
-        throw error;
-      }
-    }
-
-    if (!tenantRecord) {
-      throw new HttpError(500, "tenant_creation_failed", "Unable to create tenant at this time. Please try again.");
-    }
-
-    const userRecord = await tx.portalUser.create({
+    const user = await tx.portalUser.create({
       data: {
         email: input.email,
         passwordHash: input.passwordHash,
@@ -64,13 +41,20 @@ export async function createPortalAccount(input: NewPortalAccount): Promise<Crea
     });
 
     await tx.tenantMembership.create({
-      data: {
-        tenantId: tenantRecord.id,
-        userId: userRecord.id,
-        role: MembershipRole.ADMIN,
-      },
+      data: { tenantId: tenant.id, userId: user.id, role: MembershipRole.ADMIN },
     });
 
-    return { tenant: tenantRecord, user: userRecord };
+    return { tenant, user };
   });
+}
+
+/** Which unique field a P2002 from createPortalAccount was about, if it was one. */
+export function uniqueViolationOf(error: unknown): "tenant_name" | "email" | "google_sub" | "other" | null {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") return null;
+  const target = error.meta?.target;
+  const fields = Array.isArray(target) ? target.map(String) : typeof target === "string" ? [target] : [];
+  if (fields.includes("name")) return "tenant_name";
+  if (fields.includes("email")) return "email";
+  if (fields.includes("googleSub")) return "google_sub";
+  return "other";
 }

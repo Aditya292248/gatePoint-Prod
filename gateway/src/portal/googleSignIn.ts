@@ -13,14 +13,18 @@
  * expiry and nonce, then finds or creates the portal user:
  *
  *   1. a user already linked to this Google account (googleSub) signs in;
- *   2. else, only if Google says the email is verified: a user with that email is linked
- *      (googleSub set) and signs in, or a new user and workspace are created like
- *      /v1/portal/signup does;
- *   3. an unverified email never links to, creates, or signs in to anything.
+ *   2. else, only if Google says the email is verified, a new user and workspace are created
+ *      like /v1/portal/signup does;
+ *   3. an existing account with that email is never taken over: a password account is refused
+ *      (account_conflict), because signup does not verify email ownership, so whoever created
+ *      it may not own the address and their password would keep working. Only an account with
+ *      neither a password nor a Google link is linked;
+ *   4. an unverified email never links to, creates, or signs in to anything.
  *
- * Under CONNECTOR_MODE=fake without a Google client, Google is not called at all: /start
+ * With GOOGLE_SIGNIN_FAKE=true and no Google client, Google is not called at all: /start
  * redirects straight to the callback and the callback signs in as FAKE_GOOGLE_IDENTITY, so
- * tests and the docker compose demo work offline. The state checks still run.
+ * tests and the offline docker compose demo work. Every visitor then shares that one demo
+ * account, so it needs its own explicit switch. The state checks still run.
  */
 import { createHash, randomBytes } from "crypto";
 import { Prisma, type MembershipRole, type PortalUser } from "@prisma/client";
@@ -44,8 +48,8 @@ const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
 const CLOCK_TOLERANCE_SECONDS = 60;
 
 /**
- * The Google account every fake-mode sign-in uses. `.invalid` cannot be anyone's real address,
- * and fake mode never links by email, so it cannot reach an existing password account.
+ * The Google account every fake sign-in uses. `.invalid` cannot be anyone's real address, and
+ * fake mode never links by email, so it cannot reach an existing account.
  */
 export const FAKE_GOOGLE_IDENTITY: Readonly<GoogleIdentity> = Object.freeze({
   sub: "fake-google-sub-demo",
@@ -65,7 +69,8 @@ export type GoogleSignInErrorCode =
   | "invalid_id_token"
   | "email_not_verified"
   | "account_conflict"
-  | "no_membership";
+  | "no_membership"
+  | "server_error";
 
 /**
  * Why the callback did not sign anyone in. The route sends the browser to the sign-in page
@@ -92,13 +97,13 @@ export interface GoogleIdentity {
 }
 
 /**
- * "google" with a Google client, "fake" under CONNECTOR_MODE=fake without one, otherwise
- * 503 google_oauth_not_configured.
+ * "google" with a Google client, "fake" with GOOGLE_SIGNIN_FAKE=true and no client, otherwise
+ * 503 google_oauth_not_configured. CONNECTOR_MODE=fake alone does not enable fake sign-in.
  */
 export function googleSignInMode(): GoogleSignInMode {
   const config = getConfig();
   if (config.google) return "google";
-  if (config.connectors.mode === "fake") return "fake";
+  if (config.googleSignInFake) return "fake";
   throw new HttpError(
     503,
     "google_oauth_not_configured",
@@ -169,12 +174,17 @@ interface ConsumedState {
 }
 
 /**
- * Deletes the state row (so it works once, even for a failing attempt), then checks that this
- * browser started it (`boundState`, from the route's cookie) and that it has not expired.
+ * Checks that this browser started the attempt (`boundState`, from the route's cookie), then
+ * deletes the state row (so it works once, even for a failing attempt) and checks it has not
+ * expired. The binding is checked first, so a state value seen elsewhere (logs, a Referer)
+ * cannot be used to cancel someone else's sign-in.
  */
 async function consumeState(state: string | undefined, boundState: string | undefined): Promise<ConsumedState> {
   if (!state || state.length > 256) {
     throw new GoogleSignInError("invalid_state", "The sign-in state is missing.");
+  }
+  if (!boundState || boundState !== state) {
+    throw new GoogleSignInError("invalid_state", "This sign-in was started in a different browser.");
   }
 
   const stateHash = hashState(state);
@@ -183,9 +193,6 @@ async function consumeState(state: string | undefined, boundState: string | unde
   const { count } = row ? await prisma.portalLoginState.deleteMany({ where: { stateHash } }) : { count: 0 };
   if (!row || count === 0) {
     throw new GoogleSignInError("invalid_state", "The sign-in state is unknown or was already used.");
-  }
-  if (!boundState || boundState !== state) {
-    throw new GoogleSignInError("invalid_state", "This sign-in was started in a different browser.");
   }
 
   // Checked again here: the column is only ever written by startGoogleSignIn.
@@ -390,10 +397,13 @@ async function freeTenantName(identity: GoogleIdentity): Promise<string> {
   return `${base} ${randomBytes(8).toString("hex")}`;
 }
 
+/** Attempts at creating the account when a concurrent sign-in takes the user or tenant name. */
+const CREATE_ATTEMPTS = 3;
+
 async function resolveAccount(
   identity: GoogleIdentity,
   options: { allowEmailLink: boolean },
-  retried = false,
+  attempt = 1,
 ): Promise<Omit<CompletedGoogleSignIn, "returnPath">> {
   const linked = await prisma.portalUser.findUnique({ where: { googleSub: identity.sub } });
   if (linked) {
@@ -408,15 +418,18 @@ async function resolveAccount(
 
   const byEmail = await prisma.portalUser.findUnique({ where: { email: identity.email } });
   if (byEmail) {
-    if (!options.allowEmailLink || byEmail.googleSub !== null) {
+    // A password account may have been created by someone who does not own the address
+    // (signup does not verify it); linking would hand its owner an account whose password
+    // someone else knows. A future signed-in "link Google" step can cover these accounts.
+    if (!options.allowEmailLink || byEmail.googleSub !== null || byEmail.passwordHash !== null) {
       throw new GoogleSignInError(
         "account_conflict",
         "A Gatepoint account with this email exists and is not linked to this Google account.",
       );
     }
-    // Only if still unlinked: a concurrent link to another Google account wins and this one fails.
+    // Only if still unlinked and password-less: a concurrent change wins and this one fails.
     const { count } = await prisma.portalUser.updateMany({
-      where: { id: byEmail.id, googleSub: null },
+      where: { id: byEmail.id, googleSub: null, passwordHash: null },
       data: { googleSub: identity.sub },
     });
     if (count === 0) {
@@ -436,9 +449,11 @@ async function resolveAccount(
     });
     return { user, tenantId: tenant.id, role: "ADMIN", outcome: "created" };
   } catch (error) {
-    // A concurrent sign-in (a double click) created the user or took the tenant name first.
-    if (!retried && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return resolveAccount(identity, options, true);
+    // A concurrent sign-in (a double click) created the user, or another sign-up took the
+    // tenant name, between the checks above and the insert. Start over: the next pass finds
+    // the user, or picks another name.
+    if (attempt < CREATE_ATTEMPTS && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return resolveAccount(identity, options, attempt + 1);
     }
     throw error;
   }

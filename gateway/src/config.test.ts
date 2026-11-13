@@ -221,6 +221,16 @@ describe("loadConfig", () => {
       expect(loadConfig(sameOrigin).google?.signInRedirectUri).toBe("https://gp.example.com/v1/portal/google/callback");
     });
 
+    it("enables the fake Google sign-in only with GOOGLE_SIGNIN_FAKE=true", () => {
+      expect(loadConfig(VALID_ENV).googleSignInFake).toBe(false);
+      expect(loadConfig({ ...VALID_ENV, CONNECTOR_MODE: "fake" }).googleSignInFake).toBe(false);
+      expect(loadConfig({ ...VALID_ENV, GOOGLE_SIGNIN_FAKE: "false" }).googleSignInFake).toBe(false);
+      expect(loadConfig({ ...VALID_ENV, GOOGLE_SIGNIN_FAKE: " TRUE " }).googleSignInFake).toBe(true);
+      expect(configError({ ...VALID_ENV, GOOGLE_SIGNIN_FAKE: "yes" }).issues).toEqual([
+        "GOOGLE_SIGNIN_FAKE must be true or false.",
+      ]);
+    });
+
     it("uses GOOGLE_SIGNIN_REDIRECT_URI when set, and rejects an invalid one", () => {
       const env = { ...VALID_ENV, ...google };
       expect(

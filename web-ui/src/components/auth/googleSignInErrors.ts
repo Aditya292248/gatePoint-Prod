@@ -7,8 +7,9 @@ const MESSAGES: Record<string, string> = {
   state_expired: 'That Google sign-in took too long. Try again.',
   email_not_verified: "Google hasn't verified this account's email address, so it can't be used to sign in here.",
   account_conflict:
-    'A Gatepoint account with this email already exists and is not linked to this Google account. Sign in with your password instead.',
+    'A Gatepoint account with this email already exists, so Google sign-in is not available for it. Sign in with your email and password instead.',
   no_membership: 'This account is not a member of any workspace.',
+  server_error: 'Something went wrong on our side while signing you in with Google. Try again.',
 };
 
 const GENERIC = "We couldn't sign you in with Google. Try again.";

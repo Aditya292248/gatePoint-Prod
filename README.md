@@ -60,7 +60,8 @@ Then edit `gateway/.env`:
 | `GOOGLE_JWKS_URL`                                            | No            | Google's keys for checking sign-in id_tokens. Override only to point at a stand-in (the tests do).                |
 | `WEB_APP_URL`                                                | No            | Web UI base URL (consent screen, return after connecting). Defaults to the first `CORS_ORIGINS` entry.            |
 | `PUBLIC_BASE_URL`                                            | In production | Where MCP clients reach the gateway; OAuth tokens are bound to `<this>/mcp`. Defaults to `http://localhost:PORT`. |
-| `CONNECTOR_MODE`                                             | No            | `real` (default) calls Gmail; `fake` uses a demo mailbox, and a demo Google sign-in when no client is set.        |
+| `CONNECTOR_MODE`                                             | No            | `real` (default) calls Gmail with users' connections; `fake` uses an in-memory demo mailbox per connection.       |
+| `GOOGLE_SIGNIN_FAKE`                                         | No            | `true`: without a Google client, "Continue with Google" signs everyone in as one demo user. Tests and demos only. |
 | `GMAIL_API_URL`                                              | No            | Gmail REST API base URL. Override only to point at a stand-in (the tests do); https in production.                |
 | Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)          | No            | See the comments in `.env.example`.                                                                               |
 
@@ -133,12 +134,13 @@ The sign-in page and the MCP consent screen offer **Continue with Google** next 
 `GET /v1/portal/google/start?return_to=<path>` redirects to Google and binds the attempt to the browser with a short-lived cookie. The callback verifies the id_token (Google's signing keys, issuer, audience, expiry, nonce), sets the same `gp_session` and `gp_csrf` cookies as a password sign-in and redirects to `WEB_APP_URL<path>` (default `/dashboard`). Accounts are matched like this:
 
 - a user already linked to that Google account signs in;
-- otherwise, only when Google reports the email as verified, a user with the same email is linked to the Google account, or a new user and workspace are created (as with sign-up);
+- otherwise, only when Google reports the email as verified, a new user and workspace are created (as with sign-up);
+- an existing password account with the same email is not linked (`account_conflict`): sign-up does not verify email addresses, so whoever created that account may not own the address, and their password would keep working. Sign in with the password instead;
 - an unverified email never links to, creates or signs in to an account.
 
 On failure the browser lands on `WEB_APP_URL/dashboard?google_error=<code>` (`invalid_state`, `state_expired`, `access_denied`, `email_not_verified`, `account_conflict`, `invalid_id_token`, ...) and no session is created. `return_to` follows the same rules as for **Connect Gmail** (`400 invalid_return_to` for anything but a relative path). Accounts created this way have no password.
 
-Without a Google client, `CONNECTOR_MODE=fake` makes **Continue with Google** skip Google and sign in as a fixed demo user (`demo@gatepoint.invalid`), so the compose stack works offline. Anyone who can reach such a gateway can sign in as that user, so don't use fake mode on a gateway others can reach.
+Without a Google client, `GOOGLE_SIGNIN_FAKE=true` makes **Continue with Google** skip Google and sign in as a fixed demo user (`demo@gatepoint.invalid`), so tests and the compose stack work offline. Anyone who can reach such a gateway can sign in as that user, so it is a separate switch from `CONNECTOR_MODE=fake` and should never be set on a gateway others can reach. Two tabs starting Google sign-in at the same time share one browser binding, so the first one fails with `invalid_state`; start again from one tab.
 
 ### Connect Gmail (Google OAuth)
 

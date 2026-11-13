@@ -78,4 +78,16 @@ describe.skipIf(!databaseUrl)("portal signup and login return_to (real database)
     expect(sessionCookie(response)).toBeUndefined();
     expect(await prisma.portalUser.count({ where: { email: newEmail } })).toBe(0);
   });
+
+  it("signup with a taken workspace name answers 409 tenant_exists and creates no account", async () => {
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: tenantIds[0] } });
+    const newEmail = `taken-name-${randomBytes(4).toString("hex")}@example.test`;
+    const response = await request(app)
+      .post("/v1/portal/signup")
+      .send({ tenant_name: tenant.name, email: newEmail, password });
+    expect(response.status, JSON.stringify(response.body)).toBe(409);
+    expect(response.body.error.code).toBe("tenant_exists");
+    expect(sessionCookie(response)).toBeUndefined();
+    expect(await prisma.portalUser.count({ where: { email: newEmail } })).toBe(0);
+  });
 });
