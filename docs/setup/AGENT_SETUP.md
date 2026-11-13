@@ -80,7 +80,7 @@ Docker Compose reads its settings from `.env` in the repository root. Create it 
 node scripts/setup/env.mjs
 ```
 
-Success: it prints `Created .env from .env.example`, `Generated (not shown): GATEPOINT_JWT_SECRET, GATEPOINT_ROOT_ADMIN_TOKEN, GATEPOINT_VAULT_KEK_V1` and `Set GATEPOINT_CONNECTOR_MODE=fake`.
+Success: it prints `Created .env from .env.example`, a `Generated (not shown):` line naming the three generated variables, and `Set GATEPOINT_CONNECTOR_MODE=fake`.
 
 The script generates the JWT secret, the root admin token and the credential vault key (32 random bytes, base64) on this machine and writes them to `.env` without printing them. Running it again keeps existing values. To check what is set without showing values:
 
