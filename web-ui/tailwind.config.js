@@ -1,31 +1,60 @@
+// Colors, fonts, shadows and the grid come from CSS variables in src/styles/tokens.css.
+// Colors are RGB channels there, so opacity modifiers such as bg-gp-primary/80 still work.
+const channel = (name) => `rgb(var(--${name}) / <alpha-value>)`;
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
       colors: {
-        'gp-background': '#070707',
-        'gp-surface': '#0d0d0d',
-        'gp-muted': '#1f1f1f',
-        'gp-primary': '#3a8cff',
-        'gp-highlight': '#6ce5e8',
-        'gp-neutral-border': 'rgba(255,255,255,0.08)',
-        // Rule and request status: text (emerald/amber/rose-300), dot (-400), tint (-500, used at /10 and /30).
-        'gp-allow': { DEFAULT: '#6ee7b7', dot: '#34d399', tint: '#10b981' },
-        'gp-ask': { DEFAULT: '#fcd34d', dot: '#fbbf24', tint: '#f59e0b' },
-        'gp-block': { DEFAULT: '#fda4af', dot: '#fb7185', tint: '#f43f5e' },
+        'gp-background': channel('gp-background'),
+        'gp-surface': channel('gp-surface'),
+        'gp-muted': channel('gp-muted'),
+        'gp-primary': channel('gp-primary'),
+        'gp-highlight': channel('gp-highlight'),
+        'gp-card': channel('gp-card'),
+        'gp-neutral-border': 'var(--gp-neutral-border)',
+        // Rule and request status: fg text (DEFAULT), dot, tint (used at /10 and /30), solid fill.
+        'gp-allow': {
+          DEFAULT: channel('gp-allow-fg'),
+          dot: channel('gp-allow-dot'),
+          tint: channel('gp-allow-tint'),
+          solid: channel('gp-allow-solid'),
+        },
+        'gp-ask': {
+          DEFAULT: channel('gp-ask-fg'),
+          dot: channel('gp-ask-dot'),
+          tint: channel('gp-ask-tint'),
+          solid: channel('gp-ask-solid'),
+        },
+        'gp-block': {
+          DEFAULT: channel('gp-block-fg'),
+          dot: channel('gp-block-dot'),
+          tint: channel('gp-block-tint'),
+          solid: channel('gp-block-solid'),
+        },
+        'gp-focus': channel('gp-focus'),
       },
       fontFamily: {
-        sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        mono: ['IBM Plex Mono', 'ui-monospace', 'SFMono-Regular'],
+        sans: 'var(--gp-font-sans)',
+        mono: 'var(--gp-font-mono)',
       },
       boxShadow: {
-        'gp-glow': '0 0 60px rgba(58, 140, 255, 0.18)',
-        'gp-border': '0 0 0 1px rgba(255, 255, 255, 0.08)',
+        'gp-glow': 'var(--gp-glow)',
+        'gp-border': 'var(--gp-shadow-border)',
+        'gp-pop': 'var(--gp-shadow-pop)',
       },
       backgroundImage: {
-        'gp-grid':
-          'linear-gradient(90deg, rgba(46,46,46,0.32) 1px, transparent 0), linear-gradient(180deg, rgba(46,46,46,0.32) 1px, transparent 0)',
+        'gp-grid': 'var(--gp-grid)',
+      },
+      transitionDuration: {
+        'gp-fast': 'var(--gp-duration-fast)',
+        'gp-base': 'var(--gp-duration-base)',
+        'gp-slow': 'var(--gp-duration-slow)',
+      },
+      transitionTimingFunction: {
+        'gp-out': 'var(--gp-ease-out)',
       },
     },
   },

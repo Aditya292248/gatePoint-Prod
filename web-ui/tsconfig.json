@@ -28,6 +28,7 @@
     "src/pages/DashboardPage.tsx",
     "src/services",
     "src/test",
+    "src/ui",
     "src/utils",
     "src/config.ts"
   ]

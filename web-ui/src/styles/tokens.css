@@ -1,0 +1,66 @@
+/*
+ * Gatepoint design tokens. tailwind.config.js points its gp-* colors, fonts, shadows and the
+ * grid background at these variables, so a class like bg-gp-primary/80 and a hand-written
+ * rgb(var(--gp-primary) / 0.8) give the same color.
+ *
+ * Colors are stored as space-separated RGB channels so Tailwind's opacity modifiers keep working.
+ * Values are the brand as it was in tailwind.config.js and index.css; only the status
+ * "solid" fills and the focus token are new.
+ */
+:root {
+  /* Brand */
+  --gp-background: 7 7 7; /* #070707 page, inner wells */
+  --gp-surface: 13 13 13; /* #0d0d0d raised surfaces */
+  --gp-muted: 31 31 31; /* #1f1f1f borders (used at /60), tracks */
+  --gp-primary: 58 140 255; /* #3a8cff */
+  --gp-highlight: 108 229 232; /* #6ce5e8 */
+  --gp-neutral-border: rgb(255 255 255 / 0.08);
+  --gp-card: 14 14 14; /* #0e0e0e cards, used at /90 */
+
+  /*
+   * Status: allow (green), ask (amber), block (red), tuned for the dark surface.
+   * fg    text and icons; at least 4.5:1 (AA) on the page, on cards and on the tint.
+   * dot   small marks such as dots and meter segments.
+   * tint  background fill (used at /10) and border (used at /30).
+   * solid filled buttons such as Approve and Deny; white text on it is at least 4.5:1.
+   * tokens.test.ts checks these ratios.
+   */
+  --gp-allow-fg: 110 231 183; /* #6ee7b7 emerald-300 */
+  --gp-allow-dot: 52 211 153; /* #34d399 emerald-400 */
+  --gp-allow-tint: 16 185 129; /* #10b981 emerald-500 */
+  --gp-allow-solid: 21 128 61; /* #15803d green-700 */
+
+  --gp-ask-fg: 252 211 77; /* #fcd34d amber-300 */
+  --gp-ask-dot: 251 191 36; /* #fbbf24 amber-400 */
+  --gp-ask-tint: 245 158 11; /* #f59e0b amber-500 */
+  --gp-ask-solid: 180 83 9; /* #b45309 amber-700 */
+
+  --gp-block-fg: 253 164 175; /* #fda4af rose-300 */
+  --gp-block-dot: 251 113 133; /* #fb7185 rose-400 */
+  --gp-block-tint: 244 63 94; /* #f43f5e rose-500 */
+  --gp-block-solid: 220 38 38; /* #dc2626 red-600 */
+
+  /* Focus ring: 2px highlight with a 2px offset. */
+  --gp-focus: var(--gp-highlight);
+
+  /* Type */
+  --gp-font-sans: 'Inter', ui-sans-serif, system-ui, 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
+  --gp-font-mono:
+    'IBM Plex Mono', ui-monospace, 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', 'Courier New',
+    monospace;
+
+  /* Effects */
+  --gp-glow: 0 0 60px rgb(58 140 255 / 0.18);
+  --gp-shadow-border: 0 0 0 1px rgb(255 255 255 / 0.08);
+  --gp-shadow-pop: 0 30px 80px -30px rgb(0 0 0 / 0.85);
+  --gp-grid:
+    linear-gradient(90deg, rgb(46 46 46 / 0.32) 1px, transparent 0),
+    linear-gradient(180deg, rgb(46 46 46 / 0.32) 1px, transparent 0);
+  --gp-grid-size: 120px;
+
+  /* Motion: nothing animates for longer than --gp-duration-slow (src/ui/motion.ts mirrors these). */
+  --gp-duration-fast: 120ms;
+  --gp-duration-base: 180ms;
+  --gp-duration-slow: 250ms;
+  --gp-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
