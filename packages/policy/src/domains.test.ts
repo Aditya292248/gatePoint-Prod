@@ -11,7 +11,7 @@ function policyWith(operator: "any_domain_in" | "any_domain_not_in", values: str
     policy_id: `p-${operator}`,
     schema_version: "1",
     name: operator,
-    scope: { tenant_id: "tenant-1", surface: "connector" },
+    scope: { tenant_id: "tenant-1" },
     default_effect: "allow",
     rules: [{ id: "recipients", match: [{ jsonpath: "$.recipients.*", operator, values }], effect }],
   };
@@ -36,7 +36,6 @@ function decide(policyJson: unknown, recipients: Record<string, unknown>) {
     tenantId: "tenant-1",
     agentId: "agent-1",
     toolId: "gmail.send",
-    surface: "connector",
     phase: "request",
     payload: { recipients },
   }).decision.effect;

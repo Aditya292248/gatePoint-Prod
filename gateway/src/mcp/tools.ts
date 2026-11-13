@@ -75,7 +75,6 @@ export async function availableActionsFor(
       tenantId: subject.tenantId,
       agentId: subject.agentId,
       toolId: action.id,
-      surface: "connector",
     });
     if (policy.hardBlocked && !options.includeHardBlocked) return [];
     const connected = connections.some(

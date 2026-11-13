@@ -86,6 +86,27 @@ describe("app shell", () => {
     expect(response.body).toEqual({ error: { code: "not_found", message: "Not Found" } });
   });
 
+  // The advisory /v1/call path and the dashboard policy test runner were deleted. A request
+  // that used to reach authenticateAgent (401) or the role guard now gets the plain 404.
+  it.each([
+    ["POST", "/v1/call"],
+    ["POST", "/v1/call/complete"],
+    ["POST", "/v1/dashboard/tests/evaluate"],
+    ["GET", "/v1/dashboard/tests"],
+  ] as const)("answers the removed %s %s with 404", async (method, path) => {
+    const app = createApp();
+    const response =
+      method === "POST"
+        ? await request(app)
+            .post(path)
+            .set("Authorization", "Bearer not-a-real-token")
+            .send({ tenant_id: "tenant-1", agent_id: "agent-1", tool_id: "tool" })
+        : await request(app).get(path).set("Authorization", "Bearer not-a-real-token");
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: { code: "not_found", message: "Not Found" } });
+  });
+
   it("echoes a safe incoming X-Request-Id", async () => {
     const response = await request(createApp()).get("/healthz").set("X-Request-Id", "trace-abc.123:4");
 

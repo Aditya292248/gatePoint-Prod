@@ -1,15 +1,8 @@
-// Names starting with "Conduit" (and createConduitAgent, resetConduitFetch) are deprecated
+// Names starting with "Conduit" (and createConduitAgent) are deprecated
 // aliases of the Gatepoint* exports, kept for code written before the rename.
 export {
   GatepointClient,
   type GatepointClientOptions,
-  type ToolCallRequest,
-  type ToolCallResponse,
-  type ToolCallResult,
-  type GatewayHttpRequest,
-  type HttpToolCallData,
-  type FunctionToolCallData,
-  type GatewayFunctionInvocation,
   type PolicyDocument,
   type PolicyRecord,
   type PolicyRule,
@@ -22,7 +15,6 @@ export {
   type ListPoliciesResponse,
   type ListPoliciesOptions,
   GatepointHttpError,
-  deriveToolIdFromFunctionName,
   ConduitClient,
   type ConduitClientOptions,
   ConduitHttpError,
@@ -31,36 +23,10 @@ export {
   GatepointAgent,
   createGatepointAgent,
   type GatepointAgentOptions,
-  type HttpAliasOptions,
-  type HttpCallOptions,
-  type HttpRequestOptions,
-  type HttpRequestConfig,
   ConduitAgent,
   createConduitAgent,
   type ConduitAgentOptions,
 } from "./agent.js";
-export {
-  decorateGlobalFetch,
-  getOriginalFetch,
-  resetGatepointFetch,
-  isFetchDecorated,
-  GatepointFetchError,
-  type GatepointFetchInit,
-  type GatepointFetchMetadata,
-  type GatepointFetchResponse,
-  resetConduitFetch,
-  ConduitFetchError,
-  type ConduitFetchInit,
-  type ConduitFetchMetadata,
-  type ConduitFetchResponse,
-} from "./fetch/decorator.js";
-export {
-  createFunctionProxy,
-  registerFunctionProxy,
-  GatepointFunctionError,
-  type FunctionInvocationOptions,
-  ConduitFunctionError,
-} from "./function/decorator.js";
 export {
   generateEd25519KeyPair,
   decodePrivateKey,

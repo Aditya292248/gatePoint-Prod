@@ -160,15 +160,10 @@ export const policyRuleSchema = z
     }
   });
 
-// Which kind of call a policy governs. "legacy" policies apply only to /v1/call; "connector"
-// policies (compiled from the permission grid) apply only to connector actions. Neither affects the other.
-export const policySurfaceSchema = z.enum(["legacy", "connector"]);
-
-export type PolicySurface = z.infer<typeof policySurfaceSchema>;
-
+// Not strict: documents written while policies had a scope.surface still parse, and the
+// key is dropped.
 const policyScopeSchema = z.object({
   tenant_id: z.string().min(1),
-  surface: policySurfaceSchema.default("legacy"),
   agent_id: z.string().min(1).or(z.literal("*")).default("*"),
   tool_id: z.string().min(1).or(z.literal("*")).default("*"),
 });

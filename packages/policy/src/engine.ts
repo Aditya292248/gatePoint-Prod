@@ -6,7 +6,6 @@ import {
   PolicyEffect,
   PolicyRule,
   PolicyRuleMatchCondition,
-  PolicySurface,
   policyDocumentSchema,
 } from "./types.js";
 import { UNRECOGNIZED, domainSet, recipientDomains } from "./domains.js";
@@ -19,8 +18,6 @@ export interface LoadedPolicy {
   version: number;
   identifier: string;
   name: string;
-  // From the document's scope.surface; null when the document failed validation.
-  surface: PolicySurface | null;
   defaultEffect: "allow" | "deny" | "require_approval";
   ruleSet: PolicyDocument["rules"];
   document: PolicyDocument | null;
@@ -43,8 +40,6 @@ export interface PolicyEvaluationContext {
   tenantId: string;
   agentId: string;
   toolId: string;
-  // Only policies of this surface are evaluated. /v1/call passes "legacy".
-  surface: PolicySurface;
   phase: "request" | "response";
   payload: Record<string, unknown>;
 }
@@ -381,7 +376,6 @@ export function toLoadedPolicies(rows: StoredPolicyRow[]): LoadedPolicy[] {
         ...base,
         identifier: row.policyIdentifier || row.id,
         name: row.name,
-        surface: null,
         defaultEffect: "deny",
         ruleSet: [],
         document: null,
@@ -389,12 +383,11 @@ export function toLoadedPolicies(rows: StoredPolicyRow[]): LoadedPolicy[] {
       };
     }
 
-    const { policy_id, name, default_effect, rules, scope } = parsed.data;
+    const { policy_id, name, default_effect, rules } = parsed.data;
     return {
       ...base,
       identifier: row.policyIdentifier || policy_id,
       name: row.name || name,
-      surface: scope.surface,
       defaultEffect: default_effect,
       ruleSet: rules,
       document: parsed.data,
@@ -430,7 +423,7 @@ function mostSpecificPolicy(policies: LoadedPolicy[]): LoadedPolicy {
 }
 
 // How policies combine (see README "Evaluation"):
-// 1. Only policies for this tenant, agent, tool and surface take part. None means deny.
+// 1. Only policies for this tenant, agent and tool take part. None means deny.
 // 2. Matched rules from all of them combine: deny > require_approval > allow. Redactions accumulate.
 // 3. If no rule matched, the request phase uses the default_effect of the most specific policy only.
 //    The response phase has no default: without a matching rule the response passes (with redactions).
@@ -439,10 +432,9 @@ export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvalua
   let decision: EvaluationResult["decision"] | null = null;
   const redactions: AppliedRedaction[] = [];
 
-  const inScope = policies.filter((policy) => appliesToCall(policy, context));
+  const applicable = policies.filter((policy) => appliesToCall(policy, context));
 
-  // An invalid document has no readable surface, so it denies calls on every surface.
-  const invalidPolicies = inScope.filter((policy) => policy.invalidReason !== undefined);
+  const invalidPolicies = applicable.filter((policy) => policy.invalidReason !== undefined);
   if (invalidPolicies.length > 0) {
     const [first] = invalidPolicies;
     console.error("[PolicyEngine] Denying: stored policy failed validation", {
@@ -462,11 +454,9 @@ export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvalua
     };
   }
 
-  const applicable = inScope.filter((policy) => policy.surface === context.surface);
-
   if (process.env.DEBUG_POLICIES === "true") {
     console.log(
-      `[PolicyEngine] Evaluating ${applicable.length} of ${policies.length} policy(ies) for tool_id="${context.toolId}", surface="${context.surface}", phase="${context.phase}"`,
+      `[PolicyEngine] Evaluating ${applicable.length} of ${policies.length} policy(ies) for tool_id="${context.toolId}", phase="${context.phase}"`,
     );
   }
 
@@ -474,7 +464,7 @@ export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvalua
     return {
       decision: {
         effect: "deny",
-        reason: `No ${context.surface} policy applies to this agent and tool - default deny`,
+        reason: "No policy applies to this agent and tool - default deny",
       },
       redactions: [],
     };
@@ -584,11 +574,10 @@ export function summarizeRequestPolicies(
   policies: LoadedPolicy[],
   context: Omit<PolicyEvaluationContext, "phase" | "payload">,
 ): RequestPolicySummary {
-  const inScope = policies.filter((policy) => appliesToCall(policy, { ...context, phase: "request", payload: {} }));
-  if (inScope.some((policy) => policy.invalidReason !== undefined)) {
+  const applicable = policies.filter((policy) => appliesToCall(policy, { ...context, phase: "request", payload: {} }));
+  if (applicable.some((policy) => policy.invalidReason !== undefined)) {
     return { defaultEffect: "deny", hardBlocked: true };
   }
-  const applicable = inScope.filter((policy) => policy.surface === context.surface);
   if (applicable.length === 0) {
     return { defaultEffect: "deny", hardBlocked: true };
   }

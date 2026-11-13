@@ -191,7 +191,7 @@ claude mcp add --transport http gatepoint http://localhost:3000/mcp
 
 then run `/mcp` in Claude Code and choose **Authenticate**. claude.ai and ChatGPT connect from the internet, so they need a public HTTPS URL: see the next section.
 
-Until the rule grid seeds defaults per risk tier, a newly connected app gets only the tools the workspace's tenant-wide connector policies allow (a policy with `"scope": { "surface": "connector", "agent_id": "*", "tool_id": "*" }`, created with `POST /v1/dashboard/policies`); without one, the consent screen says no tools are set up yet.
+Until the rule grid seeds defaults per risk tier, a newly connected app gets only the tools the workspace's tenant-wide connector policies allow (a policy with `"scope": { "agent_id": "*", "tool_id": "*" }`, created with `POST /v1/dashboard/policies`); without one, the consent screen says no tools are set up yet.
 
 ### Connect Claude or ChatGPT through a tunnel
 
@@ -239,7 +239,7 @@ What the gateway needs behind the tunnel, all set in `docker-compose.yml`:
 
 ### Agents and signed requests
 
-Each agent has an Ed25519 key pair; the private key never leaves the agent. Registering an agent requires a tenant API key. After that, the agent authenticates with a challenge/response (`/v1/auth/challenge`, `/v1/auth/verify`) to get a short-lived bearer token. Every tool call to `/v1/call` must also carry an Ed25519 signature over the request (`X-Gatepoint-Date`, `X-Gatepoint-Nonce`, `X-Gatepoint-Signature`, `X-Gatepoint-Alg`), so a stolen bearer token alone is not enough to make calls.
+Each agent has an Ed25519 key pair; the private key never leaves the agent. Registering an agent requires a tenant API key. After that, the agent authenticates with a challenge/response (`/v1/auth/challenge`, `/v1/auth/verify`) to get a short-lived bearer token. The signed agent routes (`/v1/auth/certificate`, `GET /v1/policies`, `/v1/agent/keys`) also need an Ed25519 signature over the request (`X-Gatepoint-Date`, `X-Gatepoint-Nonce`, `X-Gatepoint-Signature`, `X-Gatepoint-Alg`), so a stolen bearer token alone is not enough. Agents call tools through the MCP server at `/mcp`, and the gateway runs each call itself (see "Connector actions").
 
 ### Policies, approvals and audit
 
@@ -247,7 +247,7 @@ Policies are deterministic JSON documents evaluated on both the request and the 
 
 ### Connector actions
 
-For connector actions (`gmail.search_messages`, `gmail.get_message`, `gmail.create_draft`, `gmail.forward`) the gateway runs the upstream call itself (`gateway/src/pipeline/executeAction.ts`, called by the MCP server's `tools/call`). It validates the agent's arguments with the action's schema, picks the user's active Gmail connection with the needed scopes, and computes policy facts such as `$.derived.external_recipients` from the arguments and the tenant's `verifiedDomains`: agents cannot supply facts. Only policies with `scope.surface: "connector"` apply, and with none the call is denied. A `deny` or `require_approval` decision records the call (`DENIED` or `APPROVAL_PENDING` with a pending approval) without running it. An allowed call runs, response rules redact or withhold the result, and the outcome is recorded on the `ToolCall` and in the audit log.
+For connector actions (`gmail.search_messages`, `gmail.get_message`, `gmail.create_draft`, `gmail.forward`) the gateway runs the upstream call itself (`gateway/src/pipeline/executeAction.ts`, called by the MCP server's `tools/call`). It validates the agent's arguments with the action's schema, picks the user's active Gmail connection with the needed scopes, and computes policy facts such as `$.derived.external_recipients` from the arguments and the tenant's `verifiedDomains`: agents cannot supply facts. With no policy for the tenant, agent and action, the call is denied. A `deny` or `require_approval` decision records the call (`DENIED` or `APPROVAL_PENDING` with a pending approval) without running it. An allowed call runs, response rules redact or withhold the result, and the outcome is recorded on the `ToolCall` and in the audit log.
 
 ### Credentials
 
@@ -261,7 +261,7 @@ For connector actions (`gmail.search_messages`, `gmail.get_message`, `gmail.crea
 
 ## Using the partner SDK
 
-`GatepointAgent` registers the agent on first use, handles certificates and signs every request:
+The SDK registers an agent, signs its requests and manages its keys. Tool calls go through the MCP server at `/mcp`, not the SDK. `GatepointAgent` registers the agent on first use and issues it a short-lived certificate:
 
 ```ts
 import { promises as fs } from "node:fs";
@@ -277,30 +277,13 @@ const agent = new GatepointAgent({
   tenantApiKey: process.env.TENANT_API_KEY!,
 });
 
-const result = await agent.http("https://example.org");
-console.log(result.status, result.data.response?.status);
+await agent.ready();
+const { keys } = await agent.getClient().listKeys();
 ```
 
 Pass `{ autoRegister: false }` to manage registration yourself with `await agent.register()`.
 
-To route existing `fetch` code through the gateway, import `@gatepoint/sdk/fetch-auto`. It wraps the global `fetch` so calls get policy checks, approvals and response reporting. Attach policy metadata with a `gatepoint` field on the request init:
-
-```ts
-import "@gatepoint/sdk/fetch-auto";
-
-const response = await fetch("https://api.example.com/orders", {
-  method: "POST",
-  body: JSON.stringify(payload),
-  headers: { "content-type": "application/json" },
-  gatepoint: { intent: "create_order", meta: { source: "checkout_flow" } },
-});
-
-console.log(response.gatepoint.call.status);
-```
-
-`fetch-auto` reads the same variables as the examples above (`BASE_URL`, `TENANT_ID`, `AGENT_ID`, `TENANT_API_KEY`, `AGENT_PRIVATE_KEY_PATH`). Set `GATEPOINT_ENV_FILE` to load them from a specific `.env` file, and `GATEPOINT_FUNCTION_PROXY=1` to route registered class methods through the gateway.
-
-Agents can read their policies with `client.listPolicies({ policyId, toolId, agentId, includeDisabled })`.
+Agents can read their policies with `client.listPolicies({ policyId, toolId, agentId, includeDisabled })` and revoke a key with `client.revokeKey(keyId, reason)`.
 
 ## Scaffolding an agent project
 
@@ -317,16 +300,15 @@ The CLI asks for a project name, the gateway URL and how to authenticate (a tena
 
 Most code written against the Conduit names keeps working. The package names are the exception: install `@gatepoint/sdk` and update imports.
 
-| Before                                                                                                                                                               | Now                                                              | Old name still works?                                                                                                                                                                                                                                                                                  |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ConduitAgent`, `createConduitAgent`, `ConduitClient`, `ConduitHttpError`, `ConduitFetchError`, `ConduitFunctionError`, `resetConduitFetch` and the `Conduit*` types | `GatepointAgent`, `createGatepointAgent`, `GatepointClient`, ... | Yes, as deprecated aliases. Thrown errors now report `name` as `Gatepoint*`.                                                                                                                                                                                                                           |
-| `fetch(url, { conduit: {...} })` and `response.conduit`                                                                                                              | `{ gatepoint: {...} }` and `response.gatepoint`                  | Yes. `gatepoint` wins when both are set.                                                                                                                                                                                                                                                               |
-| `X-Conduit-Date`, `X-Conduit-Nonce`, `X-Conduit-Signature`, `X-Conduit-Alg`                                                                                          | `X-Gatepoint-*`                                                  | Yes, the gateway accepts either set. The header names are part of the signed payload, so a request must use one set consistently; sending both with different values is rejected with `400 conflicting_signature_headers`. Upgrade the gateway before the SDK: older gateways only read `X-Conduit-*`. |
-| `CONDUIT_*` environment variables (`CONDUIT_ENV_FILE`, `CONDUIT_FUNCTION_PROXY`, `CONDUIT_SDK_DIR`, `CONDUIT_BASE_URL`, `CONDUIT_DEBUG`, ...)                        | `GATEPOINT_*`                                                    | Yes, with a one-time deprecation warning.                                                                                                                                                                                                                                                              |
-| Webhook `User-Agent: Conduit-Gateway/1.0`                                                                                                                            | `Gatepoint-Gateway/1.0`                                          | No. Verify webhooks with `X-Webhook-Signature`, not the user agent.                                                                                                                                                                                                                                    |
-| npm packages `conduit` (SDK), `create-agent-gateway-app` (scaffolder)                                                                                                | `@gatepoint/sdk`, `create-gatepoint-app`                         | No. Change imports from `conduit` and `conduit/*` to `@gatepoint/sdk` and `@gatepoint/sdk/*`. The `conduit` package on npm is unrelated to this project.                                                                                                                                               |
-| `conduit-integrate-agent` CLI                                                                                                                                        | `gatepoint-integrate-agent`                                      | No. It recognises an existing `conduit/fetch-auto` import and does not add a second one.                                                                                                                                                                                                               |
-| `.conduit/conduit-function-proxy.*` written by `conduit-integrate-agent`                                                                                             | `.gatepoint/gatepoint-function-proxy.*`                          | An existing `.conduit/` bootstrap is reused.                                                                                                                                                                                                                                                           |
+| Before                                                                                                              | Now                                                              | Old name still works?                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ConduitAgent`, `createConduitAgent`, `ConduitClient`, `ConduitHttpError` and the `Conduit*` types                  | `GatepointAgent`, `createGatepointAgent`, `GatepointClient`, ... | Yes, as deprecated aliases. Thrown errors now report `name` as `Gatepoint*`.                                                                                                                                                                                                                           |
+| `X-Conduit-Date`, `X-Conduit-Nonce`, `X-Conduit-Signature`, `X-Conduit-Alg`                                         | `X-Gatepoint-*`                                                  | Yes, the gateway accepts either set. The header names are part of the signed payload, so a request must use one set consistently; sending both with different values is rejected with `400 conflicting_signature_headers`. Upgrade the gateway before the SDK: older gateways only read `X-Conduit-*`. |
+| `CONDUIT_*` environment variables (`CONDUIT_ENV_FILE`, `CONDUIT_SDK_DIR`, `CONDUIT_BASE_URL`, `CONDUIT_DEBUG`, ...) | `GATEPOINT_*`                                                    | Yes, with a one-time deprecation warning.                                                                                                                                                                                                                                                              |
+| Webhook `User-Agent: Conduit-Gateway/1.0`                                                                           | `Gatepoint-Gateway/1.0`                                          | No. Verify webhooks with `X-Webhook-Signature`, not the user agent.                                                                                                                                                                                                                                    |
+| npm packages `conduit` (SDK), `create-agent-gateway-app` (scaffolder)                                               | `@gatepoint/sdk`, `create-gatepoint-app`                         | No. Change imports from `conduit` to `@gatepoint/sdk`. The `conduit` package on npm is unrelated to this project.                                                                                                                                                                                      |
+| `conduit-integrate-agent` CLI                                                                                       | `gatepoint-integrate-agent`                                      | No. It recognises an existing `conduit/fetch-auto` import and does not add a second one.                                                                                                                                                                                                               |
+| `.conduit/conduit-function-proxy.*` written by `conduit-integrate-agent`                                            | `.gatepoint/gatepoint-function-proxy.*`                          | An existing `.conduit/` bootstrap is reused.                                                                                                                                                                                                                                                           |
 
 ## Contributing
 

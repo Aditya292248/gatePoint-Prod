@@ -42,7 +42,6 @@ const PARAM_VALUES: Record<string, (a: SeededTenant) => string> = {
   callId: (a) => a.toolCallIds[0],
   policyId: (a) => a.policyIdentifier,
   tokenId: (a) => a.patId,
-  test_id: (a) => a.testId,
   connectionId: (a) => a.connectionId,
   grantId: (a) => a.grantId,
 };
@@ -68,22 +67,6 @@ const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
   "PUT /v1/dashboard/policies/:policyId": (a, b) => ({
     body: { policy: policyDocument(b.tenantId, a.policyIdentifier, "*") },
   }),
-  "POST /v1/dashboard/tests/generate": (a) => ({ body: { agent_id: a.agentId, description: "probe" } }),
-  "POST /v1/dashboard/tests": (a) => ({
-    body: {
-      agent_id: a.agentId,
-      test_scenario: {
-        name: "probe",
-        description: "probe",
-        phase: "request",
-        mock_data: {},
-        expected_effect: "allow",
-      },
-    },
-  }),
-  "GET /v1/dashboard/tests": (a) => ({ query: { agent_id: a.agentId } }),
-  "POST /v1/dashboard/tests/evaluate": (a) => ({ body: { agent_id: a.agentId, test_ids: [a.testId] } }),
-  "POST /v1/dashboard/tests/evaluate-single": (a) => ({ body: { agent_id: a.agentId, test_data: { payload: {} } } }),
   "GET /v1/audit-logs": (a) => ({ query: { tenantId: a.tenantId } }),
 };
 
@@ -104,14 +87,13 @@ const NO_TENANT_RESOURCE = new Set([
   "GET /v1/dashboard/summary",
   // Filters tenant B's rows by agent_id; tenant A's agent matches nothing.
   "GET /v1/dashboard/policies",
-  "GET /v1/dashboard/tests",
   // Lists tenant B's own connections; takes no resource ID.
   "GET /v1/dashboard/connections",
 ]);
 
 describe("dashboard route guard coverage", () => {
   it("finds the dashboard routes in the route table", () => {
-    expect(dashboardRoutes.length).toBeGreaterThanOrEqual(30);
+    expect(dashboardRoutes.length).toBeGreaterThanOrEqual(27);
   });
 
   it.each(dashboardRoutes.map((route) => [routeKey(route), route] as const))(
@@ -155,7 +137,6 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
       a.agentName,
       a.spareAgentId,
       a.policyIdentifier,
-      a.testId,
       a.patId,
       a.grantId,
       a.connectionId,
@@ -210,12 +191,11 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
 
   // Runs after the sweeps above (vitest runs tests in a file in order).
   it("left every tenant A row unchanged", async () => {
-    const [agents, calls, approvals, policies, tests, pat, connection, grants] = await Promise.all([
+    const [agents, calls, approvals, policies, pat, connection, grants] = await Promise.all([
       prisma.agent.findMany({ where: { tenantId: a.tenantId }, select: { id: true } }),
       prisma.toolCall.findMany({ where: { tenantId: a.tenantId } }),
       prisma.approval.findMany({ where: { tenantId: a.tenantId } }),
       prisma.policy.findMany({ where: { tenantId: a.tenantId } }),
-      prisma.testScenario.findMany({ where: { tenantId: a.tenantId } }),
       prisma.portalPersonalAccessToken.findUniqueOrThrow({ where: { id: a.patId } }),
       prisma.connection.findUniqueOrThrow({ where: { id: a.connectionId } }),
       prisma.agentUserGrant.findMany({ where: { tenantId: a.tenantId } }),
@@ -227,12 +207,10 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
     expect(policies.map((policy) => [policy.policyIdentifier, policy.version, policy.isEnabled])).toEqual([
       [a.policyIdentifier, 1, true],
     ]);
-    expect(tests.map((test) => test.id)).toEqual([a.testId]);
     expect(pat.revokedAt).toBeNull();
     expect(connection.status).toBe("ACTIVE");
     expect(grants.map((grant) => [grant.id, grant.revokedAt])).toEqual([[a.grantId, null]]);
     expect(await prisma.agentUserGrant.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
-    expect(await prisma.testScenario.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
     expect(await prisma.policy.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
   });
 });

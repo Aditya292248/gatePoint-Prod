@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Activity, ShieldCheck, Sparkles, Compass } from 'lucide-react';
+import { ArrowRight, Activity, ShieldCheck, Sparkles } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import DashboardLayout from '../components/layout/DashboardLayout';
 import { useAgentsContext } from '../context/AgentsContext';
@@ -179,7 +179,7 @@ const AgentHome: React.FC = () => {
           </div>
         </div>
 
-        <div className="mt-10 grid gap-6 md:grid-cols-3">
+        <div className="mt-10 grid gap-6 md:grid-cols-2">
           <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
             <ShieldCheck className="h-8 w-8 text-gp-primary" />
             <h2 className="mt-4 text-lg font-semibold text-white">Guardrails</h2>
@@ -205,21 +205,6 @@ const AgentHome: React.FC = () => {
               className="mt-4 flex items-center gap-2 text-sm font-semibold text-gp-primary hover:text-gp-highlight"
             >
               View dashboard <ArrowRight className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
-            <Compass className="h-8 w-8 text-gp-primary" />
-            <h2 className="mt-4 text-lg font-semibold text-white">Test</h2>
-            <p className="mt-2 text-sm text-gray-400">
-              Generate test scenarios and evaluate guardrail performance before shipping updates.
-            </p>
-            <button
-              type="button"
-              onClick={() => goTo('/tests/create')}
-              className="mt-4 flex items-center gap-2 text-sm font-semibold text-gp-primary hover:text-gp-highlight"
-            >
-              Create tests <ArrowRight className="h-4 w-4" />
             </button>
           </div>
         </div>

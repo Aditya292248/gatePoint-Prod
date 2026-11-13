@@ -32,8 +32,8 @@ A policy document is validated by `policyDocumentSchema` (zod, `src/types.ts`):
 }
 ```
 
-- `scope`: the tenant, `agent_id` and `tool_id` (`*` for any) and `surface` (`legacy`, the default,
-  or `connector`) the policy applies to.
+- `scope`: the tenant, `agent_id` and `tool_id` (`*` for any) the policy applies to. Every policy
+  governs connector actions. A `surface` key left over from older documents is ignored.
 - `default_effect`: `allow`, `deny` or `require_approval`, used for a request when no rule matches and
   this is the most specific applicable policy (see Evaluation).
 - A rule matches when **all** of its `match` conditions are true. Each condition reads values from
@@ -50,17 +50,13 @@ A policy document is validated by `policyDocumentSchema` (zod, `src/types.ts`):
 `toLoadedPolicies(rows)` parses stored rows and sorts them most specific first: agent-scoped before
 tenant-wide, tool-scoped before any-tool, then higher version first.
 
-`evaluatePolicies(policies, context)` decides one call. The context names the tenant, agent, tool,
-`surface` and `phase`:
+`evaluatePolicies(policies, context)` decides one call. The context names the tenant, agent, tool
+and `phase`:
 
 1. **Applicable policies.** Only policies for the call's tenant, agent (or `*`) and tool (or `*`) take
-   part, and only those whose `scope.surface` equals the call's `surface`. `surface` is `legacy`
-   (the default; `/v1/call` evaluates with it) or `connector` (grid policies for connector actions),
-   so a legacy policy never affects a connector action and the other way round. No applicable
-   policy means `deny`.
+   part. No applicable policy means `deny`.
 2. **Fail closed.** If any policy for the tenant, agent and tool failed validation, the result is
-   `deny` (`policy_invalid:<id>`), whatever the surface, since an invalid document's surface can't be
-   read. A rule whose regex or jsonpath breaks at run time also denies.
+   `deny` (`policy_invalid:<id>`). A rule whose regex or jsonpath breaks at run time also denies.
 3. **Matched rules combine across all applicable policies**, broad ones included, by severity:
    `deny` beats `require_approval` beats `allow`. The first `deny` stops evaluation. A matching `redact`
    rule adds its redactions but does not decide the effect.
@@ -98,13 +94,19 @@ like a matched rule, and specificity only picked which `allow` default to fall b
   specific `allow` default. Likewise, a matching `allow` rule now decides even next to a broad Block
   default (before, that default denied).
 - **Defaults no longer fire in the response phase.** A `require_approval` default used to ask again
-  at `/v1/call/complete`, and a `deny` default used to fail the response; now only response rules count.
-- **Surfaces.** Policies carry `scope.surface` (default `legacy`), and the caller passes the call's
-  surface. Existing policies are all `legacy`, which is what `/v1/call` evaluates.
+  after the call ran, and a `deny` default used to fail the response; now only response rules count.
 - **New operators** `any_domain_in` / `any_domain_not_in` (above). Existing operators are unchanged.
 - Unchanged: invalid policies, regexes and jsonpaths deny; no applicable policy denies.
 
 `src/composition.test.ts` and `src/domains.test.ts` pin this behavior.
+
+## Behavior change (no more surfaces)
+
+M2-5 split policies into `legacy` ones (for the advisory `/v1/call` endpoint) and `connector` ones
+through `scope.surface`. `/v1/call` is gone, so the field, the context's `surface` and the filter are
+removed: every policy applies to connector actions. A document that still has `scope.surface` parses
+as before, with the key dropped. The gateway migration `remove_advisory_call_path` disables enabled
+policies that were not `connector` ones, so a policy written for `/v1/call` doesn't start to govern Gmail.
 
 ## Scripts
 

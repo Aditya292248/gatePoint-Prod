@@ -87,7 +87,6 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
     toolId?: string | null;
     defaultEffect: "allow" | "deny" | "require_approval";
     rules?: Rule[];
-    surface?: "connector" | "legacy";
   }): Promise<string> {
     const identifier = `test-${randomBytes(6).toString("hex")}`;
     await prisma.policy.create({
@@ -105,7 +104,6 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
           name: identifier,
           scope: {
             tenant_id: t.tenantId,
-            surface: options.surface ?? "connector",
             agent_id: options.agentId ?? "*",
             tool_id: options.toolId ?? "*",
           },
@@ -254,9 +252,9 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
       expect((await auditOf(agentId)).map((a) => a.eventType)).toEqual(["connector.action.denied"]);
     });
 
-    it("denies by default when no connector policy applies, even if a legacy policy allows", async () => {
+    it("denies by default when no policy applies, even if another agent's policy allows", async () => {
       const agentId = await newAgent();
-      await addPolicy({ agentId, defaultEffect: "allow", surface: "legacy" });
+      await addPolicy({ agentId: await newAgent(), defaultEffect: "allow" });
 
       const outcome = await executeAction(
         {
@@ -269,7 +267,7 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
         { gmailClient: spyFactory() },
       );
 
-      expect(outcome).toMatchObject({ status: "denied", reason: expect.stringContaining("No connector policy") });
+      expect(outcome).toMatchObject({ status: "denied", reason: expect.stringContaining("No policy applies") });
       expect(executorCalls).toBe(0);
     });
   });

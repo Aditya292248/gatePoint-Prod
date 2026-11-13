@@ -41,7 +41,6 @@ export interface SeededTenant {
   /** PENDING tool calls, each with a PENDING approval. */
   toolCallIds: string[];
   policyIdentifier: string;
-  testId: string;
   patId: string;
   /** An active MCP grant of the REVIEWER for agentId (its token is grantToken). */
   grantId: string;
@@ -66,7 +65,7 @@ export function policyDocument(tenantId: string, policyId: string, agentId: stri
 }
 
 /**
- * Creates a tenant with users of every role, an agent, tool calls, a policy, a test, a PAT
+ * Creates a tenant with users of every role, an agent, tool calls, an allow policy for the agent, a PAT
  * and a Gmail connection.
  */
 export async function seedTenant(prisma: PrismaClient, label: string, toolCallCount = 1): Promise<SeededTenant> {
@@ -148,18 +147,6 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
     },
   });
 
-  const test = await prisma.testScenario.create({
-    data: {
-      tenantId,
-      agentId,
-      name: `test-${label}-${suffix}`,
-      description: "isolation test scenario",
-      phase: "request",
-      mockData: { args: {} },
-      expectedEffect: "allow",
-    },
-  });
-
   const connectionEmail = `mailbox-${label}-${suffix}@gmail.example.test`;
   const connection = await prisma.connection.create({
     data: {
@@ -180,7 +167,6 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
     spareAgentId,
     toolCallIds,
     policyIdentifier,
-    testId: test.id,
     patId: pat.id,
     grantId: grant.id,
     grantToken: grantToken.token,

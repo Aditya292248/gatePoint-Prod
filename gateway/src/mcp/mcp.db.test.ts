@@ -130,7 +130,6 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
           name: identifier,
           scope: {
             tenant_id: tenantId,
-            surface: "connector",
             agent_id: options.agentId ?? "*",
             tool_id: options.toolId ?? "*",
           },
@@ -252,7 +251,7 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
       expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["gmail_forward"]);
     });
 
-    it("lists nothing when no connector policy applies (default deny)", async () => {
+    it("lists nothing when no policy applies (default deny)", async () => {
       const agentId = await newAgent();
       const client = await connect(await grantFor(agentId));
       expect((await client.listTools()).tools).toEqual([]);
@@ -494,7 +493,9 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
 
   describe("tenant isolation", () => {
     it("a tenant B grant acts only in tenant B, whatever tenant A's rules allow", async () => {
-      // Tenant A allows everything for every agent; tenant B has no connector policy.
+      // Tenant A allows everything for every agent; tenant B has no enabled policy (its
+      // seeded allow policy is switched off).
+      await prisma.policy.updateMany({ where: { tenantId: other.tenantId }, data: { isEnabled: false } });
       await addPolicy({ agentId: null, defaultEffect: "allow" });
       const client = await connect(other.grantToken);
 

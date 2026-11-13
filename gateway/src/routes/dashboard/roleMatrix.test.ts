@@ -124,8 +124,7 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
     });
   });
 
-  // Intentional change: creating a policy and saving or deleting policy tests used to be
-  // open to any role.
+  // Intentional change: creating a policy used to be open to any role.
   describe("ADMIN routes that were open to every role", () => {
     it.each(["viewer", "reviewer"] as const)("rejects a %s creating a policy", async (role) => {
       const response = await request(app)
@@ -142,26 +141,6 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
         .set(as(t.tokens.admin))
         .send({ policy: policyDocument(t.tenantId, "new-admin", t.spareAgentId) });
       expect(response.status).toBe(200);
-    });
-
-    it.each(["viewer", "reviewer"] as const)("rejects a %s saving or deleting a policy test", async (role) => {
-      const save = await request(app)
-        .post("/v1/dashboard/tests")
-        .set(as(t.tokens[role]))
-        .send({
-          agent_id: t.agentId,
-          test_scenario: { name: "x", description: "x", phase: "request", mock_data: {}, expected_effect: "allow" },
-        });
-      const remove = await request(app).delete(`/v1/dashboard/tests/${t.testId}`).set(as(t.tokens[role]));
-
-      expect([save.status, remove.status]).toEqual([403, 403]);
-      expect(await prisma.testScenario.count({ where: { id: t.testId } })).toBe(1);
-    });
-
-    it("lets an ADMIN delete a policy test, then answers 404 for it", async () => {
-      const first = await request(app).delete(`/v1/dashboard/tests/${t.testId}`).set(as(t.tokens.admin));
-      const second = await request(app).delete(`/v1/dashboard/tests/${t.testId}`).set(as(t.tokens.admin));
-      expect([first.status, second.status]).toEqual([200, 404]);
     });
   });
 
