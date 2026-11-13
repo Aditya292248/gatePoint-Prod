@@ -2,7 +2,7 @@
 // stale doc link, workspace entry or Dockerfile COPY does not come back unnoticed.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -16,7 +16,7 @@ function isHistory(path) {
 }
 
 /** Returns "path:line: name" for every line outside release history that names a removed package. */
-export function findRemovedNameReferences(files) {
+function findRemovedNameReferences(files) {
   const hits = [];
   for (const { path, text } of files) {
     if (isHistory(path)) continue;
@@ -31,8 +31,9 @@ export function findRemovedNameReferences(files) {
 
 function trackedFiles(root) {
   const paths = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
+  // Skips paths deleted from the working tree and non-files such as submodule directories.
   return paths
-    .filter((path) => existsSync(join(root, path)))
+    .filter((path) => statSync(join(root, path), { throwIfNoEntry: false })?.isFile())
     .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
 }
 
