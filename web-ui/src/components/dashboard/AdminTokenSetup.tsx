@@ -16,10 +16,15 @@ export type AdminAuthSession = {
   tenantName?: string | null;
   email: string;
   name?: string | null;
+  returnTo?: string;
 };
 
 type AdminTokenSetupProps = {
   onAuthSuccess: (session: AdminAuthSession) => void;
+  /** Sent with sign-in or sign-up; the gateway echoes it back (as returnTo) when it is safe. */
+  returnTo?: string;
+  /** Replaces the default description, e.g. "finish connecting your app". */
+  notice?: string;
 };
 
 type AuthMode = 'login' | 'signup';
@@ -36,7 +41,7 @@ type SignupFormState = {
   name: string;
 };
 
-const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
+const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess, returnTo, notice }) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [loginForm, setLoginForm] = useState<LoginFormState>(() => ({
     email: getLocalStorageValue('gatepoint.portalEmail'),
@@ -78,6 +83,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
       const response = await authApi.login({
         email: loginForm.email.trim(),
         password: loginForm.password,
+        returnTo,
       });
 
       if (isBrowser) {
@@ -101,6 +107,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
         tenantName: response.tenant_name,
         email: response.email,
         name: response.name,
+        returnTo: response.return_to,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in. Please try again.');
@@ -125,6 +132,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
         email: signupForm.email.trim(),
         password: signupForm.password,
         name: signupForm.name.trim() || undefined,
+        returnTo,
       });
 
       if (isBrowser) {
@@ -148,6 +156,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
         tenantName: response.tenant_name,
         email: response.email,
         name: response.name,
+        returnTo: response.return_to,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create your workspace.');
@@ -169,7 +178,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess }) => {
           <div>
             <h2 className="text-2xl font-bold text-white">Sign up or log in</h2>
             <p className="text-gray-400 mt-1">
-              Access your Gatepoint workspace to manage agents, issue API keys, and approve tool calls.
+              {notice ?? 'Access your Gatepoint workspace to manage agents, issue API keys, and approve tool calls.'}
             </p>
           </div>
           <div className="flex items-center gap-2 rounded-full border border-gp-neutral-border bg-[#131313] p-1">

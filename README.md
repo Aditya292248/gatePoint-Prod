@@ -42,24 +42,25 @@ node scripts/generate-admin-token.js   # writes ROOT_ADMIN_TOKEN into .env
 
 Then edit `gateway/.env`:
 
-| Variable                                                     | Required      | Notes                                                                                                           |
-| ------------------------------------------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                               | Yes           | e.g. `postgresql://postgres:postgres@localhost:5432/postgres`                                                   |
-| `JWT_SECRET`                                                 | Yes           | Any long random string; signs agent access tokens.                                                              |
-| `ROOT_ADMIN_TOKEN`                                           | Yes           | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret.        |
-| `OPENAI_API_KEY`                                             | Yes           | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it. |
-| `VAULT_KEK_V1`                                               | In production | Key that encrypts stored OAuth credentials: 32 random bytes, base64 (`openssl rand -base64 32`).                |
-| `PORT`                                                       | No            | Defaults to `3000`.                                                                                             |
-| `CORS_ORIGINS`                                               | No            | Defaults to `http://localhost:5173` (the web UI dev server).                                                    |
-| `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64`     | No            | Gateway CA key pair (standard Base64) for issuing agent certificates.                                           |
-| `WEBHOOK_URL` / `WEBHOOK_SECRET`                             | No            | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md).                                                                       |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`                  | No            | Google OAuth web client for "Connect Gmail" (see below). Unset: the Google connection routes answer 503.        |
-| `GOOGLE_REDIRECT_URI`                                        | No            | Defaults to `http://localhost:3000/v1/connections/google/callback`. Must match the client's redirect URI.       |
-| `GOOGLE_AUTH_URL` / `GOOGLE_TOKEN_URL` / `GOOGLE_REVOKE_URL` | No            | Google's OAuth endpoints by default. Override only to point at a stand-in (the tests do); https in production.  |
-| `WEB_APP_URL`                                                | No            | Web UI base URL the browser returns to after connecting. Defaults to the first `CORS_ORIGINS` entry.            |
-| `CONNECTOR_MODE`                                             | No            | `real` (default) calls Gmail with users' connections; `fake` uses an in-memory demo mailbox per connection.     |
-| `GMAIL_API_URL`                                              | No            | Gmail REST API base URL. Override only to point at a stand-in (the tests do); https in production.              |
-| Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)          | No            | See the comments in `.env.example`.                                                                             |
+| Variable                                                     | Required      | Notes                                                                                                             |
+| ------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                               | Yes           | e.g. `postgresql://postgres:postgres@localhost:5432/postgres`                                                     |
+| `JWT_SECRET`                                                 | Yes           | Any long random string; signs agent access tokens.                                                                |
+| `ROOT_ADMIN_TOKEN`                                           | Yes           | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret.          |
+| `OPENAI_API_KEY`                                             | Yes           | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it.   |
+| `VAULT_KEK_V1`                                               | In production | Key that encrypts stored OAuth credentials: 32 random bytes, base64 (`openssl rand -base64 32`).                  |
+| `PORT`                                                       | No            | Defaults to `3000`.                                                                                               |
+| `CORS_ORIGINS`                                               | No            | Defaults to `http://localhost:5173` (the web UI dev server).                                                      |
+| `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64`     | No            | Gateway CA key pair (standard Base64) for issuing agent certificates.                                             |
+| `WEBHOOK_URL` / `WEBHOOK_SECRET`                             | No            | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md).                                                                         |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`                  | No            | Google OAuth web client for "Connect Gmail" (see below). Unset: the Google connection routes answer 503.          |
+| `GOOGLE_REDIRECT_URI`                                        | No            | Defaults to `http://localhost:3000/v1/connections/google/callback`. Must match the client's redirect URI.         |
+| `GOOGLE_AUTH_URL` / `GOOGLE_TOKEN_URL` / `GOOGLE_REVOKE_URL` | No            | Google's OAuth endpoints by default. Override only to point at a stand-in (the tests do); https in production.    |
+| `WEB_APP_URL`                                                | No            | Web UI base URL (consent screen, return after connecting). Defaults to the first `CORS_ORIGINS` entry.            |
+| `PUBLIC_BASE_URL`                                            | In production | Where MCP clients reach the gateway; OAuth tokens are bound to `<this>/mcp`. Defaults to `http://localhost:PORT`. |
+| `CONNECTOR_MODE`                                             | No            | `real` (default) calls Gmail with users' connections; `fake` uses an in-memory demo mailbox per connection.       |
+| `GMAIL_API_URL`                                              | No            | Gmail REST API base URL. Override only to point at a stand-in (the tests do); https in production.                |
+| Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)          | No            | See the comments in `.env.example`.                                                                               |
 
 ### 2. Create the database schema and run the gateway
 
@@ -119,7 +120,7 @@ To run Postgres, the gateway and the web UI together instead:
 docker compose up --build
 ```
 
-The gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. Open `http://localhost:5173/dashboard` and sign up to create your first tenant. Root admin calls use the `ROOT_ADMIN_TOKEN` set in `docker-compose.yml`. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, set `GATEPOINT_OPENAI_API_KEY` in your shell before `docker compose up`.
+The gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. The web UI's nginx also proxies the gateway on its own origin (`/v1`, `/mcp` and the OAuth endpoints), and the web bundle calls the API there (`VITE_API_URL=/`), so one origin serves everything; that is what the [tunnel](#connect-claude-or-chatgpt-through-a-tunnel) exposes. Open `http://localhost:5173/dashboard` and sign up to create your first tenant. Root admin calls use the `ROOT_ADMIN_TOKEN` set in `docker-compose.yml`. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, set `GATEPOINT_OPENAI_API_KEY` in your shell before `docker compose up`.
 
 All credentials in `docker-compose.yml` are dev-only placeholders. Change them if the stack is reachable by anyone else, and never use them in production. On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
 
@@ -137,7 +138,7 @@ Users connect their own Gmail account; the gateway keeps the refresh token in it
 
 Refresh tokens for an External app in Testing mode expire after 7 days; the connection then shows status `ERROR` (`invalid_grant`) and has to be reconnected. An **Internal** app avoids that, but needs your own Google Workspace organization. Publishing an External app for other users requires Google's verification, including a security assessment for the restricted Gmail scopes.
 
-The flow is a browser navigation, not an API call: while signed in to the web UI, open `http://localhost:3000/v1/connections/google/start` in the same browser (a **Connect Gmail** button in the web UI comes later). It redirects to Google's consent screen; afterwards Google sends the browser to the gateway's callback, which stores the connection and redirects to `WEB_APP_URL/connections?connected=gmail`, or to `?error=<code>&connector=gmail` if nothing was stored (`invalid_state`, `state_expired`, `access_denied`, `no_refresh_token`, `scope_not_granted`, ...). `GET /v1/dashboard/connections` lists the tenant's connections (no secrets); `DELETE /v1/dashboard/connections/:connectionId` (the owner or an ADMIN) revokes the token at Google and deletes it from the vault.
+The flow is a browser navigation, not an API call: while signed in to the web UI, open `http://localhost:3000/v1/connections/google/start` in the same browser, or click **Connect Gmail** on the [consent screen](#connect-claude-chatgpt-or-claude-code-with-one-url) of an MCP client. It redirects to Google's consent screen; afterwards Google sends the browser to the gateway's callback, which stores the connection and redirects to `WEB_APP_URL/connections?connected=gmail`, or to `?error=<code>&connector=gmail` if nothing was stored. `/start?return_to=<path>` returns to that web UI path instead (the consent screen uses it to come back to itself), with the same parameters added; the path must be relative to the web UI (`/connect/consent?request=...`), anything else (`https://...`, `//host`, backslashes) is refused with `400 invalid_return_to`, and the callback only uses the path stored with the state, never one from its own query. Error codes: `invalid_state`, `state_expired`, `access_denied`, `no_refresh_token`, `scope_not_granted`, ... `GET /v1/dashboard/connections` lists the tenant's connections (no secrets); `DELETE /v1/dashboard/connections/:connectionId` (the owner or an ADMIN) revokes the token at Google and deletes it from the vault.
 
 ### Connect an agent over MCP
 
@@ -153,7 +154,68 @@ The response has the `token` (`gp_agt_...`) and a ready-made `claude_code_comman
 claude mcp add --transport http gatepoint http://localhost:3000/mcp --header "Authorization: Bearer gp_agt_..."
 ```
 
-`tools/list` shows the Gmail actions the user's connection has scopes for and the agent's connector policies do not block outright (`gmail_search_messages`, `gmail_get_message`, `gmail_create_draft`, `gmail_forward`); a user who has not connected Gmail sees none. Every `tools/call` goes through `executeAction`, so a hidden tool called by name is still denied. A call that needs approval returns `{ "status": "approval_pending", "approval_id": "..." }` without running. `GET /v1/dashboard/agents/<agentId>/grants` lists your grants (an ADMIN sees everyone's) and `DELETE /v1/dashboard/agents/<agentId>/grants/<grantId>` revokes one (the owner or an ADMIN); a revoked or unknown token gets `401` with `WWW-Authenticate: Bearer`. Sign-in with OAuth (for claude.ai and ChatGPT connectors) comes later.
+`tools/list` shows the Gmail actions the user's connection has scopes for and the agent's connector policies do not block outright (`gmail_search_messages`, `gmail_get_message`, `gmail_create_draft`, `gmail_forward`); a user who has not connected Gmail sees none. Every `tools/call` goes through `executeAction`, so a hidden tool called by name is still denied. A call that needs approval returns `{ "status": "approval_pending", "approval_id": "..." }` without running. `GET /v1/dashboard/agents/<agentId>/grants` lists your grants (an ADMIN sees everyone's) and `DELETE /v1/dashboard/agents/<agentId>/grants/<grantId>` revokes one (the owner or an ADMIN); a revoked or unknown token gets `401` with `WWW-Authenticate: Bearer`.
+
+### Connect Claude, ChatGPT or Claude Code with one URL
+
+MCP clients that speak OAuth need nothing but the `/mcp` URL. The gateway is also an OAuth 2.1 authorization server for `/mcp` (discovery, dynamic client registration and client metadata documents, PKCE): the client registers itself and opens `/authorize` in the browser, which sends the user to the web UI's consent screen at `WEB_APP_URL/connect/consent?request=<id>`. There the user:
+
+1. Signs in, or creates a workspace, if they are not signed in yet (the sign-in page comes back to the consent screen afterwards).
+2. Sees which app is asking, in which workspace, where they go back to afterwards (with a warning when that is only a local app), and what it could do with each tool under the workspace's current rules ("Can search email", "Will ask you before it can forward an email", "Can't create a draft").
+3. Clicks **Connect Gmail** if they have no Gmail connection yet; Google's consent screen returns to the same page. **Allow** stays disabled until Gmail is connected.
+4. Clicks **Allow** (or **Deny**); the browser goes back to the app, which exchanges the code for tokens and lists the tools.
+
+For Claude Code against a local gateway, no tunnel is needed:
+
+```bash
+claude mcp add --transport http gatepoint http://localhost:3000/mcp
+```
+
+then run `/mcp` in Claude Code and choose **Authenticate**. claude.ai and ChatGPT connect from the internet, so they need a public HTTPS URL: see the next section.
+
+Until the rule grid seeds defaults per risk tier, a newly connected app gets only the tools the workspace's tenant-wide connector policies allow (a policy with `"scope": { "surface": "connector", "agent_id": "*", "tool_id": "*" }`, created with `POST /v1/dashboard/policies`); without one, the consent screen says no tools are set up yet.
+
+### Connect Claude or ChatGPT through a tunnel
+
+`docker-compose.yml` has an optional [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) under the `tunnel` profile: a random `https://<name>.trycloudflare.com` URL, no Cloudflare account needed, in front of the web UI's origin (which proxies the gateway). That one URL serves `/mcp`, the OAuth endpoints and the consent screen.
+
+The tunnel makes your stack reachable by anyone who has the URL, and the default secrets in `docker-compose.yml` are public. Set your own first, in the shell you run compose from (the web proxy also refuses the `X-Root-Admin-Token` header, so the root token only works on `localhost:3000`):
+
+```bash
+export GATEPOINT_ROOT_ADMIN_TOKEN=$(openssl rand -hex 32) GATEPOINT_JWT_SECRET=$(openssl rand -hex 32)
+```
+
+1. Start the stack with the tunnel:
+
+   ```bash
+   docker compose --profile tunnel up -d --build
+   ```
+
+2. Read the tunnel URL from its log:
+
+   ```bash
+   docker compose logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | head -n 1
+   ```
+
+3. Point the gateway at it, and recreate only the gateway (the tunnel keeps its URL):
+
+   ```bash
+   export GATEPOINT_PUBLIC_BASE_URL=https://<name>.trycloudflare.com GATEPOINT_WEB_APP_URL=https://<name>.trycloudflare.com
+   docker compose --profile tunnel up -d gateway
+   ```
+
+4. Add `https://<name>.trycloudflare.com/mcp` to a client, then sign in and click **Allow** on the consent screen:
+   - **claude.ai**: Settings → Connectors → **Add custom connector**, paste the URL, then **Connect**.
+   - **ChatGPT**: Settings → Apps & Connectors → Advanced settings → turn on **Developer mode**, then create a connector with the URL and OAuth authentication.
+   - **Claude Code**: `claude mcp add --transport http gatepoint https://<name>.trycloudflare.com/mcp`, then `/mcp` → **Authenticate**.
+
+What the gateway needs behind the tunnel, all set in `docker-compose.yml`:
+
+- `PUBLIC_BASE_URL` is the tunnel URL: it is the OAuth issuer, and every access token is bound to `<PUBLIC_BASE_URL>/mcp`. A quick tunnel gets a new URL each time the `tunnel` container restarts; repeat steps 2 and 3, and clients sign in again (their old tokens name the old URL).
+- `WEB_APP_URL` is the tunnel URL too: `/authorize` sends the browser to `<WEB_APP_URL>/connect/consent`.
+- `TRUST_PROXY=loopback, linklocal, uniquelocal` trusts `X-Forwarded-*` from nginx and cloudflared on the compose network only. Per-IP rate limits then see the real client, and requests that reached the tunnel over HTTPS count as secure, so their session cookies are `Secure` while plain-HTTP `localhost` keeps working (`COOKIE_SECURE` stays `false`).
+- CORS needs no change: the browser only talks to the tunnel origin (the web bundle calls the API on its own origin, `VITE_API_URL=/`). If you serve the web UI from a different origin than the API, add it to `CORS_ORIGINS`.
+- Real Gmail: set `GATEPOINT_GOOGLE_CLIENT_ID`/`GATEPOINT_GOOGLE_CLIENT_SECRET`, set `GATEPOINT_GOOGLE_REDIRECT_URI=https://<name>.trycloudflare.com/v1/connections/google/callback`, and add that URI to the Google client (a new tunnel URL needs a new entry). `GATEPOINT_CONNECTOR_MODE=fake` swaps Gmail's API for a demo mailbox, but **Connect Gmail** still signs in with Google, so it needs the Google client as well; without one the consent screen says Gmail can't be connected on this server.
 
 ## How it works
 

@@ -69,8 +69,8 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
     google.clearGoogleAccessTokenCache();
   });
 
-  async function start(token: string): Promise<URL> {
-    const response = await request(app).get("/v1/connections/google/start").set(as(token));
+  async function start(token: string, query: Record<string, string> = {}): Promise<URL> {
+    const response = await request(app).get("/v1/connections/google/start").query(query).set(as(token));
     expect(response.status, JSON.stringify(response.body)).toBe(302);
     return new URL(response.headers.location);
   }
@@ -356,6 +356,100 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
       const response = await connect(t.tokens.viewer, { idTokenClaims: { aud: "someone-else", azp: "someone-else" } });
       expect(response.headers.location).toBe(errorRedirect("invalid_id_token"));
       await expectNoNewRows(before);
+    });
+  });
+
+  // Inline "Connect Gmail" on the MCP consent screen: the flow returns to the page it started on.
+  describe("return_to", () => {
+    const CONSENT_PATH = "/connect/consent?request=req-123";
+    const stateRow = (authUrl: URL) =>
+      prisma.oAuthState.findUniqueOrThrow({
+        where: { stateHash: createHash("sha256").update(authUrl.searchParams.get("state")!).digest("hex") },
+      });
+
+    it("stores the return path with the state, and the callback redirects there with connected=gmail", async () => {
+      const authUrl = await start(t.tokens.viewer, { return_to: CONSENT_PATH });
+      expect((await stateRow(authUrl)).returnPath).toBe(CONSENT_PATH);
+
+      const response = await callback(t.tokens.viewer, {
+        code: consent(authUrl),
+        state: authUrl.searchParams.get("state")!,
+      });
+
+      expect(response.status).toBe(302);
+      expect(response.headers.location).toBe(`${WEB_APP_URL}/connect/consent?request=req-123&connected=gmail`);
+    });
+
+    it("sends a failed flow back to the return path too, with the error", async () => {
+      const authUrl = await start(t.tokens.viewer, { return_to: CONSENT_PATH });
+      const response = await callback(t.tokens.viewer, {
+        error: "access_denied",
+        state: authUrl.searchParams.get("state")!,
+      });
+      expect(response.headers.location).toBe(
+        `${WEB_APP_URL}/connect/consent?request=req-123&error=access_denied&connector=gmail`,
+      );
+    });
+
+    it("keeps the Connections page when the flow started without one", async () => {
+      const authUrl = await start(t.tokens.viewer);
+      expect((await stateRow(authUrl)).returnPath).toBeNull();
+      const response = await callback(t.tokens.viewer, {
+        code: consent(authUrl),
+        state: authUrl.searchParams.get("state")!,
+      });
+      expect(response.headers.location).toBe(`${WEB_APP_URL}/connections?connected=gmail`);
+    });
+
+    it("never takes the destination from the callback's own query", async () => {
+      const authUrl = await start(t.tokens.viewer);
+      const response = await callback(t.tokens.viewer, {
+        code: consent(authUrl),
+        state: authUrl.searchParams.get("state")!,
+        return_to: CONSENT_PATH,
+        returnTo: "https://evil.example/",
+      });
+      expect(response.headers.location).toBe(`${WEB_APP_URL}/connections?connected=gmail`);
+    });
+
+    it("ignores the stored path of a state issued to another user's session", async () => {
+      const authUrl = await start(t.tokens.admin, { return_to: CONSENT_PATH });
+      const response = await callback(t.tokens.viewer, {
+        code: consent(authUrl),
+        state: authUrl.searchParams.get("state")!,
+      });
+      expect(response.headers.location).toBe(errorRedirect("invalid_state"));
+    });
+
+    it.each([
+      ["an absolute URL", "https://evil.example/steal"],
+      ["a protocol-relative URL", "//evil.example"],
+      ["a protocol-relative URL with a path", "//evil.example/connect/consent"],
+      ["a backslash after the slash", "/\\evil.example"],
+      ["a leading backslash", "\\\\evil.example"],
+      ["a tab inside the slashes", "/\t/evil.example"],
+      ["a javascript: URL", "javascript:alert(1)"],
+      ["a path without a leading slash", "connect/consent"],
+      ["a dot segment that collapses to //", "/.//evil.example"],
+    ])("refuses %s with 400 invalid_return_to and stores no state", async (_name, returnTo) => {
+      const statesBefore = await prisma.oAuthState.count({ where: { tenantId: t.tenantId } });
+      const response = await request(app)
+        .get("/v1/connections/google/start")
+        .query({ return_to: returnTo })
+        .set(as(t.tokens.viewer));
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe("invalid_return_to");
+      expect(response.headers.location).toBeUndefined();
+      expect(await prisma.oAuthState.count({ where: { tenantId: t.tenantId } })).toBe(statesBefore);
+    });
+
+    it("refuses a repeated return_to", async () => {
+      const response = await request(app)
+        .get("/v1/connections/google/start?return_to=/a&return_to=/b")
+        .set(as(t.tokens.viewer));
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe("invalid_return_to");
     });
   });
 

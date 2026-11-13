@@ -40,6 +40,10 @@ function listen(server: HttpServer): Promise<number> {
 }
 
 const databaseUrl = useTestDatabase();
+// No Google OAuth client (empty, so a local gateway/.env cannot bring one back): the consent
+// screen reports that Gmail cannot be connected on this server.
+process.env.GOOGLE_CLIENT_ID = "";
+process.env.GOOGLE_CLIENT_SECRET = "";
 
 // Started before the app is imported: the gateway's PUBLIC_BASE_URL is its own port, and the
 // CIMD host must be in OAUTH_CIMD_DEV_ALLOW_HOSTS.
@@ -448,8 +452,12 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       expect(details.body.tools).toContainEqual(
         expect.objectContaining({
           name: "gmail_search_messages",
+          connector_name: "Gmail",
+          title: "Search email",
           risk_tier: "READ",
           default_effect: "allow",
+          has_exceptions: false,
+          blocked: false,
           available: true,
         }),
       );
@@ -786,6 +794,18 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       expect(
         (await prisma.oAuthAuthorizationRequest.findUniqueOrThrow({ where: { id: requestId } })).decidedAt,
       ).toBeNull();
+    });
+
+    it("lists hard-blocked tools as blocked, so the screen can say what the app can't do", async () => {
+      // The other tenant has no connector policy: every action is denied whatever its arguments.
+      const requestId = await pendingRequest();
+      const details = await consentGet(requestId, other.tokens.admin);
+      expect(details.status).toBe(200);
+      expect(details.body.tools.length).toBeGreaterThan(0);
+      for (const tool of details.body.tools) {
+        expect(tool).toMatchObject({ default_effect: "deny", blocked: true, has_exceptions: false });
+      }
+      expect(details.body.connections.gmail).toMatchObject({ connected: false, can_connect: false });
     });
 
     it("hides a request opened by someone else: another tenant or another user (404)", async () => {
