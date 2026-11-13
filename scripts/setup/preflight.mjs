@@ -25,13 +25,28 @@ export function configuredPorts(envText) {
   };
 }
 
-function portIsFree(port) {
+// Docker publishes on every interface, so a process listening on any one of these blocks it. Probing
+// only the default host (::) misses a server bound to 127.0.0.1 alone on Windows and macOS.
+const PROBE_HOSTS = ["0.0.0.0", "127.0.0.1", "::"];
+
+function listensOn(port, host) {
   return new Promise((resolve) => {
     const server = net.createServer();
-    server.once("error", () => resolve(false));
-    server.once("listening", () => server.close(() => resolve(true)));
-    server.listen(port);
+    server.once("error", (error) => {
+      // No IPv6 on this machine (EADDRNOTAVAIL, EAFNOSUPPORT) says nothing about the port.
+      resolve(error.code === "EADDRINUSE" || error.code === "EACCES" ? "taken" : "unknown");
+    });
+    server.once("listening", () => server.close(() => resolve("free")));
+    server.listen(port, host);
   });
+}
+
+/** True when nothing listens on `port` on any IPv4 or IPv6 address. */
+export async function portIsFree(port) {
+  for (const host of PROBE_HOSTS) {
+    if ((await listensOn(port, host)) === "taken") return false;
+  }
+  return true;
 }
 
 function output(command, args) {

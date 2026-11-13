@@ -8,7 +8,8 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { GENERATED_SECRETS, parseEnv, parseSetArgs, run as runEnv, updateEnv } from "./env.mjs";
 import { demoPolicy, gatewayUrl, rpcResult } from "./demo.mjs";
-import { configuredPorts } from "./preflight.mjs";
+import net from "node:net";
+import { configuredPorts, portIsFree } from "./preflight.mjs";
 import { GUIDE, ROOT, SERVED_GUIDE } from "./paths.mjs";
 
 const read = (file) => readFileSync(file, "utf8");
@@ -184,6 +185,18 @@ describe("scripts/setup/env.mjs", () => {
 });
 
 describe("scripts/setup/demo.mjs and preflight.mjs", () => {
+  it("a port held only on 127.0.0.1 is not free", async () => {
+    const holder = net.createServer();
+    await new Promise((resolve) => holder.listen(0, "127.0.0.1", resolve));
+    const { port } = holder.address();
+    try {
+      assert.equal(await portIsFree(port), false);
+    } finally {
+      await new Promise((resolve) => holder.close(resolve));
+    }
+    assert.equal(await portIsFree(port), true);
+  });
+
   it("finds the gateway port in .env", () => {
     assert.equal(gatewayUrl([], "GATEPOINT_GATEWAY_PORT=3100\n"), "http://localhost:3100");
     assert.equal(gatewayUrl([], "GATEPOINT_GATEWAY_PORT=\n"), "http://localhost:3000");
