@@ -1,11 +1,13 @@
-// A local HTTP stand-in for Google's OAuth token and revocation endpoints, for tests that
-// drive the real "Connect Gmail" code over the network instead of mocking modules.
+// A local HTTP stand-in for Google's OAuth token, revocation and JWKS endpoints, for tests that
+// drive the real "Connect Gmail" and "Sign in with Google" code over the network instead of
+// mocking modules.
 //
 // The test plays the consent screen: it reads the state and code_challenge from the URL the
 // gateway redirects to, then calls issueCode() for the Google account and grant it wants.
 // POST /token then behaves like Google's: it checks the client credentials, the redirect URI
-// and the PKCE verifier, and returns an (unsigned) id_token.
+// and the PKCE verifier, and returns an id_token signed (RS256) with a key published at /certs.
 import { createHash, randomBytes } from "crypto";
+import { SignJWT, exportJWK, generateKeyPair, type JWK } from "jose";
 import { createServer, type IncomingMessage, type Server } from "http";
 import type { AddressInfo } from "net";
 
@@ -17,17 +19,24 @@ export interface IssueCodeOptions {
   scope: string;
   /** Leave the refresh token out of the token response. */
   omitRefreshToken?: boolean;
+  /** The nonce from the authorization request, echoed in the id_token like Google does. */
+  nonce?: string;
   /** Override id_token claims (e.g. a wrong `aud`). */
   idTokenClaims?: Record<string, unknown>;
+  /** Sign the id_token with a key that is not published at /certs (a forged token). */
+  signWithUnpublishedKey?: boolean;
+}
+
+type SigningKey = { privateKey: CryptoKey; jwk: JWK };
+
+async function newSigningKey(kid: string): Promise<SigningKey> {
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  return { privateKey, jwk: { ...(await exportJWK(publicKey)), kid, alg: "RS256", use: "sig" } };
 }
 
 export interface RecordedRequest {
   path: string;
   params: Record<string, string>;
-}
-
-function base64UrlJson(value: unknown): string {
-  return Buffer.from(JSON.stringify(value)).toString("base64url");
 }
 
 async function readForm(req: IncomingMessage): Promise<Record<string, string>> {
@@ -46,6 +55,8 @@ export class FakeGoogle {
   readonly revoked: string[] = [];
 
   private server: Server | undefined;
+  private signingKey: SigningKey | undefined;
+  private unpublishedKey: SigningKey | undefined;
   private readonly codes = new Map<string, IssueCodeOptions>();
   // refresh token -> granted scope
   private readonly refreshTokens = new Map<string, string>();
@@ -66,6 +77,8 @@ export class FakeGoogle {
   }
 
   async listen(): Promise<void> {
+    this.signingKey = await newSigningKey("fake-google-key");
+    this.unpublishedKey = await newSigningKey("fake-google-key");
     this.server = createServer((req, res) => {
       void this.handle(req)
         .then(({ status, body }) => {
@@ -129,6 +142,9 @@ export class FakeGoogle {
     const params = req.method === "POST" ? await readForm(req) : {};
     this.requests.push({ path, params });
 
+    if (path === "/certs") {
+      return { status: 200, body: { keys: [this.signingKey!.jwk] } };
+    }
     if (path === "/revoke") {
       this.revoked.push(params.token);
       this.refreshTokens.delete(params.token);
@@ -149,7 +165,7 @@ export class FakeGoogle {
     return { status: 400, body: { error: "unsupported_grant_type" } };
   }
 
-  private exchange(params: Record<string, string>): { status: number; body: unknown } {
+  private async exchange(params: Record<string, string>): Promise<{ status: number; body: unknown }> {
     const grant = this.codes.get(params.code);
     // Codes work once, like Google's.
     this.codes.delete(params.code);
@@ -163,21 +179,21 @@ export class FakeGoogle {
     const accessToken = `fake-access-${randomBytes(16).toString("hex")}`;
     this.issuedSecrets.push(accessToken);
     const now = Math.floor(Date.now() / 1000);
-    const idToken = [
-      base64UrlJson({ alg: "RS256", typ: "JWT" }),
-      base64UrlJson({
-        iss: "https://accounts.google.com",
-        aud: this.clientId,
-        azp: this.clientId,
-        sub: grant.sub,
-        email: grant.email,
-        email_verified: true,
-        iat: now,
-        exp: now + 3600,
-        ...grant.idTokenClaims,
-      }),
-      "fake-signature",
-    ].join(".");
+    const key = grant.signWithUnpublishedKey ? this.unpublishedKey! : this.signingKey!;
+    const idToken = await new SignJWT({
+      iss: "https://accounts.google.com",
+      aud: this.clientId,
+      azp: this.clientId,
+      sub: grant.sub,
+      email: grant.email,
+      email_verified: true,
+      iat: now,
+      exp: now + 3600,
+      ...(grant.nonce === undefined ? {} : { nonce: grant.nonce }),
+      ...grant.idTokenClaims,
+    })
+      .setProtectedHeader({ alg: "RS256", typ: "JWT", kid: key.jwk.kid })
+      .sign(key.privateKey);
 
     const body: Record<string, unknown> = {
       access_token: accessToken,

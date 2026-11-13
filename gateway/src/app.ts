@@ -85,6 +85,7 @@ export function createApp(options: AppOptions = {}): Express {
   // Each createApp() call gets its own counters.
   app.use("/v1/portal/login", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
   app.use("/v1/portal/signup", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
+  app.use("/v1/portal/google", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
   app.use("/v1/auth/challenge", createRateLimiter({ limit: config.rateLimits.agentAuthPerMinute }));
   app.use("/v1/auth/verify", createRateLimiter({ limit: config.rateLimits.agentAuthPerMinute }));
   app.use("/v1/auth/certificate", createRateLimiter({ limit: config.rateLimits.agentAuthPerMinute }));

@@ -1,6 +1,5 @@
-// /v1/portal/signup, /v1/portal/login, /v1/portal/logout
+// /v1/portal/signup, /v1/portal/login, /v1/portal/logout (Google sign-in: portalGoogle.ts)
 import express from "express";
-import { randomUUID } from "crypto";
 import bcrypt from "bcrypt";
 import { Prisma, MembershipRole } from "@prisma/client";
 import { z } from "zod";
@@ -14,6 +13,7 @@ import { createPortalSession, findActivePortalSession, revokePortalSession } fro
 import { asyncHandler } from "../lib/asyncHandler";
 import { tenantIdValidator, tenantNameValidator } from "../lib/schemas";
 import { safeReturnPath } from "../lib/returnPath";
+import { createPortalAccount, uniqueViolationOf } from "../portal/accounts";
 
 // Where the web app goes after signing in (e.g. back to the MCP consent screen): only a
 // same-origin relative path. The response echoes it normalized and the web app navigates there.
@@ -90,55 +90,20 @@ router.post(
 
     const passwordHash = await bcrypt.hash(payload.password, 12);
 
-    const { tenant, user } = await prisma.$transaction(async (tx) => {
-      let tenantRecord: { id: string; name: string } | null = null;
-
-      for (let attempt = 0; attempt < 5; attempt += 1) {
-        try {
-          tenantRecord = await tx.tenant.create({
-            data: {
-              id: randomUUID(),
-              name: payload.tenant_name,
-            },
-          });
-          break;
-        } catch (error) {
-          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-            if (attempt === 4) {
-              throw new HttpError(
-                500,
-                "tenant_id_collision",
-                "We couldn't allocate a unique tenant ID. Please try signing up again.",
-              );
-            }
-            continue;
-          }
-
+    const { tenant, user } = await createPortalAccount({
+      tenantName: payload.tenant_name,
+      email,
+      passwordHash,
+      displayName: payload.name ?? null,
+    }).catch((error: unknown) => {
+      switch (uniqueViolationOf(error)) {
+        case "tenant_name":
+          throw new HttpError(409, "tenant_exists", "A workspace with this name already exists. Choose another name.");
+        case "email":
+          throw new HttpError(409, "user_exists", "An account with this email already exists. Please sign in instead.");
+        default:
           throw error;
-        }
       }
-
-      if (!tenantRecord) {
-        throw new HttpError(500, "tenant_creation_failed", "Unable to create tenant at this time. Please try again.");
-      }
-
-      const userRecord = await tx.portalUser.create({
-        data: {
-          email,
-          passwordHash,
-          displayName: payload.name ?? null,
-        },
-      });
-
-      await tx.tenantMembership.create({
-        data: {
-          tenantId: tenantRecord.id,
-          userId: userRecord.id,
-          role: MembershipRole.ADMIN,
-        },
-      });
-
-      return { tenant: tenantRecord, user: userRecord };
     });
 
     const session = await createPortalSession({
@@ -171,7 +136,8 @@ router.post(
       throw new HttpError(401, "invalid_credentials", "Invalid email or password.");
     }
 
-    const passwordValid = await bcrypt.compare(payload.password, user.passwordHash);
+    // Accounts created with "Sign in with Google" have no password.
+    const passwordValid = user.passwordHash !== null && (await bcrypt.compare(payload.password, user.passwordHash));
     if (!passwordValid) {
       throw new HttpError(401, "invalid_credentials", "Invalid email or password.");
     }

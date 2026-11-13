@@ -4,6 +4,7 @@
 import express from "express";
 
 import { portalRoutes } from "./portal";
+import { portalGoogleRoutes } from "./portalGoogle";
 import { tenantRoutes } from "./tenants";
 import { dashboardTenantRoutes } from "./dashboard/tenant";
 import { dashboardPatRoutes } from "./dashboard/pats";
@@ -26,6 +27,7 @@ import { auditRoutes } from "./audit";
 const router = express.Router();
 
 router.use(portalRoutes);
+router.use(portalGoogleRoutes);
 router.use(tenantRoutes);
 router.use(dashboardTenantRoutes);
 router.use(dashboardPatRoutes);

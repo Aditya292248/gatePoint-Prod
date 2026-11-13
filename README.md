@@ -53,12 +53,15 @@ Then edit `gateway/.env`:
 | `CORS_ORIGINS`                                               | No            | Defaults to `http://localhost:5173` (the web UI dev server).                                                      |
 | `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64`     | No            | Gateway CA key pair (standard Base64) for issuing agent certificates.                                             |
 | `WEBHOOK_URL` / `WEBHOOK_SECRET`                             | No            | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md).                                                                         |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`                  | No            | Google OAuth web client for "Connect Gmail" (see below). Unset: the Google connection routes answer 503.          |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`                  | No            | Google OAuth web client for Google sign-in and "Connect Gmail" (see below). Unset: those routes answer 503.       |
 | `GOOGLE_REDIRECT_URI`                                        | No            | Defaults to `http://localhost:3000/v1/connections/google/callback`. Must match the client's redirect URI.         |
+| `GOOGLE_SIGNIN_REDIRECT_URI`                                 | No            | Defaults to `/v1/portal/google/callback` on `GOOGLE_REDIRECT_URI`'s host. Also a redirect URI of the client.      |
 | `GOOGLE_AUTH_URL` / `GOOGLE_TOKEN_URL` / `GOOGLE_REVOKE_URL` | No            | Google's OAuth endpoints by default. Override only to point at a stand-in (the tests do); https in production.    |
+| `GOOGLE_JWKS_URL`                                            | No            | Google's keys for checking sign-in id_tokens. Override only to point at a stand-in (the tests do).                |
 | `WEB_APP_URL`                                                | No            | Web UI base URL (consent screen, return after connecting). Defaults to the first `CORS_ORIGINS` entry.            |
 | `PUBLIC_BASE_URL`                                            | In production | Where MCP clients reach the gateway; OAuth tokens are bound to `<this>/mcp`. Defaults to `http://localhost:PORT`. |
 | `CONNECTOR_MODE`                                             | No            | `real` (default) calls Gmail with users' connections; `fake` uses an in-memory demo mailbox per connection.       |
+| `GOOGLE_SIGNIN_FAKE`                                         | No            | `true`: without a Google client, "Continue with Google" signs everyone in as one demo user. Tests and demos only. |
 | `GMAIL_API_URL`                                              | No            | Gmail REST API base URL. Override only to point at a stand-in (the tests do); https in production.                |
 | Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)          | No            | See the comments in `.env.example`.                                                                               |
 
@@ -124,6 +127,21 @@ The gateway is at `http://localhost:3000` and the web UI at `http://localhost:51
 
 All credentials in `docker-compose.yml` are dev-only placeholders. Change them if the stack is reachable by anyone else, and never use them in production. On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
 
+### Sign in with Google
+
+The sign-in page and the MCP consent screen offer **Continue with Google** next to email and password. It is OpenID Connect (authorization code with PKCE, a one-time `state` and `nonce`, scopes `openid email profile` only) and uses the same Google OAuth client as **Connect Gmail** below; signing in grants no Gmail access. Add a second **Authorized redirect URI** to that client: the Connect Gmail one with the path `/v1/portal/google/callback`, e.g. `http://localhost:3000/v1/portal/google/callback` (set `GOOGLE_SIGNIN_REDIRECT_URI` to use another one). Both callbacks must be on the host the browser uses for the gateway's API, where the session cookies live: `localhost` for local development, even when MCP clients reach the gateway through a tunnel (`PUBLIC_BASE_URL`), and the tunnel URL when the web UI is served from the tunnel too.
+
+`GET /v1/portal/google/start?return_to=<path>` redirects to Google and binds the attempt to the browser with a short-lived cookie. The callback verifies the id_token (Google's signing keys, issuer, audience, expiry, nonce), sets the same `gp_session` and `gp_csrf` cookies as a password sign-in and redirects to `WEB_APP_URL<path>` (default `/dashboard`). Accounts are matched like this:
+
+- a user already linked to that Google account signs in;
+- otherwise, only when Google reports the email as verified, a new user and workspace are created (as with sign-up);
+- an existing password account with the same email is not linked (`account_conflict`): sign-up does not verify email addresses, so whoever created that account may not own the address, and their password would keep working. Sign in with the password instead;
+- an unverified email never links to, creates or signs in to an account.
+
+On failure the browser lands on `WEB_APP_URL/dashboard?google_error=<code>` (`invalid_state`, `state_expired`, `access_denied`, `email_not_verified`, `account_conflict`, `invalid_id_token`, ...) and no session is created. `return_to` follows the same rules as for **Connect Gmail** (`400 invalid_return_to` for anything but a relative path). Accounts created this way have no password.
+
+Without a Google client, `GOOGLE_SIGNIN_FAKE=true` makes **Continue with Google** skip Google and sign in as a fixed demo user (`demo@gatepoint.invalid`), so tests and the compose stack work offline. Anyone who can reach such a gateway can sign in as that user, so it is a separate switch from `CONNECTOR_MODE=fake` and should never be set on a gateway others can reach. Two tabs starting Google sign-in at the same time share one browser binding, so the first one fails with `invalid_state`; start again from one tab.
+
 ### Connect Gmail (Google OAuth)
 
 Users connect their own Gmail account; the gateway keeps the refresh token in its credential vault and makes the Gmail calls itself, so agents never hold Google credentials. To try it with a real account, create a Google OAuth client once:
@@ -133,7 +151,7 @@ Users connect their own Gmail account; the gateway keeps the refresh token in it
 3. **Google Auth Platform** (the OAuth consent screen): click **Get started**, enter an app name and support email, choose audience **External**, and finish. Leave the publishing status on **Testing**.
 4. **Audience > Test users**: add the Google account you will connect. In Testing mode only test users can consent, and Google shows a "Google hasn't verified this app" warning: choose **Continue**.
 5. **Data Access > Add or remove scopes**: add `.../auth/gmail.readonly`, `.../auth/gmail.compose` and `.../auth/gmail.send` (plus `openid` and `email`). These are the scopes the Gmail connector's actions need; the gateway requests exactly these.
-6. **Clients > Create client**: application type **Web application**, and under **Authorized redirect URIs** add `http://localhost:3000/v1/connections/google/callback` (or your `GOOGLE_REDIRECT_URI`, character for character). No JavaScript origins are needed.
+6. **Clients > Create client**: application type **Web application**, and under **Authorized redirect URIs** add `http://localhost:3000/v1/connections/google/callback` (or your `GOOGLE_REDIRECT_URI`, character for character) and, for [Sign in with Google](#sign-in-with-google), `http://localhost:3000/v1/portal/google/callback`. No JavaScript origins are needed.
 7. Copy the client ID and secret into `gateway/.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, make sure `VAULT_KEK_V1` is set, run `pnpm --filter @gatepoint/gateway exec prisma migrate deploy`, and restart the gateway.
 
 Refresh tokens for an External app in Testing mode expire after 7 days; the connection then shows status `ERROR` (`invalid_grant`) and has to be reconnected. An **Internal** app avoids that, but needs your own Google Workspace organization. Publishing an External app for other users requires Google's verification, including a security assessment for the restricted Gmail scopes.
@@ -160,7 +178,7 @@ claude mcp add --transport http gatepoint http://localhost:3000/mcp --header "Au
 
 MCP clients that speak OAuth need nothing but the `/mcp` URL. The gateway is also an OAuth 2.1 authorization server for `/mcp` (discovery, dynamic client registration and client metadata documents, PKCE): the client registers itself and opens `/authorize` in the browser, which sends the user to the web UI's consent screen at `WEB_APP_URL/connect/consent?request=<id>`. There the user:
 
-1. Signs in, or creates a workspace, if they are not signed in yet (the sign-in page comes back to the consent screen afterwards).
+1. Signs in if they are not signed in yet: **Continue with Google** (a new Google account gets its own workspace), or email and password. Either way the browser comes back to the consent screen afterwards.
 2. Sees which app is asking, in which workspace, where they go back to afterwards (with a warning when that is only a local app), and what it could do with each tool under the workspace's current rules ("Can search email", "Will ask you before it can forward an email", "Can't create a draft").
 3. Clicks **Connect Gmail** if they have no Gmail connection yet; Google's consent screen returns to the same page. **Allow** stays disabled until Gmail is connected.
 4. Clicks **Allow** (or **Deny**); the browser goes back to the app, which exchanges the code for tokens and lists the tools.
@@ -215,7 +233,7 @@ What the gateway needs behind the tunnel, all set in `docker-compose.yml`:
 - `WEB_APP_URL` is the tunnel URL too: `/authorize` sends the browser to `<WEB_APP_URL>/connect/consent`.
 - `TRUST_PROXY=loopback, linklocal, uniquelocal` trusts `X-Forwarded-*` from nginx and cloudflared on the compose network only. Per-IP rate limits then see the real client, and requests that reached the tunnel over HTTPS count as secure, so their session cookies are `Secure` while plain-HTTP `localhost` keeps working (`COOKIE_SECURE` stays `false`).
 - CORS needs no change: the browser only talks to the tunnel origin (the web bundle calls the API on its own origin, `VITE_API_URL=/`). If you serve the web UI from a different origin than the API, add it to `CORS_ORIGINS`.
-- Real Gmail: set `GATEPOINT_GOOGLE_CLIENT_ID`/`GATEPOINT_GOOGLE_CLIENT_SECRET`, set `GATEPOINT_GOOGLE_REDIRECT_URI=https://<name>.trycloudflare.com/v1/connections/google/callback`, and add that URI to the Google client (a new tunnel URL needs a new entry). `GATEPOINT_CONNECTOR_MODE=fake` swaps Gmail's API for a demo mailbox, but **Connect Gmail** still signs in with Google, so it needs the Google client as well; without one the consent screen says Gmail can't be connected on this server.
+- Real Gmail: set `GATEPOINT_GOOGLE_CLIENT_ID`/`GATEPOINT_GOOGLE_CLIENT_SECRET`, set `GATEPOINT_GOOGLE_REDIRECT_URI=https://<name>.trycloudflare.com/v1/connections/google/callback`, and add that URI and `https://<name>.trycloudflare.com/v1/portal/google/callback` (Sign in with Google, on the same host) to the Google client (a new tunnel URL needs new entries). `GATEPOINT_CONNECTOR_MODE=fake` swaps Gmail's API for a demo mailbox, but **Connect Gmail** still signs in with Google, so it needs the Google client as well; without one the consent screen says Gmail can't be connected on this server.
 
 ## How it works
 
@@ -237,6 +255,7 @@ For connector actions (`gmail.search_messages`, `gmail.get_message`, `gmail.crea
 - **Tenant API keys**: register agents. Random 32-byte keys, stored bcrypt-hashed, compared in constant time, with optional expiry. Generate one from the dashboard's **Connect partner SDK** card.
 - **Credential vault**: OAuth refresh tokens the gateway holds for a tenant are stored encrypted (AES-256-GCM with a per-record key, wrapped by `VAULT_KEK_V1`) and bound to their tenant and owner, so a row copied elsewhere does not decrypt. Keep the key out of the database and its backups; losing it makes stored credentials unreadable.
 - **User connections**: when a user connects Gmail, only the refresh token is kept, in the vault, under the `Connection` row it belongs to. Access tokens are fetched from Google when the gateway needs one, cached in memory for at most 50 minutes, and never stored or logged. The OAuth flow uses PKCE and a one-time `state` bound to the signed-in user, valid for 10 minutes.
+- **Google sign-in**: nothing from Google is stored but the account's `sub` (`PortalUser.googleSub`); the access token from the sign-in exchange is dropped unread. The attempt's `state` is stored hashed, works once, expires after 10 minutes and must match a cookie set on the browser that started it.
 - **Agent grants** (`gp_agt_...`): the MCP bearer token for one agent acting for one user. Shown once, stored as a sha256 hash, compared in constant time, revocable from the dashboard. It stops working when it is revoked, its agent is deleted or its user leaves the tenant.
 - **Personal access tokens**: short-lived tokens issued from the dashboard for development CLIs, so you don't have to hand out long-lived tenant API keys. Each token is shown once.
 

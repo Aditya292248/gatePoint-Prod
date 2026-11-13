@@ -1,6 +1,8 @@
-import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import AdminTokenSetup, { type AdminAuthSession } from '../components/dashboard/AdminTokenSetup';
+import GoogleSignInButton from '../components/auth/GoogleSignInButton';
+import { googleSignInErrorMessage } from '../components/auth/googleSignInErrors';
 import { useReturnTo } from '../components/auth/useReturnTo';
 import { useAuth } from '../context/AuthContext';
 import { LOGIN_PATH, safeReturnTo } from '../utils/returnTo';
@@ -8,8 +10,18 @@ import { LOGIN_PATH, safeReturnTo } from '../utils/returnTo';
 const AuthPage: React.FC = () => {
   const { setSession } = useAuth();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const returnTo = useReturnTo();
   const connectingApp = returnTo?.startsWith('/connect/') ?? false;
+  // The gateway's Google callback comes back here with ?google_error=<code> when it signed no one in.
+  // Read once, then dropped from the URL so a reload does not show it again.
+  const [googleError] = useState(() => googleSignInErrorMessage(params.get('google_error')));
+  useEffect(() => {
+    if (!params.has('google_error')) return;
+    const next = new URLSearchParams(params);
+    next.delete('google_error');
+    setParams(next, { replace: true });
+  }, [params, setParams]);
 
   const handleAuthSuccess = (session: AdminAuthSession) => {
     setSession({
@@ -27,6 +39,8 @@ const AuthPage: React.FC = () => {
       onAuthSuccess={handleAuthSuccess}
       returnTo={returnTo}
       notice={connectingApp ? 'Sign in, or create a workspace, to finish connecting your app.' : undefined}
+      alternateSignIn={<GoogleSignInButton returnTo={returnTo} />}
+      initialError={googleError}
     />
   );
 };

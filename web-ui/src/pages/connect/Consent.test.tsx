@@ -181,14 +181,31 @@ describe('Consent page', () => {
     expect(goTo).not.toHaveBeenCalled();
   });
 
-  it('signed out (401): goes to sign-in with a returnTo back to this request', async () => {
+  it('signed out (401): offers Continue with Google, returning to this request', async () => {
     stubFetch({ [`GET ${CONSENT_API}`]: () => apiError(401, 'unauthorized') });
     renderConsent(`/connect/consent?request=${REQUEST_ID}&connected=gmail`);
+
+    expect(await screen.findByRole('heading', { name: 'Sign in to continue' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+
+    expect(goTo).toHaveBeenCalledWith(
+      `http://gateway.test/v1/portal/google/start?return_to=${encodeURIComponent(
+        `/connect/consent?request=${REQUEST_ID}`,
+      )}`,
+    );
+  });
+
+  it('signed out (401): email sign-in goes to the sign-in page with a returnTo back to this request', async () => {
+    stubFetch({ [`GET ${CONSENT_API}`]: () => apiError(401, 'unauthorized') });
+    renderConsent();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Use email and password' }));
 
     const login = await screen.findByTestId('login');
     const url = new URL(login.textContent ?? '', 'http://web.test');
     expect(url.pathname).toBe('/dashboard');
     expect(url.searchParams.get('returnTo')).toBe(`/connect/consent?request=${REQUEST_ID}`);
+    expect(goTo).not.toHaveBeenCalled();
   });
 
   it('a stale session (401 with a CSRF cookie) signs out first, so sign-in does not bounce back', async () => {
@@ -200,10 +217,12 @@ describe('Consent page', () => {
     });
     renderConsent();
 
+    expect(await screen.findByRole('heading', { name: 'Sign in to continue' })).toBeInTheDocument();
+    expect(calls.some((call) => call.path === '/v1/portal/logout')).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Use email and password' }));
     expect(await screen.findByTestId('login')).toHaveTextContent(
       `/dashboard?returnTo=${encodeURIComponent(`/connect/consent?request=${REQUEST_ID}`)}`,
     );
-    expect(calls.some((call) => call.path === '/v1/portal/logout')).toBe(true);
   });
 
   it('without Gmail: shows Connect Gmail, keeps Allow disabled, and starts Google with a return path', async () => {

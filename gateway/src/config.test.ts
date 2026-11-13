@@ -201,7 +201,45 @@ describe("loadConfig", () => {
         authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
         tokenUrl: "https://oauth2.googleapis.com/token",
         revokeUrl: "https://oauth2.googleapis.com/revoke",
+        jwksUrl: "https://www.googleapis.com/oauth2/v3/certs",
+        signInRedirectUri: "http://localhost:3000/v1/portal/google/callback",
       });
+    });
+
+    it("puts the sign-in callback on the Connect Gmail callback's host, not PUBLIC_BASE_URL", () => {
+      // MCP clients reach the gateway through a tunnel, but the browser's session cookie lives on
+      // localhost, where the Connect Gmail callback already points.
+      const split = {
+        ...VALID_ENV,
+        ...google,
+        PUBLIC_BASE_URL: "https://tunnel.example.com",
+        GOOGLE_REDIRECT_URI: "http://localhost:3000/v1/connections/google/callback",
+      };
+      expect(loadConfig(split).google?.signInRedirectUri).toBe("http://localhost:3000/v1/portal/google/callback");
+
+      const sameOrigin = { ...split, GOOGLE_REDIRECT_URI: "https://gp.example.com/v1/connections/google/callback" };
+      expect(loadConfig(sameOrigin).google?.signInRedirectUri).toBe("https://gp.example.com/v1/portal/google/callback");
+    });
+
+    it("enables the fake Google sign-in only with GOOGLE_SIGNIN_FAKE=true", () => {
+      expect(loadConfig(VALID_ENV).googleSignInFake).toBe(false);
+      expect(loadConfig({ ...VALID_ENV, CONNECTOR_MODE: "fake" }).googleSignInFake).toBe(false);
+      expect(loadConfig({ ...VALID_ENV, GOOGLE_SIGNIN_FAKE: "false" }).googleSignInFake).toBe(false);
+      expect(loadConfig({ ...VALID_ENV, GOOGLE_SIGNIN_FAKE: " TRUE " }).googleSignInFake).toBe(true);
+      expect(configError({ ...VALID_ENV, GOOGLE_SIGNIN_FAKE: "yes" }).issues).toEqual([
+        "GOOGLE_SIGNIN_FAKE must be true or false.",
+      ]);
+    });
+
+    it("uses GOOGLE_SIGNIN_REDIRECT_URI when set, and rejects an invalid one", () => {
+      const env = { ...VALID_ENV, ...google };
+      expect(
+        loadConfig({ ...env, GOOGLE_SIGNIN_REDIRECT_URI: "https://app.example.com/v1/portal/google/callback" }).google
+          ?.signInRedirectUri,
+      ).toBe("https://app.example.com/v1/portal/google/callback");
+      expect(configError({ ...env, GOOGLE_SIGNIN_REDIRECT_URI: "nope" }).issues).toEqual([
+        "GOOGLE_SIGNIN_REDIRECT_URI must be an absolute URL.",
+      ]);
     });
 
     it("rejects a client id without a secret", () => {

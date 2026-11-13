@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '../config';
 import { csrfHeaders } from '../utils/adminToken';
+import { safeReturnTo } from '../utils/returnTo';
 
 /** What /v1/portal/login and /v1/portal/signup answer. */
 export interface PortalAuthResponse {
@@ -63,6 +64,15 @@ export const authApi = {
     });
 
     return handleResponse<PortalAuthResponse>(response);
+  },
+  /**
+   * Where "Continue with Google" navigates (not fetched: it is a chain of redirects). An unsafe
+   * returnTo is left out, so the gateway lands on the sign-in page instead.
+   */
+  googleSignInUrl(returnTo?: string): string {
+    const safe = safeReturnTo(returnTo);
+    const query = safe ? `?${new URLSearchParams({ return_to: safe }).toString()}` : '';
+    return `${API_BASE_URL}/v1/portal/google/start${query}`;
   },
   async logout() {
     const response = await fetch(`${API_BASE_URL}/v1/portal/logout`, {

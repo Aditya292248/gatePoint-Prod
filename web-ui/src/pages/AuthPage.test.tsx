@@ -1,13 +1,17 @@
 // Sign-in with ?returnTo: the page sends return_to to the gateway and goes where the gateway
-// echoes; an unsafe returnTo (open redirect attempt) is neither sent nor followed.
-import { render, screen, waitFor, within } from '@testing-library/react';
+// echoes; an unsafe returnTo (open redirect attempt) is neither sent nor followed. The same holds
+// for "Continue with Google", which navigates to the gateway's /v1/portal/google/start.
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthProvider } from '../context/AuthContext';
 import { json, stubFetch } from '../test/fetchStub';
+import { goTo } from '../utils/browserNavigation';
 import DashboardPage from './DashboardPage';
+
+vi.mock('../utils/browserNavigation', () => ({ goTo: vi.fn() }));
 
 const Probe = () => {
   const location = useLocation();
@@ -84,5 +88,123 @@ describe('sign-in with returnTo', () => {
     renderLogin(`/dashboard?returnTo=${encodeURIComponent(consentPath)}`);
 
     await waitFor(() => expect(screen.getByTestId('landed')).toHaveTextContent(consentPath));
+  });
+});
+
+describe('Continue with Google', () => {
+  const consentPath = '/connect/consent?request=req-1';
+  const googleStart = 'http://gateway.test/v1/portal/google/start';
+
+  beforeEach(() => {
+    vi.mocked(goTo).mockReset();
+  });
+
+  it('is offered on the sign-in page and starts Google sign-in with the returnTo', async () => {
+    stubFetch({});
+    renderLogin(`/dashboard?returnTo=${encodeURIComponent(consentPath)}`);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+
+    expect(goTo).toHaveBeenCalledWith(`${googleStart}?return_to=${encodeURIComponent(consentPath)}`);
+    expect(screen.getByRole('button', { name: 'Opening Google…' })).toBeDisabled();
+  });
+
+  it('without a returnTo, starts Google sign-in without one', async () => {
+    stubFetch({});
+    renderLogin('/dashboard');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+    expect(goTo).toHaveBeenCalledWith(googleStart);
+  });
+
+  it.each(['//evil.example', 'https://evil.example/', '/\\evil.example'])(
+    'drops an unsafe returnTo (%s) instead of passing it to the gateway',
+    async (unsafe) => {
+      stubFetch({});
+      renderLogin(`/dashboard?returnTo=${encodeURIComponent(unsafe)}`);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+      expect(goTo).toHaveBeenCalledWith(googleStart);
+    },
+  );
+
+  it('shows why a Google sign-in failed, and keeps the returnTo for the next try', async () => {
+    stubFetch({});
+    renderLogin(`/dashboard?google_error=email_not_verified&returnTo=${encodeURIComponent(consentPath)}`);
+
+    expect(screen.getByText(/hasn't verified this account's email address/)).toBeInTheDocument();
+    expect(screen.getByText(/finish connecting your app/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+    expect(goTo).toHaveBeenCalledWith(`${googleStart}?return_to=${encodeURIComponent(consentPath)}`);
+  });
+
+  it('shows a generic message for an unknown error code', () => {
+    stubFetch({});
+    renderLogin('/dashboard?google_error=something_new');
+    expect(screen.getByText("We couldn't sign you in with Google. Try again.")).toBeInTheDocument();
+  });
+
+  it('drops google_error from the URL once shown, keeping returnTo', async () => {
+    stubFetch({});
+    const CurrentUrl = () => {
+      const location = useLocation();
+      return <p data-testid="url">{`${location.pathname}${location.search}`}</p>;
+    };
+    render(
+      <AuthProvider>
+        <MemoryRouter
+          initialEntries={[`/dashboard?google_error=access_denied&returnTo=${encodeURIComponent(consentPath)}`]}
+        >
+          <Routes>
+            <Route path="/dashboard" element={<DashboardPage />} />
+          </Routes>
+          <CurrentUrl />
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+
+    expect(screen.getByText('Google sign-in was cancelled.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId('url')).toHaveTextContent(`/dashboard?returnTo=${encodeURIComponent(consentPath)}`),
+    );
+    expect(screen.getByTestId('url').textContent).not.toContain('google_error');
+    // The message stays after the URL changes.
+    expect(screen.getByText('Google sign-in was cancelled.')).toBeInTheDocument();
+  });
+
+  it("clears the previous user's stored identity before leaving for Google", async () => {
+    stubFetch({});
+    window.localStorage.setItem('gatepoint.portalEmail', 'previous@acme.com');
+    window.localStorage.setItem('gatepoint.portalUserName', 'Previous User');
+    window.localStorage.setItem('gatepoint.portalTenantId', 't-old');
+    window.localStorage.setItem('gatepoint.portalTenantName', 'Old Co');
+    renderLogin('/dashboard');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+
+    expect(goTo).toHaveBeenCalledWith(googleStart);
+    for (const key of [
+      'gatepoint.portalEmail',
+      'gatepoint.portalUserName',
+      'gatepoint.portalTenantId',
+      'gatepoint.portalTenantName',
+    ]) {
+      expect(window.localStorage.getItem(key)).toBeNull();
+    }
+  });
+
+  it('re-enables the button when the page is restored from the back-forward cache', async () => {
+    stubFetch({});
+    renderLogin('/dashboard');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+    expect(screen.getByRole('button', { name: 'Opening Google…' })).toBeDisabled();
+
+    const restored = new Event('pageshow') as PageTransitionEvent;
+    Object.defineProperty(restored, 'persisted', { value: true });
+    act(() => {
+      window.dispatchEvent(restored);
+    });
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
   });
 });

@@ -25,6 +25,10 @@ type AdminTokenSetupProps = {
   returnTo?: string;
   /** Replaces the default description, e.g. "finish connecting your app". */
   notice?: string;
+  /** Shown above the email forms, followed by an "or" divider (e.g. "Continue with Google"). */
+  alternateSignIn?: React.ReactNode;
+  /** An error to show when the page opens (e.g. a failed Google sign-in). */
+  initialError?: string;
 };
 
 type AuthMode = 'login' | 'signup';
@@ -41,7 +45,13 @@ type SignupFormState = {
   name: string;
 };
 
-const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess, returnTo, notice }) => {
+const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
+  onAuthSuccess,
+  returnTo,
+  notice,
+  alternateSignIn,
+  initialError,
+}) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [loginForm, setLoginForm] = useState<LoginFormState>(() => ({
     email: getLocalStorageValue('gatepoint.portalEmail'),
@@ -54,7 +64,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess, return
     name: '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError ?? '');
   const [success, setSuccess] = useState('');
 
   const canSubmit = useMemo(() => {
@@ -218,6 +228,17 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({ onAuthSuccess, return
             {success}
           </div>
         )}
+
+        {alternateSignIn ? (
+          <>
+            {alternateSignIn}
+            <div className="my-6 flex items-center gap-3 text-xs uppercase tracking-wide text-gray-500">
+              <span className="h-px flex-1 bg-gp-neutral-border" aria-hidden="true" />
+              or use email
+              <span className="h-px flex-1 bg-gp-neutral-border" aria-hidden="true" />
+            </div>
+          </>
+        ) : null}
 
         {mode === 'login' ? (
           <form onSubmit={handleLoginSubmit} className="space-y-5">
