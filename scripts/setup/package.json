@@ -1,0 +1,13 @@
+{
+  "name": "@gatepoint/setup",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Helpers the agent setup guide (docs/setup/AGENT_SETUP.md) runs, and the checks that keep the guide accurate",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "sync": "node sync.mjs",
+    "test": "node --test",
+    "lint": "eslint ."
+  }
+}

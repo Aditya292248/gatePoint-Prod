@@ -3,6 +3,7 @@ packages:
   - partner-sdk
   - web-ui
   - packages/*
+  - scripts/setup
   - examples/*
 
 # pnpm 10 skips dependency install scripts unless listed here.

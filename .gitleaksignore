@@ -1,0 +1,4 @@
+# False positives (generic-api-key): a list of variable names in the setup guide's step 4, read as a key.
+# The line was reworded in the next commit; these fingerprints cover the commit that introduced it.
+6d374878a3af81b9046b2e66d056b97df498ba5d:docs/setup/AGENT_SETUP.md:generic-api-key:83
+6d374878a3af81b9046b2e66d056b97df498ba5d:web-ui/public/setup.md:generic-api-key:83

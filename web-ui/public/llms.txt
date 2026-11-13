@@ -1,0 +1,11 @@
+# Gatepoint
+
+> Open-source MCP gateway: it holds users' OAuth credentials (Gmail first) in an encrypted vault, runs each tool call itself, and applies Allow / Ask / Block rules per agent and action, with approvals and an audit log. MCP clients connect to <this origin>/mcp.
+
+Coding agents asked to set up Gatepoint: read /setup.md and follow it step by step. It is written for you, and it marks the steps only a human may do.
+
+## Docs
+
+- [Agent setup guide](/setup.md): install and run Gatepoint locally with Docker, connect an MCP client, then optionally real Gmail and Slack
+- [README](https://github.com/Aditya292248/gatePoint-Prod/blob/main/README.md): architecture, configuration and the HTTP API
+- [Source](https://github.com/Aditya292248/gatePoint-Prod)

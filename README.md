@@ -4,6 +4,18 @@ Gatepoint is a governance gateway between AI agents and the tools they use. Agen
 
 > **Status: early.** Gatepoint is being rebuilt as an MCP-first gateway. Expect breaking changes on `main`.
 
+## Set up with a coding agent
+
+Using Claude Code, Codex, Cursor or another coding agent? Paste this into it:
+
+```text
+Set up Gatepoint for me: https://raw.githubusercontent.com/Aditya292248/gatePoint-Prod/main/docs/setup/AGENT_SETUP.md
+```
+
+While the repository is private, that link only works for people with access, and agents usually can't fetch it. Clone the repository first (step 2 of the guide), then paste `Set up Gatepoint for me: docs/setup/AGENT_SETUP.md` from inside the clone.
+
+The agent follows [`docs/setup/AGENT_SETUP.md`](docs/setup/AGENT_SETUP.md): it checks the prerequisites, generates the secrets into `.env` without showing them, starts the Docker stack with a demo mailbox, connects itself over MCP and checks that it can list the tools. It stops and hands over at the steps only you can do, such as creating the Google OAuth client and typing its secret. A running Gatepoint web UI serves the same guide at `<web UI URL>/setup.md` (and an index for agents at `/llms.txt`), so `Set up Gatepoint for me: <url>/setup.md` works too. ChatGPT and claude.ai can't run the setup; they connect to a running Gatepoint by pasting its `/mcp` URL.
+
 ## Roadmap
 
 - Gmail as the first MCP connector.

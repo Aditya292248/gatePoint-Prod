@@ -52,6 +52,13 @@ export default defineConfig(
     languageOptions: { globals: globals.node },
   },
 
+  // Helpers the agent setup guide runs (docs/setup/AGENT_SETUP.md).
+  {
+    name: "gatepoint/setup-scripts",
+    files: ["scripts/**"],
+    languageOptions: { globals: globals.node },
+  },
+
   // The policy engine stays pure: no database, no HTTP framework, no gateway code.
   {
     name: "gatepoint/policy-boundary",

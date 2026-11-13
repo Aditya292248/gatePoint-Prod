@@ -14,3 +14,6 @@ dist/
 # Agent private keys
 *.ed25519
 .turbo/
+
+# Local files written by scripts/setup (demo account and agent token)
+.gatepoint/

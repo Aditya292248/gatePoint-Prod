@@ -245,6 +245,8 @@ importers:
         specifier: ^5.4.2
         version: 5.9.3
 
+  scripts/setup: {}
+
   web-ui:
     dependencies:
       '@monaco-editor/react':
