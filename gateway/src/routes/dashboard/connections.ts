@@ -70,7 +70,9 @@ router.delete(
       return;
     }
 
-    const { upstreamRevoked } = await revokeConnection(connection, req.log);
+    const { upstreamRevoked } = await revokeConnection(connection, req.log, {
+      revokedByUserId: tenant.actor.userId ?? null,
+    });
 
     logAuditEventAsync(
       AUDIT_EVENTS.CONNECTION_REVOKED,

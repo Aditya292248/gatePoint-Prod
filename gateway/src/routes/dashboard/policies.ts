@@ -3,6 +3,7 @@ import express from "express";
 import { Prisma } from "@prisma/client";
 import { z, ZodError } from "zod";
 
+import { appendDecision, hashJson } from "../../audit/chain";
 import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { policyDocumentSchema } from "@gatepoint/policy";
@@ -487,6 +488,23 @@ router.put(
             schemaVersion: validatedPolicy.schema_version,
             policyJson: validatedPolicy as any,
             isEnabled: true,
+          },
+        });
+
+        await appendDecision(tx, {
+          tenantId: tenant.id,
+          kind: "rule.changed",
+          payload: {
+            change: "updated",
+            policyIdentifier: created.policyIdentifier,
+            policyRowId: created.id,
+            previousPolicyRowId: existing.id,
+            oldVersion: existing.version,
+            newVersion: created.version,
+            agentId: created.agentId,
+            toolId: created.toolId,
+            documentHash: hashJson(validatedPolicy),
+            changedByUserId: tenant.actor.userId ?? null,
           },
         });
 

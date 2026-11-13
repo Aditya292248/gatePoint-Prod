@@ -579,3 +579,22 @@ model SlackInstallation {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 }
+
+// The tamper-evident decision log: one hash chain per tenant, separate from the ops AuditLog.
+// Each entry's hash covers its seq, at, kind, payload and prevHash (src/audit/chain.ts), and
+// seq 0 is a genesis entry. A trigger rejects UPDATE, DELETE and TRUNCATE. No foreign key to
+// Tenant: a cascading tenant delete would hit the trigger, and the log must outlive its rows.
+model DecisionLog {
+  id       String   @id @default(cuid())
+  tenantId String
+  seq      BigInt
+  // Set by the application (not the database) so the hashed value is the stored value.
+  at       DateTime
+  kind     String
+  // Derived facts, ids and hashes only: never email bodies or tool results.
+  payload  Json
+  prevHash String
+  hash     String
+
+  @@unique([tenantId, seq])
+}

@@ -14,6 +14,9 @@
  *   6. response phase: apply matched redactions, validate with the result schema
  *   7. ToolCall SUCCEEDED/FAILED with the (redacted) result, Connection.lastUsedAt, audit entry
  *
+ * Every ToolCall write also appends to the tenant's decision log (audit/chain.ts) in the same
+ * transaction: call.requested + policy.decided (+ approval.requested), then call.executed.
+ *
  * ToolCall.status records the upstream outcome: SUCCEEDED means the upstream call completed,
  * even when the result was then withheld (errorCode response_withheld / result_invalid).
  *
@@ -45,6 +48,7 @@ import {
 } from "@prisma/client";
 import { canonicalize } from "json-canonicalize";
 
+import { appendDecision, hashJson } from "../audit/chain";
 import { GoogleConnectionError } from "../connections/google";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { loadActivePolicies } from "../policies/load";
@@ -308,16 +312,43 @@ export async function executeAction(
   };
   const auditBase = { actionId: action.id, connectionId: connection.id, derived, decision };
 
-  if (evaluation.decision.effect === "deny") {
-    const toolCall = await prisma.toolCall.create({
-      data: {
-        ...base,
-        args: asJson(boundForStorage(args)),
-        status: ToolCallStatus.DENIED,
-        errorCode: "policy_denied",
-        errorMessage: reason,
-        completedAt: new Date(),
+  // The decision log gets ids, the args hash and derived facts, never the args themselves.
+  const recordRequest = async (tx: Prisma.TransactionClient, toolCallId: string) => {
+    await appendDecision(tx, {
+      tenantId: input.tenantId,
+      kind: "call.requested",
+      payload: {
+        toolCallId,
+        agentId: input.agentId,
+        userId: input.userId,
+        connectorId: action.connectorId,
+        actionId: action.id,
+        connectionId: connection.id,
+        argsHash: base.argsHash,
+        derived,
       },
+    });
+    await appendDecision(tx, {
+      tenantId: input.tenantId,
+      kind: "policy.decided",
+      payload: { toolCallId, phase: "request", ...decision },
+    });
+  };
+
+  if (evaluation.decision.effect === "deny") {
+    const toolCall = await prisma.$transaction(async (tx) => {
+      const created = await tx.toolCall.create({
+        data: {
+          ...base,
+          args: asJson(boundForStorage(args)),
+          status: ToolCallStatus.DENIED,
+          errorCode: "policy_denied",
+          errorMessage: reason,
+          completedAt: new Date(),
+        },
+      });
+      await recordRequest(tx, created.id);
+      return created;
     });
     await audit("connector.action.denied", input, true, { toolCallId: toolCall.id, ...auditBase });
     log.info(
@@ -330,24 +361,39 @@ export async function executeAction(
   if (evaluation.decision.effect === "require_approval") {
     // The full args are kept: an approved call runs later from exactly these (see argsHash).
     // Holding the caller and executing on approve are M6.
-    const toolCall = await prisma.toolCall.create({
-      data: {
-        ...base,
-        args: asJson(args),
-        status: ToolCallStatus.APPROVAL_PENDING,
-        approvals: {
-          create: {
-            tenantId: input.tenantId,
-            agentId: input.agentId,
-            toolId: action.id,
-            kind: ApprovalKind.PRE_EXECUTION,
-            status: ApprovalStatus.PENDING,
-            argsRedacted: asJson(boundForStorage(args)),
-            reason,
+    const toolCall = await prisma.$transaction(async (tx) => {
+      const created = await tx.toolCall.create({
+        data: {
+          ...base,
+          args: asJson(args),
+          status: ToolCallStatus.APPROVAL_PENDING,
+          approvals: {
+            create: {
+              tenantId: input.tenantId,
+              agentId: input.agentId,
+              toolId: action.id,
+              kind: ApprovalKind.PRE_EXECUTION,
+              status: ApprovalStatus.PENDING,
+              argsRedacted: asJson(boundForStorage(args)),
+              reason,
+            },
           },
         },
-      },
-      include: { approvals: { select: { id: true } } },
+        include: { approvals: { select: { id: true } } },
+      });
+      await recordRequest(tx, created.id);
+      await appendDecision(tx, {
+        tenantId: input.tenantId,
+        kind: "approval.requested",
+        payload: {
+          toolCallId: created.id,
+          approvalId: created.approvals[0].id,
+          approvalKind: ApprovalKind.PRE_EXECUTION,
+          actionId: action.id,
+          argsHash: base.argsHash,
+        },
+      });
+      return created;
     });
     const approvalId = toolCall.approvals[0].id;
     await audit("connector.action.approval_requested", input, true, {
@@ -362,8 +408,12 @@ export async function executeAction(
     return { status: "approval_pending", approvalId, reason, toolCallId: toolCall.id, actionId: action.id };
   }
 
-  const toolCall = await prisma.toolCall.create({
-    data: { ...base, args: asJson(boundForStorage(args)), status: ToolCallStatus.EXECUTING },
+  const toolCall = await prisma.$transaction(async (tx) => {
+    const created = await tx.toolCall.create({
+      data: { ...base, args: asJson(boundForStorage(args)), status: ToolCallStatus.EXECUTING },
+    });
+    await recordRequest(tx, created.id);
+    return created;
   });
   const outcome = await runUpstream({
     action,
@@ -377,8 +427,8 @@ export async function executeAction(
   });
 
   const recorded = { toolCallId: toolCall.id, actionId: action.id };
-  await prisma.$transaction([
-    prisma.toolCall.update({
+  await prisma.$transaction(async (tx) => {
+    await tx.toolCall.update({
       where: { id: toolCall.id },
       data: {
         status: outcome.upstreamCompleted ? ToolCallStatus.SUCCEEDED : ToolCallStatus.FAILED,
@@ -388,12 +438,27 @@ export async function executeAction(
         durationMs: outcome.durationMs,
         completedAt: new Date(),
       },
-    }),
-    prisma.connection.updateMany({
+    });
+    await tx.connection.updateMany({
       where: { id: connection.id, tenantId: input.tenantId },
       data: { lastUsedAt: new Date() },
-    }),
-  ]);
+    });
+    await appendDecision(tx, {
+      tenantId: input.tenantId,
+      kind: "call.executed",
+      payload: {
+        toolCallId: toolCall.id,
+        actionId: action.id,
+        outcome: outcome.kind,
+        upstreamCompleted: outcome.upstreamCompleted,
+        errorCode: outcome.kind === "succeeded" ? null : outcome.code,
+        durationMs: outcome.durationMs,
+        // A fingerprint of what the agent got back, not the result itself.
+        resultHash: outcome.kind === "succeeded" ? hashJson(outcome.result) : null,
+        redactionCount: outcome.kind === "succeeded" ? outcome.redactionCount : null,
+      },
+    });
+  });
 
   const outcomeAudit = { toolCallId: toolCall.id, ...auditBase, durationMs: outcome.durationMs };
   if (outcome.kind === "succeeded") {
