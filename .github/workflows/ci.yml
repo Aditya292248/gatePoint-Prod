@@ -63,6 +63,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run lint
       - run: pnpm format:check
+      # Repository-wide checks, such as no references to removed packages.
+      - run: pnpm test:repo
 
   secret-scan:
     name: secret scan (gitleaks)
