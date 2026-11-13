@@ -15,6 +15,9 @@ CREATE TABLE "SlackInstallation" (
 -- CreateIndex
 CREATE UNIQUE INDEX "SlackInstallation_tenantId_key" ON "SlackInstallation"("tenantId");
 
+-- CreateIndex
+CREATE UNIQUE INDEX "SlackInstallation_teamId_key" ON "SlackInstallation"("teamId");
+
 -- AddForeignKey
 ALTER TABLE "SlackInstallation" ADD CONSTRAINT "SlackInstallation_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 

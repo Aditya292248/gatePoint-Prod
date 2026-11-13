@@ -32,8 +32,11 @@ export const SLACK_BOT_SCOPES = Object.freeze(["channels:read", "chat:write"]);
 /** How long an install click stays valid. */
 export const SLACK_STATE_TTL_MS = 10 * 60 * 1000;
 
-/** Slack channel ids: C... (public) or G... (older private channels). */
-export const SLACK_CHANNEL_ID = /^[CG][A-Z0-9]{8,20}$/;
+/**
+ * Approval channel ids. G... ids are legacy private channels, which the app cannot see without
+ * groups:read (never requested), so they are refused up front.
+ */
+export const SLACK_CHANNEL_ID = /^C[A-Z0-9]{8,20}$/;
 
 export type SlackInstallErrorCode =
   | "not_configured"
@@ -43,7 +46,8 @@ export type SlackInstallErrorCode =
   | "access_denied"
   | "slack_error"
   | "token_exchange_failed"
-  | "scope_not_granted";
+  | "scope_not_granted"
+  | "workspace_in_use";
 
 /**
  * Why an install did not complete. The routes send the browser back to the web app with
@@ -218,13 +222,36 @@ export async function completeSlackInstall(input: {
     throw new SlackInstallError("scope_not_granted", `Slack did not grant ${missing.join(", ")}.`);
   }
 
-  const saved = await saveInstallation(api, log, {
-    tenantId: input.tenantId,
-    userId: input.userId,
-    teamId: result.teamId,
-    teamName: result.teamName,
-    secret: { botToken: result.botToken, scope: result.scopes.join(","), botUserId: result.botUserId },
-  });
+  // One tenant per workspace. Slack gives every install of the app in a workspace the same bot
+  // token, so this token is also the other tenant's: refuse without revoking it.
+  const owner = await prisma.slackInstallation.findUnique({ where: { teamId: result.teamId } });
+  if (owner && owner.tenantId !== input.tenantId) {
+    log.warn({ teamId: result.teamId }, "Slack workspace is already installed by another tenant");
+    throw workspaceInUse();
+  }
+
+  const existing = await prisma.slackInstallation.findUnique({ where: { tenantId: input.tenantId } });
+  const previous = existing ? await readPreviousToken(existing, log) : null;
+  let saved: CompletedSlackInstall;
+  try {
+    saved = await saveInstallation(api, log, existing, previous, {
+      tenantId: input.tenantId,
+      userId: input.userId,
+      teamId: result.teamId,
+      teamName: result.teamName,
+      secret: { botToken: result.botToken, scope: result.scopes.join(","), botUserId: result.botUserId },
+    });
+  } catch (error) {
+    // Nothing holds the token Slack just issued, so revoke it, unless it is still in use: Slack can
+    // return the token this tenant already has, or (workspace_in_use) another tenant's.
+    const inUse =
+      (error instanceof SlackInstallError && error.code === "workspace_in_use") ||
+      result.botToken === previous?.botToken;
+    if (!inUse) {
+      await revokeQuietly(api, result.botToken, log);
+    }
+    throw error;
+  }
   log.info(
     {
       tenantId: input.tenantId,
@@ -238,49 +265,68 @@ export async function completeSlackInstall(input: {
   return saved;
 }
 
+type VaultedBotToken = z.infer<typeof vaultedBotTokenSchema>;
+
+const workspaceInUse = () =>
+  new SlackInstallError("workspace_in_use", "This Slack workspace is already connected to another Gatepoint tenant.");
+
+/** True for a unique-constraint violation on `field` (Prisma reports the field or the index name). */
+function isUniqueViolation(error: unknown, field: string): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") return false;
+  const target = error.meta?.target;
+  const targets = Array.isArray(target) ? target.map(String) : typeof target === "string" ? [target] : [];
+  return targets.some((name) => name === field || name.includes(`_${field}_`));
+}
+
+/**
+ * Creates or replaces the tenant's installation. Another tenant installing the same workspace
+ * at the same moment is reported as workspace_in_use.
+ */
 async function saveInstallation(
   api: SlackApi,
   log: Logger,
-  input: {
-    tenantId: string;
-    userId: string;
-    teamId: string;
-    teamName: string | null;
-    secret: z.infer<typeof vaultedBotTokenSchema>;
-  },
+  existing: SlackInstallation | null,
+  previous: VaultedBotToken | null,
+  input: { tenantId: string; userId: string; teamId: string; teamName: string | null; secret: VaultedBotToken },
 ): Promise<CompletedSlackInstall> {
-  const existing = await prisma.slackInstallation.findUnique({ where: { tenantId: input.tenantId } });
-  if (existing) {
-    return { installation: await replaceInstallation(api, log, existing, input), created: false };
-  }
-
-  let installation: SlackInstallation;
   try {
-    installation = await prisma.slackInstallation.create({
-      data: {
-        tenantId: input.tenantId,
-        teamId: input.teamId,
-        teamName: input.teamName,
-        installedByUserId: input.userId,
-      },
-    });
-  } catch (error) {
-    // A concurrent install of the same tenant created the row first: replace it instead.
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      const row = await prisma.slackInstallation.findUniqueOrThrow({ where: { tenantId: input.tenantId } });
-      return { installation: await replaceInstallation(api, log, row, input), created: false };
+    if (existing) {
+      return { installation: await replaceInstallation(api, log, existing, previous, input), created: false };
     }
-    throw error;
-  }
 
-  try {
-    await putCredential({ ...credentialRef(installation), secret: input.secret });
+    let installation: SlackInstallation;
+    try {
+      installation = await prisma.slackInstallation.create({
+        data: {
+          tenantId: input.tenantId,
+          teamId: input.teamId,
+          teamName: input.teamName,
+          installedByUserId: input.userId,
+        },
+      });
+    } catch (error) {
+      // A concurrent install of the same tenant created the row first: replace it instead.
+      if (isUniqueViolation(error, "tenantId")) {
+        const row = await prisma.slackInstallation.findUniqueOrThrow({ where: { tenantId: input.tenantId } });
+        const rowToken = await readPreviousToken(row, log);
+        return { installation: await replaceInstallation(api, log, row, rowToken, input), created: false };
+      }
+      throw error;
+    }
+
+    try {
+      await putCredential({ ...credentialRef(installation), secret: input.secret });
+    } catch (error) {
+      // No installation without its token.
+      await prisma.slackInstallation.delete({ where: { id: installation.id } }).catch(() => undefined);
+      throw error;
+    }
+    return { installation, created: true };
   } catch (error) {
-    // No installation without its token.
-    await prisma.slackInstallation.delete({ where: { id: installation.id } }).catch(() => undefined);
+    // Another tenant installed the same workspace between the check and the write.
+    if (isUniqueViolation(error, "teamId")) throw workspaceInUse();
     throw error;
   }
-  return { installation, created: true };
 }
 
 /**
@@ -292,19 +338,28 @@ async function replaceInstallation(
   api: SlackApi,
   log: Logger,
   existing: SlackInstallation,
-  input: { userId: string; teamId: string; teamName: string | null; secret: z.infer<typeof vaultedBotTokenSchema> },
+  previous: VaultedBotToken | null,
+  input: { userId: string; teamId: string; teamName: string | null; secret: VaultedBotToken },
 ): Promise<SlackInstallation> {
-  const previous = await readBotToken(existing).catch(() => null);
   await putCredential({ ...credentialRef(existing), secret: input.secret });
-  const installation = await prisma.slackInstallation.update({
-    where: { id: existing.id },
-    data: {
-      teamId: input.teamId,
-      teamName: input.teamName,
-      installedByUserId: input.userId,
-      ...(existing.teamId !== input.teamId ? { channelId: null } : {}),
-    },
-  });
+  let installation: SlackInstallation;
+  try {
+    installation = await prisma.slackInstallation.update({
+      where: { id: existing.id },
+      data: {
+        teamId: input.teamId,
+        teamName: input.teamName,
+        installedByUserId: input.userId,
+        ...(existing.teamId !== input.teamId ? { channelId: null } : {}),
+      },
+    });
+  } catch (error) {
+    // Keep the row and its token together: put the old token back.
+    if (previous) {
+      await putCredential({ ...credentialRef(existing), secret: previous }).catch(() => undefined);
+    }
+    throw error;
+  }
   if (previous && previous.botToken !== input.secret.botToken) {
     await revokeQuietly(api, previous.botToken, log);
   }
@@ -318,6 +373,22 @@ async function revokeQuietly(api: SlackApi, token: string, log: Logger): Promise
   } catch (error) {
     log.warn({ slackError: error instanceof SlackApiError ? error.code : "unknown" }, "Slack token revocation failed");
     return false;
+  }
+}
+
+/**
+ * The token a reinstall replaces, so it can be revoked afterwards. A credential that cannot be
+ * read (say, its KEK is gone) is logged: the old token then stays valid at Slack.
+ */
+async function readPreviousToken(installation: SlackInstallation, log: Logger): Promise<VaultedBotToken | null> {
+  try {
+    return await readBotToken(installation);
+  } catch (error) {
+    log.warn(
+      { installationId: installation.id, err: error instanceof Error ? error.name : "unknown" },
+      "Could not read the previous Slack bot token, so it was not revoked",
+    );
+    return null;
   }
 }
 
@@ -382,7 +453,16 @@ export async function setSlackChannel(
   installation: SlackInstallation,
   channelId: string,
 ): Promise<{ installation: SlackInstallation; channel: SlackChannel }> {
-  const channel = await withBotToken(installation, (api, token) => api.getChannel(token, channelId));
+  const channel = await withBotToken(installation, async (api, token) => {
+    try {
+      return await api.getChannel(token, channelId);
+    } catch (error) {
+      // A private channel: reading it needs a scope the app never asks for, so a reinstall would
+      // not help. Treat it like any other channel the app cannot see.
+      if (error instanceof SlackApiError && error.code === "missing_scope") return null;
+      throw error;
+    }
+  });
   if (!channel) {
     throw new HttpError(400, "invalid_channel", "Slack has no such channel, or the app cannot see it.");
   }

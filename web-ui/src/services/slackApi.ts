@@ -80,6 +80,8 @@ export function slackInstallErrorMessage(code: string): string {
       return 'Slack did not grant the permissions Gatepoint needs. Start again and approve them.';
     case 'not_configured':
       return 'Slack is not configured on this gateway. See "Connect Slack" in the README.';
+    case 'workspace_in_use':
+      return 'That Slack workspace is already connected to another Gatepoint workspace. Disconnect it there first.';
     case 'vault_not_configured':
       return 'The gateway has no credential vault key (VAULT_KEK_V1), so it cannot store the Slack token.';
     default:

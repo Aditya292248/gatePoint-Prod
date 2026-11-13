@@ -3,8 +3,10 @@
 //
 // Negative cases: a VIEWER (and a REVIEWER, a PAT and the root token) cannot install; a replayed,
 // forged, expired, other-tenant or cookie-less state stores nothing; a VIEWER cannot pick the
-// channel or uninstall; an archived or unknown channel is refused; DELETE with a cookie session
-// but no CSRF token is refused. The bot token is stored encrypted and never logged or returned.
+// channel or uninstall; an archived, unknown or private channel is refused; another tenant cannot
+// install a workspace this one has (and this one's token is not revoked); a token Slack issued is
+// revoked when storing it fails; DELETE with a cookie session but no CSRF token is refused. The bot
+// token is stored encrypted and never logged or returned.
 import { randomBytes } from "crypto";
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
@@ -28,7 +30,7 @@ const { createLogger } = await import("../lib/logger");
 const testLogger = createLogger({ level: "trace", destination: { write: (line: string) => logLines.push(line) } });
 
 const { createApp } = await import("../app");
-const { fakeSlackApi, FAKE_SLACK_TEAM } = await import("./api");
+const { fakeSlackApi, FAKE_PRIVATE_CHANNEL_ID, FAKE_SLACK_TEAM } = await import("./api");
 const { getCredential } = await import("../vault");
 const { SLACK_STATE_TTL_MS } = await import("./install");
 
@@ -302,12 +304,21 @@ describe.skipIf(!databaseUrl)("Slack install (real database, fake Slack)", () =>
       expect((await slackRows()).installations[0].channelId).toBeNull();
     });
 
-    it("refuses an unknown, archived or malformed channel", async () => {
+    it("refuses an unknown, archived, private or malformed channel", async () => {
       const put = (channelId: string) =>
         request(app).put("/v1/dashboard/slack/channel").set(as(t.tokens.admin)).send({ channel_id: channelId });
-      const [unknown, archived, malformed] = await Promise.all([put("C0NOTREAL1"), put("C0FAKEOLDX"), put("general")]);
+      const [unknown, archived, privateChannel, legacyPrivate, malformed] = await Promise.all([
+        put("C0NOTREAL1"),
+        put("C0FAKEOLDX"),
+        put(FAKE_PRIVATE_CHANNEL_ID),
+        put("G0LEGACYPRIV"),
+        put("general"),
+      ]);
       expect([unknown.status, unknown.body.error.code]).toEqual([400, "invalid_channel"]);
       expect([archived.status, archived.body.error.code]).toEqual([400, "invalid_channel"]);
+      // Slack answers missing_scope here; a reinstall would not help, so it is not reinstall_required.
+      expect([privateChannel.status, privateChannel.body.error.code]).toEqual([400, "invalid_channel"]);
+      expect([legacyPrivate.status, legacyPrivate.body.error.code]).toEqual([400, "invalid_request"]);
       expect([malformed.status, malformed.body.error.code]).toEqual([400, "invalid_request"]);
       expect((await slackRows()).installations[0].channelId).toBeNull();
     });
@@ -335,6 +346,18 @@ describe.skipIf(!databaseUrl)("Slack install (real database, fake Slack)", () =>
       expect((await slackRows()).installations).toMatchObject([{ id: installationId, channelId: "C0FAKEAPPR" }]);
     });
 
+    it("refuses another tenant installing the same workspace, and leaves this tenant's token alone", async () => {
+      const response = await install(other.tokens.admin);
+      expect(response.headers.location).toBe(settings("slack_error=workspace_in_use"));
+      expect(await slackRows(other.tenantId)).toEqual({ installations: [], credentials: [] });
+
+      // Slack would have handed the other tenant this tenant's own token: it must stay valid.
+      expect(fakeSlackApi().revokedTokens.has(firstToken)).toBe(false);
+      const channels = await request(app).get("/v1/dashboard/slack/channels").set(as(t.tokens.admin));
+      expect(channels.status).toBe(200);
+      expect((await slackRows()).installations).toMatchObject([{ id: installationId, teamId: FAKE_SLACK_TEAM.id }]);
+    });
+
     it("reinstalls in place: same row and channel, new token, old token revoked", async () => {
       const response = await install(t.tokens.admin);
       expect(response.headers.location).toBe(settings("slack=installed"));
@@ -351,6 +374,27 @@ describe.skipIf(!databaseUrl)("Slack install (real database, fake Slack)", () =>
       });
       expect(secret?.botToken).toBe(newToken);
       expect(fakeSlackApi().revokedTokens.has(firstToken)).toBe(true);
+      firstToken = newToken;
+    });
+
+    it("still reinstalls when the previous token cannot be decrypted, and logs that it was not revoked", async () => {
+      await prisma.vaultedCredential.updateMany({
+        where: { tenantId: t.tenantId, ownerType: "slack_installation" },
+        data: { ciphertext: randomBytes(48) },
+      });
+      const before = logLines.length;
+
+      const response = await install(t.tokens.admin);
+      expect(response.headers.location).toBe(settings("slack=installed"));
+      const newToken = fakeSlackApi().issuedTokens.at(-1)!;
+      const secret = await getCredential({
+        tenantId: t.tenantId,
+        ownerType: "slack_installation",
+        ownerId: installationId,
+      });
+      expect(secret?.botToken).toBe(newToken);
+      expect(fakeSlackApi().revokedTokens.has(firstToken)).toBe(false);
+      expect(logLines.slice(before).join("\n")).toContain("Could not read the previous Slack bot token");
       firstToken = newToken;
     });
 
@@ -372,6 +416,24 @@ describe.skipIf(!databaseUrl)("Slack install (real database, fake Slack)", () =>
 
       const again = await request(app).delete("/v1/dashboard/slack").set(as(t.tokens.admin));
       expect(again.status).toBe(404);
+    });
+
+    it("revokes the token Slack issued when storing the install fails", async () => {
+      // The vault refuses tenant ids with "|" (they are part of its AAD), so putCredential throws
+      // after the row was created and Slack already issued the token.
+      const broken = await seedTenant(prisma, "slack|vault");
+      const api = fakeSlackApi();
+      api.team = { id: "T0BROKENWS", name: "Broken" };
+      try {
+        const response = await install(broken.tokens.admin);
+        expect(response.status).toBe(500);
+        const issued = api.issuedTokens.at(-1)!;
+        expect(api.revokedTokens.has(issued)).toBe(true);
+        expect(await slackRows(broken.tenantId)).toEqual({ installations: [], credentials: [] });
+      } finally {
+        api.team = { ...FAKE_SLACK_TEAM };
+        await cleanupTenants(prisma, [broken.tenantId]);
+      }
     });
 
     it("deletes the vaulted token when the row is deleted directly (trigger)", async () => {

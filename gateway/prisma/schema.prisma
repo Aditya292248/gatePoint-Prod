@@ -570,7 +570,9 @@ model SlackInstallation {
   id                String   @id @default(cuid())
   tenantId          String   @unique
   tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  teamId            String
+  // One tenant per workspace: Slack gives every install of the app in a workspace the same bot
+  // token, and requests from Slack name the workspace, not the tenant.
+  teamId            String   @unique
   teamName          String?
   channelId         String?
   installedByUserId String

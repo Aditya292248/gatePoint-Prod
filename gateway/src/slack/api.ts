@@ -249,6 +249,9 @@ const FAKE_CHANNELS: readonly SlackChannel[] = Object.freeze([
   { id: "C0FAKEOLDX", name: "old-approvals", isPrivate: false, isMember: false, isArchived: true },
 ]);
 
+/** A private channel: like Slack, the fake answers missing_scope (the app has no groups:read). */
+export const FAKE_PRIVATE_CHANNEL_ID = "C0FAKEPRIV";
+
 /**
  * CONNECTOR_MODE=fake: a demo workspace in process memory. Codes come from authorizeUrl and
  * work once; tokens it issued work until revoked. Tests read issuedTokens and revokedTokens.
@@ -256,6 +259,8 @@ const FAKE_CHANNELS: readonly SlackChannel[] = Object.freeze([
 export class FakeSlackApi implements SlackApi {
   readonly issuedTokens: string[] = [];
   readonly revokedTokens = new Set<string>();
+  /** The workspace the next exchange installs into. Tests point it at another team. */
+  team: { id: string; name: string } = { ...FAKE_SLACK_TEAM };
   private readonly pendingCodes = new Map<string, readonly string[]>();
 
   constructor(private readonly redirectUri: string) {}
@@ -279,8 +284,8 @@ export class FakeSlackApi implements SlackApi {
     this.issuedTokens.push(botToken);
     return {
       botToken,
-      teamId: FAKE_SLACK_TEAM.id,
-      teamName: FAKE_SLACK_TEAM.name,
+      teamId: this.team.id,
+      teamName: this.team.name,
       botUserId: FAKE_SLACK_BOT_USER_ID,
       scopes: [...scopes].sort(),
     };
@@ -299,6 +304,9 @@ export class FakeSlackApi implements SlackApi {
 
   async getChannel(token: string, channelId: string): Promise<SlackChannel | null> {
     this.assertLive(token);
+    if (channelId === FAKE_PRIVATE_CHANNEL_ID) {
+      throw new SlackApiError("missing_scope", "Slack conversations.info failed: missing_scope.");
+    }
     const channel = FAKE_CHANNELS.find((candidate) => candidate.id === channelId);
     return channel ? { ...channel } : null;
   }
