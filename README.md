@@ -18,7 +18,7 @@ Gatepoint is a governance gateway between AI agents and the tools they use. Agen
 | [`packages/policy/`](packages/policy/)           | Policy engine (`@gatepoint/policy`, private): the policy DSL, its validation and evaluation. No database code.     |
 | [`partner-sdk/`](partner-sdk/)                   | TypeScript SDK (`@gatepoint/sdk`) that agents use to make signed calls through the gateway.                        |
 | [`web-ui/`](web-ui/)                             | React + Vite dashboard for managing agents, policies, approvals and tokens.                                        |
-| [`create-gatepoint-app/`](create-gatepoint-app/) | Scaffolder (`create-gatepoint-app`) that generates a ready-to-run agent project.                                   |
+| [`create-gatepoint-app/`](create-gatepoint-app/) | CLI (`create-gatepoint-app`) that connects an MCP client to a gateway.                                             |
 | [`WEBHOOK_SETUP.md`](WEBHOOK_SETUP.md)           | Webhook notifications for approval decisions.                                                                      |
 
 The project was originally called Conduit. Code, headers, environment variables and npm package names now use Gatepoint. See [Migrating from Conduit](#migrating-from-conduit).
@@ -283,16 +283,16 @@ console.log(response.gatepoint.call.status);
 
 Agents can read their policies with `client.listPolicies({ policyId, toolId, agentId, includeDisabled })`.
 
-## Scaffolding an agent project
+## Connecting an MCP client
 
-The packages are not on npm yet, so run the scaffolder from a repository checkout:
+`create-gatepoint-app` connects Claude Code, Claude Desktop, Cursor or your own script to a gateway. It is not on npm yet, so run it from a repository checkout (once published: `pnpm create gatepoint-app` or `npx create-gatepoint-app`):
 
 ```bash
-pnpm install && pnpm build   # at the repository root; builds the SDK
-pnpm exec create-gatepoint-app
+pnpm install   # at the repository root
+pnpm exec create-gatepoint-app ../my-project --url https://gatepoint.example.com --client claude-code
 ```
 
-The CLI asks for a project name, the gateway URL and how to authenticate (a tenant API key or a personal access token), then optionally an agent name and a starter template. It generates an Ed25519 key pair locally, registers the agent with the gateway, writes a `.env` and starter code that uses the SDK, and installs dependencies. From a checkout, the generated project depends on the local SDK through a `file:` path. Once the packages are published, `npx create-gatepoint-app` works without a checkout, and the project depends on the `@gatepoint/sdk` release the CLI was published with.
+Without flags it asks for the folder, the gateway URL, the client and how the client signs in. It writes a `.mcp.json` with a streamable HTTP entry for `<url>/mcp` (plus `.cursor/mcp.json` for Cursor) and a `.gitignore` that ignores `.env*` (except `.env.example`) and `*.ed25519`, then prints the commands for the client, such as `claude mcp add --transport http gatepoint <url>/mcp`. The default is browser sign-in (OAuth). With `--auth token`, the config reads an agent token (`gp_agt_...`) from an environment variable (`GATEPOINT_AGENT_TOKEN` by default); the CLI never asks for, prints or stores a token. The URL must be https, except for localhost. Existing files are left alone unless you pass `--force`, which keeps other servers in an existing MCP config. `--client generic` also writes a small Node script that lists the agent's tools. See [`create-gatepoint-app/README.md`](create-gatepoint-app/README.md).
 
 ## Migrating from Conduit
 
@@ -306,8 +306,7 @@ Most code written against the Conduit names keeps working. The package names are
 | `CONDUIT_*` environment variables (`CONDUIT_ENV_FILE`, `CONDUIT_FUNCTION_PROXY`, `CONDUIT_SDK_DIR`, `CONDUIT_BASE_URL`, `CONDUIT_DEBUG`, ...)                        | `GATEPOINT_*`                                                    | Yes, with a one-time deprecation warning.                                                                                                                                                                                                                                                              |
 | Webhook `User-Agent: Conduit-Gateway/1.0`                                                                                                                            | `Gatepoint-Gateway/1.0`                                          | No. Verify webhooks with `X-Webhook-Signature`, not the user agent.                                                                                                                                                                                                                                    |
 | npm packages `conduit` (SDK), `create-agent-gateway-app` (scaffolder)                                                                                                | `@gatepoint/sdk`, `create-gatepoint-app`                         | No. Change imports from `conduit` and `conduit/*` to `@gatepoint/sdk` and `@gatepoint/sdk/*`. The `conduit` package on npm is unrelated to this project.                                                                                                                                               |
-| `conduit-integrate-agent` CLI                                                                                                                                        | `gatepoint-integrate-agent`                                      | No. It recognises an existing `conduit/fetch-auto` import and does not add a second one.                                                                                                                                                                                                               |
-| `.conduit/conduit-function-proxy.*` written by `conduit-integrate-agent`                                                                                             | `.gatepoint/gatepoint-function-proxy.*`                          | An existing `.conduit/` bootstrap is reused.                                                                                                                                                                                                                                                           |
+| `conduit-integrate-agent` and `gatepoint-integrate-agent` CLIs                                                                                                       | Removed                                                          | No. Agents connect over MCP; run `create-gatepoint-app` to configure the client.                                                                                                                                                                                                                       |
 
 ## Contributing
 

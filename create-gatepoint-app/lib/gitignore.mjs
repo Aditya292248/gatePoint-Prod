@@ -1,40 +1,32 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+// The generated .gitignore keeps agent tokens (.env files) and private keys out of git.
 
 const BASE_ENTRIES = ['node_modules/', 'dist/'];
-const SECRET_ENTRIES = ['.env', '.env.*', '!.env.example', '*.ed25519'];
+export const SECRET_ENTRIES = ['.env*', '!.env.example', '*.ed25519'];
 
-// Keeps the agent private key and .env (tenant API key) out of version control.
-// A new .gitignore gets the full set; an existing one only gets the missing secret entries.
-export async function ensureGitignore(targetDir, keyPath) {
-  const gitignorePath = path.join(targetDir, '.gitignore');
-  const secretEntries = [...SECRET_ENTRIES];
+export function gitignoreContent() {
+  return `${[...BASE_ENTRIES, '', '# Gatepoint agent secrets', ...SECRET_ENTRIES].join('\n')}\n`;
+}
 
-  const relativeKeyPath = path.relative(targetDir, path.resolve(targetDir, keyPath));
-  if (relativeKeyPath && !relativeKeyPath.startsWith('..') && !path.isAbsolute(relativeKeyPath)) {
-    secretEntries.push(`/${relativeKeyPath.replace(/\\/g, '/')}`);
+/**
+ * Returns the .gitignore text to write: the full file when there is none, otherwise the
+ * existing text plus any missing secret entries (null when nothing is missing). An
+ * existing .gitignore is only ever appended to.
+ */
+export function mergeGitignore(existing) {
+  if (existing === null || existing === undefined) {
+    return gitignoreContent();
   }
 
-  let existing = null;
-  try {
-    existing = await readFile(gitignorePath, 'utf8');
-  } catch (error) {
-    if (error.code !== 'ENOENT') {
-      throw error;
-    }
-  }
-
-  if (existing === null) {
-    await writeFile(gitignorePath, `${[...BASE_ENTRIES, ...secretEntries].join('\n')}\n`);
-    return;
-  }
-
-  const present = new Set(existing.split(/\r?\n/).map((line) => line.trim()));
-  const missing = secretEntries.filter((entry) => !present.has(entry));
+  const present = new Set(existing.split(/\r?\n/u).map((line) => line.trim()));
+  // A later `.env*` overrides an earlier `!.env.example`, so the negation is repeated
+  // whenever `.env*` is appended.
+  const missing = SECRET_ENTRIES.filter(
+    (entry) => !present.has(entry) || (entry === '!.env.example' && !present.has('.env*')),
+  );
   if (missing.length === 0) {
-    return;
+    return null;
   }
 
   const separator = existing.length === 0 || existing.endsWith('\n') ? '' : '\n';
-  await writeFile(gitignorePath, `${existing}${separator}\n# Agent secrets\n${missing.join('\n')}\n`);
+  return `${existing}${separator}\n# Gatepoint agent secrets\n${missing.join('\n')}\n`;
 }

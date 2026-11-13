@@ -46,9 +46,9 @@ The SDK has no test suite yet; its build is the required check. `partner-sdk/dis
 
 `pnpm --filter @gatepoint/web dev` serves it at http://localhost:5173. Its production build is the required check.
 
-### `create-gatepoint-app/`: scaffolder CLI
+### `create-gatepoint-app/`: MCP client setup CLI
 
-Tests run with `node --test`.
+Tests run with vitest in temporary folders: `pnpm --filter create-gatepoint-app test`.
 
 ## Branches and pull requests
 
@@ -69,7 +69,6 @@ Releases use [changesets](https://github.com/changesets/changesets). Only `@gate
 
 - If your PR changes a published package, run `pnpm changeset`, pick the packages and bump type, and commit the generated file in `.changeset/`.
 - On every push to `main`, the release workflow opens or updates a "Version Packages" PR that applies pending changesets (`pnpm version-packages`): it bumps versions and writes each package's `CHANGELOG.md`. Merge it to cut a release. The workflow needs **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** enabled. PRs it opens with the default token do not trigger CI, so close and reopen the PR (or push to it) to run the checks.
-- `create-gatepoint-app` records the SDK version it is published with (its `workspace:*` devDependency on `@gatepoint/sdk` becomes an exact version at publish), and projects it generates outside a checkout depend on `^` that version. When an SDK release changes what generated projects need, add `create-gatepoint-app` to the same changeset so the CLI is republished with the new version.
 - Publishing to npm is off until a maintainer creates the `@gatepoint` npm organization and adds an `NPM_TOKEN` repository secret (an npm automation token with publish rights). With the secret set, merging the "Version Packages" PR publishes the new versions.
 
 ## Reporting bugs and requesting features
