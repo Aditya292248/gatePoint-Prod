@@ -104,6 +104,7 @@ describe("route table", () => {
         "DELETE /v1/dashboard/slack [authenticateRootAdmin, requireTenantRole(ADMIN, root|session), <anonymous>]",
         "GET /v1/dashboard/audit [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "GET /v1/dashboard/audit/verify [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
+        "GET /v1/dashboard/onboarding [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/connections/google/start [requireGoogleOAuth, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/connections/google/callback [requireGoogleOAuth, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/oauth/consent/:requestId [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",

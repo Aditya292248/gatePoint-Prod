@@ -10,40 +10,6 @@ export const mockShell: ShellData = {
 
 export const mockHome: HomeData = {
   requests24h: 128,
-  setup: {
-    title: 'Finish setting up Acme',
-    help: 'Two more steps and your agents can work safely on their own. Anything risky will wait for you.',
-    steps: [
-      {
-        id: 'gmail',
-        status: 'done',
-        title: 'Connect Gmail',
-        help: 'priya@acme.com · read, draft and send',
-        doneNote: 'Done Oct 28',
-      },
-      {
-        id: 'agent',
-        status: 'done',
-        title: 'Connect an agent',
-        help: 'ChatGPT · Priya and OpenClaw · Sam are connected',
-        action: { label: 'Add another', to: '/agents', variant: 'ghost' },
-      },
-      {
-        id: 'permissions',
-        status: 'current',
-        title: 'Review permissions',
-        help: 'We set safe defaults: reading is allowed, sending outside acme.com asks you first, deleting is blocked.',
-        action: { label: 'Review', to: '/permissions', variant: 'primary', icon: 'arrow-right', iconPosition: 'end' },
-      },
-      {
-        id: 'slack',
-        status: 'todo',
-        title: 'Get approval requests in Slack',
-        help: 'Approve or deny from Slack or your phone instead of keeping this tab open.',
-        action: { label: 'Connect Slack', to: '/connections', variant: 'default', icon: 'hash' },
-      },
-    ],
-  },
   last24h: {
     allowed: 121,
     asked: 4,

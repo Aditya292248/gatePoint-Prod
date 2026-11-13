@@ -1,12 +1,13 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, BadgeCheck, Check, CheckCircle2, Inbox } from 'lucide-react';
+import { Activity, BadgeCheck, Inbox } from 'lucide-react';
 import { fetchHome, SAMPLE_DATA } from '../data/api';
-import type { HomeData, SetupStep } from '../data/types';
+import { useAuth } from '../../context/AuthContext';
+import type { HomeData } from '../data/types';
 import { useResource } from '../data/useResource';
 import PageHead from '../shell/PageHead';
 import { useShell } from '../shell/useShell';
-import { ICONS } from '../ui/icons';
+import OnboardingChecklist from './home/OnboardingChecklist';
 import SampleDataTag from '../ui/SampleDataTag';
 import { Dot, Meter, Pill, Tile } from '../ui/primitives';
 import { button, card, cardHead, cardPad, cardTitle, cx, textLink, toneText } from '../ui/styles';
@@ -22,92 +23,6 @@ const today = () => {
 
 const rowBase = 'flex items-start gap-3 rounded-xl px-3.5 py-3 text-white';
 const rowLink = 'transition-colors hover:bg-none hover:bg-white/[0.03]';
-
-/** On narrow screens the step action moves under the text. */
-const stepAction = 'max-[560px]:col-start-2 max-[560px]:justify-self-start';
-
-const StepRow: React.FC<{ step: SetupStep; index: number }> = ({ step, index }) => {
-  const done = step.status === 'done';
-  const current = step.status === 'current';
-  const action = step.action;
-  const ActionIcon = action?.icon ? ICONS[action.icon] : null;
-
-  return (
-    <li
-      className={cx(
-        'grid grid-cols-[34px_minmax(0,1fr)_auto] items-center gap-3.5 rounded-[14px] px-3 py-3.5 max-[560px]:grid-cols-[30px_minmax(0,1fr)]',
-        current && 'border border-gp-primary/25 bg-gp-primary/[0.07]',
-      )}
-    >
-      <span
-        className={cx(
-          'grid h-[30px] w-[30px] place-items-center rounded-full border-[1.5px] text-[13px] font-semibold',
-          done && 'border-gp-allow-tint/30 bg-gp-allow-tint/10 text-gp-allow',
-          current && 'border-gp-primary text-gp-primary',
-          !done && !current && 'border-white/15 text-gray-500',
-        )}
-      >
-        {done ? <Check className="h-4 w-4" strokeWidth={2.5} aria-label="Done" /> : index + 1}
-      </span>
-      <div>
-        <div className={cx('text-base font-semibold', done && 'text-gray-400')}>{step.title}</div>
-        <div className="mt-0.5 text-sm/normal text-gray-500">{step.help}</div>
-      </div>
-      {done && step.doneNote && !action ? (
-        <span className={cx(stepAction, 'inline-flex items-center gap-1.5 text-[12.5px] text-gray-500')}>
-          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-          {step.doneNote}
-        </span>
-      ) : action ? (
-        <Link to={action.to} className={cx(stepAction, button(action.variant, 'sm'))}>
-          {ActionIcon && action.iconPosition !== 'end' ? <ActionIcon aria-hidden="true" /> : null}
-          {action.label}
-          {ActionIcon && action.iconPosition === 'end' ? <ActionIcon aria-hidden="true" /> : null}
-        </Link>
-      ) : null}
-    </li>
-  );
-};
-
-const SetupCard: React.FC<{ setup: HomeData['setup'] }> = ({ setup }) => {
-  const doneCount = setup.steps.filter((s) => s.status === 'done').length;
-  const total = setup.steps.length;
-  const percent = total ? (doneCount / total) * 100 : 0;
-
-  return (
-    <section
-      className={cx(card, 'relative overflow-hidden !border-gp-primary/[0.22] shadow-gp-glow')}
-      aria-labelledby="setup-title"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-5 px-6 pb-2 pt-6">
-        <div>
-          <p className="mt-1.5 max-w-[52ch] text-xs/normal font-medium uppercase tracking-[0.3em] text-gray-400">
-            Getting started
-          </p>
-          <h2 id="setup-title" className="mt-1.5 text-balance text-xl/normal font-semibold leading-tight text-white">
-            {setup.title}
-          </h2>
-          <p className="mt-1.5 max-w-[52ch] text-gray-400">{setup.help}</p>
-        </div>
-        <div
-          className="grid h-16 w-16 shrink-0 place-items-center rounded-full"
-          style={{ background: `conic-gradient(#3a8cff ${percent}%, #1f1f1f 0)` }}
-          role="img"
-          aria-label={`${doneCount} of ${total} steps done`}
-        >
-          <span className="grid h-[52px] w-[52px] place-items-center rounded-full bg-[#0e0e0e] text-[13px] font-semibold tabular-nums">
-            {doneCount}/{total}
-          </span>
-        </div>
-      </div>
-      <ol className="flex flex-col gap-1 px-3 pb-3.5 pt-3">
-        {setup.steps.map((step, i) => (
-          <StepRow key={step.id} step={step} index={i} />
-        ))}
-      </ol>
-    </section>
-  );
-};
 
 const SummaryCard: React.FC<{ data: HomeData['last24h'] }> = ({ data }) => {
   const stats = [
@@ -279,6 +194,7 @@ const AuditCard: React.FC<{ audit: HomeData['audit'] }> = ({ audit }) => (
 const HomePage: React.FC = () => {
   const shell = useShell();
   const home = useResource(fetchHome);
+  const { user } = useAuth();
   const { date, greeting } = today();
 
   if (home.status !== 'ready') {
@@ -310,7 +226,7 @@ const HomePage: React.FC = () => {
 
       <div className="grid items-start gap-6 min-[1101px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-6">
-          <SetupCard setup={data.setup} />
+          <OnboardingChecklist scope={`${user?.tenantId ?? 'default'}.${user?.email ?? ''}`} />
           <SummaryCard data={data.last24h} />
           <RecentCard data={data} />
         </div>
