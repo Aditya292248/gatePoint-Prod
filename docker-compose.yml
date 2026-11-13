@@ -1,6 +1,9 @@
 # Local development stack: Postgres, the gateway and the web UI.
 #   docker compose up --build
 # Gateway: http://localhost:3000   Web UI: http://localhost:5173
+# Settings come from your shell or from a .env file next to this one (see .env.example;
+# `node scripts/setup/env.mjs` writes one with generated secrets). If 3000 or 5173 is taken,
+# set GATEPOINT_GATEWAY_PORT / GATEPOINT_WEB_PORT; the URLs below follow them.
 # The web UI's nginx also proxies the gateway (/v1, /mcp, OAuth) on its own origin.
 #
 # Optional public HTTPS URL for claude.ai / ChatGPT (a Cloudflare quick tunnel to the web UI):
@@ -38,7 +41,7 @@ services:
     # gateway is killed before its own shutdown timeout can log and exit.
     stop_grace_period: 15s
     ports:
-      - "3000:3000"
+      - "${GATEPOINT_GATEWAY_PORT:-3000}:3000"
     environment:
       DATABASE_URL: postgresql://gatepoint:change-me@postgres:5432/gatepoint
       PORT: "3000"
@@ -47,7 +50,7 @@ services:
       # Required at startup; only dashboard summaries use it. A dedicated variable
       # keeps a shell-wide OPENAI_API_KEY from being picked up by accident.
       OPENAI_API_KEY: ${GATEPOINT_OPENAI_API_KEY:-change-me}
-      CORS_ORIGINS: http://localhost:5173
+      CORS_ORIGINS: http://localhost:${GATEPOINT_WEB_PORT:-5173}
       # Trust X-Forwarded-* from the compose network only: the web UI's nginx and cloudflared.
       # Then req.ip is the real client (per-IP rate limits) and req.secure is true for requests
       # that reached the tunnel over HTTPS, so their session cookies are Secure.
@@ -65,15 +68,15 @@ services:
       GOOGLE_CLIENT_ID: ${GATEPOINT_GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GATEPOINT_GOOGLE_CLIENT_SECRET:-}
       # With the tunnel: <tunnel URL>/v1/connections/google/callback (and register it at Google).
-      GOOGLE_REDIRECT_URI: ${GATEPOINT_GOOGLE_REDIRECT_URI:-http://localhost:3000/v1/connections/google/callback}
+      GOOGLE_REDIRECT_URI: ${GATEPOINT_GOOGLE_REDIRECT_URI:-http://localhost:${GATEPOINT_GATEWAY_PORT:-3000}/v1/connections/google/callback}
       # Sign in with Google returns to /v1/portal/google/callback on GOOGLE_REDIRECT_URI's host
       # unless this is set; register that URI at Google as well.
       GOOGLE_SIGNIN_REDIRECT_URI: ${GATEPOINT_GOOGLE_SIGNIN_REDIRECT_URI:-}
       # The web UI as the browser sees it (the consent screen lives there). The tunnel URL with the tunnel.
-      WEB_APP_URL: ${GATEPOINT_WEB_APP_URL:-http://localhost:5173}
+      WEB_APP_URL: ${GATEPOINT_WEB_APP_URL:-http://localhost:${GATEPOINT_WEB_PORT:-5173}}
       # Where MCP clients reach the gateway (OAuth tokens are bound to <this>/mcp). Required
       # with NODE_ENV=production; the tunnel URL for Claude or ChatGPT.
-      PUBLIC_BASE_URL: ${GATEPOINT_PUBLIC_BASE_URL:-http://localhost:3000}
+      PUBLIC_BASE_URL: ${GATEPOINT_PUBLIC_BASE_URL:-http://localhost:${GATEPOINT_GATEWAY_PORT:-3000}}
       # "real" calls Gmail with users' connections; "fake" uses an in-memory demo mailbox
       # (and an in-process demo Slack workspace for "Connect Slack").
       CONNECTOR_MODE: ${GATEPOINT_CONNECTOR_MODE:-real}
@@ -112,7 +115,7 @@ services:
       gateway:
         condition: service_healthy
     ports:
-      - "5173:80"
+      - "${GATEPOINT_WEB_PORT:-5173}:80"
 
   # A Cloudflare quick tunnel: a random https://<name>.trycloudflare.com URL for the web UI's
   # origin (which proxies the gateway), no account needed. Only with --profile tunnel.

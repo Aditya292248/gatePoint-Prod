@@ -2,7 +2,7 @@ packages:
   - gateway
   - partner-sdk
   - web-ui
-  - create-gatepoint-app
+  - scripts/setup
   - packages/*
   - examples/*
 

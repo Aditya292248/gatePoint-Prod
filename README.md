@@ -4,6 +4,16 @@ Gatepoint is a governance gateway between AI agents and the tools they use. Agen
 
 > **Status: early.** Gatepoint is being rebuilt as an MCP-first gateway. Expect breaking changes on `main`.
 
+## Set up with a coding agent
+
+Using Claude Code, Codex, Cursor or another coding agent? Paste this into it:
+
+```text
+Set up Gatepoint for me: https://github.com/Aditya292248/gatePoint-Prod/blob/main/docs/setup/AGENT_SETUP.md
+```
+
+The agent follows [`docs/setup/AGENT_SETUP.md`](docs/setup/AGENT_SETUP.md): it checks the prerequisites, generates the secrets into `.env` without showing them, starts the Docker stack with a demo mailbox, connects itself over MCP and checks that it can list the tools. It stops and hands over at the steps only you can do, such as creating the Google OAuth client and typing its secret. A running Gatepoint web UI serves the same guide at `<web UI URL>/setup.md` (and an index for agents at `/llms.txt`), so `Set up Gatepoint for me: <url>/setup.md` works too. ChatGPT and claude.ai can't run the setup; they connect to a running Gatepoint by pasting its `/mcp` URL.
+
 ## Roadmap
 
 - Gmail as the first MCP connector.
@@ -18,7 +28,7 @@ Gatepoint is a governance gateway between AI agents and the tools they use. Agen
 | [`packages/policy/`](packages/policy/)           | Policy engine (`@gatepoint/policy`, private): the policy DSL, its validation and evaluation. No database code.     |
 | [`partner-sdk/`](partner-sdk/)                   | TypeScript SDK (`@gatepoint/sdk`) that agents use to make signed calls through the gateway.                        |
 | [`web-ui/`](web-ui/)                             | React + Vite dashboard for managing agents, policies, approvals and tokens.                                        |
-| [`create-gatepoint-app/`](create-gatepoint-app/) | Scaffolder (`create-gatepoint-app`) that generates a ready-to-run agent project.                                   |
+| [`docs/setup/`](docs/setup/)                     | The setup guide for coding agents; [`scripts/setup/`](scripts/setup/) has the helper scripts it runs.              |
 | [`examples/inbox-agent/`](examples/inbox-agent/) | Demo MCP agent that falls for a prompt injection in a seeded fake mailbox; the gateway blocks the forwards.        |
 | [`WEBHOOK_SETUP.md`](WEBHOOK_SETUP.md)           | Webhook notifications for approval decisions.                                                                      |
 
@@ -123,6 +133,8 @@ To run Postgres, the gateway and the web UI together instead:
 ```bash
 docker compose up --build
 ```
+
+Compose reads its settings from your shell or from a `.env` file in the repository root (see [`.env.example`](.env.example)); `node scripts/setup/env.mjs` writes one with generated secrets. If port 3000 or 5173 is taken, set `GATEPOINT_GATEWAY_PORT` or `GATEPOINT_WEB_PORT`.
 
 The gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. The web UI's nginx also proxies the gateway on its own origin (`/v1`, `/mcp` and the OAuth endpoints), and the web bundle calls the API there (`VITE_API_URL=/`), so one origin serves everything; that is what the [tunnel](#connect-claude-or-chatgpt-through-a-tunnel) exposes. Open `http://localhost:5173/dashboard` and sign up to create your first tenant. Root admin calls use the `ROOT_ADMIN_TOKEN` set in `docker-compose.yml`. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, set `GATEPOINT_OPENAI_API_KEY` in your shell before `docker compose up`.
 
@@ -299,17 +311,6 @@ Pass `{ autoRegister: false }` to manage registration yourself with `await agent
 
 Agents can read their policies with `client.listPolicies({ policyId, toolId, agentId, includeDisabled })` and revoke a key with `client.revokeKey(keyId, reason)`.
 
-## Scaffolding an agent project
-
-The packages are not on npm yet, so run the scaffolder from a repository checkout:
-
-```bash
-pnpm install && pnpm build   # at the repository root; builds the SDK
-pnpm exec create-gatepoint-app
-```
-
-The CLI asks for a project name, the gateway URL and how to authenticate (a tenant API key or a personal access token), then optionally an agent name and a starter template. It generates an Ed25519 key pair locally, registers the agent with the gateway, writes a `.env` and starter code that uses the SDK, and installs dependencies. From a checkout, the generated project depends on the local SDK through a `file:` path. Once the packages are published, `npx create-gatepoint-app` works without a checkout, and the project depends on the `@gatepoint/sdk` release the CLI was published with.
-
 ## Migrating from Conduit
 
 Most code written against the Conduit names keeps working. The package names are the exception: install `@gatepoint/sdk` and update imports.
@@ -320,9 +321,8 @@ Most code written against the Conduit names keeps working. The package names are
 | `X-Conduit-Date`, `X-Conduit-Nonce`, `X-Conduit-Signature`, `X-Conduit-Alg`                                         | `X-Gatepoint-*`                                                  | Yes, the gateway accepts either set. The header names are part of the signed payload, so a request must use one set consistently; sending both with different values is rejected with `400 conflicting_signature_headers`. Upgrade the gateway before the SDK: older gateways only read `X-Conduit-*`. |
 | `CONDUIT_*` environment variables (`CONDUIT_ENV_FILE`, `CONDUIT_SDK_DIR`, `CONDUIT_BASE_URL`, `CONDUIT_DEBUG`, ...) | `GATEPOINT_*`                                                    | Yes, with a one-time deprecation warning.                                                                                                                                                                                                                                                              |
 | Webhook `User-Agent: Conduit-Gateway/1.0`                                                                           | `Gatepoint-Gateway/1.0`                                          | No. Verify webhooks with `X-Webhook-Signature`, not the user agent.                                                                                                                                                                                                                                    |
-| npm packages `conduit` (SDK), `create-agent-gateway-app` (scaffolder)                                               | `@gatepoint/sdk`, `create-gatepoint-app`                         | No. Change imports from `conduit` to `@gatepoint/sdk`. The `conduit` package on npm is unrelated to this project.                                                                                                                                                                                      |
-| `conduit-integrate-agent` CLI                                                                                       | `gatepoint-integrate-agent`                                      | No. It recognises an existing `conduit/fetch-auto` import and does not add a second one.                                                                                                                                                                                                               |
-| `.conduit/conduit-function-proxy.*` written by `conduit-integrate-agent`                                            | `.gatepoint/gatepoint-function-proxy.*`                          | An existing `.conduit/` bootstrap is reused.                                                                                                                                                                                                                                                           |
+| npm package `conduit` (SDK)                                                                                         | `@gatepoint/sdk`                                                 | No. Change imports from `conduit` to `@gatepoint/sdk`. The `conduit` package on npm is unrelated to this project.                                                                                                                                                                                      |
+| npm package `create-agent-gateway-app` (scaffolder) and its `conduit-integrate-agent` CLI                           | Removed: use the [setup guide](docs/setup/AGENT_SETUP.md)        | No.                                                                                                                                                                                                                                                                                                    |
 
 ## Contributing
 
