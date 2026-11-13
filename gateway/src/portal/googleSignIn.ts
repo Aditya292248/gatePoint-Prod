@@ -270,8 +270,8 @@ async function exchangeCode(
   codeVerifier: string,
   log: Logger,
 ): Promise<string> {
-  let status = 0;
-  let body: unknown = null;
+  let status: number;
+  let body: unknown;
   try {
     const response = await fetch(google.tokenUrl, {
       method: "POST",

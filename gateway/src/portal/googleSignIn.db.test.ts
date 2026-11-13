@@ -196,13 +196,13 @@ describe.skipIf(!databaseUrl)("Sign in with Google (real database, fake Google)"
     it.each(["https://evil.example/", "//evil.example", "/\\evil.example"])(
       "refuses return_to=%s with 400 before storing anything",
       async (unsafe) => {
-        const before = await prisma.portalLoginState.count();
         const response = await request(app).get("/v1/portal/google/start").query({ return_to: unsafe });
         expect(response.status).toBe(400);
         expect(response.body.error.code).toBe("invalid_return_to");
         expect(response.headers.location).toBeUndefined();
         expect(cookieValue(response, BINDING_COOKIE)).toBeUndefined();
-        expect(await prisma.portalLoginState.count()).toBeLessThanOrEqual(before);
+        // Not a table-wide count: other test files create sign-in states in the same database.
+        expect(await prisma.portalLoginState.count({ where: { returnPath: { contains: "evil.example" } } })).toBe(0);
       },
     );
   });

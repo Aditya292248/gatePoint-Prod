@@ -66,8 +66,8 @@ services:
       GOOGLE_CLIENT_SECRET: ${GATEPOINT_GOOGLE_CLIENT_SECRET:-}
       # With the tunnel: <tunnel URL>/v1/connections/google/callback (and register it at Google).
       GOOGLE_REDIRECT_URI: ${GATEPOINT_GOOGLE_REDIRECT_URI:-http://localhost:3000/v1/connections/google/callback}
-      # Sign in with Google returns to <PUBLIC_BASE_URL>/v1/portal/google/callback unless this is
-      # set; register that URI at Google as well.
+      # Sign in with Google returns to /v1/portal/google/callback on GOOGLE_REDIRECT_URI's host
+      # unless this is set; register that URI at Google as well.
       GOOGLE_SIGNIN_REDIRECT_URI: ${GATEPOINT_GOOGLE_SIGNIN_REDIRECT_URI:-}
       # The web UI as the browser sees it (the consent screen lives there). The tunnel URL with the tunnel.
       WEB_APP_URL: ${GATEPOINT_WEB_APP_URL:-http://localhost:5173}

@@ -61,7 +61,12 @@ export const GOOGLE_ENDPOINT_DEFAULTS = Object.freeze({
   revokeUrl: "https://oauth2.googleapis.com/revoke",
   jwksUrl: "https://www.googleapis.com/oauth2/v3/certs",
 });
-/** Path of the "Sign in with Google" callback; GOOGLE_SIGNIN_REDIRECT_URI defaults to PUBLIC_BASE_URL + this. */
+/**
+ * Path of the "Sign in with Google" callback. GOOGLE_SIGNIN_REDIRECT_URI defaults to this path on
+ * the origin of GOOGLE_REDIRECT_URI: both callbacks must land on the host that holds the browser's
+ * session cookies (the "Connect Gmail" one needs the session; sign-in needs its binding cookie and
+ * sets the session there).
+ */
 export const GOOGLE_SIGNIN_CALLBACK_PATH = "/v1/portal/google/callback";
 
 /** Google OAuth client settings, present only when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set. */
@@ -272,11 +277,7 @@ function parseHttpUrl(name: string, value: string, production: boolean, issues: 
  * Reads the GOOGLE_* variables. Unset (or empty) client id and secret mean "not configured";
  * setting only one of them is an error. Endpoint overrides must be https in production.
  */
-function parseGoogleOAuth(
-  source: NodeJS.ProcessEnv,
-  publicBaseUrl: string,
-  issues: string[],
-): GoogleOAuthConfig | null {
+function parseGoogleOAuth(source: NodeJS.ProcessEnv, issues: string[]): GoogleOAuthConfig | null {
   const clientId = optional(source.GOOGLE_CLIENT_ID);
   const clientSecret = optional(source.GOOGLE_CLIENT_SECRET);
   const production = source.NODE_ENV === "production";
@@ -292,6 +293,13 @@ function parseGoogleOAuth(
   const url = (name: string, fallback: string) =>
     parseHttpUrl(name, optional(source[name]) ?? fallback, production, issues);
 
+  // The redirect URIs are compared byte for byte by Google, so they are kept as given.
+  const redirectUri = optional(source.GOOGLE_REDIRECT_URI) ?? DEFAULT_GOOGLE_REDIRECT_URI;
+  parseHttpUrl("GOOGLE_REDIRECT_URI", redirectUri, false, issues);
+  const signInRedirectUri =
+    optional(source.GOOGLE_SIGNIN_REDIRECT_URI) ?? `${originOf(redirectUri)}${GOOGLE_SIGNIN_CALLBACK_PATH}`;
+  parseHttpUrl("GOOGLE_SIGNIN_REDIRECT_URI", signInRedirectUri, false, issues);
+
   return Object.freeze({
     clientId,
     clientSecret,
@@ -299,22 +307,22 @@ function parseGoogleOAuth(
     toJSON() {
       return { ...this, clientSecret: "[REDACTED]" };
     },
-    // The redirect URI is compared byte for byte by Google, so it is kept as given.
-    redirectUri: (() => {
-      const value = optional(source.GOOGLE_REDIRECT_URI) ?? DEFAULT_GOOGLE_REDIRECT_URI;
-      parseHttpUrl("GOOGLE_REDIRECT_URI", value, false, issues);
-      return value;
-    })(),
-    signInRedirectUri: (() => {
-      const value = optional(source.GOOGLE_SIGNIN_REDIRECT_URI) ?? `${publicBaseUrl}${GOOGLE_SIGNIN_CALLBACK_PATH}`;
-      parseHttpUrl("GOOGLE_SIGNIN_REDIRECT_URI", value, false, issues);
-      return value;
-    })(),
+    redirectUri,
+    signInRedirectUri,
     authUrl: url("GOOGLE_AUTH_URL", GOOGLE_ENDPOINT_DEFAULTS.authUrl),
     tokenUrl: url("GOOGLE_TOKEN_URL", GOOGLE_ENDPOINT_DEFAULTS.tokenUrl),
     revokeUrl: url("GOOGLE_REVOKE_URL", GOOGLE_ENDPOINT_DEFAULTS.revokeUrl),
     jwksUrl: url("GOOGLE_JWKS_URL", GOOGLE_ENDPOINT_DEFAULTS.jwksUrl),
   });
+}
+
+/** The origin of an absolute URL; for an invalid one (already reported), the value itself. */
+function originOf(value: string): string {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return value;
+  }
 }
 
 /** Reads CONNECTOR_MODE (default "real") and GMAIL_API_URL (https only in production). */
@@ -466,11 +474,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const vault = parseVaultKeyring(source, issues);
 
+  const google = parseGoogleOAuth(source, issues);
+
   const connectors = parseConnectors(source, issues);
 
   const oauth = parseOAuthServer(source, port, issues);
-
-  const google = parseGoogleOAuth(source, oauth.publicBaseUrl, issues);
 
   const webAppUrl = (() => {
     const value = optional(raw.WEB_APP_URL);

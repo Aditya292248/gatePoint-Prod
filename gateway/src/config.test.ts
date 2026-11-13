@@ -206,14 +206,28 @@ describe("loadConfig", () => {
       });
     });
 
-    it("builds the sign-in callback from PUBLIC_BASE_URL unless GOOGLE_SIGNIN_REDIRECT_URI is set", () => {
-      const tunnel = { ...VALID_ENV, ...google, PUBLIC_BASE_URL: "https://gp.example.com" };
-      expect(loadConfig(tunnel).google?.signInRedirectUri).toBe("https://gp.example.com/v1/portal/google/callback");
+    it("puts the sign-in callback on the Connect Gmail callback's host, not PUBLIC_BASE_URL", () => {
+      // MCP clients reach the gateway through a tunnel, but the browser's session cookie lives on
+      // localhost, where the Connect Gmail callback already points.
+      const split = {
+        ...VALID_ENV,
+        ...google,
+        PUBLIC_BASE_URL: "https://tunnel.example.com",
+        GOOGLE_REDIRECT_URI: "http://localhost:3000/v1/connections/google/callback",
+      };
+      expect(loadConfig(split).google?.signInRedirectUri).toBe("http://localhost:3000/v1/portal/google/callback");
+
+      const sameOrigin = { ...split, GOOGLE_REDIRECT_URI: "https://gp.example.com/v1/connections/google/callback" };
+      expect(loadConfig(sameOrigin).google?.signInRedirectUri).toBe("https://gp.example.com/v1/portal/google/callback");
+    });
+
+    it("uses GOOGLE_SIGNIN_REDIRECT_URI when set, and rejects an invalid one", () => {
+      const env = { ...VALID_ENV, ...google };
       expect(
-        loadConfig({ ...tunnel, GOOGLE_SIGNIN_REDIRECT_URI: "https://app.example.com/v1/portal/google/callback" })
-          .google?.signInRedirectUri,
+        loadConfig({ ...env, GOOGLE_SIGNIN_REDIRECT_URI: "https://app.example.com/v1/portal/google/callback" }).google
+          ?.signInRedirectUri,
       ).toBe("https://app.example.com/v1/portal/google/callback");
-      expect(configError({ ...tunnel, GOOGLE_SIGNIN_REDIRECT_URI: "nope" }).issues).toEqual([
+      expect(configError({ ...env, GOOGLE_SIGNIN_REDIRECT_URI: "nope" }).issues).toEqual([
         "GOOGLE_SIGNIN_REDIRECT_URI must be an absolute URL.",
       ]);
     });
