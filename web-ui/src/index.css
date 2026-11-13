@@ -1,11 +1,12 @@
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap');
+@import './styles/tokens.css';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 html {
-  font-family: 'Inter', 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
+  font-family: var(--gp-font-sans);
 }
 
 body {
@@ -13,7 +14,7 @@ body {
   font-family: inherit;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: #070707;
+  background-color: rgb(var(--gp-background));
   color: #ffffff;
 }
 
@@ -21,12 +22,11 @@ pre,
 code,
 kbd,
 samp {
-  font-family:
-    'IBM Plex Mono', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', 'Courier New', monospace;
+  font-family: var(--gp-font-mono);
 }
 
 ::selection {
-  background: rgba(58, 140, 255, 0.35);
+  background: rgb(var(--gp-primary) / 0.35);
   color: #ffffff;
 }
 
@@ -81,7 +81,7 @@ samp {
 
 /* Signed-in app: focus ring, and the flash on a permission cell after it changes. */
 .gp-app :focus-visible {
-  outline: 2px solid #6ce5e8;
+  outline: 2px solid rgb(var(--gp-focus));
   outline-offset: 2px;
 }
 
