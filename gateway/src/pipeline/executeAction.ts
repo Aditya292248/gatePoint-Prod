@@ -7,7 +7,7 @@
  *   2. validate the arguments with its zod schema           (invalid_args; nothing recorded but audit)
  *   3. pick the user's ACTIVE connection with the scopes    (connection_required)
  *   4. derive policy facts server-side, from validated args only
- *   5. evaluate the tenant's connector-surface policies (request phase)
+ *   5. evaluate the tenant's policies (request phase)
  *        deny             -> ToolCall DENIED, nothing executed
  *        require_approval -> ToolCall APPROVAL_PENDING + Approval PENDING, nothing executed
  *        allow            -> ToolCall EXECUTING, then call the upstream API
@@ -288,7 +288,6 @@ export async function executeAction(
     tenantId: input.tenantId,
     agentId: input.agentId,
     toolId: action.id,
-    surface: "connector",
     phase: "request",
     payload: requestPayload,
   });
@@ -473,7 +472,6 @@ export async function runUpstream(options: {
     tenantId: connection.tenantId,
     agentId: options.requestPayload.agent_id,
     toolId: action.id,
-    surface: "connector",
     phase: "response",
     payload: responsePayload,
   });

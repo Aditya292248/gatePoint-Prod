@@ -11,9 +11,7 @@ import Footer from './components/layout/Footer';
 import SettingsPage from './pages/SettingsPage';
 import AgentHome from './pages/AgentHome';
 import CreateGuardrail from './pages/CreateGuardrail';
-import EvaluateGuardrails from './pages/EvaluateGuardrails';
 import MonitorApplication from './pages/MonitorApplication';
-import CreateTest from './pages/CreateTest';
 import AgentSettingsPage from './pages/AgentSettingsPage';
 import DocsPage from './pages/DocsPage';
 import DashboardPage from './pages/DashboardPage';
@@ -141,26 +139,10 @@ function App() {
           }
         />
         <Route
-          path="/agents/:agentId/guardrails/evaluate"
-          element={
-            <RequireAuth>
-              <EvaluateGuardrails />
-            </RequireAuth>
-          }
-        />
-        <Route
           path="/agents/:agentId/monitor"
           element={
             <RequireAuth>
               <MonitorApplication />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/agents/:agentId/tests/create"
-          element={
-            <RequireAuth>
-              <CreateTest />
             </RequireAuth>
           }
         />

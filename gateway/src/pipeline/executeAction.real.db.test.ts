@@ -73,7 +73,7 @@ describe.skipIf(!databaseUrl)("executeAction with the real Gmail client (fake Go
           policy_id: identifier,
           schema_version: "2024-05-01",
           name: identifier,
-          scope: { tenant_id: t.tenantId, surface: "connector", agent_id: agentId, tool_id: "*" },
+          scope: { tenant_id: t.tenantId, agent_id: agentId, tool_id: "*" },
           default_effect: "allow",
           rules: [],
         },

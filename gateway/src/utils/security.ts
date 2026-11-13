@@ -161,12 +161,3 @@ export function isInternalUrl(url: string): boolean {
     return false;
   }
 }
-
-/**
- * Check if a Gateway API route path is an internal system route that should always be allowed.
- * These are Gateway's own API endpoints that agents call (not external HTTP URLs).
- */
-export function isInternalGatewayRoute(path: string): boolean {
-  // Match internal Gateway routes: /v1/call, /v1/call/complete, /v1/audit, /v1/logs
-  return /^\/v1\/(call|call\/complete|audit|logs)/.test(path);
-}

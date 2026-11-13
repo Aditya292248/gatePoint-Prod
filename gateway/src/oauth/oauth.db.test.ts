@@ -131,7 +131,7 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
           policy_id: identifier,
           schema_version: "2024-05-01",
           name: identifier,
-          scope: { tenant_id: t.tenantId, surface: "connector", agent_id: "*", tool_id: "*" },
+          scope: { tenant_id: t.tenantId, agent_id: "*", tool_id: "*" },
           default_effect: "allow",
           rules: [],
         },
@@ -893,7 +893,7 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
     it.each([
       ["missing", undefined],
       ["for another server", "https://elsewhere.example.com/mcp"],
-      ["for another path", `${BASE}/v1/call`],
+      ["for another path", `${BASE}/v1/policies`],
     ])("refuses a resource that is %s", async (_label, resource) => {
       const { verifier, challenge } = pkce();
       const code = await approvedCode({ clientId, challenge });

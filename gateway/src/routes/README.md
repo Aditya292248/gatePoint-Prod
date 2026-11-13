@@ -19,14 +19,12 @@ handlers. `index.ts` mounts the modules below in this order.
 | `dashboard/summary.ts`     | `GET /v1/dashboard/summary`                                           | Web UI (portal auth)              |
 | `dashboard/toolCalls.ts`   | read status, `/v1/dashboard/tool-calls/:callId/approve`, `/deny`      | Web UI (portal auth)              |
 | `dashboard/policies.ts`    | `/v1/dashboard/policies`, `/policies/generate`                        | Web UI (portal auth)              |
-| `dashboard/tests.ts`       | `/v1/dashboard/tests`, `/tests/generate`, `/tests/evaluate`           | Web UI (portal auth)              |
 | `dashboard/connections.ts` | `/v1/dashboard/connections`, `/connections/:connectionId` (DELETE)    | Web UI (portal auth)              |
 | `connections/google.ts`    | `/v1/connections/google/start`, `/callback` (302 redirects)           | Browser (signed-in session)       |
 | `oauth/consent.ts`         | `/v1/oauth/consent/:requestId` (GET details, POST approve or deny)    | Consent screen (session)          |
 | `agent/register.ts`        | `POST /v1/agents/register`                                            | SDK (tenant API key)              |
 | `agent/auth.ts`            | `/v1/auth/challenge`, `/verify`, `/certificate`                       | SDK (agent key, then agent token) |
 | `agent/policies.ts`        | `GET /v1/policies` (read-only)                                        | SDK (signed agent request)        |
-| `agent/calls.ts`           | `/v1/call`, `/v1/call/complete`                                       | SDK (signed agent request)        |
 | `agent/keys.ts`            | `/v1/agent/keys`, `/v1/agent/keys/:keyId/revoke`                      | SDK (signed agent request)        |
 | `audit.ts`                 | `GET /v1/audit-logs`                                                  | Web UI (portal auth)              |
 

@@ -9,7 +9,6 @@ import {
   type LoadedPolicy,
   type StoredPolicyRow,
 } from "./engine.js";
-import type { PolicySurface } from "./types.js";
 
 type Effect = "allow" | "deny" | "require_approval";
 
@@ -20,7 +19,6 @@ const TOOL = "gmail.send";
 interface Scope {
   agent?: string; // omitted = "*" (every agent)
   tool?: string; // omitted = "*" (every tool)
-  surface?: PolicySurface; // omitted = "legacy", the schema default
   version?: number;
 }
 
@@ -42,7 +40,6 @@ function policy(id: string, defaultEffect: Effect, rules: unknown[] = [], scope:
         tenant_id: TENANT,
         agent_id: scope.agent ?? "*",
         tool_id: scope.tool ?? "*",
-        ...(scope.surface ? { surface: scope.surface } : {}),
       },
       default_effect: defaultEffect,
       rules,
@@ -61,7 +58,6 @@ function rule(id: string, effect: Effect | "redact", phase: "request" | "respons
 }
 
 interface Call {
-  surface?: PolicySurface;
   phase?: "request" | "response";
   agent?: string;
   tool?: string;
@@ -73,14 +69,12 @@ function evaluate(policies: LoadedPolicy[], call: Call = {}) {
     tenantId: TENANT,
     agentId: call.agent ?? AGENT,
     toolId: call.tool ?? TOOL,
-    surface: call.surface ?? "connector",
     phase: call.phase ?? "request",
     payload: call.payload ?? { action: "send", body: "hello" },
   });
 }
 
-const connector = { surface: "connector" as const };
-const forPriya = { ...connector, agent: AGENT };
+const forPriya = { agent: AGENT };
 
 interface Case {
   name: string;
@@ -95,30 +89,27 @@ const cases: Case[] = [
   // Specific policies override broad defaults.
   {
     name: "wildcard Block + agent-specific Allow, no rules -> allow (the specific default wins)",
-    policies: [policy("all-agents-block", "deny", [], connector), policy("priya-allow", "allow", [], forPriya)],
+    policies: [policy("all-agents-block", "deny"), policy("priya-allow", "allow", [], forPriya)],
     effect: "allow",
     decidedBy: "priya-allow",
   },
   {
     name: "wildcard Allow + agent-specific Ask, no rules -> require_approval",
-    policies: [
-      policy("all-agents-allow", "allow", [], connector),
-      policy("priya-ask", "require_approval", [], forPriya),
-    ],
+    policies: [policy("all-agents-allow", "allow"), policy("priya-ask", "require_approval", [], forPriya)],
     effect: "require_approval",
     decidedBy: "priya-ask",
   },
   {
     name: "agent-specific Block + wildcard Allow -> deny (specific can tighten as well as loosen)",
-    policies: [policy("all-agents-allow", "allow", [], connector), policy("priya-block", "deny", [], forPriya)],
+    policies: [policy("all-agents-allow", "allow"), policy("priya-block", "deny", [], forPriya)],
     effect: "deny",
     decidedBy: "priya-block",
   },
   {
     name: "specificity order: agent+tool beats agent+*, *+tool and *+*",
     policies: [
-      policy("any-any", "deny", [], connector),
-      policy("any-tool", "deny", [], { ...connector, tool: TOOL }),
+      policy("any-any", "deny"),
+      policy("any-tool", "deny", [], { tool: TOOL }),
       policy("agent-any", "deny", [], forPriya),
       policy("agent-tool", "allow", [], { ...forPriya, tool: TOOL }),
     ],
@@ -127,16 +118,13 @@ const cases: Case[] = [
   },
   {
     name: "specificity order: agent+* beats *+tool",
-    policies: [
-      policy("any-tool", "deny", [], { ...connector, tool: TOOL }),
-      policy("agent-any", "allow", [], forPriya),
-    ],
+    policies: [policy("any-tool", "deny", [], { tool: TOOL }), policy("agent-any", "allow", [], forPriya)],
     effect: "allow",
     decidedBy: "agent-any",
   },
   {
     name: "specificity order: *+tool beats *+*",
-    policies: [policy("any-any", "deny", [], connector), policy("any-tool", "allow", [], { ...connector, tool: TOOL })],
+    policies: [policy("any-any", "deny"), policy("any-tool", "allow", [], { tool: TOOL })],
     effect: "allow",
     decidedBy: "any-tool",
   },
@@ -160,7 +148,7 @@ const cases: Case[] = [
   {
     name: "wildcard policy's matching deny rule + agent-specific Allow default -> deny (rules still combine)",
     policies: [
-      policy("all-agents-guard", "allow", [rule("no-send", "deny")], connector),
+      policy("all-agents-guard", "allow", [rule("no-send", "deny")]),
       policy("priya-allow", "allow", [], forPriya),
     ],
     effect: "deny",
@@ -169,7 +157,7 @@ const cases: Case[] = [
   {
     name: "wildcard policy's matching ask rule + agent-specific Allow default -> require_approval",
     policies: [
-      policy("all-agents-guard", "allow", [rule("ask-send", "require_approval")], connector),
+      policy("all-agents-guard", "allow", [rule("ask-send", "require_approval")]),
       policy("priya-allow", "allow", [], forPriya),
     ],
     effect: "require_approval",
@@ -179,7 +167,7 @@ const cases: Case[] = [
     name: "matched deny rule beats a matched ask rule in another policy",
     policies: [
       policy("asker", "allow", [rule("ask-send", "require_approval")], forPriya),
-      policy("blocker", "allow", [rule("no-send", "deny")], connector),
+      policy("blocker", "allow", [rule("no-send", "deny")]),
     ],
     effect: "deny",
     decidedBy: "blocker",
@@ -187,7 +175,7 @@ const cases: Case[] = [
   {
     name: "a matched allow rule decides, so no default is used, not even a broad Block",
     policies: [
-      policy("all-agents-block", "deny", [], connector),
+      policy("all-agents-block", "deny"),
       policy("priya-allow-send", "deny", [rule("allow-send", "allow")], forPriya),
     ],
     effect: "allow",
@@ -221,37 +209,24 @@ const cases: Case[] = [
     decidedBy: "priya",
   },
 
-  // Surfaces are separate: legacy policies never affect connector actions, and vice versa.
+  // Policies used to carry scope.surface ("legacy" for /v1/call, "connector"); the key is now ignored.
   {
-    name: "a legacy Allow policy does not apply to a connector evaluation -> deny (none applicable)",
-    policies: [policy("legacy-allow-all", "allow")],
-    call: { surface: "connector" },
-    effect: "deny",
-    reason: "No connector policy applies to this agent and tool - default deny",
-  },
-  {
-    name: "a legacy deny rule does not affect a connector evaluation",
+    name: "a document that still has scope.surface parses and applies",
     policies: [
-      policy("legacy-guard", "allow", [rule("no-send", "deny")]),
-      policy("priya-allow", "allow", [], forPriya),
+      {
+        ...policy("old-connector", "allow", [], forPriya),
+        policyJson: {
+          policy_id: "old-connector",
+          schema_version: "1",
+          name: "old-connector",
+          scope: { tenant_id: TENANT, surface: "connector", agent_id: AGENT, tool_id: "*" },
+          default_effect: "allow",
+          rules: [],
+        },
+      },
     ],
-    call: { surface: "connector" },
     effect: "allow",
-    decidedBy: "priya-allow",
-  },
-  {
-    name: "a connector Block policy does not affect a legacy evaluation",
-    policies: [policy("connector-block", "deny", [], forPriya), policy("legacy-allow-all", "allow")],
-    call: { surface: "legacy" },
-    effect: "allow",
-    decidedBy: "legacy-allow-all",
-  },
-  {
-    name: "a policy without scope.surface is legacy",
-    policies: [policy("no-surface", "allow")],
-    call: { surface: "legacy" },
-    effect: "allow",
-    decidedBy: "no-surface",
+    decidedBy: "old-connector",
   },
 
   // No applicable policy means deny.
@@ -263,8 +238,8 @@ const cases: Case[] = [
   {
     name: "only policies for another agent or another tool -> deny",
     policies: [
-      policy("other-agent", "allow", [], { ...connector, agent: "claude-sam" }),
-      policy("other-tool", "allow", [], { ...connector, tool: "gmail.read" }),
+      policy("other-agent", "allow", [], { agent: "claude-sam" }),
+      policy("other-tool", "allow", [], { tool: "gmail.read" }),
     ],
     effect: "deny",
   },
@@ -281,12 +256,11 @@ const cases: Case[] = [
     reason: "policy_invalid:broken",
   },
   {
-    name: "an invalid policy denies on every surface, because its surface cannot be read",
+    name: "an invalid policy without a scope -> deny",
     policies: [
       policy("priya-allow", "allow", [], forPriya),
       { ...policy("broken", "allow"), policyJson: { policy_id: "broken" } },
     ],
-    call: { surface: "connector" },
     effect: "deny",
     reason: "policy_invalid:broken",
   },
@@ -306,10 +280,7 @@ describe("policy composition", () => {
   });
 
   it("does not depend on the order policies are passed in", () => {
-    const loaded = toLoadedPolicies([
-      policy("all-agents-block", "deny", [], connector),
-      policy("priya-allow", "allow", [], forPriya),
-    ]);
+    const loaded = toLoadedPolicies([policy("all-agents-block", "deny"), policy("priya-allow", "allow", [], forPriya)]);
 
     expect(evaluate([...loaded].reverse()).decision.effect).toBe("allow");
     expect(evaluate(loaded).decision.effect).toBe("allow");
@@ -317,7 +288,7 @@ describe("policy composition", () => {
 
   it("response phase still collects redactions from every applicable policy", () => {
     const loaded = toLoadedPolicies([
-      policy("broad", "require_approval", [rule("redact-body", "redact", "response")], connector),
+      policy("broad", "require_approval", [rule("redact-body", "redact", "response")]),
       policy("priya", "require_approval", [rule("redact-body-too", "redact", "response")], forPriya),
     ]);
 
@@ -352,12 +323,11 @@ describe("policy composition", () => {
 // summarizeRequestPolicies: what the MCP server uses to hide tools that every request would be
 // denied for. evaluatePolicies still decides each call.
 describe("summarizeRequestPolicies", () => {
-  const summarize = (rows: StoredPolicyRow[], call: Pick<Call, "agent" | "tool" | "surface"> = {}) =>
+  const summarize = (rows: StoredPolicyRow[], call: Pick<Call, "agent" | "tool"> = {}) =>
     summarizeRequestPolicies(toLoadedPolicies(rows), {
       tenantId: TENANT,
       agentId: call.agent ?? AGENT,
       toolId: call.tool ?? TOOL,
-      surface: call.surface ?? "connector",
     });
 
   const cases: Array<{
@@ -370,28 +340,22 @@ describe("summarizeRequestPolicies", () => {
   }> = [
     { name: "no policy -> hard block", policies: [], defaultEffect: "deny", hardBlocked: true },
     {
-      name: "only a legacy policy -> hard block for the connector surface",
-      policies: [policy("legacy-allow", "allow")],
-      defaultEffect: "deny",
-      hardBlocked: true,
-    },
-    {
       name: "wildcard Block -> hard block",
-      policies: [policy("all-block", "deny", [], connector)],
+      policies: [policy("all-block", "deny")],
       defaultEffect: "deny",
       hardBlocked: true,
       from: "all-block",
     },
     {
       name: "wildcard Block + agent-specific Ask -> listed, ask",
-      policies: [policy("all-block", "deny", [], connector), policy("priya-ask", "require_approval", [], forPriya)],
+      policies: [policy("all-block", "deny"), policy("priya-ask", "require_approval", [], forPriya)],
       defaultEffect: "require_approval",
       hardBlocked: false,
       from: "priya-ask",
     },
     {
       name: "wildcard Allow + agent-specific Block -> hard block",
-      policies: [policy("all-allow", "allow", [], connector), policy("priya-block", "deny", [], forPriya)],
+      policies: [policy("all-allow", "allow"), policy("priya-block", "deny", [], forPriya)],
       defaultEffect: "deny",
       hardBlocked: true,
       from: "priya-block",
@@ -410,10 +374,7 @@ describe("summarizeRequestPolicies", () => {
     },
     {
       name: "another agent's Allow does not apply",
-      policies: [
-        policy("all-block", "deny", [], connector),
-        policy("other-allow", "allow", [], { ...connector, agent: "other" }),
-      ],
+      policies: [policy("all-block", "deny"), policy("other-allow", "allow", [], { agent: "other" })],
       defaultEffect: "deny",
       hardBlocked: true,
       from: "all-block",
@@ -435,7 +396,7 @@ describe("summarizeRequestPolicies", () => {
 
   it("an invalid policy in scope -> hard block", () => {
     const invalid: StoredPolicyRow = { ...policy("broken", "allow", [], forPriya), policyJson: { not: "a policy" } };
-    expect(summarize([policy("all-allow", "allow", [], connector), invalid])).toMatchObject({
+    expect(summarize([policy("all-allow", "allow"), invalid])).toMatchObject({
       defaultEffect: "deny",
       hardBlocked: true,
     });

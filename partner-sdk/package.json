@@ -15,22 +15,6 @@
     ".": {
       "import": "./dist/src/index.js",
       "types": "./dist/src/index.d.ts"
-    },
-    "./fetch-auto": {
-      "import": "./dist/src/fetch-auto.js",
-      "types": "./dist/src/fetch-auto.d.ts"
-    },
-    "./fetch/decorator": {
-      "import": "./dist/src/fetch/decorator.js",
-      "types": "./dist/src/fetch/decorator.d.ts"
-    },
-    "./function/decorator": {
-      "import": "./dist/src/function/decorator.js",
-      "types": "./dist/src/function/decorator.d.ts"
-    },
-    "./function/auto": {
-      "import": "./dist/src/function/auto.js",
-      "types": "./dist/src/function/auto.d.ts"
     }
   },
   "files": [

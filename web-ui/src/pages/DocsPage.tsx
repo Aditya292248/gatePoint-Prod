@@ -223,31 +223,31 @@ npx gatepoint create-agent`}
   },
   'partner-sdk': {
     title: 'Partner SDK integration',
-    description: 'Connect existing services to the Gatepoint trust layer with a lightweight TypeScript client.',
+    description: 'Register an agent and manage its signing keys with a lightweight TypeScript client.',
     content: (
       <div className="space-y-6">
         <p className="text-sm text-gray-300">
-          The SDK signs requests, injects policy context, and parses enforcement decisions. Configure it with the values
-          shown in the dashboard under <span className="font-semibold text-white">Environment template</span>.
+          Agents call tools through the gateway&apos;s MCP server at <span className="font-mono text-white">/mcp</span>,
+          and the gateway runs each call itself. The SDK registers an agent, signs its requests and manages its keys.
+          Configure it with the values shown in the dashboard under{' '}
+          <span className="font-semibold text-white">Environment template</span>.
         </p>
         <CodeSnippet
           language="ts"
-          code={`import { GatepointClient } from '@gatepoint/sdk';
+          code={`import { createGatepointAgent } from '@gatepoint/sdk';
 
-const client = new GatepointClient({
+const agent = createGatepointAgent({
   baseUrl: process.env.GATEPOINT_BASE_URL!,
+  tenantId: process.env.TENANT_ID!,
+  tenantApiKey: process.env.TENANT_API_KEY!,
   agentId: process.env.AGENT_ID!,
-  privateKeyPath: process.env.AGENT_PRIVATE_KEY_PATH!,
+  agentPrivateKey: process.env.AGENT_PRIVATE_KEY_B64URL!,
 });
 
-const response = await client.invoke({
-  tool: 'slack.postMessage',
-  payload: { channel: '#support', text: 'Ticket escalated to tier two.' },
-});
+// Registers the agent with your workspace (once) and issues a short-lived certificate.
+await agent.ready();
 
-if (response.decision === 'allow') {
-  // continue your workflow
-}`}
+const { keys } = await agent.getClient().listKeys();`}
         />
         <p className="text-xs text-gray-500">
           Store secrets (tenant key, agent key) outside of your repository. The SDK only reads from disk and never

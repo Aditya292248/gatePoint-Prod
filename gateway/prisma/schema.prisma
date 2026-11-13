@@ -18,7 +18,7 @@ enum ApprovalKind {
   POST_EXECUTION
 }
 
-// PENDING is the legacy /v1/call hold. Connector actions (pipeline/executeAction) use
+// PENDING only appears on rows from the removed /v1/call endpoint. Connector actions (pipeline/executeAction) use
 // APPROVAL_PENDING while waiting for a reviewer, EXECUTING while the gateway calls the
 // upstream API, then SUCCEEDED or FAILED; DENIED when policy refused the call.
 enum ToolCallStatus {
@@ -36,7 +36,7 @@ enum ConnectionStatus {
   ERROR
 }
 
-// SDK: a legacy agent (Ed25519 keys, /v1/call) or one created in the dashboard.
+// SDK: an agent with Ed25519 keys (registered through the SDK) or one created in the dashboard.
 // MCP_CLIENT: created when a user authorizes an OAuth MCP client (Claude, ChatGPT, ...) for a
 // workspace; one per (client, user), named "<client> · <user>".
 enum AgentKind {
@@ -79,7 +79,6 @@ model Tenant {
   memberships TenantMembership[]
   sessions   PortalSession[]
   personalAccessTokens PortalPersonalAccessToken[]
-  testScenarios TestScenario[]
   vaultedCredentials VaultedCredential[]
   connections Connection[]
   oauthStates OAuthState[]
@@ -103,7 +102,6 @@ model Agent {
   nonces     Nonce[]
   requestNonces RequestNonce[]
   toolCalls  ToolCall[]
-  testScenarios TestScenario[]
   userGrants AgentUserGrant[]
   kind       AgentKind @default(SDK)
   // The OAuth client (client_id) an MCP_CLIENT agent was created for.
@@ -226,7 +224,7 @@ model ToolCall {
   agentId      String
   agent        Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
   toolId       String
-  // Set for connector actions (pipeline/executeAction); null for legacy /v1/call rows.
+  // Set for connector actions (pipeline/executeAction); null for rows from the removed /v1/call endpoint.
   // Plain ids, not relations, so the record outlives a deleted user or connection.
   userId       String?
   actionId     String?
@@ -341,26 +339,6 @@ model PortalPersonalAccessToken {
   @@index([tenantId])
   @@index([userId])
   @@index([tokenPrefix])
-}
-
-model TestScenario {
-  id              String   @id @default(cuid())
-  tenantId        String
-  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  agentId         String
-  agent           Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  name            String
-  description     String
-  phase           String   // "request" or "response"
-  mockData        Json     // The test payload
-  expectedEffect  String   // "allow", "deny", "require_approval", "redact"
-  expectedReason  String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-
-  @@index([tenantId])
-  @@index([agentId])
-  @@index([tenantId, agentId])
 }
 
 // An encrypted secret (an OAuth refresh token, a Slack bot token) owned by one row of

@@ -23,9 +23,9 @@ const request = {
   tenantId: "tenant-a",
   agentId: "agent-a",
   method: "POST",
-  path: "/v1/call",
+  path: "/v1/agent/keys/key-1/revoke",
   query: undefined,
-  body: { tool_id: "http.fetch", args: { url: "https://example.org" } },
+  body: { reason: "rotated" },
 };
 
 const toB64Url = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");

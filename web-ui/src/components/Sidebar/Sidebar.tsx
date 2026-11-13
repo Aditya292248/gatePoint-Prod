@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Home, Shield, ClipboardCheck, Activity, FileText, Settings, X } from 'lucide-react';
+import { Home, Shield, Activity, Settings, X } from 'lucide-react';
 import GatepointBrand from '../ui/GatepointBrand';
 
 interface SidebarItemProps {
@@ -60,9 +60,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
   const items = [
     { icon: Home, label: 'Home', route: basePath },
     { icon: Shield, label: 'Create Guardrail', route: `${basePath}/guardrails/create` },
-    { icon: ClipboardCheck, label: 'Evaluate Guardrails', route: `${basePath}/guardrails/evaluate` },
     { icon: Activity, label: 'Monitor', route: `${basePath}/monitor` },
-    { icon: FileText, label: 'Create Test', route: `${basePath}/tests/create` },
     { icon: Settings, label: 'Agent Settings', route: `${basePath}/settings` },
   ];
 

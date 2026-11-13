@@ -124,8 +124,7 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
     });
   });
 
-  // Intentional change: creating a policy and saving or deleting policy tests used to be
-  // open to any role.
+  // Intentional change: creating a policy used to be open to any role.
   describe("ADMIN routes that were open to every role", () => {
     it.each(["viewer", "reviewer"] as const)("rejects a %s creating a policy", async (role) => {
       const response = await request(app)
@@ -144,24 +143,21 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
       expect(response.status).toBe(200);
     });
 
-    it.each(["viewer", "reviewer"] as const)("rejects a %s saving or deleting a policy test", async (role) => {
-      const save = await request(app)
-        .post("/v1/dashboard/tests")
-        .set(as(t.tokens[role]))
-        .send({
-          agent_id: t.agentId,
-          test_scenario: { name: "x", description: "x", phase: "request", mock_data: {}, expected_effect: "allow" },
-        });
-      const remove = await request(app).delete(`/v1/dashboard/tests/${t.testId}`).set(as(t.tokens[role]));
+    // Every policy governs connector actions, so a tool_id from the old HTTP tools is refused.
+    it("rejects a policy whose tool_id is not a connector action", async () => {
+      const policy = {
+        ...policyDocument(t.tenantId, "old-http-tool", t.spareAgentId),
+        scope: {
+          tenant_id: t.tenantId,
+          agent_id: t.spareAgentId,
+          tool_id: "http.fetch",
+        },
+      };
+      const response = await request(app).post("/v1/dashboard/policies").set(as(t.tokens.admin)).send({ policy });
 
-      expect([save.status, remove.status]).toEqual([403, 403]);
-      expect(await prisma.testScenario.count({ where: { id: t.testId } })).toBe(1);
-    });
-
-    it("lets an ADMIN delete a policy test, then answers 404 for it", async () => {
-      const first = await request(app).delete(`/v1/dashboard/tests/${t.testId}`).set(as(t.tokens.admin));
-      const second = await request(app).delete(`/v1/dashboard/tests/${t.testId}`).set(as(t.tokens.admin));
-      expect([first.status, second.status]).toEqual([200, 404]);
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe("unknown_tool");
+      expect(await prisma.policy.count({ where: { tenantId: t.tenantId, policyIdentifier: "old-http-tool" } })).toBe(0);
     });
   });
 
