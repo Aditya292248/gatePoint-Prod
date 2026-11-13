@@ -47,6 +47,9 @@ const envSchema = z.object({
   PUBLIC_BASE_URL: z.string().optional(),
   OAUTH_CIMD_DEV_ALLOW_HOSTS: z.string().optional(),
   RATE_LIMIT_OAUTH_PER_MIN: z.string().optional(),
+  // SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, SLACK_SIGNING_SECRET, SLACK_REDIRECT_URI and
+  // SLACK_{AUTHORIZE,API}_URL are parsed by parseSlack below into `slack`, and deliberately not
+  // part of `env`, so the secrets are not passed around.
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -102,6 +105,33 @@ export interface ConnectorsConfig {
   readonly mode: ConnectorMode;
   /** Gmail REST API base URL. Overridable so tests can point at a local stand-in. */
   readonly gmailApiUrl: string;
+}
+
+export const SLACK_CALLBACK_PATH = "/v1/dashboard/slack/callback";
+export const SLACK_ENDPOINT_DEFAULTS = Object.freeze({
+  authorizeUrl: "https://slack.com/oauth/v2/authorize",
+  apiUrl: "https://slack.com/api",
+});
+
+/**
+ * The Slack app (src/slack): per-tenant install through Slack OAuth v2, and the signing secret
+ * that verifies requests Slack sends to /v1/slack/*.
+ */
+export interface SlackConfig {
+  /**
+   * "real": slack.com. "fake" (CONNECTOR_MODE=fake): an in-process stand-in workspace
+   * (FakeSlackApi) that needs no Slack app and sends nothing anywhere.
+   */
+  readonly mode: ConnectorMode;
+  readonly clientId: string;
+  readonly clientSecret: string;
+  /** Verifies X-Slack-Signature. Always set in real mode; null in fake mode unless given. */
+  readonly signingSecret: string | null;
+  /** Must match a "Redirect URL" of the Slack app exactly. */
+  readonly redirectUri: string;
+  /** Overridable so tests (and staging) can point at a stand-in for Slack. */
+  readonly authorizeUrl: string;
+  readonly apiUrl: string;
 }
 
 /** The MCP OAuth 2.1 authorization server (src/oauth). */
@@ -172,6 +202,8 @@ export interface Config {
   readonly webAppUrl: string;
   readonly connectors: ConnectorsConfig;
   readonly oauth: OAuthServerConfig;
+  /** The Slack app, or null when not configured (real mode without SLACK_* set). */
+  readonly slack: SlackConfig | null;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -331,6 +363,73 @@ function originOf(value: string): string {
   } catch {
     return value;
   }
+}
+
+const slackEnvSchema = z.object({
+  SLACK_CLIENT_ID: z.string().optional(),
+  SLACK_CLIENT_SECRET: z.string().optional(),
+  SLACK_SIGNING_SECRET: z.string().optional(),
+  SLACK_REDIRECT_URI: z.string().optional(),
+  SLACK_AUTHORIZE_URL: z.string().optional(),
+  SLACK_API_URL: z.string().optional(),
+});
+
+/**
+ * Reads the SLACK_* variables. In real mode, unset (or empty) client id, client secret and
+ * signing secret mean "not configured", and setting only some of them is an error. In fake mode
+ * Slack is always available: the client id and secret default to placeholders the fake accepts.
+ * The redirect URI defaults to <PUBLIC_BASE_URL>/v1/dashboard/slack/callback.
+ */
+function parseSlack(
+  source: NodeJS.ProcessEnv,
+  mode: ConnectorMode,
+  publicBaseUrl: string,
+  issues: string[],
+): SlackConfig | null {
+  const parsed = slackEnvSchema.safeParse(source);
+  if (!parsed.success) {
+    issues.push("SLACK_* variables must be strings.");
+    return null;
+  }
+  const vars = parsed.data;
+  const clientId = optional(vars.SLACK_CLIENT_ID);
+  const clientSecret = optional(vars.SLACK_CLIENT_SECRET);
+  const signingSecret = optional(vars.SLACK_SIGNING_SECRET);
+  const production = source.NODE_ENV === "production";
+
+  if (mode === "real") {
+    const set = [clientId, clientSecret, signingSecret].filter(Boolean).length;
+    if (set === 0) {
+      return null;
+    }
+    if (set !== 3) {
+      issues.push(
+        "SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_SIGNING_SECRET must be set together (or all left unset).",
+      );
+      return null;
+    }
+  }
+
+  const url = (name: keyof typeof vars, fallback: string) =>
+    parseHttpUrl(name, optional(vars[name]) ?? fallback, production, issues);
+
+  // Slack compares the redirect URI byte for byte, so it is kept as given.
+  const redirectUri = optional(vars.SLACK_REDIRECT_URI) ?? `${publicBaseUrl}${SLACK_CALLBACK_PATH}`;
+  parseHttpUrl("SLACK_REDIRECT_URI", redirectUri, false, issues);
+
+  return Object.freeze({
+    mode,
+    clientId: clientId ?? "fake-slack-client-id",
+    clientSecret: clientSecret ?? "fake-slack-client-secret",
+    signingSecret: signingSecret ?? null,
+    // Keeps the secrets out of JSON.stringify(config) and anything that logs the config.
+    toJSON() {
+      return { ...this, clientSecret: "[REDACTED]", signingSecret: this.signingSecret ? "[REDACTED]" : null };
+    },
+    redirectUri,
+    authorizeUrl: url("SLACK_AUTHORIZE_URL", SLACK_ENDPOINT_DEFAULTS.authorizeUrl),
+    apiUrl: url("SLACK_API_URL", SLACK_ENDPOINT_DEFAULTS.apiUrl),
+  });
 }
 
 /** Reads CONNECTOR_MODE (default "real") and GMAIL_API_URL (https only in production). */
@@ -496,6 +595,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const oauth = parseOAuthServer(source, port, issues);
 
+  const slack = parseSlack(source, connectors.mode, oauth.publicBaseUrl, issues);
+
   const webAppUrl = (() => {
     const value = optional(raw.WEB_APP_URL);
     if (value) {
@@ -525,6 +626,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     webAppUrl,
     connectors,
     oauth,
+    slack,
   });
 }
 

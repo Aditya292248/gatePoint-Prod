@@ -68,6 +68,7 @@ const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
     body: { policy: policyDocument(b.tenantId, a.policyIdentifier, "*") },
   }),
   "GET /v1/audit-logs": (a) => ({ query: { tenantId: a.tenantId } }),
+  "PUT /v1/dashboard/slack/channel": () => ({ body: { channel_id: SLACK_CHANNEL_A } }),
 };
 
 // Routes allowed to answer 2xx to tenant B even with tenant A's IDs in the request:
@@ -89,7 +90,17 @@ const NO_TENANT_RESOURCE = new Set([
   "GET /v1/dashboard/policies",
   // Lists tenant B's own connections; takes no resource ID.
   "GET /v1/dashboard/connections",
+  // Tenant B's own Slack install status; takes no resource ID.
+  "GET /v1/dashboard/slack",
 ]);
+
+// Browser navigations that answer 302 into tenant B's own flow (Slack's install screen, or the
+// web app's Settings page with an error), never with tenant A's data in the Location.
+const BROWSER_REDIRECTS = new Set(["GET /v1/dashboard/slack/install", "GET /v1/dashboard/slack/callback"]);
+
+// Tenant A's Slack install (seeded below): B's ADMIN must not see or change it.
+const SLACK_TEAM_A = "T0ISOLATEA";
+const SLACK_CHANNEL_A = "C0ISOLATEA";
 
 describe("dashboard route guard coverage", () => {
   it("finds the dashboard routes in the route table", () => {
@@ -114,6 +125,14 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
     ({ prisma } = await import("../../prisma"));
     a = await seedTenant(prisma, "a");
     b = await seedTenant(prisma, "b");
+    await prisma.slackInstallation.create({
+      data: {
+        tenantId: a.tenantId,
+        teamId: SLACK_TEAM_A,
+        channelId: SLACK_CHANNEL_A,
+        installedByUserId: a.userIds.admin,
+      },
+    });
   }, 60_000);
 
   afterAll(async () => {
@@ -141,6 +160,7 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
       a.grantId,
       a.connectionId,
       a.connectionEmail,
+      SLACK_TEAM_A,
       ...a.toolCallIds,
     ];
   }
@@ -181,6 +201,10 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
           for (const marker of tenantAMarkers()) {
             expect(body, `${key} leaked tenant A value ${marker}`).not.toContain(marker);
           }
+        } else if (status === 302 && BROWSER_REDIRECTS.has(key)) {
+          for (const marker of tenantAMarkers()) {
+            expect(response.headers.location, `${key} leaked tenant A value ${marker}`).not.toContain(marker);
+          }
         } else {
           expect([403, 404], `${key} answered ${status}: ${body}`).toContain(status);
         }
@@ -210,6 +234,10 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
     expect(pat.revokedAt).toBeNull();
     expect(connection.status).toBe("ACTIVE");
     expect(grants.map((grant) => [grant.id, grant.revokedAt])).toEqual([[a.grantId, null]]);
+    expect(await prisma.slackInstallation.findUniqueOrThrow({ where: { tenantId: a.tenantId } })).toMatchObject({
+      teamId: SLACK_TEAM_A,
+      channelId: SLACK_CHANNEL_A,
+    });
     expect(await prisma.agentUserGrant.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
     expect(await prisma.policy.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
   });

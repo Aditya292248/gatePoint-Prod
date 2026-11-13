@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import { Key, Copy, Check, Sparkles, Trash2, Shield } from 'lucide-react';
 import SimpleTopNav from '../components/layout/SimpleTopNav';
+import SlackCard from '../components/settings/SlackCard';
 import { useAuth } from '../context/AuthContext';
 import {
   dashboardApi,
@@ -310,6 +311,8 @@ const SettingsPage: React.FC = () => {
             )}
           </div>
         </section>
+
+        <SlackCard />
 
         <section className="mt-10 rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/85 p-6">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
