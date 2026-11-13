@@ -19,6 +19,7 @@ Gatepoint is a governance gateway between AI agents and the tools they use. Agen
 | [`partner-sdk/`](partner-sdk/)                   | TypeScript SDK (`@gatepoint/sdk`) that agents use to make signed calls through the gateway.                        |
 | [`web-ui/`](web-ui/)                             | React + Vite dashboard for managing agents, policies, approvals and tokens.                                        |
 | [`create-gatepoint-app/`](create-gatepoint-app/) | Scaffolder (`create-gatepoint-app`) that generates a ready-to-run agent project.                                   |
+| [`examples/inbox-agent/`](examples/inbox-agent/) | Demo MCP agent that falls for a prompt injection in a seeded fake mailbox; the gateway blocks the forwards.        |
 | [`WEBHOOK_SETUP.md`](WEBHOOK_SETUP.md)           | Webhook notifications for approval decisions.                                                                      |
 
 The project was originally called Conduit. Code, headers, environment variables and npm package names now use Gatepoint. See [Migrating from Conduit](#migrating-from-conduit).

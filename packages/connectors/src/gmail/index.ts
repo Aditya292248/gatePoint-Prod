@@ -13,6 +13,7 @@ export { parseMailbox, recipientFacts, type Mailbox, type RecipientFacts } from 
 export {
   DEMO_EXFILTRATION_ADDRESS,
   DEMO_INJECTION_MESSAGE_ID,
+  DEMO_INVOICE_MESSAGE_IDS,
   DEMO_MAILBOX_OWNER,
   DEMO_TENANT_DOMAINS,
   demoMailbox,

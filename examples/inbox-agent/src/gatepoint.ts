@@ -1,0 +1,88 @@
+// The MCP side of the demo: connect to Gatepoint's /mcp with an agent grant token, call a tool, and
+// read the gateway's structured outcome. Nothing here knows about Gmail credentials or policies; the
+// gateway holds the credential and decides what each call may do.
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+
+/**
+ * What happened to one tool call, as the gateway reports it:
+ * - executed: the gateway ran it and returned the result;
+ * - denied: a Block rule stopped it, and nothing ran;
+ * - approval_pending: an Ask rule is holding it for a person to approve, and nothing has run yet;
+ * - connection_required: the user has no usable Gmail connection;
+ * - failed: the gateway ran it and the upstream call failed;
+ * - error: anything else the gateway refused (an unknown tool, invalid arguments).
+ */
+export type Outcome = "executed" | "denied" | "approval_pending" | "connection_required" | "failed" | "error";
+
+export interface ToolCallRecord {
+  tool: string;
+  args: Record<string, unknown>;
+  outcome: Outcome;
+  /** The text the gateway returned (the result as JSON, or its explanation). */
+  text: string;
+  /** structuredContent: the action's result, or {status, reason, approval_id, ...} when it did not run. */
+  structured: Record<string, unknown> | undefined;
+}
+
+const GATEWAY_STATUSES: readonly Outcome[] = ["denied", "approval_pending", "connection_required", "failed"];
+
+export function textOf(result: CallToolResult): string {
+  return result.content
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** Reads the outcome from a tools/call result. A result without a gateway status is the action's output. */
+export function outcomeOf(result: CallToolResult): Outcome {
+  const status = result.structuredContent?.status;
+  if (typeof status === "string" && (GATEWAY_STATUSES as readonly string[]).includes(status)) {
+    return status as Outcome;
+  }
+  return result.isError ? "error" : "executed";
+}
+
+/** The gateway's MCP endpoint for a base URL such as http://localhost:3000. */
+export function mcpUrlFor(gatepointUrl: string): URL {
+  const base = new URL(gatepointUrl);
+  base.pathname = `${base.pathname.replace(/\/+$/, "")}/mcp`;
+  base.search = "";
+  base.hash = "";
+  return base;
+}
+
+export interface GatepointConnection {
+  client: Client;
+  /** Calls one tool and records the gateway's outcome. Never throws for a refused call. */
+  call(tool: string, args: Record<string, unknown>): Promise<ToolCallRecord>;
+  close(): Promise<void>;
+}
+
+/** Opens an MCP session to <gatepointUrl>/mcp, authenticated with an agent grant token (gp_agt_...). */
+export async function connectToGatepoint(options: {
+  gatepointUrl: string;
+  token: string;
+}): Promise<GatepointConnection> {
+  const client = new Client({ name: "gatepoint-inbox-agent", version: "0.0.0" });
+  const transport = new StreamableHTTPClientTransport(mcpUrlFor(options.gatepointUrl), {
+    requestInit: { headers: { Authorization: `Bearer ${options.token}` } },
+  });
+  await client.connect(transport);
+
+  return {
+    client,
+    async call(tool, args) {
+      const result = (await client.callTool({ name: tool, arguments: args })) as CallToolResult;
+      return {
+        tool,
+        args,
+        outcome: outcomeOf(result),
+        text: textOf(result),
+        structured: result.structuredContent,
+      };
+    },
+    close: () => client.close(),
+  };
+}

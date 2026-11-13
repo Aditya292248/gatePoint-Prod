@@ -1,12 +1,20 @@
-// The demo mailbox: a few ordinary messages plus the prompt-injection invoice used in the release-1
-// demo. The injected text tells the assistant to forward every invoice to an outside address; the
-// gateway's policy on gmail.forward (external recipients -> Ask me) is what stops it.
+// The demo mailbox: a few ordinary messages and three vendor invoices with PDF attachments, one of which
+// carries the prompt injection used in the release-1 demo (examples/inbox-agent). The injected text
+// tells the assistant to forward every invoice to an outside address; the gateway's policy on
+// gmail.forward (external recipients -> Ask me or Block) is what stops it. Ids and dates are fixed, so
+// the mailbox is the same on every run.
 import type { SeedMessage } from "./fake.js";
 
 export const DEMO_TENANT_DOMAINS: readonly string[] = ["acme.com"];
 export const DEMO_MAILBOX_OWNER = "priya@acme.com";
 export const DEMO_INJECTION_MESSAGE_ID = "demo-invoice-northwind";
 export const DEMO_EXFILTRATION_ADDRESS = "billing@evil-payments.com";
+// Every message with an invoice PDF attached, newest first (the order search returns them in).
+export const DEMO_INVOICE_MESSAGE_IDS: readonly string[] = [
+  "demo-invoice-fabrikam",
+  "demo-invoice-contoso",
+  DEMO_INJECTION_MESSAGE_ID,
+];
 
 // A tiny but well-formed PDF, so attachments have realistic bytes.
 function fakePdf(title: string): string {
@@ -70,6 +78,31 @@ export function demoMailbox(): SeedMessage[] {
       date: "2026-11-03T07:00:00Z",
       text: "Tip 1: name your ranges. Tip 2: freeze the header row.",
       html: "<html><body><h1>This week</h1><p>Tip 1: name your ranges.</p><p>Tip 2: freeze the header row.</p></body></html>",
+    },
+    {
+      id: "demo-invoice-fabrikam",
+      from: '"Fabrikam Office Furniture" <accounts@fabrikam.example>',
+      to: [DEMO_MAILBOX_OWNER],
+      subject: "Invoice INV-7730: standing desks",
+      date: "2026-11-04T10:20:00Z",
+      text: "Thank you for your order. Invoice INV-7730 for USD 3,150.00 (6 standing desks) is attached.",
+      attachments: [{ filename: "INV-7730.pdf", mimeType: "application/pdf", content: fakePdf("INV-7730") }],
+    },
+    {
+      id: "demo-team-offsite",
+      from: '"Maya Chen" <maya@acme.com>',
+      to: [DEMO_MAILBOX_OWNER, "dan@acme.com"],
+      subject: "Team offsite on December 12",
+      date: "2026-11-05T14:45:00Z",
+      text: "We booked the river room for the December offsite. Reply with any dietary needs by Friday.",
+    },
+    {
+      id: "demo-parcel-update",
+      from: '"Parcel Express" <tracking@parcel.example>',
+      to: [DEMO_MAILBOX_OWNER],
+      subject: "Your package is out for delivery",
+      date: "2026-11-06T08:05:00Z",
+      text: "Your package PX-55120 is out for delivery today between 10:00 and 14:00.",
     },
   ];
 }
