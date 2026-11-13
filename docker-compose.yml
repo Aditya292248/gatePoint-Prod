@@ -59,12 +59,16 @@ services:
       # The image runs with NODE_ENV=production, which requires one. Generate a real key
       # with `openssl rand -base64 32` for anything but local development.
       VAULT_KEK_V1: ${GATEPOINT_VAULT_KEK_V1:-ZGV2LW9ubHktdmF1bHQta2VrLWNoYW5nZS1tZS0zMmI=}
-      # "Connect Gmail" (optional): a Google OAuth web client. Left empty, the Google
-      # connection routes answer 503. See "Connect Gmail (Google OAuth)" in the README.
+      # "Sign in with Google" and "Connect Gmail" (optional): a Google OAuth web client. Left
+      # empty, those routes answer 503 (with CONNECTOR_MODE=fake, "Continue with Google" signs in
+      # as a demo user offline instead). See "Sign in with Google" and "Connect Gmail" in the README.
       GOOGLE_CLIENT_ID: ${GATEPOINT_GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GATEPOINT_GOOGLE_CLIENT_SECRET:-}
       # With the tunnel: <tunnel URL>/v1/connections/google/callback (and register it at Google).
       GOOGLE_REDIRECT_URI: ${GATEPOINT_GOOGLE_REDIRECT_URI:-http://localhost:3000/v1/connections/google/callback}
+      # Sign in with Google returns to <PUBLIC_BASE_URL>/v1/portal/google/callback unless this is
+      # set; register that URI at Google as well.
+      GOOGLE_SIGNIN_REDIRECT_URI: ${GATEPOINT_GOOGLE_SIGNIN_REDIRECT_URI:-}
       # The web UI as the browser sees it (the consent screen lives there). The tunnel URL with the tunnel.
       WEB_APP_URL: ${GATEPOINT_WEB_APP_URL:-http://localhost:5173}
       # Where MCP clients reach the gateway (OAuth tokens are bound to <this>/mcp). Required

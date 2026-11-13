@@ -34,7 +34,7 @@ const envSchema = z.object({
   // The vault's KEKs are VAULT_KEK_V1, VAULT_KEK_V2, ...: parsed by parseVaultKeyring below,
   // and deliberately not part of `env`, so the raw key strings are not passed around.
   VAULT_KEK_CURRENT_VERSION: z.string().optional(),
-  // GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI and GOOGLE_{AUTH,TOKEN,REVOKE}_URL
+  // GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_{,SIGNIN_}REDIRECT_URI and GOOGLE_{AUTH,TOKEN,REVOKE,JWKS}_URL
   // are parsed by parseGoogleOAuth below into `google`, and deliberately not part of `env`, so
   // the client secret is not passed around.
   WEB_APP_URL: z.string().optional(),
@@ -59,18 +59,25 @@ export const GOOGLE_ENDPOINT_DEFAULTS = Object.freeze({
   authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
   tokenUrl: "https://oauth2.googleapis.com/token",
   revokeUrl: "https://oauth2.googleapis.com/revoke",
+  jwksUrl: "https://www.googleapis.com/oauth2/v3/certs",
 });
+/** Path of the "Sign in with Google" callback; GOOGLE_SIGNIN_REDIRECT_URI defaults to PUBLIC_BASE_URL + this. */
+export const GOOGLE_SIGNIN_CALLBACK_PATH = "/v1/portal/google/callback";
 
 /** Google OAuth client settings, present only when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set. */
 export interface GoogleOAuthConfig {
   readonly clientId: string;
   readonly clientSecret: string;
-  /** Must match an "Authorized redirect URI" of the OAuth client exactly. */
+  /** "Connect Gmail" callback. Must match an "Authorized redirect URI" of the OAuth client exactly. */
   readonly redirectUri: string;
+  /** "Sign in with Google" callback (GOOGLE_SIGNIN_REDIRECT_URI); also an "Authorized redirect URI". */
+  readonly signInRedirectUri: string;
   /** Overridable so tests (and staging) can point at a stand-in for Google. */
   readonly authUrl: string;
   readonly tokenUrl: string;
   readonly revokeUrl: string;
+  /** Google's signing keys, for verifying sign-in id_tokens. */
+  readonly jwksUrl: string;
 }
 export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -140,7 +147,10 @@ export interface Config {
    * elsewhere the gateway starts without one and vault calls throw "not_configured".
    */
   readonly vault: VaultKeyring;
-  /** Google OAuth for user connections, or null when not configured (the routes answer 503). */
+  /**
+   * Google OAuth for user connections and "Sign in with Google", or null when not configured
+   * (the routes answer 503; sign-in uses a fake identity instead under CONNECTOR_MODE=fake).
+   */
   readonly google: GoogleOAuthConfig | null;
   /**
    * The web UI's base URL (no trailing slash), where the OAuth callback sends the browser
@@ -262,7 +272,11 @@ function parseHttpUrl(name: string, value: string, production: boolean, issues: 
  * Reads the GOOGLE_* variables. Unset (or empty) client id and secret mean "not configured";
  * setting only one of them is an error. Endpoint overrides must be https in production.
  */
-function parseGoogleOAuth(source: NodeJS.ProcessEnv, issues: string[]): GoogleOAuthConfig | null {
+function parseGoogleOAuth(
+  source: NodeJS.ProcessEnv,
+  publicBaseUrl: string,
+  issues: string[],
+): GoogleOAuthConfig | null {
   const clientId = optional(source.GOOGLE_CLIENT_ID);
   const clientSecret = optional(source.GOOGLE_CLIENT_SECRET);
   const production = source.NODE_ENV === "production";
@@ -291,9 +305,15 @@ function parseGoogleOAuth(source: NodeJS.ProcessEnv, issues: string[]): GoogleOA
       parseHttpUrl("GOOGLE_REDIRECT_URI", value, false, issues);
       return value;
     })(),
+    signInRedirectUri: (() => {
+      const value = optional(source.GOOGLE_SIGNIN_REDIRECT_URI) ?? `${publicBaseUrl}${GOOGLE_SIGNIN_CALLBACK_PATH}`;
+      parseHttpUrl("GOOGLE_SIGNIN_REDIRECT_URI", value, false, issues);
+      return value;
+    })(),
     authUrl: url("GOOGLE_AUTH_URL", GOOGLE_ENDPOINT_DEFAULTS.authUrl),
     tokenUrl: url("GOOGLE_TOKEN_URL", GOOGLE_ENDPOINT_DEFAULTS.tokenUrl),
     revokeUrl: url("GOOGLE_REVOKE_URL", GOOGLE_ENDPOINT_DEFAULTS.revokeUrl),
+    jwksUrl: url("GOOGLE_JWKS_URL", GOOGLE_ENDPOINT_DEFAULTS.jwksUrl),
   });
 }
 
@@ -446,11 +466,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const vault = parseVaultKeyring(source, issues);
 
-  const google = parseGoogleOAuth(source, issues);
-
   const connectors = parseConnectors(source, issues);
 
   const oauth = parseOAuthServer(source, port, issues);
+
+  const google = parseGoogleOAuth(source, oauth.publicBaseUrl, issues);
 
   const webAppUrl = (() => {
     const value = optional(raw.WEB_APP_URL);

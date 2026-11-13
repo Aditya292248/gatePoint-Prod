@@ -201,7 +201,21 @@ describe("loadConfig", () => {
         authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
         tokenUrl: "https://oauth2.googleapis.com/token",
         revokeUrl: "https://oauth2.googleapis.com/revoke",
+        jwksUrl: "https://www.googleapis.com/oauth2/v3/certs",
+        signInRedirectUri: "http://localhost:3000/v1/portal/google/callback",
       });
+    });
+
+    it("builds the sign-in callback from PUBLIC_BASE_URL unless GOOGLE_SIGNIN_REDIRECT_URI is set", () => {
+      const tunnel = { ...VALID_ENV, ...google, PUBLIC_BASE_URL: "https://gp.example.com" };
+      expect(loadConfig(tunnel).google?.signInRedirectUri).toBe("https://gp.example.com/v1/portal/google/callback");
+      expect(
+        loadConfig({ ...tunnel, GOOGLE_SIGNIN_REDIRECT_URI: "https://app.example.com/v1/portal/google/callback" })
+          .google?.signInRedirectUri,
+      ).toBe("https://app.example.com/v1/portal/google/callback");
+      expect(configError({ ...tunnel, GOOGLE_SIGNIN_REDIRECT_URI: "nope" }).issues).toEqual([
+        "GOOGLE_SIGNIN_REDIRECT_URI must be an absolute URL.",
+      ]);
     });
 
     it("rejects a client id without a secret", () => {

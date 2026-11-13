@@ -278,7 +278,10 @@ model AuditLog {
 model PortalUser {
   id           String             @id @default(cuid())
   email        String             @unique
-  passwordHash String
+  // Null for accounts created with "Sign in with Google", which have no password.
+  passwordHash String?
+  // The Google account (OIDC `sub`) this user signs in with, once linked or created by Google sign-in.
+  googleSub    String?            @unique
   displayName  String?
   createdAt    DateTime           @default(now())
   memberships  TenantMembership[]
@@ -427,6 +430,20 @@ model OAuthState {
   returnPath   String?
   expiresAt    DateTime
   createdAt    DateTime   @default(now())
+
+  @@index([expiresAt])
+}
+
+// One "Sign in with Google" attempt, from /v1/portal/google/start until its callback. Keyed by
+// sha256(state); deleted on first use, so a state works once. `nonce` is compared with the
+// id_token's nonce claim, `codeVerifier` is the PKCE verifier.
+model PortalLoginState {
+  stateHash    String   @id
+  nonce        String
+  codeVerifier String
+  returnPath   String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
 
   @@index([expiresAt])
 }

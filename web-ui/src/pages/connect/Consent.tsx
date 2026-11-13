@@ -3,12 +3,13 @@
 // what the app could do (from the consent API's tool list), offers "Connect Gmail" inline when
 // that is missing, and posts Allow or Deny, then follows the gateway's redirect back to the app.
 //
-// Signed out (401): sends the user to sign in, coming back here afterwards.
+// Signed out (401): offers "Continue with Google" or email sign-in, both coming back here afterwards.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Ban, Check, Hand, Info, Laptop, Loader2, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
+import GoogleSignInButton from '../../components/auth/GoogleSignInButton';
 import GatepointBrand from '../../components/ui/GatepointBrand';
 import { useAuth } from '../../context/AuthContext';
 import { ConsentApiError, consentApi, type ConsentDetails } from '../../services/consentApi';
@@ -38,7 +39,8 @@ type Phase =
   | { kind: 'ready'; details: ConsentDetails }
   | { kind: 'error'; error: ErrorKind; clientName?: string }
   | { kind: 'leaving'; to: 'app' | 'google'; clientName?: string }
-  | { kind: 'signed_out' };
+  | { kind: 'signed_out' }
+  | { kind: 'sign_in' };
 
 function phaseForError(error: unknown, clientName?: string): Phase {
   if (error instanceof ConsentApiError && error.status === 401) return { kind: 'signed_out' };
@@ -163,17 +165,17 @@ const ConsentPage: React.FC = () => {
   }, [requestId, loadCount]);
 
   // The session is gone (or never existed). Clear what the app thinks it knows first, so the
-  // sign-in page does not bounce straight back here, then sign in and come back.
+  // sign-in page does not bounce straight back here, then offer the ways to sign in.
   useEffect(() => {
     if (phase.kind !== 'signed_out') return;
     let current = true;
     void signOut().then(() => {
-      if (current) navigate(loginPathFor(selfPath), { replace: true });
+      if (current) setPhase({ kind: 'sign_in' });
     });
     return () => {
       current = false;
     };
-  }, [phase.kind, navigate, selfPath, signOut]);
+  }, [phase.kind, signOut]);
 
   // Drop ?connected / ?error once read, so a reload does not show the message again.
   useEffect(() => {
@@ -246,6 +248,33 @@ const ConsentPage: React.FC = () => {
             <Spinner className="text-gp-primary" />
             {label}
           </p>
+        </section>
+      </Shell>
+    );
+  }
+
+  if (phase.kind === 'sign_in') {
+    return (
+      <Shell>
+        <section className={cx(card, 'p-6 sm:p-8')} aria-labelledby="consent-sign-in-title">
+          <h1 id="consent-sign-in-title" className="text-2xl font-bold text-white">
+            Sign in to continue
+          </h1>
+          <p className="mt-2 text-sm/relaxed text-gray-300">
+            Sign in to Gatepoint, or create a workspace, to finish connecting your app. You'll come back here to review
+            what it can do.
+          </p>
+          <div className="mt-6 flex flex-col gap-3">
+            <GoogleSignInButton returnTo={selfPath} />
+            <button
+              type="button"
+              className={cx(button(), focusRing, 'w-full')}
+              onClick={() => navigate(loginPathFor(selfPath), { replace: true })}
+            >
+              <Mail aria-hidden="true" />
+              Use email and password
+            </button>
+          </div>
         </section>
       </Shell>
     );
