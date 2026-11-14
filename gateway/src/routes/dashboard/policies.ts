@@ -3,7 +3,7 @@ import express from "express";
 import { Prisma } from "@prisma/client";
 import { z, ZodError } from "zod";
 
-import { appendDecision, hashJson } from "../../audit/chain";
+import { appendDecision, CHAIN_TX_OPTIONS, hashJson } from "../../audit/chain";
 import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { policyDocumentSchema } from "@gatepoint/policy";
@@ -324,21 +324,41 @@ router.post(
       select: { version: true },
     });
 
-    // Create new policy
-    const newPolicy = await prisma.policy.create({
-      data: {
-        policyIdentifier: validatedPolicy.policy_id,
-        version: (latestVersion?.version ?? 0) + 1,
+    // Create new policy, recorded in the decision log in the same transaction
+    const newPolicy = await prisma.$transaction(async (tx) => {
+      const created = await tx.policy.create({
+        data: {
+          policyIdentifier: validatedPolicy.policy_id,
+          version: (latestVersion?.version ?? 0) + 1,
+          tenantId: tenant.id,
+          agentId: validatedPolicy.scope.agent_id === "*" ? null : validatedPolicy.scope.agent_id,
+          toolId: validatedPolicy.scope.tool_id === "*" ? null : validatedPolicy.scope.tool_id,
+          name: validatedPolicy.name,
+          description: validatedPolicy.description,
+          schemaVersion: validatedPolicy.schema_version,
+          policyJson: validatedPolicy as any, // Store full policy
+          isEnabled: is_enabled,
+        },
+      });
+      await appendDecision(tx, {
         tenantId: tenant.id,
-        agentId: validatedPolicy.scope.agent_id === "*" ? null : validatedPolicy.scope.agent_id,
-        toolId: validatedPolicy.scope.tool_id === "*" ? null : validatedPolicy.scope.tool_id,
-        name: validatedPolicy.name,
-        description: validatedPolicy.description,
-        schemaVersion: validatedPolicy.schema_version,
-        policyJson: validatedPolicy as any, // Store full policy
-        isEnabled: is_enabled,
-      },
-    });
+        kind: "rule.changed",
+        payload: {
+          change: "created",
+          policyIdentifier: created.policyIdentifier,
+          policyRowId: created.id,
+          previousPolicyRowId: null,
+          oldVersion: null,
+          newVersion: created.version,
+          enabled: created.isEnabled,
+          agentId: created.agentId,
+          toolId: created.toolId,
+          documentHash: hashJson(validatedPolicy),
+          changedByUserId: tenant.actor.userId ?? null,
+        },
+      });
+      return created;
+    }, CHAIN_TX_OPTIONS);
 
     // Log audit event
     await prisma.auditLog.create({
@@ -509,7 +529,7 @@ router.put(
         });
 
         return { existingPolicy: existing, updatedPolicy: created };
-      })
+      }, CHAIN_TX_OPTIONS)
       .catch((error: unknown) => {
         // A concurrent update already wrote the next version (or the enabled row).
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {

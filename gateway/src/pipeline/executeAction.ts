@@ -14,8 +14,10 @@
  *   6. response phase: apply matched redactions, validate with the result schema
  *   7. ToolCall SUCCEEDED/FAILED with the (redacted) result, Connection.lastUsedAt, audit entry
  *
- * Every ToolCall write also appends to the tenant's decision log (audit/chain.ts) in the same
- * transaction: call.requested + policy.decided (+ approval.requested), then call.executed.
+ * Decision log (audit/chain.ts): call.requested + policy.decided (+ approval.requested) commit
+ * in the same transaction as the ToolCall row, before anything runs, so a call cannot run
+ * unrecorded. call.executed is appended after the outcome is saved, best effort: the upstream
+ * action has already happened, so a log failure must not roll back or hide its result.
  *
  * ToolCall.status records the upstream outcome: SUCCEEDED means the upstream call completed,
  * even when the result was then withheld (errorCode response_withheld / result_invalid).
@@ -45,10 +47,11 @@ import {
   Prisma,
   ToolCallStatus,
   type Connection,
+  type PrismaClient,
 } from "@prisma/client";
 import { canonicalize } from "json-canonicalize";
 
-import { appendDecision, hashJson } from "../audit/chain";
+import { appendDecision, appendDecisionBestEffort, CHAIN_TX_OPTIONS } from "../audit/chain";
 import { GoogleConnectionError } from "../connections/google";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { loadActivePolicies } from "../policies/load";
@@ -71,6 +74,8 @@ export interface ExecuteActionInput {
 export interface ExecuteActionDeps {
   /** Overrides the CONNECTOR_MODE client (tests). */
   gmailClient?: GmailClientFactory;
+  /** Overrides the client the after-the-fact call.executed entry is written with (tests). */
+  decisionLogClient?: Pick<PrismaClient, "$transaction">;
   log?: Logger;
 }
 
@@ -349,7 +354,7 @@ export async function executeAction(
       });
       await recordRequest(tx, created.id);
       return created;
-    });
+    }, CHAIN_TX_OPTIONS);
     await audit("connector.action.denied", input, true, { toolCallId: toolCall.id, ...auditBase });
     log.info(
       { toolCallId: toolCall.id, policy: decision.policyIdentifier, rule: decision.ruleId },
@@ -394,7 +399,7 @@ export async function executeAction(
         },
       });
       return created;
-    });
+    }, CHAIN_TX_OPTIONS);
     const approvalId = toolCall.approvals[0].id;
     await audit("connector.action.approval_requested", input, true, {
       toolCallId: toolCall.id,
@@ -414,7 +419,7 @@ export async function executeAction(
     });
     await recordRequest(tx, created.id);
     return created;
-  });
+  }, CHAIN_TX_OPTIONS);
   const outcome = await runUpstream({
     action,
     args,
@@ -427,8 +432,8 @@ export async function executeAction(
   });
 
   const recorded = { toolCallId: toolCall.id, actionId: action.id };
-  await prisma.$transaction(async (tx) => {
-    await tx.toolCall.update({
+  await prisma.$transaction([
+    prisma.toolCall.update({
       where: { id: toolCall.id },
       data: {
         status: outcome.upstreamCompleted ? ToolCallStatus.SUCCEEDED : ToolCallStatus.FAILED,
@@ -438,12 +443,15 @@ export async function executeAction(
         durationMs: outcome.durationMs,
         completedAt: new Date(),
       },
-    });
-    await tx.connection.updateMany({
+    }),
+    prisma.connection.updateMany({
       where: { id: connection.id, tenantId: input.tenantId },
       data: { lastUsedAt: new Date() },
-    });
-    await appendDecision(tx, {
+    }),
+  ]);
+  // After the outcome is saved, and never fatal: the action already ran.
+  await appendDecisionBestEffort(
+    {
       tenantId: input.tenantId,
       kind: "call.executed",
       payload: {
@@ -453,12 +461,11 @@ export async function executeAction(
         upstreamCompleted: outcome.upstreamCompleted,
         errorCode: outcome.kind === "succeeded" ? null : outcome.code,
         durationMs: outcome.durationMs,
-        // A fingerprint of what the agent got back, not the result itself.
-        resultHash: outcome.kind === "succeeded" ? hashJson(outcome.result) : null,
         redactionCount: outcome.kind === "succeeded" ? outcome.redactionCount : null,
       },
-    });
-  });
+    },
+    { client: deps.decisionLogClient, log },
+  );
 
   const outcomeAudit = { toolCallId: toolCall.id, ...auditBase, durationMs: outcome.durationMs };
   if (outcome.kind === "succeeded") {

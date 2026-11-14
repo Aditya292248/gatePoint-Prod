@@ -3,7 +3,7 @@ import express from "express";
 import { ToolCallStatus, ApprovalStatus } from "@prisma/client";
 import { z } from "zod";
 
-import { appendDecision } from "../../audit/chain";
+import { appendDecision, CHAIN_TX_OPTIONS } from "../../audit/chain";
 import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { sendWebhook } from "../../utils/webhook";
@@ -156,7 +156,7 @@ router.post(
       });
 
       return tx.toolCall.findFirstOrThrow({ where: { id: callId, tenantId: tenantScope } });
-    });
+    }, CHAIN_TX_OPTIONS);
 
     // Send webhook notification asynchronously
     sendWebhook({
@@ -244,7 +244,7 @@ router.post(
       });
 
       return tx.toolCall.findFirstOrThrow({ where: { id: callId, tenantId: tenantScope } });
-    });
+    }, CHAIN_TX_OPTIONS);
 
     // Send webhook notification asynchronously
     sendWebhook({

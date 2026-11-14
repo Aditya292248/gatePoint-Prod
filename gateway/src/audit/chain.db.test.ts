@@ -2,10 +2,11 @@
 // append-only trigger, verification, and the entries the existing flows write.
 //
 // Negative cases: a direct SQL UPDATE, DELETE or TRUNCATE is rejected by the trigger; with the
-// trigger disabled inside one transaction, an edited payload, an edited
-// payload with a recomputed hash, and a deleted middle entry each make verifyChain report the
-// first bad seq; no entry a connector call writes contains the email body, the subject, the
-// recipient addresses or the result.
+// trigger disabled inside one transaction, an edited payload, an edited payload with a
+// recomputed hash, and a deleted middle entry each make verifyChain report the first bad seq,
+// also past the first page of 500; no entry a connector call writes contains the email body,
+// the subject, the recipient addresses or the result; a decision log that cannot be written
+// after the action ran does not change the call's outcome or its saved status.
 import { randomBytes, randomUUID } from "crypto";
 import { DEMO_INJECTION_MESSAGE_ID, GMAIL_SCOPES } from "@gatepoint/connectors";
 import type { Express } from "express";
@@ -19,7 +20,22 @@ process.env.CONNECTOR_MODE = "fake";
 const databaseUrl = useTestDatabase();
 
 const chain = await import("./chain");
-const { appendDecision, appendDecisionNow, verifyChain, hashEntry, GENESIS_KIND, GENESIS_PREV_HASH } = chain;
+const {
+  appendDecision,
+  appendDecisionBestEffort,
+  appendDecisionNow,
+  verifyChain,
+  hashEntry,
+  GENESIS_KIND,
+  GENESIS_PREV_HASH,
+} = chain;
+
+type ChainLog = NonNullable<Parameters<typeof appendDecisionBestEffort>[1]>["log"];
+
+/** A client whose transactions always fail, standing in for an unavailable decision log. */
+const brokenLog = {
+  $transaction: () => Promise.reject(new Error("decision log unavailable")),
+} as unknown as Pick<PrismaClient, "$transaction">;
 
 describe.skipIf(!databaseUrl)("decision log chain (real database)", () => {
   let prisma: PrismaClient;
@@ -225,6 +241,87 @@ describe.skipIf(!databaseUrl)("decision log chain (real database)", () => {
       await tamper(`UPDATE "DecisionLog" SET "kind" = 'call.executed' WHERE "tenantId" = $1 AND "seq" = 2`, other);
       expect(await verifyChain(other, prisma)).toMatchObject({ ok: false, firstBadSeq: 2n });
     });
+
+    it("checks chains longer than one page and finds a bad entry past the first page", async () => {
+      // Built directly with computed hashes: 600 separate appends would only slow the suite.
+      const tenantId = newTenantId();
+      const base = Date.parse("2026-11-13T00:00:00.000Z");
+      const rows = [];
+      let prevHash = GENESIS_PREV_HASH;
+      for (let i = 0; i <= 600; i++) {
+        const entry = {
+          seq: BigInt(i),
+          at: new Date(base + i),
+          kind: i === 0 ? GENESIS_KIND : "rule.changed",
+          payload: i === 0 ? { tenantId } : { index: i },
+          prevHash,
+        };
+        const hash = hashEntry(entry);
+        rows.push({ tenantId, ...entry, hash });
+        prevHash = hash;
+      }
+      await prisma.decisionLog.createMany({ data: rows });
+
+      expect(await verifyChain(tenantId, prisma)).toEqual({ ok: true, checked: 601 });
+      await tamper(
+        `UPDATE "DecisionLog" SET "payload" = '{"index": 0}' WHERE "tenantId" = $1 AND "seq" = 550`,
+        tenantId,
+      );
+      expect(await verifyChain(tenantId, prisma)).toEqual({ ok: false, checked: 550, firstBadSeq: 550n });
+    });
+
+    it("cannot see entries cut off the end: that needs an exported checkpoint", async () => {
+      // Pins the documented limit, so the verify endpoint PR knows what it has to add.
+      const tenantId = newTenantId();
+      await appendMany(tenantId, 3);
+      await tamper(`DELETE FROM "DecisionLog" WHERE "tenantId" = $1 AND "seq" = 3`, tenantId);
+      expect(await verifyChain(tenantId, prisma)).toEqual({ ok: true, checked: 3 });
+    });
+  });
+
+  describe("appendDecisionBestEffort", () => {
+    const captureLog = () => {
+      const errors: Array<Record<string, unknown>> = [];
+      const log = { error: (fields: Record<string, unknown>) => errors.push(fields) } as unknown as ChainLog;
+      return { errors, log };
+    };
+
+    it("retries a failed append and records it once it succeeds", async () => {
+      const tenantId = newTenantId();
+      let calls = 0;
+      const flaky = {
+        $transaction: (...args: Parameters<PrismaClient["$transaction"]>) => {
+          calls += 1;
+          return calls < 3 ? Promise.reject(new Error("transient")) : prisma.$transaction(...args);
+        },
+      } as unknown as Pick<PrismaClient, "$transaction">;
+      const { errors, log } = captureLog();
+
+      const appended = await appendDecisionBestEffort(
+        { tenantId, kind: "connection.revoked", payload: { connectionId: "c1" } },
+        { client: flaky, log },
+      );
+
+      expect(calls).toBe(3);
+      expect(appended?.seq).toBe(1n);
+      expect(errors).toEqual([]);
+    });
+
+    it("returns null and logs an error instead of throwing when the log stays unavailable", async () => {
+      const tenantId = newTenantId();
+      const { errors, log } = captureLog();
+
+      const appended = await appendDecisionBestEffort(
+        { tenantId, kind: "connection.revoked", payload: { connectionId: "c1" } },
+        { client: brokenLog, log },
+      );
+
+      expect(appended).toBeNull();
+      expect(errors).toEqual([
+        expect.objectContaining({ tenantId, kind: "connection.revoked", attempts: 3, err: "decision log unavailable" }),
+      ]);
+      expect(await entries(tenantId)).toEqual([]);
+    });
   });
 });
 
@@ -319,10 +416,14 @@ describe.skipIf(!databaseUrl)("decision log entries written by the gateway (real
       argsHash: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
     expect(logged[1].payload).toMatchObject({ toolCallId: outcome.toolCallId, phase: "request", effect: "allow" });
-    expect(logged[2].payload).toMatchObject({
+    expect(logged[2].payload).toEqual({
       toolCallId: outcome.toolCallId,
+      actionId: "gmail.get_message",
       outcome: "succeeded",
-      resultHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      upstreamCompleted: true,
+      errorCode: null,
+      durationMs: expect.any(Number),
+      redactionCount: 0,
     });
 
     const serialized = JSON.stringify(logged);
@@ -330,6 +431,28 @@ describe.skipIf(!databaseUrl)("decision log entries written by the gateway (real
       expect(serialized).not.toContain(content);
     }
     expect(await verifyChain(t.tenantId, prisma)).toMatchObject({ ok: true });
+  });
+
+  it("keeps the outcome when the decision log cannot be written after the action ran", async () => {
+    const agentId = await connectorAgent("allow");
+    const since = await head(t.tenantId);
+
+    const outcome = await executeAction(
+      {
+        tenantId: t.tenantId,
+        agentId,
+        userId: t.userIds.admin,
+        actionId: "gmail.get_message",
+        args: { messageId: DEMO_INJECTION_MESSAGE_ID },
+      },
+      { decisionLogClient: brokenLog },
+    );
+
+    // The read ran, so the caller gets its result and the ToolCall says so.
+    expect(outcome.status).toBe("succeeded");
+    expect((await prisma.toolCall.findUniqueOrThrow({ where: { id: outcome.toolCallId } })).status).toBe("SUCCEEDED");
+    // The entries written before it ran are there; only call.executed is missing.
+    expect((await kindsOf(t.tenantId, since)).map((entry) => entry.kind)).toEqual(["call.requested", "policy.decided"]);
   });
 
   it("records requested, decided and approval.requested for a held draft, without its body or recipients", async () => {
@@ -452,6 +575,33 @@ describe.skipIf(!databaseUrl)("decision log entries written by the gateway (real
       },
     ]);
     expect(JSON.stringify(logged)).not.toContain("chain test");
+  });
+
+  it("records rule.changed for a policy create", async () => {
+    const since = await head(t.tenantId);
+    const identifier = `chain-new-${randomBytes(4).toString("hex")}`;
+
+    const response = await request(app)
+      .post("/v1/dashboard/policies")
+      .set(as(t.tokens.admin))
+      .send({ policy: policyDocument(t.tenantId, identifier, t.spareAgentId) });
+    expect(response.status).toBe(200);
+
+    expect(await kindsOf(t.tenantId, since)).toEqual([
+      {
+        kind: "rule.changed",
+        payload: expect.objectContaining({
+          change: "created",
+          policyIdentifier: identifier,
+          policyRowId: response.body.policy.id,
+          oldVersion: null,
+          newVersion: 1,
+          enabled: true,
+          agentId: t.spareAgentId,
+          changedByUserId: t.userIds.admin,
+        }),
+      },
+    ]);
   });
 
   it("records connection.revoked once, for the request that revoked it", async () => {
