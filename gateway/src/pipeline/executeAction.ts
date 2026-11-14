@@ -14,6 +14,11 @@
  *   6. response phase: apply matched redactions, validate with the result schema
  *   7. ToolCall SUCCEEDED/FAILED with the (redacted) result, Connection.lastUsedAt, audit entry
  *
+ * Decision log (audit/chain.ts): call.requested + policy.decided (+ approval.requested) commit
+ * in the same transaction as the ToolCall row, before anything runs, so a call cannot run
+ * unrecorded. call.executed is appended after the outcome is saved, best effort: the upstream
+ * action has already happened, so a log failure must not roll back or hide its result.
+ *
  * ToolCall.status records the upstream outcome: SUCCEEDED means the upstream call completed,
  * even when the result was then withheld (errorCode response_withheld / result_invalid).
  *
@@ -42,9 +47,11 @@ import {
   Prisma,
   ToolCallStatus,
   type Connection,
+  type PrismaClient,
 } from "@prisma/client";
 import { canonicalize } from "json-canonicalize";
 
+import { appendDecision, appendDecisionBestEffort, CHAIN_TX_OPTIONS } from "../audit/chain";
 import { GoogleConnectionError } from "../connections/google";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { loadActivePolicies } from "../policies/load";
@@ -67,6 +74,8 @@ export interface ExecuteActionInput {
 export interface ExecuteActionDeps {
   /** Overrides the CONNECTOR_MODE client (tests). */
   gmailClient?: GmailClientFactory;
+  /** Overrides the client the after-the-fact call.executed entry is written with (tests). */
+  decisionLogClient?: Pick<PrismaClient, "$transaction">;
   log?: Logger;
 }
 
@@ -308,17 +317,44 @@ export async function executeAction(
   };
   const auditBase = { actionId: action.id, connectionId: connection.id, derived, decision };
 
-  if (evaluation.decision.effect === "deny") {
-    const toolCall = await prisma.toolCall.create({
-      data: {
-        ...base,
-        args: asJson(boundForStorage(args)),
-        status: ToolCallStatus.DENIED,
-        errorCode: "policy_denied",
-        errorMessage: reason,
-        completedAt: new Date(),
+  // The decision log gets ids, the args hash and derived facts, never the args themselves.
+  const recordRequest = async (tx: Prisma.TransactionClient, toolCallId: string) => {
+    await appendDecision(tx, {
+      tenantId: input.tenantId,
+      kind: "call.requested",
+      payload: {
+        toolCallId,
+        agentId: input.agentId,
+        userId: input.userId,
+        connectorId: action.connectorId,
+        actionId: action.id,
+        connectionId: connection.id,
+        argsHash: base.argsHash,
+        derived,
       },
     });
+    await appendDecision(tx, {
+      tenantId: input.tenantId,
+      kind: "policy.decided",
+      payload: { toolCallId, phase: "request", ...decision },
+    });
+  };
+
+  if (evaluation.decision.effect === "deny") {
+    const toolCall = await prisma.$transaction(async (tx) => {
+      const created = await tx.toolCall.create({
+        data: {
+          ...base,
+          args: asJson(boundForStorage(args)),
+          status: ToolCallStatus.DENIED,
+          errorCode: "policy_denied",
+          errorMessage: reason,
+          completedAt: new Date(),
+        },
+      });
+      await recordRequest(tx, created.id);
+      return created;
+    }, CHAIN_TX_OPTIONS);
     await audit("connector.action.denied", input, true, { toolCallId: toolCall.id, ...auditBase });
     log.info(
       { toolCallId: toolCall.id, policy: decision.policyIdentifier, rule: decision.ruleId },
@@ -330,25 +366,40 @@ export async function executeAction(
   if (evaluation.decision.effect === "require_approval") {
     // The full args are kept: an approved call runs later from exactly these (see argsHash).
     // Holding the caller and executing on approve are M6.
-    const toolCall = await prisma.toolCall.create({
-      data: {
-        ...base,
-        args: asJson(args),
-        status: ToolCallStatus.APPROVAL_PENDING,
-        approvals: {
-          create: {
-            tenantId: input.tenantId,
-            agentId: input.agentId,
-            toolId: action.id,
-            kind: ApprovalKind.PRE_EXECUTION,
-            status: ApprovalStatus.PENDING,
-            argsRedacted: asJson(boundForStorage(args)),
-            reason,
+    const toolCall = await prisma.$transaction(async (tx) => {
+      const created = await tx.toolCall.create({
+        data: {
+          ...base,
+          args: asJson(args),
+          status: ToolCallStatus.APPROVAL_PENDING,
+          approvals: {
+            create: {
+              tenantId: input.tenantId,
+              agentId: input.agentId,
+              toolId: action.id,
+              kind: ApprovalKind.PRE_EXECUTION,
+              status: ApprovalStatus.PENDING,
+              argsRedacted: asJson(boundForStorage(args)),
+              reason,
+            },
           },
         },
-      },
-      include: { approvals: { select: { id: true } } },
-    });
+        include: { approvals: { select: { id: true } } },
+      });
+      await recordRequest(tx, created.id);
+      await appendDecision(tx, {
+        tenantId: input.tenantId,
+        kind: "approval.requested",
+        payload: {
+          toolCallId: created.id,
+          approvalId: created.approvals[0].id,
+          approvalKind: ApprovalKind.PRE_EXECUTION,
+          actionId: action.id,
+          argsHash: base.argsHash,
+        },
+      });
+      return created;
+    }, CHAIN_TX_OPTIONS);
     const approvalId = toolCall.approvals[0].id;
     await audit("connector.action.approval_requested", input, true, {
       toolCallId: toolCall.id,
@@ -362,9 +413,13 @@ export async function executeAction(
     return { status: "approval_pending", approvalId, reason, toolCallId: toolCall.id, actionId: action.id };
   }
 
-  const toolCall = await prisma.toolCall.create({
-    data: { ...base, args: asJson(boundForStorage(args)), status: ToolCallStatus.EXECUTING },
-  });
+  const toolCall = await prisma.$transaction(async (tx) => {
+    const created = await tx.toolCall.create({
+      data: { ...base, args: asJson(boundForStorage(args)), status: ToolCallStatus.EXECUTING },
+    });
+    await recordRequest(tx, created.id);
+    return created;
+  }, CHAIN_TX_OPTIONS);
   const outcome = await runUpstream({
     action,
     args,
@@ -394,6 +449,23 @@ export async function executeAction(
       data: { lastUsedAt: new Date() },
     }),
   ]);
+  // After the outcome is saved, and never fatal: the action already ran.
+  await appendDecisionBestEffort(
+    {
+      tenantId: input.tenantId,
+      kind: "call.executed",
+      payload: {
+        toolCallId: toolCall.id,
+        actionId: action.id,
+        outcome: outcome.kind,
+        upstreamCompleted: outcome.upstreamCompleted,
+        errorCode: outcome.kind === "succeeded" ? null : outcome.code,
+        durationMs: outcome.durationMs,
+        redactionCount: outcome.kind === "succeeded" ? outcome.redactionCount : null,
+      },
+    },
+    { client: deps.decisionLogClient, log },
+  );
 
   const outcomeAudit = { toolCallId: toolCall.id, ...auditBase, durationMs: outcome.durationMs };
   if (outcome.kind === "succeeded") {

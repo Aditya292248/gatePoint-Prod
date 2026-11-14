@@ -3,6 +3,7 @@ import express from "express";
 import { ToolCallStatus, ApprovalStatus } from "@prisma/client";
 import { z } from "zod";
 
+import { appendDecision, CHAIN_TX_OPTIONS } from "../../audit/chain";
 import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { sendWebhook } from "../../utils/webhook";
@@ -125,6 +126,10 @@ router.post(
         throw new HttpError(409, "already_decided", "Tool call has already been decided.");
       }
 
+      const pending = await tx.approval.findMany({
+        where: { toolCallId: callId, status: ApprovalStatus.PENDING, tenantId: tenantScope },
+        select: { id: true },
+      });
       await tx.approval.updateMany({
         where: {
           toolCallId: callId,
@@ -137,9 +142,21 @@ router.post(
           decidedAt,
         },
       });
+      await appendDecision(tx, {
+        tenantId: tenantScope,
+        kind: "approval.decided",
+        payload: {
+          toolCallId: callId,
+          approvalIds: pending.map((approval) => approval.id),
+          decision: "approved",
+          decidedVia: "dashboard",
+          actorKind: tenant.actor.kind,
+          decidedByUserId: decidedByUserId(tenant.actor),
+        },
+      });
 
       return tx.toolCall.findFirstOrThrow({ where: { id: callId, tenantId: tenantScope } });
-    });
+    }, CHAIN_TX_OPTIONS);
 
     // Send webhook notification asynchronously
     sendWebhook({
@@ -197,6 +214,10 @@ router.post(
         throw new HttpError(409, "already_decided", "Tool call has already been decided.");
       }
 
+      const pending = await tx.approval.findMany({
+        where: { toolCallId: callId, status: ApprovalStatus.PENDING, tenantId: tenantScope },
+        select: { id: true },
+      });
       await tx.approval.updateMany({
         where: {
           toolCallId: callId,
@@ -209,9 +230,21 @@ router.post(
           decidedAt,
         },
       });
+      await appendDecision(tx, {
+        tenantId: tenantScope,
+        kind: "approval.decided",
+        payload: {
+          toolCallId: callId,
+          approvalIds: pending.map((approval) => approval.id),
+          decision: "denied",
+          decidedVia: "dashboard",
+          actorKind: tenant.actor.kind,
+          decidedByUserId: decidedByUserId(tenant.actor),
+        },
+      });
 
       return tx.toolCall.findFirstOrThrow({ where: { id: callId, tenantId: tenantScope } });
-    });
+    }, CHAIN_TX_OPTIONS);
 
     // Send webhook notification asynchronously
     sendWebhook({

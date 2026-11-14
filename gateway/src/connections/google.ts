@@ -13,6 +13,7 @@ import { gmailConnector } from "@gatepoint/connectors";
 import { ConnectionStatus, type Connection } from "@prisma/client";
 import { z } from "zod";
 
+import { appendDecisionBestEffort } from "../audit/chain";
 import { getConfig, type GoogleOAuthConfig } from "../config";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
@@ -379,6 +380,7 @@ async function exchangeAndSave(
     externalEmail: account.email,
     grantedScopes,
     refreshToken,
+    log,
   });
   log.info(
     { tenantId: input.tenantId, connectionId: result.connection.id, created: result.created, grantedScopes },
@@ -394,6 +396,7 @@ async function saveConnection(input: {
   externalEmail: string;
   grantedScopes: string[];
   refreshToken: string;
+  log: Logger;
 }): Promise<Omit<CompletedAuthorization, "returnPath">> {
   const secret = { refreshToken: input.refreshToken, scope: input.grantedScopes.join(" ") };
   const fields = {
@@ -413,12 +416,32 @@ async function saveConnection(input: {
     },
   });
 
+  // Recorded after the connection is stored, best effort: the user granted access at Google
+  // whatever the log says, so a log failure must not fail the connect. The Google account
+  // itself is not recorded (connectionId identifies it; the log cannot be erased).
+  const recordAdded = (connection: Connection, reconnected: boolean) =>
+    appendDecisionBestEffort(
+      {
+        tenantId: input.tenantId,
+        kind: "connection.added",
+        payload: {
+          connectionId: connection.id,
+          connectorId: connection.connectorId,
+          ownerUserId: connection.userId,
+          grantedScopes: connection.grantedScopes,
+          reconnected,
+        },
+      },
+      { log: input.log },
+    );
+
   if (existing) {
-    // Reconnecting the same account: replace the token first, so a failure leaves the old
-    // token and row as they were.
+    // Reconnecting the same account: replace the token first, so a failed token write leaves
+    // the old token and row as they were.
     await putCredential({ ...credentialRef(existing), secret });
     forgetGoogleAccessToken(existing.id);
     const connection = await prisma.connection.update({ where: { id: existing.id }, data: fields });
+    await recordAdded(connection, true);
     return { connection, created: false };
   }
 
@@ -438,6 +461,7 @@ async function saveConnection(input: {
     await prisma.connection.delete({ where: { id: connection.id } }).catch(() => undefined);
     throw error;
   }
+  await recordAdded(connection, false);
   return { connection, created: true };
 }
 
@@ -461,16 +485,34 @@ async function revokeAtGoogle(google: GoogleOAuthConfig, token: string, log: Log
  * credential and drops any cached access token.
  */
 export async function revokeConnection(
-  connection: Pick<Connection, "id" | "tenantId">,
+  connection: Pick<Connection, "id" | "tenantId" | "connectorId" | "userId">,
   log: Logger = defaultLogger,
+  actor: { revokedByUserId: string | null } = { revokedByUserId: null },
 ): Promise<{ upstreamRevoked: boolean }> {
   const ref = credentialRef(connection);
   const child = log.child({ component: "google-oauth", connectionId: connection.id });
 
-  await prisma.connection.updateMany({
-    where: { id: connection.id, tenantId: connection.tenantId },
+  const { count } = await prisma.connection.updateMany({
+    where: { id: connection.id, tenantId: connection.tenantId, status: { not: ConnectionStatus.REVOKED } },
     data: { status: ConnectionStatus.REVOKED, lastError: null },
   });
+  // Only the request that actually revoked it records the revocation. Best effort: a user must
+  // always be able to disconnect, whatever state the decision log is in.
+  if (count > 0) {
+    await appendDecisionBestEffort(
+      {
+        tenantId: connection.tenantId,
+        kind: "connection.revoked",
+        payload: {
+          connectionId: connection.id,
+          connectorId: connection.connectorId,
+          ownerUserId: connection.userId,
+          revokedByUserId: actor.revokedByUserId,
+        },
+      },
+      { log: child },
+    );
+  }
   forgetGoogleAccessToken(connection.id);
 
   let upstreamRevoked = false;

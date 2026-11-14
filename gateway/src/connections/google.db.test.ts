@@ -184,6 +184,23 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
       });
       expect(credential.tenantId).toBe(t.tenantId);
 
+      // The decision log records the new connection by id, not by mailbox address.
+      const added = await prisma.decisionLog.findMany({
+        where: {
+          tenantId: t.tenantId,
+          kind: "connection.added",
+          payload: { path: ["connectionId"], equals: connection.id },
+        },
+      });
+      expect(added).toHaveLength(1);
+      expect(added[0].payload).toMatchObject({
+        connectorId: "gmail",
+        ownerUserId: t.userIds.admin,
+        grantedScopes: connection.grantedScopes,
+        reconnected: false,
+      });
+      expect(JSON.stringify(added[0].payload)).not.toContain("mailbox");
+
       // The code was exchanged once, with the PKCE verifier for this state's challenge.
       const exchanges = fake.requestsTo("/token", "authorization_code").filter((r) => r.params.code === code);
       expect(exchanges).toHaveLength(1);
@@ -232,6 +249,15 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
       expect(updated.grantedScopes).toEqual([GMAIL_READONLY, "openid"]);
       const newCredential = after.credentials.find((c) => c.ownerId === existing.id)!;
       expect(Buffer.from(newCredential.ciphertext).equals(Buffer.from(oldCredential.ciphertext))).toBe(false);
+      const added = await prisma.decisionLog.findMany({
+        where: {
+          tenantId: t.tenantId,
+          kind: "connection.added",
+          payload: { path: ["connectionId"], equals: existing.id },
+        },
+        orderBy: { seq: "asc" },
+      });
+      expect(added.map((entry) => (entry.payload as { reconnected: boolean }).reconnected)).toEqual([false, true]);
 
       const { accessToken } = await google.getGoogleAccessToken({ tenantId: t.tenantId, connectionId: existing.id });
       const refresh = fake.requestsTo("/token", "refresh_token").at(-1)!;
@@ -531,6 +557,22 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
 
       const again = await request(app).delete(`/v1/dashboard/connections/${connection.id}`).set(as(t.tokens.viewer));
       expect(again.body).toEqual({ revoked: false, status: "REVOKED" });
+
+      const revoked = await prisma.decisionLog.findMany({
+        where: {
+          tenantId: t.tenantId,
+          kind: "connection.revoked",
+          payload: { path: ["connectionId"], equals: connection.id },
+        },
+      });
+      expect(revoked.map((entry) => entry.payload)).toEqual([
+        {
+          connectionId: connection.id,
+          connectorId: "gmail",
+          ownerUserId: t.userIds.viewer,
+          revokedByUserId: t.userIds.viewer,
+        },
+      ]);
     });
 
     it("rejects a cookie session without the CSRF token and leaves the connection alone", async () => {
