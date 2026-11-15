@@ -84,6 +84,15 @@ export async function executeApprovedCall(
     if (prepared.outcome.kind === "failed" && prepared.outcome.code === "args_mismatch") {
       log.error("An approved call's stored args do not match what was approved; it was not run");
     }
+    // Wake the other waiters on this call's approval, even when prepare() threw before finding it.
+    const approvalId =
+      prepared.approvalId ??
+      (
+        await prisma.approval.findFirst({
+          where: { toolCallId: call.id, tenantId: call.tenantId, kind: ApprovalKind.PRE_EXECUTION },
+          select: { id: true },
+        })
+      )?.id;
     return recordOutcome({
       toolCallId: call.id,
       input: { tenantId: call.tenantId, agentId: call.agentId, userId: call.userId ?? "" },
@@ -92,7 +101,7 @@ export async function executeApprovedCall(
       outcome: prepared.outcome,
       auditBase: { actionId: call.actionId ?? call.toolId, approved: true },
       log,
-      ...(prepared.approvalId ? { approvalId: prepared.approvalId } : {}),
+      ...(approvalId ? { approvalId } : {}),
     });
   }
 

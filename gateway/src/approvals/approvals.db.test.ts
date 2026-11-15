@@ -440,6 +440,26 @@ describe.skipIf(!databaseUrl)("approvals: hold, decide and execute once (real da
     expect(outbox()).toHaveLength(1);
   });
 
+  it("an error while await_approval waits answers a generic error, never the internal message", async () => {
+    Object.assign(approvals, { holdMs: 0 });
+    const { token } = await askingAgent();
+    const client = await connect(token);
+    const pending = (await forward(client)).structuredContent as { approval_id: string; tool_call_id: string };
+
+    Object.assign(approvals, { holdMs: 5_000, pollMs: 50, waker: POLL_ONLY });
+    const waiting = awaitApproval(client, pending.approval_id);
+    await sleep(200);
+    // The call (and, by cascade, its approval) disappears while it is being waited on.
+    await prisma.toolCall.delete({ where: { id: pending.tool_call_id } });
+    const result = await waiting;
+
+    expect(result.isError).toBe(true);
+    const text = JSON.stringify(result.content);
+    expect(text).toContain("gatepoint_await_approval failed inside Gatepoint");
+    expect(text).not.toContain("gone");
+    expect(outbox()).toHaveLength(0);
+  });
+
   it("LISTEN unavailable: the polling fallback still delivers the approval during the hold", async () => {
     Object.assign(approvals, { holdMs: 8_000, pollMs: 100, waker: deadListener });
     expect(deadListener.listening).toBe(false);

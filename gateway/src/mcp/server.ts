@@ -108,12 +108,12 @@ export function createMcpServer(auth: McpAuthContext, deps: McpServerDeps): Serv
 
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const toolName = request.params.name;
-    if (toolName === AWAIT_APPROVAL_TOOL.name) {
-      return awaitApproval(auth, request.params.arguments ?? {}, holdOptionsFor(deps, extra), connectionsUrl);
-    }
     // An unknown name goes to executeAction as is, so the rejection is audited like any other.
     const actionId = actionIdForTool(toolName) ?? toolName;
     try {
+      if (toolName === AWAIT_APPROVAL_TOOL.name) {
+        return await awaitApproval(auth, request.params.arguments ?? {}, holdOptionsFor(deps, extra), connectionsUrl);
+      }
       const outcome = await executeAction(
         {
           tenantId: auth.tenantId,
