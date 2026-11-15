@@ -13,6 +13,14 @@ export type SlackInstallation = {
   updated_at: string;
 };
 
+/** The signed-in member's own Slack account, proven with Sign in with Slack. */
+export type SlackLink = {
+  slack_user_id: string;
+  slack_team_id: string;
+  slack_name: string | null;
+  linked_at: string;
+};
+
 export type SlackStatus = {
   configured: boolean;
   mode: 'real' | 'fake' | null;
@@ -20,6 +28,9 @@ export type SlackStatus = {
   can_manage: boolean;
   installed: boolean;
   installation: SlackInstallation | null;
+  /** Whether this caller can link their Slack account (signed in, and the workspace has Slack installed). */
+  can_link: boolean;
+  link: SlackLink | null;
 };
 
 export type SlackChannel = { id: string; name: string; is_private: boolean; is_member: boolean };
@@ -64,9 +75,34 @@ export const slackApi = {
     }),
   uninstall: () =>
     request<{ uninstalled: boolean; upstream_revoked: boolean }>('/v1/dashboard/slack', { method: 'DELETE' }),
+  unlink: () => request<{ unlinked: boolean }>('/v1/dashboard/slack/link', { method: 'DELETE' }),
 };
 
 export const slackInstallUrl = () => `${API_BASE_URL}/v1/dashboard/slack/install`;
+
+/** "Link my Slack account": a navigation; the gateway comes back to /settings?slack=linked or ?slack_link_error=<code>. */
+export const slackLinkUrl = () => `${API_BASE_URL}/v1/dashboard/slack/link`;
+
+/** What to tell the user for the link callback's ?slack_link_error=<code>. */
+export function slackLinkErrorMessage(code: string): string {
+  switch (code) {
+    case 'access_denied':
+      return 'Linking your Slack account was cancelled.';
+    case 'invalid_state':
+    case 'state_expired':
+      return 'That Slack sign-in expired or was opened in another browser. Start again.';
+    case 'wrong_workspace':
+      return "That Slack account is in a different Slack workspace than the one connected here. Sign in to this workspace's Slack.";
+    case 'already_linked':
+      return 'That Slack account is already linked to another member of this workspace. Ask an admin to remove that link first.';
+    case 'not_installed':
+      return 'Slack is not connected to this workspace yet. Ask a workspace admin to connect it.';
+    case 'not_configured':
+      return 'Slack is not configured on this gateway. See "Connect Slack" in the README.';
+    default:
+      return 'Your Slack account could not be linked. Try again.';
+  }
+}
 
 /** What to tell the user for the callback's ?slack_error=<code>. */
 export function slackInstallErrorMessage(code: string): string {

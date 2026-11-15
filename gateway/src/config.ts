@@ -47,9 +47,9 @@ const envSchema = z.object({
   PUBLIC_BASE_URL: z.string().optional(),
   OAUTH_CIMD_DEV_ALLOW_HOSTS: z.string().optional(),
   RATE_LIMIT_OAUTH_PER_MIN: z.string().optional(),
-  // SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, SLACK_SIGNING_SECRET, SLACK_REDIRECT_URI and
-  // SLACK_{AUTHORIZE,API}_URL are parsed by parseSlack below into `slack`, and deliberately not
-  // part of `env`, so the secrets are not passed around.
+  // SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, SLACK_SIGNING_SECRET, SLACK_{,LINK_}REDIRECT_URI and
+  // SLACK_{AUTHORIZE,OIDC_AUTHORIZE,API,JWKS}_URL are parsed by parseSlack below into `slack`, and
+  // deliberately not part of `env`, so the secrets are not passed around.
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -108,9 +108,13 @@ export interface ConnectorsConfig {
 }
 
 export const SLACK_CALLBACK_PATH = "/v1/dashboard/slack/callback";
+/** "Sign in with Slack" callback, for linking a member's Slack identity (src/slack/link.ts). */
+export const SLACK_LINK_CALLBACK_PATH = "/v1/dashboard/slack/link/callback";
 export const SLACK_ENDPOINT_DEFAULTS = Object.freeze({
   authorizeUrl: "https://slack.com/oauth/v2/authorize",
+  oidcAuthorizeUrl: "https://slack.com/openid/connect/authorize",
   apiUrl: "https://slack.com/api",
+  jwksUrl: "https://slack.com/openid/connect/keys",
 });
 
 /**
@@ -129,9 +133,14 @@ export interface SlackConfig {
   readonly signingSecret: string | null;
   /** Must match a "Redirect URL" of the Slack app exactly. */
   readonly redirectUri: string;
+  /** "Sign in with Slack" (user linking) callback; also a "Redirect URL" of the Slack app. */
+  readonly linkRedirectUri: string;
   /** Overridable so tests (and staging) can point at a stand-in for Slack. */
   readonly authorizeUrl: string;
+  readonly oidcAuthorizeUrl: string;
   readonly apiUrl: string;
+  /** Slack's OpenID Connect signing keys, for verifying "Sign in with Slack" ID tokens. */
+  readonly jwksUrl: string;
 }
 
 /** The MCP OAuth 2.1 authorization server (src/oauth). */
@@ -370,15 +379,19 @@ const slackEnvSchema = z.object({
   SLACK_CLIENT_SECRET: z.string().optional(),
   SLACK_SIGNING_SECRET: z.string().optional(),
   SLACK_REDIRECT_URI: z.string().optional(),
+  SLACK_LINK_REDIRECT_URI: z.string().optional(),
   SLACK_AUTHORIZE_URL: z.string().optional(),
+  SLACK_OIDC_AUTHORIZE_URL: z.string().optional(),
   SLACK_API_URL: z.string().optional(),
+  SLACK_JWKS_URL: z.string().optional(),
 });
 
 /**
  * Reads the SLACK_* variables. In real mode, unset (or empty) client id, client secret and
  * signing secret mean "not configured", and setting only some of them is an error. In fake mode
  * Slack is always available: the client id and secret default to placeholders the fake accepts.
- * The redirect URI defaults to <PUBLIC_BASE_URL>/v1/dashboard/slack/callback.
+ * The redirect URIs default to <PUBLIC_BASE_URL>/v1/dashboard/slack/callback (install) and
+ * <PUBLIC_BASE_URL>/v1/dashboard/slack/link/callback (Sign in with Slack).
  */
 function parseSlack(
   source: NodeJS.ProcessEnv,
@@ -416,6 +429,8 @@ function parseSlack(
   // Slack compares the redirect URI byte for byte, so it is kept as given.
   const redirectUri = optional(vars.SLACK_REDIRECT_URI) ?? `${publicBaseUrl}${SLACK_CALLBACK_PATH}`;
   parseHttpUrl("SLACK_REDIRECT_URI", redirectUri, false, issues);
+  const linkRedirectUri = optional(vars.SLACK_LINK_REDIRECT_URI) ?? `${publicBaseUrl}${SLACK_LINK_CALLBACK_PATH}`;
+  parseHttpUrl("SLACK_LINK_REDIRECT_URI", linkRedirectUri, false, issues);
 
   return Object.freeze({
     mode,
@@ -427,8 +442,11 @@ function parseSlack(
       return { ...this, clientSecret: "[REDACTED]", signingSecret: this.signingSecret ? "[REDACTED]" : null };
     },
     redirectUri,
+    linkRedirectUri,
     authorizeUrl: url("SLACK_AUTHORIZE_URL", SLACK_ENDPOINT_DEFAULTS.authorizeUrl),
+    oidcAuthorizeUrl: url("SLACK_OIDC_AUTHORIZE_URL", SLACK_ENDPOINT_DEFAULTS.oidcAuthorizeUrl),
     apiUrl: url("SLACK_API_URL", SLACK_ENDPOINT_DEFAULTS.apiUrl),
+    jwksUrl: url("SLACK_JWKS_URL", SLACK_ENDPOINT_DEFAULTS.jwksUrl),
   });
 }
 

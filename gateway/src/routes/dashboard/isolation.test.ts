@@ -47,6 +47,7 @@ const PARAM_VALUES: Record<string, (a: SeededTenant) => string> = {
   agentKey: (a) => a.agentId,
   // Action ids are the same in every tenant; the agentKey is what belongs to tenant A.
   actionId: () => "gmail.forward",
+  linkId: () => slackLinkA,
 };
 
 type Probe = { query?: Record<string, string>; body?: unknown };
@@ -98,15 +99,26 @@ const NO_TENANT_RESOURCE = new Set([
   "GET /v1/dashboard/slack",
   // Tenant B's own permission grid; takes no resource ID.
   "GET /v1/dashboard/rules",
+  // Lists tenant B's own Slack links, or unlinks the caller's own; takes no resource ID.
+  "GET /v1/dashboard/slack/links",
+  "DELETE /v1/dashboard/slack/link",
 ]);
 
 // Browser navigations that answer 302 into tenant B's own flow (Slack's install screen, or the
 // web app's Settings page with an error), never with tenant A's data in the Location.
-const BROWSER_REDIRECTS = new Set(["GET /v1/dashboard/slack/install", "GET /v1/dashboard/slack/callback"]);
+const BROWSER_REDIRECTS = new Set([
+  "GET /v1/dashboard/slack/install",
+  "GET /v1/dashboard/slack/callback",
+  "GET /v1/dashboard/slack/link",
+  "GET /v1/dashboard/slack/link/callback",
+]);
 
 // Tenant A's Slack install (seeded below): B's ADMIN must not see or change it.
 const SLACK_TEAM_A = "T0ISOLATEA";
 const SLACK_CHANNEL_A = "C0ISOLATEA";
+// Tenant A's VIEWER linked to this Slack user (seeded below).
+const SLACK_USER_A = "U0ISOLATEA";
+let slackLinkA = "";
 
 describe("dashboard route guard coverage", () => {
   it("finds the dashboard routes in the route table", () => {
@@ -139,6 +151,14 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
         installedByUserId: a.userIds.admin,
       },
     });
+    ({ id: slackLinkA } = await prisma.slackUserLink.create({
+      data: {
+        tenantId: a.tenantId,
+        portalUserId: a.userIds.viewer,
+        slackTeamId: SLACK_TEAM_A,
+        slackUserId: SLACK_USER_A,
+      },
+    }));
   }, 60_000);
 
   afterAll(async () => {
@@ -167,6 +187,8 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
       a.connectionId,
       a.connectionEmail,
       SLACK_TEAM_A,
+      SLACK_USER_A,
+      slackLinkA,
       ...a.toolCallIds,
     ];
   }
@@ -244,6 +266,12 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
       teamId: SLACK_TEAM_A,
       channelId: SLACK_CHANNEL_A,
     });
+    expect(await prisma.slackUserLink.findMany({ where: { tenantId: a.tenantId } })).toMatchObject([
+      { id: slackLinkA, portalUserId: a.userIds.viewer, slackUserId: SLACK_USER_A },
+    ]);
+    expect(
+      await prisma.slackUserLink.count({ where: { slackUserId: SLACK_USER_A, NOT: { tenantId: a.tenantId } } }),
+    ).toBe(0);
     expect(await prisma.agentUserGrant.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
     expect(await prisma.policy.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
   });

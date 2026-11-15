@@ -1,18 +1,28 @@
 // Settings > Slack: install the Slack app for this workspace, pick the approval channel, or
 // disconnect. Install is a full-page navigation through the gateway; it comes back to
 // /settings?slack=installed or ?slack_error=<code>, which this card reads once and clears.
+// Once installed, every signed-in member can link their own Slack account (Sign in with Slack,
+// also a navigation, back to ?slack=linked or ?slack_link_error=<code>) or unlink it.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Hash, Trash2 } from 'lucide-react';
+import { Hash, Link2, Trash2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 
 import {
   slackApi,
   slackInstallErrorMessage,
   slackInstallUrl,
+  slackLinkErrorMessage,
+  slackLinkUrl,
   type SlackChannel,
   type SlackStatus,
 } from '../../services/slackApi';
+import { Badge, Button } from '../../ui';
 import { goTo } from '../../utils/browserNavigation';
+
+const CALLBACK_NOTICES: Record<string, string> = {
+  installed: 'Slack is connected. Pick the channel approvals go to.',
+  linked: 'Your Slack account is linked.',
+};
 
 const messageOf = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
@@ -20,25 +30,26 @@ const SlackCard: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [status, setStatus] = useState<SlackStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  // The install callback's result (?slack=installed or ?slack_error=<code>), shown once.
+  // The install or link callback's result (?slack=installed|linked, ?slack_error=<code> or
+  // ?slack_link_error=<code>), shown once.
   const [error, setError] = useState(() => {
     const failed = searchParams.get('slack_error');
-    return failed ? slackInstallErrorMessage(failed) : '';
+    const linkFailed = searchParams.get('slack_link_error');
+    return failed ? slackInstallErrorMessage(failed) : linkFailed ? slackLinkErrorMessage(linkFailed) : '';
   });
-  const [notice, setNotice] = useState(() =>
-    searchParams.get('slack') === 'installed' ? 'Slack is connected. Pick the channel approvals go to.' : '',
-  );
+  const [notice, setNotice] = useState(() => CALLBACK_NOTICES[searchParams.get('slack') ?? ''] ?? '');
   const [channels, setChannels] = useState<SlackChannel[] | null>(null);
   const [selected, setSelected] = useState('');
   const [saving, setSaving] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [unlinking, setUnlinking] = useState(false);
 
   // Drop the callback's parameters from the URL once read, so a reload does not repeat the banner.
   useEffect(() => {
-    if (!searchParams.has('slack') && !searchParams.has('slack_error')) return;
+    const params = ['slack', 'slack_error', 'slack_link_error'];
+    if (!params.some((name) => searchParams.has(name))) return;
     const next = new URLSearchParams(searchParams);
-    next.delete('slack');
-    next.delete('slack_error');
+    for (const name of params) next.delete(name);
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
 
@@ -95,7 +106,23 @@ const SlackCard: React.FC = () => {
     }
   };
 
+  const handleUnlink = async () => {
+    setUnlinking(true);
+    setError('');
+    setNotice('');
+    try {
+      await slackApi.unlink();
+      setNotice('Your Slack account is unlinked.');
+      await load();
+    } catch (err) {
+      setError(messageOf(err, 'Unable to unlink your Slack account.'));
+    } finally {
+      setUnlinking(false);
+    }
+  };
+
   const installation = status?.installation ?? null;
+  const link = status?.link ?? null;
   const selectedChannel = channels?.find((channel) => channel.id === selected);
   const currentChannel = channels?.find((channel) => channel.id === installation?.channel_id);
 
@@ -237,6 +264,36 @@ const SlackCard: React.FC = () => {
                 The Gatepoint app is not in #{selectedChannel.name} yet. Invite it there (/invite in Slack) so it can
                 post.
               </p>
+            )}
+
+            {status.can_link && (
+              <div className="flex flex-col gap-3 border-t border-gp-muted/60 pt-5 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="text-xs uppercase tracking-wide text-gray-500">Your Slack account</div>
+                  {link ? (
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-white">
+                      <Badge tone="info" icon={Link2}>
+                        Linked as @{link.slack_name || link.slack_user_id}
+                      </Badge>
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-sm text-gray-400">
+                      Link it so your approvals from Slack count as you. Gatepoint only learns your Slack user id and
+                      name.
+                    </p>
+                  )}
+                </div>
+                {link ? (
+                  <Button variant="secondary" size="sm" onClick={handleUnlink} loading={unlinking}>
+                    Unlink
+                  </Button>
+                ) : (
+                  <Button variant="primary" size="sm" onClick={() => goTo(slackLinkUrl())}>
+                    <Link2 aria-hidden="true" />
+                    Link my Slack account
+                  </Button>
+                )}
+              </div>
             )}
           </div>
         )}

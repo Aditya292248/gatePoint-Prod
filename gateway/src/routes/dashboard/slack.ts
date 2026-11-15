@@ -10,11 +10,17 @@
 // /install also sets gp_slack_oauth, an HttpOnly cookie holding the state, scoped to the
 // callback path: the callback refuses a state that did not come with it, so an install link
 // cannot be completed from another browser.
+//
+// /link and /link/callback are the same kind of navigation for "Sign in with Slack" (src/slack/
+// link.ts): any signed-in member links their own Slack account, with the gp_slack_link cookie
+// binding the state; the callback lands on /settings?slack=linked or ?slack_link_error=<code>.
+// DELETE /link unlinks the caller. ADMINs list every link (/links) and can remove one.
 import express, { type Request, type Response } from "express";
-import { MembershipRole, type SlackInstallation } from "@prisma/client";
+import { MembershipRole, type SlackInstallation, type SlackUserLink } from "@prisma/client";
 import { z } from "zod";
 
-import { SLACK_CALLBACK_PATH, getConfig } from "../../config";
+import { SLACK_CALLBACK_PATH, SLACK_LINK_CALLBACK_PATH, getConfig } from "../../config";
+import { HttpError } from "../../lib/errors";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
@@ -32,10 +38,22 @@ import {
   uninstallSlack,
   type SlackCallbackQuery,
 } from "../../slack/install";
+import {
+  SLACK_LINK_STATE_TTL_MS,
+  SlackLinkError,
+  completeSlackLink,
+  getSlackLink,
+  listSlackLinks,
+  removeSlackLink,
+  startSlackLink,
+  unlinkSlackUser,
+  type SlackLinkCallbackQuery,
+} from "../../slack/link";
 import { AUDIT_EVENTS, extractAuditContext, logAuditEventAsync } from "../../services/auditLog";
 import { buildPortalCookieOptions, isSecureCookieRequest, readCookie } from "../../utils/sessionCookie";
 
 export const SLACK_STATE_COOKIE = "gp_slack_oauth";
+export const SLACK_LINK_STATE_COOKIE = "gp_slack_link";
 
 const router = express.Router();
 
@@ -43,6 +61,8 @@ const router = express.Router();
 const signedInAdmin = requireTenantRole("ADMIN", { actors: ["session"] });
 // Managing it: an ADMIN session or the root token. PATs are for CLI agent setup.
 const admin = requireTenantRole("ADMIN", { actors: ["root", "session"] });
+// A link is the signed-in member's own Slack account: any role, but only a session.
+const signedInMember = requireTenantRole("VIEWER", { actors: ["session"] });
 
 function userIdOf(req: Request): string {
   const { actor } = tenantOf(req);
@@ -63,15 +83,28 @@ function settingsRedirect(params: Record<string, string>): string {
   return url.href;
 }
 
-function stateCookieOptions(req: Request) {
+function stateCookieOptions(req: Request, path = SLACK_CALLBACK_PATH, ttlMs = SLACK_STATE_TTL_MS) {
   return {
     ...buildPortalCookieOptions({
       httpOnly: true,
       secure: isSecureCookieRequest(req, getConfig().cookieSecure),
-      expiresAt: new Date(Date.now() + SLACK_STATE_TTL_MS),
+      expiresAt: new Date(Date.now() + ttlMs),
     }),
-    path: SLACK_CALLBACK_PATH,
+    path,
   };
+}
+
+const linkCookieOptions = (req: Request) => stateCookieOptions(req, SLACK_LINK_CALLBACK_PATH, SLACK_LINK_STATE_TTL_MS);
+
+function linkJson(link: SlackUserLink | null) {
+  return link
+    ? {
+        slack_user_id: link.slackUserId,
+        slack_team_id: link.slackTeamId,
+        slack_name: link.slackName,
+        linked_at: link.linkedAt.toISOString(),
+      }
+    : null;
 }
 
 function installationJson(installation: SlackInstallation | null) {
@@ -95,6 +128,8 @@ router.get(
     const tenant = tenantOf(req);
     const slack = getConfig().slack;
     const installation = await getSlackInstallation(tenant.id);
+    const session = tenant.actor.kind === "session";
+    const link = session && installation ? await getSlackLink(tenant.id, tenant.actor.userId!) : null;
     res.json({
       configured: slack !== null,
       mode: slack?.mode ?? null,
@@ -103,6 +138,9 @@ router.get(
       can_manage: tenant.role === MembershipRole.ADMIN,
       installed: installation !== null,
       installation: installationJson(installation),
+      // Linking needs a signed-in user (not the root token or a PAT) and an installed workspace.
+      can_link: slack !== null && installation !== null && session,
+      link: linkJson(link),
     });
   }),
 );
@@ -248,6 +286,134 @@ router.delete(
     );
 
     res.json({ uninstalled: true, upstream_revoked: upstreamRevoked });
+  }),
+);
+
+router.get(
+  "/v1/dashboard/slack/link",
+  authenticateRootAdmin,
+  signedInMember,
+  asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      const { url, state } = await startSlackLink({ tenantId: tenantOf(req).id, userId: userIdOf(req) });
+      res.cookie(SLACK_LINK_STATE_COOKIE, state, linkCookieOptions(req));
+      res.redirect(302, url);
+    } catch (error) {
+      if (!(error instanceof SlackLinkError)) throw error;
+      res.redirect(302, settingsRedirect({ slack_link_error: error.code }));
+    }
+  }),
+);
+
+router.get(
+  SLACK_LINK_CALLBACK_PATH,
+  authenticateRootAdmin,
+  signedInMember,
+  asyncHandler(async (req, res) => {
+    const tenant = tenantOf(req);
+    const userId = userIdOf(req);
+    const query: SlackLinkCallbackQuery = {
+      code: stringParam(req.query.code),
+      state: stringParam(req.query.state),
+      error: stringParam(req.query.error),
+    };
+    const boundState = readCookie(req, SLACK_LINK_STATE_COOKIE);
+    res.set("Cache-Control", "no-store");
+    // One attempt per cookie, whatever the outcome.
+    const { maxAge: _maxAge, expires: _expires, ...clearOptions } = linkCookieOptions(req);
+    res.clearCookie(SLACK_LINK_STATE_COOKIE, clearOptions);
+
+    try {
+      const link = await completeSlackLink({ tenantId: tenant.id, userId, query, boundState, log: req.log });
+      logAuditEventAsync(
+        AUDIT_EVENTS.SLACK_USER_LINKED,
+        {
+          tenantId: tenant.id,
+          userId,
+          success: true,
+          metadata: { linkId: link.id, slackUserId: link.slackUserId, slackTeamId: link.slackTeamId },
+        },
+        extractAuditContext(req),
+      );
+      res.redirect(302, settingsRedirect({ slack: "linked" }));
+    } catch (error) {
+      if (!(error instanceof SlackLinkError)) throw error;
+      req.log.warn({ code: error.code, status: error.status, reason: error.message }, "Slack link refused");
+      logAuditEventAsync(
+        AUDIT_EVENTS.SLACK_USER_LINKED,
+        { tenantId: tenant.id, userId, success: false, errorCode: error.code },
+        extractAuditContext(req),
+      );
+      res.redirect(302, settingsRedirect({ slack_link_error: error.code }));
+    }
+  }),
+);
+
+router.delete(
+  "/v1/dashboard/slack/link",
+  authenticateRootAdmin,
+  signedInMember,
+  asyncHandler(async (req, res) => {
+    const tenant = tenantOf(req);
+    const userId = userIdOf(req);
+    const removed = await unlinkSlackUser(tenant.id, userId);
+    if (removed) {
+      logAuditEventAsync(
+        AUDIT_EVENTS.SLACK_USER_UNLINKED,
+        {
+          tenantId: tenant.id,
+          userId,
+          success: true,
+          metadata: { linkId: removed.id, slackUserId: removed.slackUserId, portalUserId: userId },
+        },
+        extractAuditContext(req),
+      );
+    }
+    res.json({ unlinked: removed !== null });
+  }),
+);
+
+router.get(
+  "/v1/dashboard/slack/links",
+  authenticateRootAdmin,
+  admin,
+  asyncHandler(async (req, res) => {
+    const links = await listSlackLinks(tenantOf(req).id);
+    res.json({
+      links: links.map((link) => ({
+        id: link.id,
+        ...linkJson(link),
+        portal_user_id: link.portalUserId,
+        email: link.membership.user.email,
+        display_name: link.membership.user.displayName,
+        role: link.membership.role,
+      })),
+    });
+  }),
+);
+
+router.delete(
+  "/v1/dashboard/slack/links/:linkId",
+  authenticateRootAdmin,
+  admin,
+  asyncHandler(async (req, res) => {
+    const tenant = tenantOf(req);
+    const removed = await removeSlackLink(tenant.id, req.params.linkId);
+    if (!removed) {
+      throw new HttpError(404, "slack_link_not_found", "No such Slack link in this workspace.");
+    }
+    logAuditEventAsync(
+      AUDIT_EVENTS.SLACK_USER_UNLINKED,
+      {
+        tenantId: tenant.id,
+        userId: tenant.actor.userId,
+        success: true,
+        metadata: { linkId: removed.id, slackUserId: removed.slackUserId, portalUserId: removed.portalUserId },
+      },
+      extractAuditContext(req),
+    );
+    res.json({ removed: true });
   }),
 );
 

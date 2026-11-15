@@ -86,6 +86,7 @@ model Tenant {
   oauthAuthCodes OAuthAuthCode[]
   oauthTokens OAuthToken[]
   slackInstallation SlackInstallation?
+  slackUserLinks SlackUserLink[]
 }
 
 model Agent {
@@ -299,6 +300,7 @@ model TenantMembership {
   user      PortalUser      @relation(fields: [userId], references: [id], onDelete: Cascade)
   role      MembershipRole
   createdAt DateTime        @default(now())
+  slackUserLink SlackUserLink?
 
   @@unique([tenantId, userId])
 }
@@ -578,6 +580,28 @@ model SlackInstallation {
   installedByUserId String
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
+}
+
+// A portal user's Slack identity in their tenant, proven with "Sign in with Slack" (OpenID
+// Connect, src/slack/link.ts) in the tenant's own workspace: the ID token's team_id must equal
+// SlackInstallation.teamId. Slack approval clicks are mapped to a Gatepoint user and role through
+// this row only (resolveSlackActor), never by name or email. One link per Slack user per tenant,
+// and one per member. The row belongs to the membership, so removing someone from the tenant (or
+// deleting the user) removes their link.
+model SlackUserLink {
+  id           String           @id @default(cuid())
+  tenantId     String
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  slackTeamId  String
+  slackUserId  String
+  portalUserId String
+  membership   TenantMembership @relation(fields: [tenantId, portalUserId], references: [tenantId, userId], onDelete: Cascade)
+  // Slack's display name at link time, for "Linked as @name". Never used to match anyone.
+  slackName    String?
+  linkedAt     DateTime         @default(now())
+
+  @@unique([tenantId, slackUserId])
+  @@unique([tenantId, portalUserId])
 }
 
 // The tamper-evident decision log: one hash chain per tenant, separate from the ops AuditLog.

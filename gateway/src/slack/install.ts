@@ -7,6 +7,9 @@
  * consumes the state, exchanges the code for the bot token, stores the token in the credential
  * vault (ownerType "slack_installation", bound to the SlackInstallation row) and records the
  * workspace. The token is never logged, returned or kept anywhere else.
+ *
+ * Members' Slack links (link.ts) belong to the installed workspace: uninstalling deletes them,
+ * and so does reinstalling into a different workspace.
  */
 import { createHash, randomBytes } from "crypto";
 import { Prisma, type SlackInstallation } from "@prisma/client";
@@ -19,6 +22,7 @@ import { prisma } from "../prisma";
 import { constantTimeCompare } from "../utils/security";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
 import { SlackApiError, slackApi, type SlackApi, type SlackChannel } from "./api";
+import { deleteStaleSlackLinks } from "./link";
 
 /** OAuthState.connectorId for Slack installs (Gmail's is "gmail"; neither callback accepts the other's). */
 export const SLACK_CONNECTOR_ID = "slack";
@@ -360,6 +364,10 @@ async function replaceInstallation(
     }
     throw error;
   }
+  if (existing.teamId !== input.teamId) {
+    // Links made in the previous workspace name Slack users who cannot act in this one.
+    await deleteStaleSlackLinks(existing.tenantId, input.teamId);
+  }
   if (previous && previous.botToken !== input.secret.botToken) {
     await revokeQuietly(api, previous.botToken, log);
   }
@@ -498,5 +506,7 @@ export async function uninstallSlack(
 
   await deleteCredential(ref);
   await prisma.slackInstallation.deleteMany({ where: { id: installation.id, tenantId: installation.tenantId } });
+  // Members link again after a reinstall: the workspace installed next may be another one.
+  await deleteStaleSlackLinks(installation.tenantId, null);
   return { upstreamRevoked };
 }

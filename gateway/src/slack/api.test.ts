@@ -1,12 +1,21 @@
 // createSlackRestApi against a local HTTP stand-in for slack.com/api: what it sends (client
 // credentials in the body, the bot token only in the Authorization header, never in a URL) and
-// how it reads Slack's { ok, error } answers. FakeSlackApi codes work once.
+// how it reads Slack's { ok, error } answers, including Sign in with Slack's authorize URL and
+// openid.connect.token. FakeSlackApi codes work once, and its ID tokens verify against its own keys.
 import { createServer, type IncomingMessage, type Server } from "http";
 import type { AddressInfo } from "net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { SlackConfig } from "../config";
-import { FakeSlackApi, SlackApiError, createSlackRestApi, type SlackApi } from "./api";
+import {
+  FAKE_SLACK_TEAM,
+  FAKE_SLACK_USER,
+  FakeSlackApi,
+  SlackApiError,
+  createSlackRestApi,
+  type SlackApi,
+} from "./api";
+import { SlackLinkError, verifySlackIdToken } from "./link";
 
 interface Seen {
   method: string;
@@ -55,8 +64,11 @@ beforeAll(async () => {
     clientSecret: "client-secret",
     signingSecret: "signing-secret",
     redirectUri: "http://localhost:3000/v1/dashboard/slack/callback",
+    linkRedirectUri: "http://localhost:3000/v1/dashboard/slack/link/callback",
     authorizeUrl: "https://slack.example.test/oauth/v2/authorize",
+    oidcAuthorizeUrl: "https://slack.example.test/openid/connect/authorize",
     apiUrl: `http://127.0.0.1:${port}/api`,
+    jwksUrl: `http://127.0.0.1:${port}/openid/connect/keys`,
   };
   api = createSlackRestApi(config);
 });
@@ -160,6 +172,53 @@ describe("createSlackRestApi", () => {
   });
 });
 
+describe("createSlackRestApi: Sign in with Slack", () => {
+  it("builds the OpenID Connect authorize URL with the nonce, the link callback and the installed team", () => {
+    const url = new URL(
+      api.oidcAuthorizeUrl({ state: "the-state", nonce: "the-nonce", scopes: ["openid", "profile"], teamId: "T0TEAM" }),
+    );
+    expect(url.origin + url.pathname).toBe(config.oidcAuthorizeUrl);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      response_type: "code",
+      client_id: config.clientId,
+      scope: "openid profile",
+      redirect_uri: config.linkRedirectUri,
+      state: "the-state",
+      nonce: "the-nonce",
+      team: "T0TEAM",
+    });
+  });
+
+  it("exchanges a code at openid.connect.token with the client credentials in the body, keeping only the ID token", async () => {
+    answers["openid.connect.token"] = {
+      ok: true,
+      access_token: "xoxp-dropped",
+      token_type: "Bearer",
+      id_token: "a.b.c",
+    };
+    await expect(api.exchangeOidcCode("the-code")).resolves.toBe("a.b.c");
+    expect(seen).toEqual([
+      {
+        method: "openid.connect.token",
+        url: "/api/openid.connect.token",
+        authorization: undefined,
+        params: {
+          grant_type: "authorization_code",
+          code: "the-code",
+          redirect_uri: config.linkRedirectUri,
+          client_id: config.clientId,
+          client_secret: config.clientSecret,
+        },
+      },
+    ]);
+  });
+
+  it("reports a refused exchange with Slack's code", async () => {
+    answers["openid.connect.token"] = { ok: false, error: "invalid_code" };
+    await expect(api.exchangeOidcCode("bad")).rejects.toMatchObject({ code: "invalid_code" });
+  });
+});
+
 describe("FakeSlackApi", () => {
   it("issues a working token for a code from its authorize URL, once", async () => {
     const fake = new FakeSlackApi("http://localhost:3000/v1/dashboard/slack/callback");
@@ -175,5 +234,44 @@ describe("FakeSlackApi", () => {
     await expect(fake.listChannels(result.botToken)).resolves.not.toHaveLength(0);
     await expect(fake.revokeToken(result.botToken)).resolves.toBe(true);
     await expect(fake.listChannels(result.botToken)).rejects.toMatchObject({ code: "invalid_auth" });
+  });
+});
+
+describe("FakeSlackApi: Sign in with Slack", () => {
+  const fake = new FakeSlackApi("http://localhost:3000/v1/dashboard/slack/callback", { clientId: "fake-client" });
+
+  async function idToken(nonce = "n-1") {
+    const url = new URL(fake.oidcAuthorizeUrl({ state: "s", nonce, scopes: ["openid"], teamId: "T0X" }));
+    expect(url.pathname).toBe("/v1/dashboard/slack/link/callback");
+    return { code: url.searchParams.get("code")!, token: await fake.exchangeOidcCode(url.searchParams.get("code")!) };
+  }
+
+  it("issues an ID token for its user and team that verifies against its own keys, once per code", async () => {
+    const { code, token } = await idToken();
+    await expect(
+      verifySlackIdToken(token, { clientId: "fake-client", keys: fake.oidcKeys(), nonce: "n-1" }),
+    ).resolves.toEqual({ userId: FAKE_SLACK_USER.id, teamId: FAKE_SLACK_TEAM.id, name: FAKE_SLACK_USER.name });
+    await expect(fake.exchangeOidcCode(code)).rejects.toMatchObject({ code: "invalid_code" });
+  });
+
+  it("refuses its token for another client or nonce, and a forged one", async () => {
+    const { token } = await idToken();
+    await expect(
+      verifySlackIdToken(token, { clientId: "other-client", keys: fake.oidcKeys(), nonce: "n-1" }),
+    ).rejects.toBeInstanceOf(SlackLinkError);
+    await expect(
+      verifySlackIdToken(token, { clientId: "fake-client", keys: fake.oidcKeys(), nonce: "n-2" }),
+    ).rejects.toMatchObject({ code: "invalid_id_token" });
+
+    fake.tamperNextIdToken = { foreignKey: true };
+    const forged = await idToken();
+    await expect(
+      verifySlackIdToken(forged.token, { clientId: "fake-client", keys: fake.oidcKeys(), nonce: "n-1" }),
+    ).rejects.toMatchObject({ code: "invalid_id_token" });
+    // The tamper applied once.
+    const next = await idToken();
+    await expect(
+      verifySlackIdToken(next.token, { clientId: "fake-client", keys: fake.oidcKeys(), nonce: "n-1" }),
+    ).resolves.toMatchObject({ userId: FAKE_SLACK_USER.id });
   });
 });
