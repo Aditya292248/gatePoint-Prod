@@ -5,7 +5,6 @@ import { ConfigError, loadConfig } from "./config";
 
 const VALID_ENV = {
   DATABASE_URL: "postgresql://test:test@localhost:5432/test",
-  JWT_SECRET: "test-jwt-secret",
   ROOT_ADMIN_TOKEN: "test-root-admin-token",
   OPENAI_API_KEY: "test-openai-key",
 };
@@ -31,14 +30,12 @@ describe("loadConfig", () => {
 
     expect(error.issues).toEqual([
       "DATABASE_URL is required but not set",
-      "JWT_SECRET is required but not set",
       "ROOT_ADMIN_TOKEN is required but not set",
       "OPENAI_API_KEY is required but not set",
     ]);
     expect(error.message.split("\n")).toEqual([
-      "Invalid gateway configuration (4 problems):",
+      "Invalid gateway configuration (3 problems):",
       "  - DATABASE_URL is required but not set",
-      "  - JWT_SECRET is required but not set",
       "  - ROOT_ADMIN_TOKEN is required but not set",
       "  - OPENAI_API_KEY is required but not set",
       "Set these in gateway/.env (see gateway/.env.example) or in the environment.",
@@ -48,7 +45,6 @@ describe("loadConfig", () => {
   it("reports missing and invalid variables together", () => {
     const error = configError({
       DATABASE_URL: VALID_ENV.DATABASE_URL,
-      JWT_SECRET: "",
       ROOT_ADMIN_TOKEN: VALID_ENV.ROOT_ADMIN_TOKEN,
       PORT: "not-a-port",
       WEBHOOK_URL: "not a url",
@@ -59,7 +55,6 @@ describe("loadConfig", () => {
     });
 
     expect(error.issues).toEqual([
-      "JWT_SECRET is required",
       "OPENAI_API_KEY is required but not set",
       "WEBHOOK_URL: Invalid url",
       "PORT must be a number",
@@ -68,6 +63,12 @@ describe("loadConfig", () => {
       "SHUTDOWN_TIMEOUT_MS must be a positive integer.",
       "SHUTDOWN_DRAIN_DELAY_MS must be a non-negative integer.",
     ]);
+  });
+
+  it("starts without JWT_SECRET, and ignores one that is still set", () => {
+    // Nothing signs or verifies a JWT with it since the signed-agent SDK was removed.
+    expect(() => loadConfig(VALID_ENV)).not.toThrow();
+    expect(loadConfig({ ...VALID_ENV, JWT_SECRET: "left-over" }).env).not.toHaveProperty("JWT_SECRET");
   });
 
   it("builds a frozen config with the existing defaults", () => {

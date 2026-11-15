@@ -80,10 +80,8 @@ const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
 // none of them read or change a tenant A row. Listed so a new route that answers 2xx to
 // a cross-tenant request is a deliberate decision, not an accident.
 const NO_TENANT_RESOURCE = new Set([
-  // Tenant B's own tenant record and API key; takes no resource ID.
+  // Tenant B's own tenant record; takes no resource ID.
   "GET /v1/dashboard/tenant",
-  "POST /v1/dashboard/tenant/api-key",
-  "DELETE /v1/dashboard/tenant/api-key",
   // Lists or creates tenant B's own PATs and agents; takes no resource ID.
   "GET /v1/dashboard/personal-access-tokens",
   "POST /v1/dashboard/personal-access-tokens",

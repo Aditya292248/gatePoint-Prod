@@ -47,7 +47,6 @@ services:
       # A direct connection, so LISTEN/NOTIFY wakes calls held for approval (see .env.example).
       DATABASE_LISTEN_URL: postgresql://gatepoint:change-me@postgres:5432/gatepoint
       PORT: "3000"
-      JWT_SECRET: ${GATEPOINT_JWT_SECRET:-change-me-dev-only-jwt-secret}
       ROOT_ADMIN_TOKEN: ${GATEPOINT_ROOT_ADMIN_TOKEN:-change-me-dev-only-root-token}
       # Required at startup; only dashboard summaries use it. A dedicated variable
       # keeps a shell-wide OPENAI_API_KEY from being picked up by accident.

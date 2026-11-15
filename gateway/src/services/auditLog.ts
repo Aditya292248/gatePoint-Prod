@@ -2,25 +2,16 @@ import { Request } from "express";
 import { prisma } from "../prisma.js";
 
 export type AuditEventType =
-  | "agent.register.attempt"
-  | "agent.register.success"
-  | "agent.register.failure"
   | "agent.create.success"
   | "agent.create.failure"
   | "agent.delete.success"
   | "agent.delete.failure"
-  | "agent.key.add"
-  | "agent.key.revoke"
   | "agent.grant.created"
   | "agent.grant.revoked"
   | "rate_limit.exceeded"
-  | "tenant_auth.failure"
   | "tenant.create"
   | "tenant.auth.success"
   | "tenant.auth.failure"
-  | "tenant.api_key.issued"
-  | "tenant.api_key.rotated"
-  | "tenant.api_key.revoked"
   | "portal.pat.issued"
   | "portal.pat.revoked"
   | "policy.submit.success"
@@ -161,24 +152,15 @@ export function logAuditEventAsync(eventType: AuditEventType, data: AuditEventDa
  * Event type definitions for type safety
  */
 export const AUDIT_EVENTS = {
-  AGENT_REGISTER_ATTEMPT: "agent.register.attempt" as const,
-  AGENT_REGISTER_SUCCESS: "agent.register.success" as const,
-  AGENT_REGISTER_FAILURE: "agent.register.failure" as const,
   AGENT_CREATE_SUCCESS: "agent.create.success" as const,
   AGENT_CREATE_FAILURE: "agent.create.failure" as const,
   AGENT_DELETE_SUCCESS: "agent.delete.success" as const,
   AGENT_DELETE_FAILURE: "agent.delete.failure" as const,
-  AGENT_KEY_ADD: "agent.key.add" as const,
-  AGENT_KEY_REVOKE: "agent.key.revoke" as const,
   AGENT_GRANT_CREATED: "agent.grant.created" as const,
   AGENT_GRANT_REVOKED: "agent.grant.revoked" as const,
   RATE_LIMIT_EXCEEDED: "rate_limit.exceeded" as const,
-  TENANT_AUTH_FAILURE: "tenant_auth.failure" as const,
   TENANT_CREATE: "tenant.create" as const,
   TENANT_AUTH_SUCCESS: "tenant.auth.success" as const,
-  TENANT_API_KEY_ISSUED: "tenant.api_key.issued" as const,
-  TENANT_API_KEY_ROTATED: "tenant.api_key.rotated" as const,
-  TENANT_API_KEY_REVOKED: "tenant.api_key.revoked" as const,
   PORTAL_PAT_ISSUED: "portal.pat.issued" as const,
   PORTAL_PAT_REVOKED: "portal.pat.revoked" as const,
   POLICY_SUBMIT_SUCCESS: "policy.submit.success" as const,

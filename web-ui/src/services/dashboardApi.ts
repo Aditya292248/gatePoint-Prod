@@ -27,35 +27,6 @@ const apiRequest = async <T = any>(endpoint: string, options: RequestInit = {}):
   return data as T;
 };
 
-const apiStreamRequest = async (endpoint: string, options: RequestInit = {}) => {
-  if (!hasPortalSession()) {
-    throw new Error('You are not signed in. Please log in to continue.');
-  }
-
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/x-ndjson',
-      ...csrfHeaders(options.method),
-      ...options.headers,
-    },
-  });
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error('Your session has expired. Please log in again.');
-    }
-    const errorBody = await response.text();
-    throw new Error(
-      `API request failed: ${response.status} ${response.statusText}${errorBody ? ` - ${errorBody}` : ''}`,
-    );
-  }
-
-  return response;
-};
-
 export interface DashboardSummaryResponse {
   activitySummary: string;
   approvalSummary: string;
@@ -150,21 +121,7 @@ export type TenantMetadataResponse = {
   tenant: {
     id: string;
     name: string;
-    has_api_key: boolean;
-    api_key_active: boolean;
-    api_key_name: string | null;
-    api_key_created_at: string | null;
-    api_key_expires_at: string | null;
-    api_key_last_used_at: string | null;
-    api_key_revoked_at: string | null;
   };
-};
-
-export type IssueTenantApiKeyResponse = {
-  api_key: string;
-  name: string;
-  created_at: string;
-  expires_at: string | null;
 };
 
 export type PersonalAccessTokenMetadata = {
@@ -211,75 +168,13 @@ export const dashboardApi = {
     return apiRequest(`/v1/dashboard/agents/${agentId}/tool-calls`);
   },
 
-  // Approve a tool call
-  approveToolCall: async (callId: string) => {
-    return apiRequest(`/v1/dashboard/tool-calls/${callId}/approve`, {
-      method: 'POST',
-    });
-  },
-
-  // Deny a tool call
-  denyToolCall: async (callId: string) => {
-    return apiRequest(`/v1/dashboard/tool-calls/${callId}/deny`, {
-      method: 'POST',
-    });
-  },
-
-  // Update read status for a specific intent
-  setIntentReadStatus: async (callId: string, read: boolean) => {
-    return apiRequest(`/v1/dashboard/tool-calls/${callId}/read-status`, {
-      method: 'POST',
-      body: JSON.stringify({ read }),
-    });
-  },
-
-  // Update read status for all intents on an agent (optionally scoped to a tool)
-  setAgentIntentReadStatus: async (agentId: string, read: boolean, toolId?: string) => {
-    const payload: Record<string, unknown> = { read };
-    if (toolId) {
-      payload.tool_id = toolId;
-    }
-
-    return apiRequest(`/v1/dashboard/agents/${agentId}/read-status`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  },
-
   // Fetch dashboard summary
   getDashboardSummary: async (): Promise<DashboardSummaryResponse> => {
     return apiRequest<DashboardSummaryResponse>('/v1/dashboard/summary');
   },
 
-  narrateIntent: async (callId: string) => {
-    return apiRequest(`/v1/dashboard/tool-calls/${callId}/narrate`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    });
-  },
-
-  chatStream: async (
-    payload: { conversation_id?: string; message: string; metadata?: Record<string, unknown> },
-    config: { signal?: AbortSignal } = {},
-  ) => {
-    return apiStreamRequest('/v1/dashboard/assistant/chat', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-      signal: config.signal,
-    });
-  },
-
   getTenantMetadata: async (): Promise<TenantMetadataResponse> => {
     return apiRequest('/v1/dashboard/tenant');
-  },
-
-  generateTenantApiKey: async (
-    payload: { name?: string; expires_in_days?: number } = {},
-  ): Promise<IssueTenantApiKeyResponse> => {
-    return apiRequest('/v1/dashboard/tenant/api-key', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
   },
 
   listPersonalAccessTokens: async (): Promise<{ tokens: PersonalAccessTokenMetadata[] }> => {
@@ -292,11 +187,6 @@ export const dashboardApi = {
     return apiRequest('/v1/dashboard/personal-access-tokens', {
       method: 'POST',
       body: JSON.stringify(payload),
-    });
-  },
-  revokeTenantApiKey: async (): Promise<{ revoked: boolean; revoked_at?: string | null }> => {
-    return apiRequest('/v1/dashboard/tenant/api-key', {
-      method: 'DELETE',
     });
   },
   revokePersonalAccessToken: async (tokenId: string): Promise<{ revoked: boolean; revoked_at?: string | null }> => {

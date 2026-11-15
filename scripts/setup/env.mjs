@@ -16,7 +16,6 @@ import { ROOT } from "./paths.mjs";
 
 /** Generated when empty. Values are only ever written to the file. */
 export const GENERATED_SECRETS = {
-  GATEPOINT_JWT_SECRET: () => randomBytes(32).toString("hex"),
   GATEPOINT_ROOT_ADMIN_TOKEN: () => randomBytes(32).toString("hex"),
   GATEPOINT_VAULT_KEK_V1: () => randomBytes(32).toString("base64"),
 };

@@ -19,7 +19,7 @@ type PortalAuthContext =
   // tenantId is null only on cross-tenant routes (see utils/rootScope.ts).
   | { kind: "root"; tenantId: string | null }
   | { kind: "session"; tenantId: string; userId: string; role: MembershipRole }
-  | { kind: "pat"; tenantId: string; userId: string; role: MembershipRole; scopes: string[]; tokenId: string };
+  | { kind: "pat"; tenantId: string; userId: string; role: MembershipRole; tokenId: string };
 
 // `via` records whether the credential came from the gp_session cookie or the
 // X-Root-Admin-Token header; only cookie-authenticated requests need a CSRF token.
@@ -156,7 +156,6 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
         tenantId: pat.tenantId,
         userId: pat.userId,
         role: pat.role,
-        scopes: pat.scopes,
         tokenId: pat.id,
       };
 

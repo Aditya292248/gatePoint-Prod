@@ -20,8 +20,6 @@ export interface TenantContext {
 }
 
 export interface RequireTenantRoleOptions {
-  /** PAT scopes the route requires. Root and session callers are not scope-checked. */
-  scopes?: readonly string[];
   /**
    * Credential kinds the route accepts. Defaults to all three. Some routes need a signed-in
    * user (a session), or a user at all (session or PAT), because they record who acted.
@@ -48,13 +46,10 @@ const ACTOR_LABELS: Record<TenantActorKind, string> = {
   pat: "a personal access token",
 };
 
-function guardName(minRole: TenantRole, actors: readonly TenantActorKind[], scopes: readonly string[]): string {
+function guardName(minRole: TenantRole, actors: readonly TenantActorKind[]): string {
   const parts: string[] = [minRole];
   if (actors.length !== ALL_ACTORS.length) {
     parts.push(actors.join("|"));
-  }
-  if (scopes.length > 0) {
-    parts.push(`scopes=${scopes.join(",")}`);
   }
   return `requireTenantRole(${parts.join(", ")})`;
 }
@@ -65,7 +60,6 @@ function guardName(minRole: TenantRole, actors: readonly TenantActorKind[], scop
  * - 401 unauthorized: no portal credential (authenticateRootAdmin did not run or failed).
  * - 403 insufficient_role: the credential kind is not accepted here, or the role is below
  *   minRole. The root token counts as ADMIN for the tenant named in X-Gatepoint-Tenant.
- * - 403 insufficient_scope: a PAT lacks one of opts.scopes.
  * - 400 tenant_required: a root request without a tenant (kept from getTenantScope).
  *
  * The middleware's function name encodes its arguments, so routes/routeTable.test.ts
@@ -73,7 +67,6 @@ function guardName(minRole: TenantRole, actors: readonly TenantActorKind[], scop
  */
 export function requireTenantRole(minRole: TenantRole, opts: RequireTenantRoleOptions = {}) {
   const actors = opts.actors ?? ALL_ACTORS;
-  const scopes = opts.scopes ?? [];
   const minRank = ROLE_RANK[minRole];
 
   const guard = (req: Request, _res: ExpressResponse, next: NextFunction): void => {
@@ -108,17 +101,6 @@ export function requireTenantRole(minRole: TenantRole, opts: RequireTenantRoleOp
       return;
     }
 
-    if (auth.kind === "pat") {
-      const missingScope = scopes.find((scope) => !auth.scopes.includes(scope));
-
-      if (missingScope) {
-        next(
-          new HttpError(403, "insufficient_scope", `Personal access token is missing required scope: ${missingScope}.`),
-        );
-        return;
-      }
-    }
-
     req.tenant = {
       id: auth.tenantId,
       role,
@@ -128,7 +110,7 @@ export function requireTenantRole(minRole: TenantRole, opts: RequireTenantRoleOp
     next();
   };
 
-  Object.defineProperty(guard, "name", { value: guardName(minRole, actors, scopes) });
+  Object.defineProperty(guard, "name", { value: guardName(minRole, actors) });
 
   return guard;
 }

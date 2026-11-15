@@ -165,7 +165,7 @@ describe("scripts/setup/env.mjs", () => {
       assert.equal(existsSync(path.join(root, ".env")), false);
     });
     assert.throws(() => parseSetArgs(["--set", "OTHER=1"]), /GATEPOINT_NAME=value/);
-    assert.throws(() => parseSetArgs(["--set", "GATEPOINT_WEB_APP_URL=a\nGATEPOINT_JWT_SECRET=b"]), /single line/);
+    assert.throws(() => parseSetArgs(["--set", "GATEPOINT_WEB_APP_URL=a\nGATEPOINT_WEB_PORT=b"]), /single line/);
   });
 
   it("updateEnv replaces in place and appends missing names", () => {
@@ -174,12 +174,15 @@ describe("scripts/setup/env.mjs", () => {
 
   it("an existing .env keeps values a person typed in", () => {
     withTempRoot((root) => {
-      writeFileSync(path.join(root, ".env"), "GATEPOINT_GOOGLE_CLIENT_ID=typed-by-hand\nGATEPOINT_JWT_SECRET=kept\n");
+      writeFileSync(
+        path.join(root, ".env"),
+        "GATEPOINT_GOOGLE_CLIENT_ID=typed-by-hand\nGATEPOINT_ROOT_ADMIN_TOKEN=kept\n",
+      );
       runEnv({ root, argv: [], log: () => {} });
       const env = parseEnv(read(path.join(root, ".env")));
       assert.equal(env.get("GATEPOINT_GOOGLE_CLIENT_ID"), "typed-by-hand");
-      assert.equal(env.get("GATEPOINT_JWT_SECRET"), "kept");
-      assert.ok(env.get("GATEPOINT_ROOT_ADMIN_TOKEN"));
+      assert.equal(env.get("GATEPOINT_ROOT_ADMIN_TOKEN"), "kept");
+      assert.ok(env.get("GATEPOINT_VAULT_KEK_V1"));
     });
   });
 });

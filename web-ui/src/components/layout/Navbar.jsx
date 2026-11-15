@@ -21,13 +21,6 @@ const Navbar = ({ onNavigate }) => {
             Home
           </Link>
           <a
-            href="#code"
-            onClick={(e) => handleNavigation(e, 'code')}
-            className="cursor-pointer px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white"
-          >
-            Quick Start
-          </a>
-          <a
             href="#demo"
             onClick={(e) => handleNavigation(e, 'demo')}
             className="cursor-pointer px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white"

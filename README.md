@@ -56,7 +56,6 @@ Then edit `gateway/.env`:
 | Variable                                                     | Required      | Notes                                                                                                             |
 | ------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`                                               | Yes           | e.g. `postgresql://postgres:postgres@localhost:5432/postgres`                                                     |
-| `JWT_SECRET`                                                 | Yes           | Any long random string; signs agent access tokens.                                                                |
 | `ROOT_ADMIN_TOKEN`                                           | Yes           | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret.          |
 | `OPENAI_API_KEY`                                             | Yes           | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it.   |
 | `VAULT_KEK_V1`                                               | In production | Key that encrypts stored OAuth credentials: 32 random bytes, base64 (`openssl rand -base64 32`).                  |
@@ -226,7 +225,7 @@ Until the rule grid seeds defaults per risk tier, a newly connected app gets onl
 The tunnel makes your stack reachable by anyone who has the URL, and the default secrets in `docker-compose.yml` are public. Set your own first, in the shell you run compose from (the web proxy also refuses the `X-Root-Admin-Token` header, so the root token only works on `localhost:3000`):
 
 ```bash
-export GATEPOINT_ROOT_ADMIN_TOKEN=$(openssl rand -hex 32) GATEPOINT_JWT_SECRET=$(openssl rand -hex 32)
+export GATEPOINT_ROOT_ADMIN_TOKEN=$(openssl rand -hex 32)
 ```
 
 1. Start the stack with the tunnel:
@@ -278,12 +277,11 @@ For connector actions (`gmail.search_messages`, `gmail.get_message`, `gmail.crea
 ### Credentials
 
 - **Root admin token** (`ROOT_ADMIN_TOKEN`): server-side admin credential, used to create tenants. Never ship it to agents or browsers.
-- **Tenant API keys**: random 32-byte keys, stored bcrypt-hashed, with optional expiry, issued from **Settings**. They registered SDK agents; no gateway route accepts them since the SDK was removed.
 - **Credential vault**: OAuth refresh tokens the gateway holds for a tenant are stored encrypted (AES-256-GCM with a per-record key, wrapped by `VAULT_KEK_V1`) and bound to their tenant and owner, so a row copied elsewhere does not decrypt. Keep the key out of the database and its backups; losing it makes stored credentials unreadable.
 - **User connections**: when a user connects Gmail, only the refresh token is kept, in the vault, under the `Connection` row it belongs to. Access tokens are fetched from Google when the gateway needs one, cached in memory for at most 50 minutes, and never stored or logged. The OAuth flow uses PKCE and a one-time `state` bound to the signed-in user, valid for 10 minutes.
 - **Google sign-in**: nothing from Google is stored but the account's `sub` (`PortalUser.googleSub`); the access token from the sign-in exchange is dropped unread. The attempt's `state` is stored hashed, works once, expires after 10 minutes and must match a cookie set on the browser that started it.
 - **Agent grants** (`gp_agt_...`): the MCP bearer token for one agent acting for one user. Shown once, stored as a sha256 hash, compared in constant time, revocable from the dashboard. It stops working when it is revoked, its agent is deleted or its user leaves the tenant.
-- **Personal access tokens**: short-lived tokens issued from the dashboard for development CLIs, so you don't have to hand out long-lived tenant API keys. Each token is shown once.
+- **Personal access tokens**: short-lived tokens (one hour by default, at most 24) issued from **Settings** for scripts and development CLIs that call the dashboard API. A token acts with its user's role, is shown once and is stored bcrypt-hashed.
 
 ## Migrating from Conduit
 

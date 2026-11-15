@@ -6,7 +6,6 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
-process.env.JWT_SECRET ??= "test-jwt-secret";
 process.env.ROOT_ADMIN_TOKEN ??= "test-root-admin-token";
 process.env.OPENAI_API_KEY ??= "test-openai-key";
 // Empty or set, not deleted, so values in a local gateway/.env cannot come back.

@@ -77,7 +77,6 @@ web-ui/
 ### Section Components
 
 - `HeroSection` - Main hero with CTA buttons
-- `CodeExampleSection` - Syntax-highlighted code example
 - `DemoSection` - Interactive demo with flow diagram
 - `FeaturesSection` - 6-feature grid with hover effects
 - `CTASection` - Final call-to-action with stats
