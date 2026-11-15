@@ -1,13 +1,39 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { fetchShell } from '../data/api';
+import { ToastProvider as KitToastProvider } from '../../ui';
+import { fetchApprovals, fetchShell } from '../data/api';
 import { useResource } from '../data/useResource';
 import { ToastProvider } from '../ui/Toast';
 import AppSidebar from './AppSidebar';
 import TopBar from './TopBar';
 import { pageLabel } from './nav';
+import { PendingApprovalsContext, type PendingApprovals } from './pendingApprovals';
 import { withSignedInUser } from './signedInUser';
+
+/** How often the shell refreshes the approvals badge. The Approvals page itself polls faster. */
+const PENDING_POLL_MS = 30_000;
+
+/** The number of approvals waiting for an answer, refreshed every PENDING_POLL_MS. */
+function usePendingCount(): PendingApprovals {
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    const load = () =>
+      fetchApprovals('pending', 1).then(
+        (list) => active && setCount(list.pendingCount),
+        // Keep the last count; the badge is a hint, and the Approvals page shows the real error.
+        () => undefined,
+      );
+    void load();
+    const timer = window.setInterval(load, PENDING_POLL_MS);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+  return useMemo(() => ({ count, setCount }), [count]);
+}
 
 /** The 120px grid lines from the landing page, fixed behind every signed-in page. */
 const GridLayer = () => (
@@ -18,7 +44,12 @@ const GridLayer = () => (
 const AppShell: React.FC = () => {
   const shell = useResource(fetchShell);
   const { user } = useAuth();
-  const data = useMemo(() => (shell.status === 'ready' ? withSignedInUser(shell.data, user) : null), [shell, user]);
+  const pending = usePendingCount();
+  const data = useMemo(
+    () =>
+      shell.status === 'ready' ? { ...withSignedInUser(shell.data, user), pendingApprovals: pending.count ?? 0 } : null,
+    [shell, user, pending.count],
+  );
   const { pathname } = useLocation();
   const [navOpen, setNavOpen] = useState(false);
 
@@ -44,29 +75,33 @@ const AppShell: React.FC = () => {
   }, [navOpen]);
 
   return (
-    <ToastProvider>
-      <div className="gp-app min-h-screen bg-gp-background text-white">
-        <GridLayer />
-        {data ? (
-          <div className="relative z-[1] min-h-screen">
-            <AppSidebar shell={data} open={navOpen} onNavigate={() => setNavOpen(false)} />
-            {navOpen ? (
-              <div className="fixed inset-0 z-[25] bg-black/70 lg:hidden" onClick={() => setNavOpen(false)} />
+    <PendingApprovalsContext.Provider value={pending}>
+      <KitToastProvider>
+        <ToastProvider>
+          <div className="gp-app min-h-screen bg-gp-background text-white">
+            <GridLayer />
+            {data ? (
+              <div className="relative z-[1] min-h-screen">
+                <AppSidebar shell={data} open={navOpen} onNavigate={() => setNavOpen(false)} />
+                {navOpen ? (
+                  <div className="fixed inset-0 z-[25] bg-black/70 lg:hidden" onClick={() => setNavOpen(false)} />
+                ) : null}
+                <div className="min-w-0 lg:ml-64">
+                  <TopBar shell={data} onMenu={() => setNavOpen((v) => !v)} />
+                  <main className="mx-auto flex max-w-[1152px] flex-col gap-8 px-6 pb-24 pt-8 max-[640px]:gap-6 max-[640px]:px-4 max-[640px]:pt-6">
+                    <Outlet context={data} />
+                  </main>
+                </div>
+              </div>
+            ) : shell.status === 'error' ? (
+              <p className="relative z-[1] p-8 text-sm/normal text-gp-block">
+                Could not load your workspace: {shell.error.message}
+              </p>
             ) : null}
-            <div className="min-w-0 lg:ml-64">
-              <TopBar shell={data} onMenu={() => setNavOpen((v) => !v)} />
-              <main className="mx-auto flex max-w-[1152px] flex-col gap-8 px-6 pb-24 pt-8 max-[640px]:gap-6 max-[640px]:px-4 max-[640px]:pt-6">
-                <Outlet context={data} />
-              </main>
-            </div>
           </div>
-        ) : shell.status === 'error' ? (
-          <p className="relative z-[1] p-8 text-sm/normal text-gp-block">
-            Could not load your workspace: {shell.error.message}
-          </p>
-        ) : null}
-      </div>
-    </ToastProvider>
+        </ToastProvider>
+      </KitToastProvider>
+    </PendingApprovalsContext.Provider>
   );
 };
 

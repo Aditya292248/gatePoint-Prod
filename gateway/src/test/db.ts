@@ -42,6 +42,8 @@ export interface SeededTenant {
   spareAgentId: string;
   /** APPROVAL_PENDING gmail.forward calls, each with a PENDING approval that expires in an hour. */
   toolCallIds: string[];
+  /** The PENDING approval of each of toolCallIds, in the same order. */
+  approvalIds: string[];
   policyIdentifier: string;
   patId: string;
   /** An active MCP grant of the REVIEWER for agentId (its token is grantToken). */
@@ -128,6 +130,7 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
   });
 
   const toolCallIds: string[] = [];
+  const approvalIds: string[] = [];
   for (let i = 0; i < toolCallCount; i++) {
     const args = { messageId: `msg-${label}-${i}`, to: [`someone-${label}@example.test`] };
     const argsHash = hashArgs(args);
@@ -144,7 +147,7 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
         status: "APPROVAL_PENDING",
       },
     });
-    await prisma.approval.create({
+    const approval = await prisma.approval.create({
       data: {
         tenantId,
         agentId,
@@ -156,6 +159,7 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
       },
     });
     toolCallIds.push(call.id);
+    approvalIds.push(approval.id);
   }
 
   await prisma.policy.create({
@@ -189,6 +193,7 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
     agentName,
     spareAgentId,
     toolCallIds,
+    approvalIds,
     policyIdentifier,
     patId: pat.id,
     grantId: grant.id,
