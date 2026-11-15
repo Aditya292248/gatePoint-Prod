@@ -1,6 +1,7 @@
 // The Settings page's Slack card against a stubbed gateway: Connect navigates to the gateway's
 // install route, the callback's result is shown once, an ADMIN picks the channel, and a VIEWER
-// gets no install or disconnect controls (negative case).
+// gets no install or disconnect controls (negative case). Any member links or unlinks their own
+// Slack account once Slack is installed, and gets no link control before (negative case).
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -40,6 +41,8 @@ const status = (overrides: Partial<SlackStatus> = {}): SlackStatus => ({
   can_manage: true,
   installed: false,
   installation: null,
+  can_link: false,
+  link: null,
   ...overrides,
 });
 
@@ -110,5 +113,61 @@ describe('SlackCard', () => {
 
     expect(await screen.findByText(/not configured on this gateway/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /connect slack/i })).toBeNull();
+  });
+
+  it('sends a member to the gateway link route once Slack is installed', async () => {
+    stubFetch({
+      'GET /v1/dashboard/slack': () => json(200, status({ ...installed(), can_manage: false, can_link: true })),
+    });
+    renderCard();
+
+    await userEvent.click(await screen.findByRole('button', { name: /link my slack account/i }));
+    expect(goTo).toHaveBeenCalledWith(expect.stringMatching(/\/v1\/dashboard\/slack\/link$/));
+  });
+
+  it('shows who the member is linked as, and unlinks', async () => {
+    let linked = true;
+    const link = {
+      slack_user_id: 'U0ALICE',
+      slack_team_id: 'T0TEAM',
+      slack_name: 'alice',
+      linked_at: '2026-11-14T00:00:00.000Z',
+    };
+    const { calls } = stubFetch({
+      'GET /v1/dashboard/slack': () =>
+        json(200, status({ ...installed(), can_manage: false, can_link: true, link: linked ? link : null })),
+      'DELETE /v1/dashboard/slack/link': () => {
+        linked = false;
+        return json(200, { unlinked: true });
+      },
+    });
+    renderCard();
+
+    expect(await screen.findByText('Linked as @alice')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^unlink$/i }));
+
+    expect(await screen.findByText(/your slack account is unlinked/i)).toBeInTheDocument();
+    expect(calls.filter((call) => call.method === 'DELETE').map((call) => call.path)).toEqual([
+      '/v1/dashboard/slack/link',
+    ]);
+    expect(await screen.findByRole('button', { name: /link my slack account/i })).toBeInTheDocument();
+  });
+
+  it('offers no link control when the workspace has no Slack install', async () => {
+    stubFetch({ 'GET /v1/dashboard/slack': () => json(200, status({ can_manage: false })) });
+    renderCard();
+
+    expect(await screen.findByText(/ask a workspace admin/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /link my slack account/i })).toBeNull();
+  });
+
+  it('explains a link refused for another Slack workspace, once', async () => {
+    stubFetch({
+      'GET /v1/dashboard/slack': () => json(200, status({ ...installed(), can_manage: false, can_link: true })),
+    });
+    renderCard('/settings?slack_link_error=wrong_workspace');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/different slack workspace/i);
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
   });
 });

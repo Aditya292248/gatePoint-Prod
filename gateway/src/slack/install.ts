@@ -7,6 +7,9 @@
  * consumes the state, exchanges the code for the bot token, stores the token in the credential
  * vault (ownerType "slack_installation", bound to the SlackInstallation row) and records the
  * workspace. The token is never logged, returned or kept anywhere else.
+ *
+ * Members' Slack links (link.ts) belong to the installed workspace: uninstalling deletes them,
+ * and so does reinstalling into a different workspace.
  */
 import { createHash, randomBytes } from "crypto";
 import { Prisma, type SlackInstallation } from "@prisma/client";
@@ -344,15 +347,28 @@ async function replaceInstallation(
   await putCredential({ ...credentialRef(existing), secret: input.secret });
   let installation: SlackInstallation;
   try {
-    installation = await prisma.slackInstallation.update({
+    const teamChanged = existing.teamId !== input.teamId;
+    // Links made in the previous workspace name Slack users who cannot act in this one: they go in
+    // the same transaction as the team change.
+    const update = prisma.slackInstallation.update({
       where: { id: existing.id },
       data: {
         teamId: input.teamId,
         teamName: input.teamName,
         installedByUserId: input.userId,
-        ...(existing.teamId !== input.teamId ? { channelId: null } : {}),
+        ...(teamChanged ? { channelId: null } : {}),
       },
     });
+    installation = teamChanged
+      ? (
+          await prisma.$transaction([
+            update,
+            prisma.slackUserLink.deleteMany({
+              where: { tenantId: existing.tenantId, slackTeamId: { not: input.teamId } },
+            }),
+          ])
+        )[0]
+      : await update;
   } catch (error) {
     // Keep the row and its token together: put the old token back.
     if (previous) {
@@ -497,6 +513,11 @@ export async function uninstallSlack(
   }
 
   await deleteCredential(ref);
-  await prisma.slackInstallation.deleteMany({ where: { id: installation.id, tenantId: installation.tenantId } });
+  // Members link again after a reinstall (the workspace installed next may be another one), so the
+  // links go with the row, in one transaction.
+  await prisma.$transaction([
+    prisma.slackUserLink.deleteMany({ where: { tenantId: installation.tenantId } }),
+    prisma.slackInstallation.deleteMany({ where: { id: installation.id, tenantId: installation.tenantId } }),
+  ]);
   return { upstreamRevoked };
 }

@@ -97,6 +97,8 @@ describe.skipIf(!databaseUrl)("Slack install (real database, fake Slack)", () =>
         can_manage: false,
         installed: false,
         installation: null,
+        can_link: false,
+        link: null,
       });
       const asAdmin = await request(app).get("/v1/dashboard/slack").set(as(t.tokens.admin));
       expect(asAdmin.body.can_manage).toBe(true);

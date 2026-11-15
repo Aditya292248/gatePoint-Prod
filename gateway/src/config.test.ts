@@ -304,8 +304,11 @@ describe("loadConfig", () => {
         clientSecret: slack.SLACK_CLIENT_SECRET,
         signingSecret: slack.SLACK_SIGNING_SECRET,
         redirectUri: "https://gp.example.com/v1/dashboard/slack/callback",
+        linkRedirectUri: "https://gp.example.com/v1/dashboard/slack/link/callback",
         authorizeUrl: "https://slack.com/oauth/v2/authorize",
+        oidcAuthorizeUrl: "https://slack.com/openid/connect/authorize",
         apiUrl: "https://slack.com/api",
+        jwksUrl: "https://slack.com/openid/connect/keys",
       });
     });
 
