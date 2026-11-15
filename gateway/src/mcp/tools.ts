@@ -11,6 +11,7 @@ import { CONNECTOR_MANIFESTS } from "../pipeline/executeAction";
 import { loadAgentPolicies } from "../policies/load";
 import { prisma } from "../prisma";
 import type { McpAuthContext } from "./auth";
+import { toolOutputSchema } from "./outputSchema";
 
 const ALL_ACTIONS: readonly AnyActionDefinition[] = CONNECTOR_MANIFESTS.flatMap((manifest) => manifest.actions);
 
@@ -40,6 +41,7 @@ function toTool(action: AnyActionDefinition, policy: RequestPolicySummary): Tool
     title: action.title,
     description: `${withToolNames(action.description)}${approvalNote}`,
     inputSchema: actionInputSchema(action) as Tool["inputSchema"],
+    outputSchema: toolOutputSchema(action) as Tool["outputSchema"],
     annotations: { title: action.title, ...annotationsForRiskTier(action.riskTier), openWorldHint: true },
   };
 }

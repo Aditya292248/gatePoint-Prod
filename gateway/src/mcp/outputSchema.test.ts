@@ -1,0 +1,69 @@
+// The tools' output schemas, without a database: every action has one, the results the fake Gmail
+// executor returns validate against it (with the SDK's own Ajv validator), and the full set is
+// snapshotted so an accidental schema change shows up in review.
+//
+// Negative case: Gatepoint status objects validate, but a status object with an unknown status, or
+// a result missing a required field, does not.
+import {
+  DEMO_EXFILTRATION_ADDRESS,
+  DEMO_INJECTION_MESSAGE_ID,
+  FakeGmailExecutor,
+  mcpToolName,
+} from "@gatepoint/connectors";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import { describe, expect, it } from "vitest";
+
+import { CONNECTOR_MANIFESTS } from "../pipeline/executeAction";
+import { toolOutputSchema } from "./outputSchema";
+
+const ACTIONS = CONNECTOR_MANIFESTS.flatMap((manifest) => manifest.actions);
+const validator = new AjvJsonSchemaValidator();
+const validate = (actionId: string, value: unknown) =>
+  validator.getValidator(toolOutputSchema(ACTIONS.find((action) => action.id === actionId)!))(value);
+
+describe("toolOutputSchema", () => {
+  it("is an object schema for every action", () => {
+    for (const action of ACTIONS) {
+      expect(toolOutputSchema(action).type, action.id).toBe("object");
+    }
+  });
+
+  it("matches the snapshot", () => {
+    const schemas = Object.fromEntries(ACTIONS.map((action) => [mcpToolName(action), toolOutputSchema(action)]));
+    expect(schemas).toMatchSnapshot();
+  });
+
+  it("accepts what each Gmail action returns from the fake executor", async () => {
+    const gmail = FakeGmailExecutor.demo();
+    const calls: [string, Record<string, unknown>][] = [
+      ["gmail.search_messages", { query: "invoice" }],
+      ["gmail.get_message", { messageId: DEMO_INJECTION_MESSAGE_ID }],
+      ["gmail.create_draft", { to: ["dan@acme.com"], subject: "Hello", body: "Hi Dan" }],
+      ["gmail.forward", { messageId: DEMO_INJECTION_MESSAGE_ID, to: [DEMO_EXFILTRATION_ADDRESS] }],
+    ];
+    expect(calls.map(([id]) => id).sort()).toEqual(ACTIONS.map((action) => action.id).sort());
+
+    for (const [actionId, args] of calls) {
+      const { result } = await gmail.run(actionId, args);
+      expect(validate(actionId, result), actionId).toMatchObject({ valid: true });
+    }
+  });
+
+  it("accepts Gatepoint's status objects", () => {
+    for (const value of [
+      { status: "denied", reason: "Blocked by a rule", tool_call_id: "tc_1" },
+      { status: "approval_pending", approval_id: "ap_1", tool_call_id: "tc_1", message: "Waiting" },
+      { status: "failed", code: "upstream_timeout", tool_call_id: "tc_1" },
+      { status: "connection_required", connectorId: "gmail", reason: "missing_scopes", missingScopes: ["x"] },
+    ]) {
+      expect(validate("gmail.forward", value), value.status).toMatchObject({ valid: true });
+    }
+  });
+
+  it("rejects an unknown status and a result missing a field", () => {
+    expect(validate("gmail.forward", { status: "maybe" })).toMatchObject({ valid: false });
+    expect(validate("gmail.forward", { id: "m1", threadId: "t1", attachmentCount: 0 })).toMatchObject({
+      valid: false,
+    });
+  });
+});
