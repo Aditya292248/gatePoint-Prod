@@ -83,13 +83,18 @@ function requireSlackConfig(): SlackConfig {
   return slack;
 }
 
+async function installedTeamIdOrNull(tenantId: string): Promise<string | null> {
+  const installation = await prisma.slackInstallation.findUnique({ where: { tenantId }, select: { teamId: true } });
+  return installation?.teamId ?? null;
+}
+
 /** The tenant's installed workspace id, or SlackLinkError not_installed. */
 async function installedTeamId(tenantId: string): Promise<string> {
-  const installation = await prisma.slackInstallation.findUnique({ where: { tenantId }, select: { teamId: true } });
-  if (!installation) {
+  const teamId = await installedTeamIdOrNull(tenantId);
+  if (!teamId) {
     throw new SlackLinkError("not_installed", "Slack is not installed for this workspace.");
   }
-  return installation.teamId;
+  return teamId;
 }
 
 /**
@@ -296,9 +301,21 @@ export async function completeSlackLink(input: {
       },
     });
   } catch (error) {
-    // Another member linked this Slack account between the check and the write.
-    if (isUniqueViolation(error)) throw alreadyLinked();
-    throw error;
+    if (!isUniqueViolation(error)) throw error;
+    // Either another member linked this Slack account between the check and the write, or a
+    // concurrent callback of this member's linked it first (then it is done).
+    const row = await prisma.slackUserLink.findUnique({
+      where: { tenantId_slackUserId: { tenantId: input.tenantId, slackUserId: identity.userId } },
+    });
+    if (row?.portalUserId !== input.userId) throw alreadyLinked();
+    link = row;
+  }
+
+  // Slack may have been uninstalled or moved to another workspace while this ran; the cleanup
+  // there can miss a row written after it, so check again and take the link back.
+  if ((await installedTeamIdOrNull(input.tenantId)) !== link.slackTeamId) {
+    await prisma.slackUserLink.deleteMany({ where: { id: link.id, tenantId: input.tenantId } });
+    throw new SlackLinkError("wrong_workspace", "Slack was reinstalled in another workspace while linking.");
   }
 
   log.info(
@@ -375,12 +392,4 @@ export async function resolveSlackActor(
     return null;
   }
   return { portalUserId: link.portalUserId, role: link.membership.role };
-}
-
-/** Removes the tenant's links made in any workspace but `keepTeamId` (all of them for null). */
-export async function deleteStaleSlackLinks(tenantId: string, keepTeamId: string | null): Promise<number> {
-  const { count } = await prisma.slackUserLink.deleteMany({
-    where: { tenantId, ...(keepTeamId ? { slackTeamId: { not: keepTeamId } } : {}) },
-  });
-  return count;
 }

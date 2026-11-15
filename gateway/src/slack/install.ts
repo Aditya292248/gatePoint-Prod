@@ -22,7 +22,6 @@ import { prisma } from "../prisma";
 import { constantTimeCompare } from "../utils/security";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
 import { SlackApiError, slackApi, type SlackApi, type SlackChannel } from "./api";
-import { deleteStaleSlackLinks } from "./link";
 
 /** OAuthState.connectorId for Slack installs (Gmail's is "gmail"; neither callback accepts the other's). */
 export const SLACK_CONNECTOR_ID = "slack";
@@ -348,25 +347,34 @@ async function replaceInstallation(
   await putCredential({ ...credentialRef(existing), secret: input.secret });
   let installation: SlackInstallation;
   try {
-    installation = await prisma.slackInstallation.update({
+    const teamChanged = existing.teamId !== input.teamId;
+    // Links made in the previous workspace name Slack users who cannot act in this one: they go in
+    // the same transaction as the team change.
+    const update = prisma.slackInstallation.update({
       where: { id: existing.id },
       data: {
         teamId: input.teamId,
         teamName: input.teamName,
         installedByUserId: input.userId,
-        ...(existing.teamId !== input.teamId ? { channelId: null } : {}),
+        ...(teamChanged ? { channelId: null } : {}),
       },
     });
+    installation = teamChanged
+      ? (
+          await prisma.$transaction([
+            update,
+            prisma.slackUserLink.deleteMany({
+              where: { tenantId: existing.tenantId, slackTeamId: { not: input.teamId } },
+            }),
+          ])
+        )[0]
+      : await update;
   } catch (error) {
     // Keep the row and its token together: put the old token back.
     if (previous) {
       await putCredential({ ...credentialRef(existing), secret: previous }).catch(() => undefined);
     }
     throw error;
-  }
-  if (existing.teamId !== input.teamId) {
-    // Links made in the previous workspace name Slack users who cannot act in this one.
-    await deleteStaleSlackLinks(existing.tenantId, input.teamId);
   }
   if (previous && previous.botToken !== input.secret.botToken) {
     await revokeQuietly(api, previous.botToken, log);
@@ -505,8 +513,11 @@ export async function uninstallSlack(
   }
 
   await deleteCredential(ref);
-  await prisma.slackInstallation.deleteMany({ where: { id: installation.id, tenantId: installation.tenantId } });
-  // Members link again after a reinstall: the workspace installed next may be another one.
-  await deleteStaleSlackLinks(installation.tenantId, null);
+  // Members link again after a reinstall (the workspace installed next may be another one), so the
+  // links go with the row, in one transaction.
+  await prisma.$transaction([
+    prisma.slackUserLink.deleteMany({ where: { tenantId: installation.tenantId } }),
+    prisma.slackInstallation.deleteMany({ where: { id: installation.id, tenantId: installation.tenantId } }),
+  ]);
   return { upstreamRevoked };
 }
