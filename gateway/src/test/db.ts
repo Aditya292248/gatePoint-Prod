@@ -27,6 +27,8 @@ export function useTestDatabase(): string | undefined {
   process.env.OPENAI_API_KEY ??= "test-openai-key";
   // Empty, not deleted, so a value in a local gateway/.env cannot come back (empty means no allowlist).
   process.env.ROOT_ADMIN_ALLOWED_IPS = "";
+  // An Ask call answers approval_pending at once unless a test sets a hold (approvals.db.test.ts).
+  process.env.APPROVAL_HOLD_MS ??= "0";
 
   return url;
 }
@@ -38,7 +40,7 @@ export interface SeededTenant {
   agentName: string;
   /** An agent with no policy, for policy-create tests. */
   spareAgentId: string;
-  /** PENDING tool calls, each with a PENDING approval. */
+  /** APPROVAL_PENDING gmail.forward calls, each with a PENDING approval that expires in an hour. */
   toolCallIds: string[];
   policyIdentifier: string;
   patId: string;
@@ -72,6 +74,7 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
   const { createPortalSession } = await import("../utils/session");
   const { generateApiKey, hashApiKey } = await import("../utils/security");
   const { generateAgentGrantToken } = await import("../mcp/grantTokens");
+  const { hashArgs } = await import("../pipeline/executeAction");
 
   const suffix = randomBytes(4).toString("hex");
   const tenantId = `iso-${label}-${suffix}`;
@@ -126,11 +129,31 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
 
   const toolCallIds: string[] = [];
   for (let i = 0; i < toolCallCount; i++) {
+    const args = { messageId: `msg-${label}-${i}`, to: [`someone-${label}@example.test`] };
+    const argsHash = hashArgs(args);
     const call = await prisma.toolCall.create({
-      data: { tenantId, agentId, toolId: "http", intent: `secret intent ${label} ${suffix}`, args: { label } },
+      data: {
+        tenantId,
+        agentId,
+        userId: reviewer.userId,
+        toolId: "gmail.forward",
+        actionId: "gmail.forward",
+        intent: `secret intent ${label} ${suffix}`,
+        args,
+        argsHash,
+        status: "APPROVAL_PENDING",
+      },
     });
     await prisma.approval.create({
-      data: { tenantId, agentId, toolCallId: call.id, toolId: "http", kind: "PRE_EXECUTION" },
+      data: {
+        tenantId,
+        agentId,
+        toolCallId: call.id,
+        toolId: "gmail.forward",
+        kind: "PRE_EXECUTION",
+        argsHash,
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      },
     });
     toolCallIds.push(call.id);
   }

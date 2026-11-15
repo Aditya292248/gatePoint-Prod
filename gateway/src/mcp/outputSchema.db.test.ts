@@ -34,7 +34,7 @@ const databaseUrl = useTestDatabase();
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
 const { resetFakeMailboxes } = await import("../pipeline/clients");
-const { toolOutputSchema } = await import("./outputSchema");
+const { awaitApprovalOutputSchema, toolOutputSchema } = await import("./outputSchema");
 const { actionIdForTool } = await import("./tools");
 
 type Effect = "allow" | "deny" | "require_approval";
@@ -138,9 +138,13 @@ describe.skipIf(!databaseUrl)("MCP tool outputSchema (real database, fake Gmail,
     const { tools } = await client.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual(
-      gmailConnector.actions.map((action) => mcpToolName(action)).sort(),
+      [...gmailConnector.actions.map((action) => mcpToolName(action)), "gatepoint_await_approval"].sort(),
     );
     for (const tool of tools) {
+      if (tool.name === "gatepoint_await_approval") {
+        expect(tool.outputSchema).toEqual(awaitApprovalOutputSchema(gmailConnector.actions));
+        continue;
+      }
       const action = findAction(gmailConnector, actionIdForTool(tool.name)!)!;
       expect(tool.outputSchema, tool.name).toEqual(toolOutputSchema(action));
     }

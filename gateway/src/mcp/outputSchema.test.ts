@@ -53,6 +53,7 @@ describe("toolOutputSchema", () => {
     for (const value of [
       { status: "denied", reason: "Blocked by a rule", tool_call_id: "tc_1" },
       { status: "approval_pending", approval_id: "ap_1", tool_call_id: "tc_1", message: "Waiting" },
+      { status: "approved_running", approval_id: "ap_1", tool_call_id: "tc_1", message: "Running" },
       { status: "failed", code: "upstream_timeout", tool_call_id: "tc_1" },
       { status: "connection_required", connectorId: "gmail", reason: "missing_scopes", missingScopes: ["x"] },
     ]) {

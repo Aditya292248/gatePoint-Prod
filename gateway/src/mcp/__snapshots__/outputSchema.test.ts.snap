@@ -25,10 +25,10 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
         "type": "object",
       },
       {
-        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), needs a connection (connection_required), or failed.",
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), or failed.",
         "properties": {
           "approval_id": {
-            "description": "The pending approval (approval_pending).",
+            "description": "The approval (approval_pending, approved_running).",
             "type": "string",
           },
           "code": {
@@ -55,6 +55,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             "enum": [
               "denied",
               "approval_pending",
+              "approved_running",
               "failed",
               "connection_required",
             ],
@@ -101,10 +102,10 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
         "type": "object",
       },
       {
-        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), needs a connection (connection_required), or failed.",
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), or failed.",
         "properties": {
           "approval_id": {
-            "description": "The pending approval (approval_pending).",
+            "description": "The approval (approval_pending, approved_running).",
             "type": "string",
           },
           "code": {
@@ -131,6 +132,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             "enum": [
               "denied",
               "approval_pending",
+              "approved_running",
               "failed",
               "connection_required",
             ],
@@ -228,10 +230,10 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
         "type": "object",
       },
       {
-        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), needs a connection (connection_required), or failed.",
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), or failed.",
         "properties": {
           "approval_id": {
-            "description": "The pending approval (approval_pending).",
+            "description": "The approval (approval_pending, approved_running).",
             "type": "string",
           },
           "code": {
@@ -258,6 +260,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             "enum": [
               "denied",
               "approval_pending",
+              "approved_running",
               "failed",
               "connection_required",
             ],
@@ -338,10 +341,10 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
         "type": "object",
       },
       {
-        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), needs a connection (connection_required), or failed.",
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), or failed.",
         "properties": {
           "approval_id": {
-            "description": "The pending approval (approval_pending).",
+            "description": "The approval (approval_pending, approved_running).",
             "type": "string",
           },
           "code": {
@@ -368,6 +371,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             "enum": [
               "denied",
               "approval_pending",
+              "approved_running",
               "failed",
               "connection_required",
             ],

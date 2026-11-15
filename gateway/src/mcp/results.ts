@@ -1,0 +1,114 @@
+// How executeAction's outcomes and rejections read to the model, as MCP tool results.
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { ZodIssue } from "zod";
+
+import type { HoldResult } from "../approvals/hold";
+import type { ExecuteActionError, ExecuteActionResult } from "../pipeline/executeAction";
+
+export const AWAIT_APPROVAL_TOOL_NAME = "gatepoint_await_approval";
+
+export function text(value: string): CallToolResult["content"] {
+  return [{ type: "text", text: value }];
+}
+
+export function errorResult(message: string, structured?: Record<string, unknown>): CallToolResult {
+  return { isError: true, content: text(message), ...(structured ? { structuredContent: structured } : {}) };
+}
+
+function describeIssues(issues: readonly ZodIssue[]): string {
+  return issues
+    .slice(0, 10)
+    .map((issue) => `${issue.path.length > 0 ? issue.path.join(".") : "(arguments)"}: ${issue.message}`)
+    .join("; ");
+}
+
+export function rejectionResult(toolName: string, error: ExecuteActionError, connectionsUrl: string): CallToolResult {
+  switch (error.code) {
+    case "invalid_args":
+      return errorResult(
+        `The arguments for ${toolName} are invalid: ${describeIssues(error.details as ZodIssue[])}. Fix them and call ${toolName} again.`,
+      );
+    case "connection_required":
+      return errorResult(`${error.message} Ask the user to connect it at ${connectionsUrl}, then try again.`, {
+        status: "connection_required",
+        ...(error.details as Record<string, unknown>),
+      });
+    case "unknown_action":
+      return errorResult(`There is no tool called ${toolName}. Use one of the tools from tools/list.`);
+    case "unknown_agent":
+      return errorResult("This agent no longer exists in Gatepoint. Ask the user to set it up again.");
+  }
+}
+
+export function outcomeResult(toolName: string, outcome: ExecuteActionResult, connectionsUrl: string): CallToolResult {
+  switch (outcome.status) {
+    case "succeeded": {
+      const result = outcome.result as Record<string, unknown>;
+      return { content: text(JSON.stringify(result)), structuredContent: result };
+    }
+    case "denied":
+      if (outcome.phase === "approval") {
+        return errorResult(
+          `${toolName} did not run: ${outcome.reason} Do not retry it or try another way around; tell the user.`,
+          { status: "denied", reason: outcome.reason, tool_call_id: outcome.toolCallId },
+        );
+      }
+      return errorResult(
+        `Gatepoint blocked ${toolName}: ${outcome.reason}. This is the user's rule, not a temporary error: do not retry; tell the user it was blocked.`,
+        { status: "denied", reason: outcome.reason, tool_call_id: outcome.toolCallId },
+      );
+    case "approval_pending": {
+      const structured = {
+        status: "approval_pending",
+        approval_id: outcome.approvalId,
+        tool_call_id: outcome.toolCallId,
+        message: "Waiting for the user's approval in Gatepoint. The action has not run.",
+      };
+      return {
+        content: text(
+          `${toolName} needs the user's approval and has not run yet (approval ${outcome.approvalId}). Tell the user it is waiting for their approval in Gatepoint; do not call ${toolName} again. To wait for the decision and get the result, call ${AWAIT_APPROVAL_TOOL_NAME} with approval_id "${outcome.approvalId}".`,
+        ),
+        structuredContent: structured,
+      };
+    }
+    case "failed": {
+      const hint =
+        outcome.code === "connection_required"
+          ? ` Ask the user to reconnect Gmail at ${connectionsUrl}.`
+          : outcome.code === "upstream_timeout" || outcome.code === "outcome_unknown"
+            ? " It may or may not have happened: check before trying again."
+            : "";
+      return errorResult(`${toolName} failed: ${outcome.message}${hint}`, {
+        status: "failed",
+        code: outcome.code,
+        tool_call_id: outcome.toolCallId,
+      });
+    }
+  }
+}
+
+/**
+ * What a held call (tools/call or gatepoint_await_approval) answers. When the hold ran out after
+ * the user approved, the call may be running or done already, so it must never read as "has not
+ * run" (the agent could call the tool again and send twice).
+ */
+export function heldResult(
+  toolName: string,
+  held: HoldResult,
+  pending: Extract<ExecuteActionResult, { status: "approval_pending" }>,
+  connectionsUrl: string,
+): CallToolResult {
+  if (held.outcome) return outcomeResult(toolName, held.outcome, connectionsUrl);
+  if (!held.approved) return outcomeResult(toolName, pending, connectionsUrl);
+  return {
+    content: text(
+      `The user approved ${toolName} and Gatepoint is running it (approval ${pending.approvalId}); it may already have happened. Do not call ${toolName} again. Call ${AWAIT_APPROVAL_TOOL_NAME} with approval_id "${pending.approvalId}" to get the result.`,
+    ),
+    structuredContent: {
+      status: "approved_running",
+      approval_id: pending.approvalId,
+      tool_call_id: pending.toolCallId,
+      message: "Approved and running in Gatepoint. It may already have happened.",
+    },
+  };
+}

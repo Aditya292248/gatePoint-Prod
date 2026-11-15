@@ -527,22 +527,24 @@ describe.skipIf(!databaseUrl)("decision log entries written by the gateway (real
         kind: "approval.decided",
         payload: {
           toolCallId: approveId,
-          approvalIds: [approvalOf(approveId)],
+          approvalId: approvalOf(approveId),
           decision: "approved",
           decidedVia: "dashboard",
           actorKind: "session",
           decidedByUserId: t.userIds.reviewer,
+          argsHash: approvals.find((approval) => approval.toolCallId === approveId)!.argsHash,
         },
       },
       {
         kind: "approval.decided",
         payload: {
           toolCallId: denyId,
-          approvalIds: [approvalOf(denyId)],
+          approvalId: approvalOf(denyId),
           decision: "denied",
           decidedVia: "dashboard",
           actorKind: "session",
           decidedByUserId: t.userIds.admin,
+          argsHash: approvals.find((approval) => approval.toolCallId === denyId)!.argsHash,
         },
       },
     ]);

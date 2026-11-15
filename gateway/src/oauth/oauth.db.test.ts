@@ -479,6 +479,7 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
         "gmail_get_message",
         "gmail_create_draft",
         "gmail_forward",
+        "gatepoint_await_approval",
       ]);
       const result = await client.callTool({ name: "gmail_search_messages", arguments: { query: "invoice" } });
       expect(result.isError).toBeFalsy();

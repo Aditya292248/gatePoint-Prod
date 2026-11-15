@@ -232,7 +232,7 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
     ]);
 
     expect(agents.map((agent) => agent.id).sort()).toEqual([a.agentId, a.spareAgentId].sort());
-    expect(calls.map((call) => [call.status, call.readAt])).toEqual([["PENDING", null]]);
+    expect(calls.map((call) => [call.status, call.readAt])).toEqual([["APPROVAL_PENDING", null]]);
     expect(approvals.map((approval) => [approval.status, approval.decidedByUserId])).toEqual([["PENDING", null]]);
     expect(policies.map((policy) => [policy.policyIdentifier, policy.version, policy.isEnabled])).toEqual([
       [a.policyIdentifier, 1, true],

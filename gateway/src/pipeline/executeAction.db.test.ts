@@ -419,7 +419,9 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
           args: {},
         }),
       ).rejects.toMatchObject({ code: "unknown_agent" });
-      expect(await prisma.toolCall.count({ where: { agentId: other.agentId, actionId: { not: null } } })).toBe(0);
+      expect(
+        await prisma.toolCall.count({ where: { agentId: other.agentId, actionId: "gmail.search_messages" } }),
+      ).toBe(0);
     });
   });
 

@@ -75,6 +75,8 @@ Then edit `gateway/.env`:
 | `CONNECTOR_MODE`                                             | No            | `real` (default) calls Gmail with users' connections; `fake` uses an in-memory demo mailbox per connection.       |
 | `GOOGLE_SIGNIN_FAKE`                                         | No            | `true`: without a Google client, "Continue with Google" signs everyone in as one demo user. Tests and demos only. |
 | `GMAIL_API_URL`                                              | No            | Gmail REST API base URL. Override only to point at a stand-in (the tests do); https in production.                |
+| `DATABASE_LISTEN_URL`                                        | No            | Direct or session-mode Postgres URL that wakes calls held for approval (never a transaction-mode pooler).         |
+| `APPROVAL_HOLD_MS` / `APPROVAL_EXPIRY_MS`                    | No            | How long an "Ask me" call is held open (default 45 s) and how long a reviewer has to decide (default 15 min).     |
 | Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)          | No            | See the comments in `.env.example`.                                                                               |
 
 ### 2. Create the database schema and run the gateway

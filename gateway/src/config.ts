@@ -50,6 +50,8 @@ const envSchema = z.object({
   // SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, SLACK_SIGNING_SECRET, SLACK_REDIRECT_URI and
   // SLACK_{AUTHORIZE,API}_URL are parsed by parseSlack below into `slack`, and deliberately not
   // part of `env`, so the secrets are not passed around.
+  // APPROVAL_{HOLD,POLL,EXPIRY}_MS and DATABASE_LISTEN_URL are parsed by parseApprovals below
+  // into `approvals`; DATABASE_LISTEN_URL is not part of `env` because it carries a password.
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -134,6 +136,27 @@ export interface SlackConfig {
   readonly apiUrl: string;
 }
 
+export const APPROVAL_DEFAULTS = Object.freeze({ holdMs: 45_000, pollMs: 2_000, expiryMs: 15 * 60_000 });
+/** Longest APPROVAL_HOLD_MS: MCP clients commonly time a request out after 60 seconds. */
+export const MAX_APPROVAL_HOLD_MS = 55_000;
+
+/** Holding an MCP call while a reviewer decides (src/approvals). */
+export interface ApprovalsConfig {
+  /** How long tools/call (and gatepoint_await_approval) waits for a decision before answering approval_pending. */
+  readonly holdMs: number;
+  /** While holding, how often the gateway re-reads the approval (the fallback when LISTEN is unavailable). */
+  readonly pollMs: number;
+  /** How long a reviewer has to decide; after that the approval can no longer be approved. */
+  readonly expiryMs: number;
+  /**
+   * DATABASE_LISTEN_URL: a direct or session-mode Postgres URL for one dedicated LISTEN
+   * connection that wakes held calls as soon as a reviewer decides. Prisma cannot LISTEN, and a
+   * transaction-mode pooler (Supabase's port 6543, PgBouncer pool_mode=transaction) silently
+   * drops notifications, so DATABASE_URL is not reused. Null: held calls poll every pollMs.
+   */
+  readonly listenUrl: string | null;
+}
+
 /** The MCP OAuth 2.1 authorization server (src/oauth). */
 export interface OAuthServerConfig {
   /**
@@ -204,6 +227,7 @@ export interface Config {
   readonly oauth: OAuthServerConfig;
   /** The Slack app, or null when not configured (real mode without SLACK_* set). */
   readonly slack: SlackConfig | null;
+  readonly approvals: ApprovalsConfig;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -448,6 +472,28 @@ function parseConnectors(source: NodeJS.ProcessEnv, issues: string[]): Connector
   return Object.freeze({ mode: mode ?? "real", gmailApiUrl });
 }
 
+/** Reads APPROVAL_HOLD_MS, APPROVAL_POLL_MS, APPROVAL_EXPIRY_MS and DATABASE_LISTEN_URL. */
+function parseApprovals(source: NodeJS.ProcessEnv, issues: string[]): ApprovalsConfig {
+  const milliseconds = (name: string, fallback: number, minimum: number, maximum: number): number => {
+    const value = optional(source[name]);
+    if (value === undefined) return fallback;
+    if (!/^\d+$/.test(value) || Number(value) < minimum || Number(value) > maximum) {
+      issues.push(`${name} must be a whole number of milliseconds from ${minimum} to ${maximum}.`);
+      return fallback;
+    }
+    return Number(value);
+  };
+  const holdMs = milliseconds("APPROVAL_HOLD_MS", APPROVAL_DEFAULTS.holdMs, 0, MAX_APPROVAL_HOLD_MS);
+  const pollMs = milliseconds("APPROVAL_POLL_MS", APPROVAL_DEFAULTS.pollMs, 50, 60_000);
+  const expiryMs = milliseconds("APPROVAL_EXPIRY_MS", APPROVAL_DEFAULTS.expiryMs, 1_000, 7 * 24 * 60 * 60_000);
+
+  const listenUrl = optional(source.DATABASE_LISTEN_URL) ?? null;
+  if (listenUrl !== null && !/^postgres(ql)?:\/\//.test(listenUrl)) {
+    issues.push("DATABASE_LISTEN_URL must be a postgresql:// URL.");
+  }
+  return Object.freeze({ holdMs, pollMs, expiryMs, listenUrl });
+}
+
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
@@ -597,6 +643,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const slack = parseSlack(source, connectors.mode, oauth.publicBaseUrl, issues);
 
+  const approvals = parseApprovals(source, issues);
+
   const webAppUrl = (() => {
     const value = optional(raw.WEB_APP_URL);
     if (value) {
@@ -627,6 +675,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     connectors,
     oauth,
     slack,
+    approvals,
   });
 }
 

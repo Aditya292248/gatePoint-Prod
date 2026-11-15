@@ -19,8 +19,10 @@ enum ApprovalKind {
 }
 
 // PENDING only appears on rows from the removed /v1/call endpoint. Connector actions (pipeline/executeAction) use
-// APPROVAL_PENDING while waiting for a reviewer, EXECUTING while the gateway calls the
-// upstream API, then SUCCEEDED or FAILED; DENIED when policy refused the call.
+// APPROVAL_PENDING while waiting for a reviewer, then APPROVED (a reviewer said yes; not run yet) or
+// DENIED (policy or a reviewer refused the call). EXECUTING while the gateway calls the upstream API,
+// claimed by exactly one worker (approvals/execute.ts), then SUCCEEDED or FAILED. OUTCOME_UNKNOWN: the
+// gateway stopped while EXECUTING, so the upstream call may or may not have happened; never retried.
 enum ToolCallStatus {
   PENDING
   SUCCEEDED
@@ -28,6 +30,15 @@ enum ToolCallStatus {
   APPROVAL_PENDING
   EXECUTING
   DENIED
+  APPROVED
+  OUTCOME_UNKNOWN
+}
+
+// Where a reviewer decided an approval. SYSTEM: the gateway itself (an expired approval).
+enum ApprovalDecidedVia {
+  DASHBOARD
+  SLACK
+  SYSTEM
 }
 
 enum ConnectionStatus {
@@ -169,13 +180,22 @@ model Approval {
   argsRedacted    Json?
   resultRedacted  Json?
   reason          String?
+  // sha256 of the canonical (RFC 8785) validated args the reviewer is shown (argsRedacted is a
+  // bounded view of the same args). An approved call runs only if its stored args still hash to this.
+  argsHash        String?
+  // After this a PENDING approval can no longer be decided. Null only on rows from the removed
+  // /v1/call endpoint, which cannot be decided either.
+  expiresAt       DateTime?
   decidedByUserId String?
+  decidedVia      ApprovalDecidedVia?
   decidedAt       DateTime?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
   @@index([tenantId])
   @@index([agentId])
+  @@index([toolCallId])
+  @@index([status, expiresAt])
 }
 
 model Nonce {

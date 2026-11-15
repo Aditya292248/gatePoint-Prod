@@ -56,7 +56,7 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
 
       expect(response.status).toBe(403);
       expect(response.body.error.code).toBe("insufficient_role");
-      expect((await prisma.toolCall.findUniqueOrThrow({ where: { id: callId } })).status).toBe("PENDING");
+      expect((await prisma.toolCall.findUniqueOrThrow({ where: { id: callId } })).status).toBe("APPROVAL_PENDING");
     });
 
     it("rejects a VIEWER denying with 403 insufficient_role", async () => {
@@ -72,7 +72,7 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
       const response = await request(app).post(`/v1/dashboard/tool-calls/${callId}/approve`).set(as(t.tokens.reviewer));
 
       expect(response.status).toBe(200);
-      expect(response.body.toolCall.status).toBe("SUCCEEDED");
+      expect(response.body.toolCall.status).toBe("APPROVED");
       const approval = await prisma.approval.findFirstOrThrow({ where: { toolCallId: callId } });
       expect(approval.status).toBe("APPROVED");
       expect(approval.decidedByUserId).not.toBeNull();
@@ -83,7 +83,7 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
         .post(`/v1/dashboard/tool-calls/${t.toolCallIds[2]}/deny`)
         .set(as(t.tokens.admin));
       expect(response.status).toBe(200);
-      expect(response.body.toolCall.status).toBe("FAILED");
+      expect(response.body.toolCall.status).toBe("DENIED");
     });
 
     it("lets the root token approve as ADMIN of its named tenant, with no decider", async () => {

@@ -60,9 +60,14 @@ server.on("error", (error) => {
   process.exit(1);
 });
 
+const { closeSharedApprovalWaker } = await import("./approvals/listener");
+
 const shutdown = createShutdownHandler({
   server,
-  disconnect: () => prisma.$disconnect(),
+  disconnect: async () => {
+    await closeSharedApprovalWaker();
+    await prisma.$disconnect();
+  },
   logger,
   timeoutMs: config.shutdownTimeoutMs,
   drainDelayMs: config.shutdownDrainDelayMs,
