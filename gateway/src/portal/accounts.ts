@@ -1,5 +1,5 @@
-// Creating a portal account: a new tenant, its first user and that user's ADMIN membership,
-// in one transaction. Used by /v1/portal/signup (email and password) and by "Sign in with
+// Creating a portal account: a new tenant, its first user, that user's ADMIN membership and the
+// tenant's risk-tier permission grid defaults, in one transaction. Used by /v1/portal/signup (email and password) and by "Sign in with
 // Google" for a Google account seen for the first time.
 //
 // A unique violation (tenant name, email, Google account) aborts the whole transaction in
@@ -8,6 +8,7 @@
 import { randomUUID } from "crypto";
 import { MembershipRole, Prisma, type PortalUser } from "@prisma/client";
 
+import { seedGridDefaults } from "../policies/gridCells";
 import { prisma } from "../prisma";
 
 export interface NewPortalAccount {
@@ -43,6 +44,7 @@ export async function createPortalAccount(input: NewPortalAccount): Promise<Crea
     await tx.tenantMembership.create({
       data: { tenantId: tenant.id, userId: user.id, role: MembershipRole.ADMIN },
     });
+    await seedGridDefaults(tx, tenant.id);
 
     return { tenant, user };
   });

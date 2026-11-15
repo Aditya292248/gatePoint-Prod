@@ -114,6 +114,27 @@ as before, with the key dropped. In the gateway:
   generator, now govern Gmail. Their `tool_id` must be `*` or a connector action id such as
   `gmail.forward`; anything else is refused with `400 unknown_tool`.
 
+## Permission grid
+
+`src/grid.ts` (also importable as `@gatepoint/policy/grid`, without the engine) holds the grid's
+data types: `gridEffectSchema` (`ALLOW`, `ASK`, `BLOCK`) and `gridConditionSchema`, one condition row
+of a cell:
+
+```json
+{ "field": "derived.external_recipients", "operator": "equals", "value": true, "effect": "ASK" }
+```
+
+- `field` is `args.<argument>` (a top-level argument of the action; the gateway checks the name) or
+  `derived.<fact>` (a fact the gateway derives from the arguments).
+- `operator` is a subset of the DSL's: no `regex`, `hostname_in` or length checks. List operators
+  (`in`, `not_in`, `contains_any`, `any_domain_*`) take a non-empty array; `exists` / `not_exists`
+  take no value; comparisons take a number.
+
+The gateway compiles each cell into one policy document (`gateway/src/policies/compileGrid.ts`):
+`grid:<agentKey>:<actionId>`, the cell's effect as `default_effect` and each condition as a
+request-phase rule. Evaluation (above) makes an agent's own cell override the `*` row's effect while
+the conditions of both still apply.
+
 ## Scripts
 
 `pnpm --filter @gatepoint/policy build | typecheck | test | lint`. The gateway imports the built

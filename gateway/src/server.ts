@@ -72,5 +72,16 @@ const shutdown = createShutdownHandler({
   },
 });
 
+// Risk-tier grid defaults for tenants (or connector actions) that have none yet. Idempotent and
+// off the request path: until it finishes, an unseeded action has no policy and is denied.
+const { backfillGridDefaults } = await import("./policies/gridCells");
+void backfillGridDefaults(prisma, {
+  onError: (tenantId, err) => logger.error({ err, tenantId }, "Seeding grid defaults failed; the next start retries"),
+})
+  .then((result) => {
+    if (result.cellsCreated > 0) logger.info(result, "Seeded permission grid defaults");
+  })
+  .catch((err: unknown) => logger.error({ err }, "Seeding grid defaults failed"));
+
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
