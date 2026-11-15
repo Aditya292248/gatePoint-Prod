@@ -16,6 +16,7 @@ import {
   findAction,
   gmailConnector,
   GMAIL_SCOPES,
+  mcpToolName,
 } from "@gatepoint/connectors";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -34,6 +35,7 @@ const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
 const { resetFakeMailboxes } = await import("../pipeline/clients");
 const { toolOutputSchema } = await import("./outputSchema");
+const { actionIdForTool } = await import("./tools");
 
 type Effect = "allow" | "deny" | "require_approval";
 
@@ -127,19 +129,19 @@ describe.skipIf(!databaseUrl)("MCP tool outputSchema (real database, fake Gmail,
   const call = async (client: Client, name: string, args: Record<string, unknown>) =>
     (await client.callTool({ name, arguments: args })) as CallToolResult;
 
-  /** Whether the action's result schema alone (no Gatepoint status branch) accepts a value. */
-  const resultSchemaAccepts = (actionId: string, value: unknown) =>
-    validator.getValidator(actionOutputSchema(findAction(gmailConnector, actionId)!))(value).valid;
+  /** Whether the tool's action result schema alone (no Gatepoint status branch) accepts a value. */
+  const resultSchemaAccepts = (toolName: string, value: unknown) =>
+    validator.getValidator(actionOutputSchema(findAction(gmailConnector, actionIdForTool(toolName)!)!))(value).valid;
 
   it("every listed tool declares the action's output schema", async () => {
     const client = await clientFor("allow");
     const { tools } = await client.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual(
-      gmailConnector.actions.map((action) => action.id.replace(".", "_")).sort(),
+      gmailConnector.actions.map((action) => mcpToolName(action)).sort(),
     );
     for (const tool of tools) {
-      const action = gmailConnector.actions.find((candidate) => candidate.id.replace(".", "_") === tool.name)!;
+      const action = findAction(gmailConnector, actionIdForTool(tool.name)!)!;
       expect(tool.outputSchema, tool.name).toEqual(toolOutputSchema(action));
     }
   });
@@ -158,7 +160,7 @@ describe.skipIf(!databaseUrl)("MCP tool outputSchema (real database, fake Gmail,
       expect(result.isError, name).toBeFalsy();
       expect(result.structuredContent, name).toBeDefined();
       expect(result.structuredContent, name).not.toHaveProperty("status");
-      expect(resultSchemaAccepts(name.replace("_", "."), result.structuredContent), name).toBe(true);
+      expect(resultSchemaAccepts(name, result.structuredContent), name).toBe(true);
     }
   });
 
@@ -183,7 +185,7 @@ describe.skipIf(!databaseUrl)("MCP tool outputSchema (real database, fake Gmail,
       reason: "No mail outside the workspace",
       tool_call_id: expect.any(String),
     });
-    expect(resultSchemaAccepts("gmail.forward", result.structuredContent)).toBe(false);
+    expect(resultSchemaAccepts("gmail_forward", result.structuredContent)).toBe(false);
   });
 
   it("ask: the approval_pending call does not throw a validation error and exposes the approval_id", async () => {
@@ -199,7 +201,7 @@ describe.skipIf(!databaseUrl)("MCP tool outputSchema (real database, fake Gmail,
     expect(structured).toMatchObject({ status: "approval_pending", approval_id: expect.any(String) });
     const approval = await prisma.approval.findUnique({ where: { id: structured.approval_id } });
     expect(approval).toMatchObject({ toolCallId: structured.tool_call_id, status: "PENDING" });
-    expect(resultSchemaAccepts("gmail.forward", structured)).toBe(false);
+    expect(resultSchemaAccepts("gmail_forward", structured)).toBe(false);
   });
 
   it("failed: an upstream error does not throw a validation error and exposes status and code", async () => {
