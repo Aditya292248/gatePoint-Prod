@@ -30,7 +30,15 @@ import { Dot, Pill, Tile } from '../../ui/primitives';
 import { button, card, cx, iconButton, kbd, pillBase, pillNeutral, tone } from '../../ui/styles';
 import { useToast } from '../../ui/toastContext';
 import CellDrawerBody, { type CellSave, type CellTarget } from './CellDrawer';
-import { applyUpdates, cellPhrase, cycledUpdates, describeDecision, resolveCell, type ResolvedCell } from './rules';
+import {
+  applyRemoval,
+  applyUpdates,
+  cellPhrase,
+  cycledUpdates,
+  describeDecision,
+  resolveCell,
+  type ResolvedCell,
+} from './rules';
 
 const VERB_ICONS: Record<VerbId, LucideIcon> = {
   read: Eye,
@@ -498,7 +506,12 @@ const PermissionsPage: React.FC = () => {
         try {
           if (save.kind === 'save') await saveRules(agentId, save.updates, accepted);
           else if (save.kind === 'clear') await clearRules(agentId, save.actionIds, accepted);
-          else await removePolicies(save.policyIds);
+          else
+            await removePolicies(save.policyIds, (removed) => {
+              // Shown if the reload below fails, so a removed custom rule does not come back on screen.
+              const known = confirmed.current;
+              if (known) confirmed.current = { ...known, rules: applyRemoval(known.rules, removed) };
+            });
           if (!runError.current) toast(success);
         } catch (error) {
           runError.current ??= toastMessage(error);

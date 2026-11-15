@@ -13,6 +13,13 @@ export function latestEnabledPolicyQuery(tenantId: string, policyIdentifier: str
   } satisfies Prisma.PolicyFindFirstArgs;
 }
 
+/** Who made a policy change, and why when it is not an ordinary save, for the rule.changed entry. */
+export interface RecordAs {
+  userId: string | null;
+  /** "custom_removed": an admin removed a hand-written policy (DELETE /v1/dashboard/policies/:policyId). */
+  reason?: "custom_removed";
+}
+
 export interface SavedPolicyVersion {
   /** The version that was enabled before, now disabled; null when this is the first one. */
   previous: Policy | null;
@@ -26,14 +33,15 @@ export interface SavedPolicyVersion {
  * Two concurrent saves collide on the unique indexes (P2002); see isConcurrentPolicyWrite.
  *
  * With `recordAs`, the change is also appended to the decision log (rule.changed) in the same
- * transaction, so open it with CHAIN_TX_OPTIONS. `recordAs: null` is only for defaults the gateway
+ * transaction, so open it with CHAIN_TX_OPTIONS (`recordAs.reason` is copied into the entry, e.g.
+ * "custom_removed" when an admin removed a hand-written policy). `recordAs: null` is only for defaults the gateway
  * seeds itself, which no user changed.
  */
 export async function savePolicyVersion(
   tx: Prisma.TransactionClient,
   tenantId: string,
   document: unknown,
-  options: { createIfMissing: boolean; recordAs: { userId: string | null } | null },
+  options: { createIfMissing: boolean; recordAs: RecordAs | null },
 ): Promise<SavedPolicyVersion> {
   const policy = policyDocumentSchema.parse(document);
   const previous = await tx.policy.findFirst(latestEnabledPolicyQuery(tenantId, policy.policy_id));
@@ -87,6 +95,7 @@ export async function savePolicyVersion(
         toolId: created.toolId,
         documentHash: hashJson(document),
         changedByUserId: options.recordAs.userId,
+        ...(options.recordAs.reason ? { reason: options.recordAs.reason } : {}),
       },
     });
   }
@@ -104,7 +113,7 @@ export async function disablePolicyVersion(
   tx: Prisma.TransactionClient,
   tenantId: string,
   policyIdentifier: string,
-  options: { recordAs: { userId: string | null } },
+  options: { recordAs: RecordAs },
 ): Promise<Policy | null> {
   const previous = await tx.policy.findFirst(latestEnabledPolicyQuery(tenantId, policyIdentifier));
   if (!previous) return null;
@@ -131,6 +140,7 @@ export async function disablePolicyVersion(
       toolId: previous.toolId,
       documentHash: hashJson(previous.policyJson),
       changedByUserId: options.recordAs.userId,
+      ...(options.recordAs.reason ? { reason: options.recordAs.reason } : {}),
     },
   });
 

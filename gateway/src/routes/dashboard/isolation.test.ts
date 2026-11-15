@@ -18,7 +18,7 @@ import { isDashboardRoute, listRoutes, pathParams, type RouteEntry } from "../..
 // The summary route calls OpenAI; fail fast instead.
 vi.mock("../../services/openai", () => {
   const disabled = () => Promise.reject(new Error("OpenAI is disabled in tests"));
-  return { openai: { responses: { parse: disabled }, chat: { completions: { create: disabled } } } };
+  return { openai: { responses: { parse: disabled } } };
 });
 
 const databaseUrl = useTestDatabase();

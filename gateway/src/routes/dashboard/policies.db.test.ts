@@ -224,6 +224,7 @@ describe.skipIf(!databaseUrl)("hand-written policies without the JSON editor (re
       expect(await ruleChanges(since)).toEqual([
         expect.objectContaining({
           change: "updated",
+          reason: "custom_removed",
           policyIdentifier: identifier,
           previousPolicyRowId: written.id,
           oldVersion: written.version,
@@ -256,6 +257,7 @@ describe.skipIf(!databaseUrl)("hand-written policies without the JSON editor (re
       expect(await ruleChanges(since)).toEqual([
         expect.objectContaining({
           change: "disabled",
+          reason: "custom_removed",
           policyIdentifier: identifier,
           previousPolicyRowId: written.id,
           newVersion: null,
@@ -264,6 +266,86 @@ describe.skipIf(!databaseUrl)("hand-written policies without the JSON editor (re
       ]);
       // The grid decides again: the "*" default for search is Allow.
       expect(await cellOf(agentId, SEARCH)).toMatchObject({ effect: "ALLOW", overridden_by: null });
+    });
+
+    it("replaces a custom grid policy that has no cell row, creating the cell at Block", async () => {
+      const agentId = await newAgent();
+      const identifier = `grid:${agentId}:${SEARCH}`;
+      await writeHandWrittenPolicy(prisma, t.tenantId, {
+        policy_id: identifier,
+        schema_version: "2024-05-01",
+        name: "hand-written",
+        scope: { tenant_id: t.tenantId, agent_id: agentId, tool_id: SEARCH },
+        default_effect: "allow",
+      });
+      expect(await cellOf(agentId, SEARCH)).toMatchObject({ custom: true });
+
+      const response = await remove(identifier, t.tokens.admin);
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      expect(response.body.replaced_by).toMatchObject({ agent_key: agentId, action_id: SEARCH, effect: "BLOCK" });
+
+      const cell = await prisma.ruleGridCell.findUniqueOrThrow({
+        where: { tenantId_agentKey_actionId: { tenantId: t.tenantId, agentKey: agentId, actionId: SEARCH } },
+      });
+      expect(cell).toMatchObject({ effect: "BLOCK", custom: false, compiledPolicyIdentifier: identifier });
+      // The hand-written Allow is gone and nothing allows more than before: the call is blocked now.
+      expect(await search(agentId)).toMatchObject({ status: "denied" });
+    });
+
+    it("replaces a custom All agents rule with a Block that every agent without its own rule follows", async () => {
+      const action = "gmail.get_message";
+      const identifier = `grid:*:${action}`;
+      const [compiled] = await enabledVersions(identifier);
+      await writeHandWrittenPolicy(prisma, t.tenantId, {
+        ...(compiled.policyJson as Record<string, unknown>),
+        default_effect: "allow",
+        description: "hand-edited",
+      });
+      expect(await cellOf("*", action)).toMatchObject({ custom: true, effect: "ALLOW" });
+
+      try {
+        const response = await remove(identifier, t.tokens.admin);
+        expect(response.status, JSON.stringify(response.body)).toBe(200);
+        expect(await cellOf("*", action)).toMatchObject({ custom: false, effect: "BLOCK" });
+        expect(await cellOf(await newAgent(), action)).toMatchObject({ effect: "BLOCK" });
+      } finally {
+        // Give the other tests their default back.
+        await request(app).put(`/v1/dashboard/rules/*/${action}`).set(as(t.tokens.admin)).send({ effect: "ALLOW" });
+      }
+    });
+
+    it("answers 409 and logs once when another removal commits while this one is running", async () => {
+      const { CHAIN_TX_OPTIONS } = await import("../../audit/chain");
+      const { removeCustomPolicy } = await import("../../policies/gridCells");
+      const agentId = await newAgent();
+      const { identifier } = await handWrittenBlock(agentId);
+      const since = await head();
+
+      // The first policy read lets another admin's removal commit on its own connection, before
+      // this transaction has locked or written anything.
+      let interleaved = false;
+      const racing = prisma.$transaction(async (tx) => {
+        const policy = new Proxy(tx.policy, {
+          get(target, prop, receiver) {
+            if (prop !== "findFirst") return Reflect.get(target, prop, receiver);
+            return async (args: Parameters<typeof tx.policy.findFirst>[0]) => {
+              const row = await target.findFirst(args);
+              if (!interleaved) {
+                interleaved = true;
+                await remove(identifier, t.tokens.admin).expect(200);
+              }
+              return row;
+            };
+          },
+        });
+        const db = new Proxy(tx, { get: (target, prop) => (prop === "policy" ? policy : Reflect.get(target, prop)) });
+        return removeCustomPolicy(db, t.tenantId, identifier, t.userIds.admin);
+      }, CHAIN_TX_OPTIONS);
+
+      await expect(racing).rejects.toMatchObject({ status: 409, code: "conflict" });
+      expect(interleaved).toBe(true);
+      expect(await enabledVersions(identifier)).toEqual([]);
+      expect(await ruleChanges(since)).toHaveLength(1);
     });
 
     it("refuses a grid policy that is not custom with 409 not_custom", async () => {

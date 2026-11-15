@@ -190,7 +190,9 @@ describe('PermissionsPage', () => {
     const drawer = await screen.findByRole('dialog');
     await userEvent.click(within(drawer).getByRole('button', { name: 'Remove custom rule' }));
     // Nothing is sent until the admin confirms; Keep it backs out.
-    expect(within(drawer).getByText(/blocks these actions until you choose another rule/)).toBeInTheDocument();
+    expect(
+      within(drawer).getByText(/OpenClaw · Sam then can't create a draft until you choose another rule here/),
+    ).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole('button', { name: 'Keep it' }));
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
 
@@ -202,6 +204,35 @@ describe('PermissionsPage', () => {
     expect(writes.map((call) => `${call.method} ${call.path}`)).toEqual([`DELETE ${policyPath}`]);
     expect(writes[0].headers['x-csrf-token']).toBe('csrf-token');
     expect(toast()).toHaveTextContent('Removed.');
+  });
+
+  it('shows a removed custom rule as Block, not custom, when the reload after it fails', async () => {
+    const policyId = `grid:${OPENCLAW}:gmail.create_draft`;
+    let loads = 0;
+    stubFetch({
+      'GET /v1/dashboard/rules': () =>
+        ++loads === 1 ? json(200, rulesResponse()) : apiError(500, 'internal_error', 'The database is not reachable.'),
+      [`DELETE /v1/dashboard/policies/${encodeURIComponent(policyId)}`]: () =>
+        json(200, {
+          removed: { policy_id: policyId, disabled_version: 2 },
+          replaced_by: {
+            policy_id: policyId,
+            version: 3,
+            agent_key: OPENCLAW,
+            action_id: 'gmail.create_draft',
+            effect: 'BLOCK',
+          },
+        }),
+    });
+    renderPage();
+
+    await userEvent.click(await cell(/^OpenClaw · Sam, Gmail Create: Block, edited as JSON$/));
+    const drawer = await screen.findByRole('dialog');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Remove custom rule' }));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Yes, remove custom rule' }));
+
+    await waitFor(() => expect(toast()).toHaveTextContent('Could not reload the rules'));
+    expect(await cell(/^OpenClaw · Sam, Gmail Create: Block$/)).toBeInTheDocument();
   });
 
   it('lets an admin remove a hand-written policy that decides a cell', async () => {

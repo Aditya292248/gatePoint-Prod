@@ -136,6 +136,12 @@ const CellDrawerBody: React.FC<{
         .filter((condition, i, all) => all.findIndex((c) => sameCondition(c, condition)) === i);
   const readOnly = !data.canEdit || base.custom;
   const customPolicyIds = base.perAction.filter((rule) => rule.custom).map((rule) => rule.policyId);
+  // Only the custom actions change when their rules are removed: each becomes this row's own Block.
+  const customPhrase = cellPhrase(
+    base.actions.filter((_, i) => base.perAction[i].custom),
+    verb.label,
+  );
+  const removeConsequence = `${isDefaultRow ? 'Every agent without its own rule' : agent.name} then can't ${customPhrase} until you choose another rule here.`;
   // Which hand-written policies the admin asked to remove; nothing is sent until they confirm.
   const [confirmRemove, setConfirmRemove] = useState<'custom' | 'overriding' | null>(null);
 
@@ -247,7 +253,7 @@ const CellDrawerBody: React.FC<{
             </span>
             <RemoveAction
               label="Remove custom rule"
-              consequence="This cell then blocks these actions until you choose another rule here."
+              consequence={removeConsequence}
               confirming={confirmRemove === 'custom'}
               onAsk={() => setConfirmRemove('custom')}
               onCancel={() => setConfirmRemove(null)}

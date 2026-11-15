@@ -101,6 +101,26 @@ describe("describeEntry", () => {
         ctx(),
       ).line,
     ).toBe("An admin changed policy 'finance' (v1 → v2)");
+    // Removing a hand-written policy never reads like an ordinary save.
+    expect(
+      describeEntry(
+        "rule.changed",
+        {
+          change: "updated",
+          reason: "custom_removed",
+          policyIdentifier: "grid:agent1:gmail.forward",
+          changedByUserId: "user1",
+        },
+        ctx(),
+      ).line,
+    ).toBe("Priya removed the custom Gmail forward rule for Claude; it now blocks");
+    expect(
+      describeEntry(
+        "rule.changed",
+        { change: "disabled", reason: "custom_removed", policyIdentifier: "finance", changedByUserId: "user1" },
+        ctx(),
+      ).line,
+    ).toBe("Priya removed custom policy 'finance'");
     expect(
       describeEntry("connection.added", { connectorId: "gmail", ownerUserId: "user1", reconnected: true }, ctx()).line,
     ).toBe("Priya connected Gmail again");

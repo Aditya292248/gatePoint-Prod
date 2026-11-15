@@ -47,10 +47,9 @@ curl -s -c gp.cookies http://localhost:3000/v1/portal/signup -H "Content-Type: a
   -d '{"tenant_name":"Acme demo","email":"you@example.com","password":"dev-only-password"}'
 ```
 
-The response has your `tenant_id`. Keep it and the session token in variables:
+Keep the session token in a variable:
 
 ```bash
-TENANT=<tenant_id from the response>
 SESSION=$(awk '$6 == "gp_session" { print $7 }' gp.cookies)
 ```
 

@@ -574,6 +574,7 @@ describe.skipIf(!databaseUrl)("decision log entries written by the gateway (real
         kind: "rule.changed",
         payload: expect.objectContaining({
           change: "disabled",
+          reason: "custom_removed",
           policyIdentifier: identifier,
           previousPolicyRowId: written.id,
           oldVersion: 1,

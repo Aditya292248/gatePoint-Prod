@@ -183,7 +183,8 @@ function parseGridPolicyIdentifier(policyIdentifier: string): { agentKey: string
 
 /**
  * Takes a hand-written (custom) policy out, in the caller's transaction (open it with
- * CHAIN_TX_OPTIONS), so the grid decides again. Every step appends rule.changed.
+ * CHAIN_TX_OPTIONS), so the grid decides again. It appends one rule.changed with reason
+ * "custom_removed".
  *
  * - A custom grid policy (grid:<agentKey>:<actionId>) is replaced by a grid Block for that cell, in
  *   one savePolicyVersion, and the cell stops being custom. Block, not the cell's old effect or the
@@ -205,6 +206,8 @@ export async function removeCustomPolicy(
     throw new HttpError(404, "policy_not_found", "No enabled policy with this id in this workspace.");
   }
   const conflict = () => new HttpError(409, "conflict", "This policy was changed concurrently. Reload and try again.");
+  // The decision log marks the entry, so a removal never reads like an ordinary grid save.
+  const removedBy = { userId, reason: "custom_removed" as const };
 
   const parsed = parseGridPolicyIdentifier(policyIdentifier);
   const cell = parsed
@@ -226,7 +229,7 @@ export async function removeCustomPolicy(
   if (!key || !agentExists || !findConnectorAction(key.actionId)) {
     // Not a cell the grid can show (a hand-written policy, or a grid id for an unknown action or
     // agent): disable it.
-    const disabled = await disablePolicyVersion(db, tenantId, policyIdentifier, { recordAs: { userId } });
+    const disabled = await disablePolicyVersion(db, tenantId, policyIdentifier, { recordAs: removedBy });
     if (disabled?.id !== current.id) throw conflict();
     return { disabledPolicy: disabled, replacement: null };
   }
@@ -234,7 +237,7 @@ export async function removeCustomPolicy(
   const blocked: GridCell = { tenantId, ...key, effect: "BLOCK", conditions: [] };
   const saved = await savePolicyVersion(db, tenantId, compileGridCell(blocked), {
     createIfMissing: true,
-    recordAs: { userId },
+    recordAs: removedBy,
   });
   if (saved.previous?.id !== current.id) throw conflict();
 

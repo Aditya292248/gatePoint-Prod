@@ -150,6 +150,18 @@ function describeRuleChange(payload: Payload, ctx: DescribeContext): DescribedEn
   const change = str(payload.change);
   const verb = change === "created" ? "created" : change === "disabled" ? "cleared" : "changed";
   const policy = str(payload.policyIdentifier);
+  if (str(payload.reason) === "custom_removed") {
+    // An admin removed a hand-written policy: a custom grid rule became Block, any other one stopped applying.
+    if (policy?.startsWith("grid:")) {
+      const [, agentKey, actionId] = policy.split(":");
+      const target = agentKey === "*" ? "all agents" : (ctx.agentName(agentKey) ?? "an agent");
+      return {
+        line: `${by} removed the custom ${actionNoun(actionId ?? null)} rule for ${target}; it now blocks`,
+        tone: "info",
+      };
+    }
+    return { line: `${by} removed custom policy ${quote(policy ?? "unnamed")}`, tone: "info" };
+  }
   if (policy?.startsWith("grid:")) {
     const [, agentKey, actionId] = policy.split(":");
     const target = agentKey === "*" ? "all agents" : (ctx.agentName(agentKey) ?? "an agent");
