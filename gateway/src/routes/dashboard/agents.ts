@@ -93,7 +93,7 @@ router.post(
         agent: {
           id: createdAgent.id,
           name: createdAgent.name ?? createdAgent.id,
-          status: "pending_setup",
+          status: "active",
           pendingCount: 0,
           color: getAgentColor(createdAgent.id),
           tenantId: createdAgent.tenantId,
@@ -203,7 +203,9 @@ router.get(
     const formattedAgents = agents.map((agent) => ({
       id: agent.id,
       name: agent.name || agent.id,
-      status: agent.registeredAt ? "registered" : "pending_setup",
+      // Agents need no setup step since the signed-agent SDK was removed: one that exists can
+      // be granted MCP access.
+      status: "active",
       pendingCount: agent._count.toolCalls,
       color: getAgentColor(agent.id),
       tenantId: agent.tenantId,
