@@ -10,6 +10,7 @@ import {
   type Decision,
   type PermissionAction,
   type PermissionsData,
+  type RemovedPolicy,
   type RuleCondition,
   type RuleSet,
   type VerbId,
@@ -217,6 +218,37 @@ export function cycledUpdates(cell: ResolvedCell): ActionRuleUpdate[] {
  * The gateway's answer replaces it. Clearing (decision null) makes the agent follow All agents;
  * a change to the All agents row shows on every agent that follows it.
  */
+/**
+ * The rules after hand-written policies were removed: a custom rule the gateway replaced is that
+ * row's own Block now, and a removed policy no longer overrides anything. What a removed overriding
+ * policy leaves behind (the grid's own decision) is only known once the grid reloads.
+ */
+export function applyRemoval(rules: RuleSet, removed: RemovedPolicy): RuleSet {
+  const next: RuleSet = Object.fromEntries(
+    Object.entries(rules).map(([id, row]) => [
+      id,
+      Object.fromEntries(
+        Object.entries(row).map(([actionId, rule]) => [
+          actionId,
+          rule.overriddenBy === removed.policyId ? { ...rule, overriddenBy: null } : rule,
+        ]),
+      ),
+    ]),
+  );
+  const target = removed.replacedBy;
+  if (target) {
+    const row = (next[target.agentId] ??= {});
+    row[target.actionId] = {
+      ...ruleOf(rules, target.agentId, target.actionId),
+      decision: 'block',
+      source: 'own',
+      conditions: [],
+      custom: false,
+    };
+  }
+  return next;
+}
+
 export function applyUpdates(
   rules: RuleSet,
   agentId: string,

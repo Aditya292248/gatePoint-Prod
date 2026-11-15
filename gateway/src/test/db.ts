@@ -68,6 +68,24 @@ export function policyDocument(tenantId: string, policyId: string, agentId: stri
 }
 
 /**
+ * Writes `document` as the enabled version of its policy_id the way the JSON policy routes did
+ * before they were removed (a policy a user wrote by hand), and flags the grid cell behind a
+ * grid:<agentKey>:<actionId> id custom, as those routes did. For tests of existing hand-written
+ * policies: the only way left to create one.
+ */
+export async function writeHandWrittenPolicy(prisma: PrismaClient, tenantId: string, document: unknown) {
+  const { savePolicyVersion } = await import("../utils/policyUpdate");
+  return prisma.$transaction(async (tx) => {
+    const saved = await savePolicyVersion(tx, tenantId, document, { createIfMissing: true, recordAs: null });
+    await tx.ruleGridCell.updateMany({
+      where: { tenantId, compiledPolicyIdentifier: saved.created.policyIdentifier },
+      data: { custom: true },
+    });
+    return saved.created;
+  });
+}
+
+/**
  * Creates a tenant with users of every role, an agent, tool calls, an allow policy for the agent, a PAT
  * and a Gmail connection.
  */

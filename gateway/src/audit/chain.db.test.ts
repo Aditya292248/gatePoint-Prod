@@ -14,7 +14,14 @@ import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { cleanupTenants, policyDocument, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
+import {
+  cleanupTenants,
+  policyDocument,
+  seedTenant,
+  useTestDatabase,
+  writeHandWrittenPolicy,
+  type SeededTenant,
+} from "../test/db";
 
 process.env.CONNECTOR_MODE = "fake";
 const databaseUrl = useTestDatabase();
@@ -550,14 +557,15 @@ describe.skipIf(!databaseUrl)("decision log entries written by the gateway (real
     ]);
   });
 
-  it("records rule.changed for a policy update, with a hash of the document instead of the document", async () => {
+  it("records rule.changed when an admin removes a hand-written policy, with a hash instead of the document", async () => {
+    const identifier = `chain-hand-${randomBytes(4).toString("hex")}`;
+    const written = await writeHandWrittenPolicy(prisma, t.tenantId, {
+      ...policyDocument(t.tenantId, identifier, t.spareAgentId),
+      description: "chain test",
+    });
     const since = await head(t.tenantId);
-    const document = { ...policyDocument(t.tenantId, t.policyIdentifier, t.agentId), description: "chain test" };
 
-    const response = await request(app)
-      .put(`/v1/dashboard/policies/${t.policyIdentifier}`)
-      .set(as(t.tokens.admin))
-      .send({ policy: document });
+    const response = await request(app).delete(`/v1/dashboard/policies/${identifier}`).set(as(t.tokens.admin));
     expect(response.status).toBe(200);
 
     const logged = await kindsOf(t.tenantId, since);
@@ -565,45 +573,20 @@ describe.skipIf(!databaseUrl)("decision log entries written by the gateway (real
       {
         kind: "rule.changed",
         payload: expect.objectContaining({
-          change: "updated",
-          policyIdentifier: t.policyIdentifier,
-          policyRowId: response.body.policy.id,
+          change: "disabled",
+          reason: "custom_removed",
+          policyIdentifier: identifier,
+          previousPolicyRowId: written.id,
           oldVersion: 1,
-          newVersion: 2,
-          agentId: t.agentId,
+          newVersion: null,
+          enabled: false,
+          agentId: t.spareAgentId,
           changedByUserId: t.userIds.admin,
           documentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
         }),
       },
     ]);
     expect(JSON.stringify(logged)).not.toContain("chain test");
-  });
-
-  it("records rule.changed for a policy create", async () => {
-    const since = await head(t.tenantId);
-    const identifier = `chain-new-${randomBytes(4).toString("hex")}`;
-
-    const response = await request(app)
-      .post("/v1/dashboard/policies")
-      .set(as(t.tokens.admin))
-      .send({ policy: policyDocument(t.tenantId, identifier, t.spareAgentId) });
-    expect(response.status).toBe(200);
-
-    expect(await kindsOf(t.tenantId, since)).toEqual([
-      {
-        kind: "rule.changed",
-        payload: expect.objectContaining({
-          change: "created",
-          policyIdentifier: identifier,
-          policyRowId: response.body.policy.id,
-          oldVersion: null,
-          newVersion: 1,
-          enabled: true,
-          agentId: t.spareAgentId,
-          changedByUserId: t.userIds.admin,
-        }),
-      },
-    ]);
   });
 
   it("records connection.revoked once, for the request that revoked it", async () => {

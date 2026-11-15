@@ -12,20 +12,13 @@ import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import {
-  ROOT_TOKEN,
-  cleanupTenants,
-  policyDocument,
-  seedTenant,
-  useTestDatabase,
-  type SeededTenant,
-} from "../../test/db";
+import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../../test/db";
 import { isDashboardRoute, listRoutes, pathParams, type RouteEntry } from "../../test/routeTable";
 
-// The summary, policy generation and test generation routes call OpenAI; fail fast instead.
+// The summary route calls OpenAI; fail fast instead.
 vi.mock("../../services/openai", () => {
   const disabled = () => Promise.reject(new Error("OpenAI is disabled in tests"));
-  return { openai: { responses: { parse: disabled }, chat: { completions: { create: disabled } } } };
+  return { openai: { responses: { parse: disabled } } };
 });
 
 const databaseUrl = useTestDatabase();
@@ -59,15 +52,6 @@ const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
   "POST /v1/dashboard/agents/:agentId/read-status": () => ({ body: { read: true } }),
   "POST /v1/dashboard/tool-calls/:callId/read-status": () => ({ body: { read: true } }),
   "GET /v1/dashboard/policies": (a) => ({ query: { agent_id: a.agentId } }),
-  "POST /v1/dashboard/policies/generate": (a) => ({
-    body: { description: "Block every outbound request.", scope: { tenant_id: a.tenantId, agent_id: a.agentId } },
-  }),
-  "POST /v1/dashboard/policies": (a, b) => ({
-    body: { policy: policyDocument(b.tenantId, `probe-${b.tenantId}`, a.agentId) },
-  }),
-  "PUT /v1/dashboard/policies/:policyId": (a, b) => ({
-    body: { policy: policyDocument(b.tenantId, a.policyIdentifier, "*") },
-  }),
   "PUT /v1/dashboard/rules/:agentKey/:actionId": () => ({ body: { effect: "ALLOW" } }),
   "GET /v1/audit-logs": (a) => ({ query: { tenantId: a.tenantId } }),
   "GET /v1/dashboard/audit": (a) => ({

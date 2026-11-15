@@ -28,7 +28,9 @@ export interface CellTarget {
 
 /** What the drawer asks the page to save. */
 export type CellSave =
-  { kind: 'save'; updates: ReturnType<typeof cellUpdates> } | { kind: 'clear'; actionIds: string[] };
+  | { kind: 'save'; updates: ReturnType<typeof cellUpdates> }
+  | { kind: 'clear'; actionIds: string[] }
+  | { kind: 'remove'; policyIds: string[] };
 
 const condRow = (on: boolean, disabled: boolean) =>
   cx(
@@ -82,6 +84,35 @@ const ConditionLine: React.FC<{ condition: RuleCondition; looser?: boolean; onRe
   );
 };
 
+/** A button that removes hand-written policies, after the admin confirms what happens next. */
+const RemoveAction: React.FC<{
+  label: string;
+  consequence: string;
+  confirming: boolean;
+  onAsk: () => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}> = ({ label, consequence, confirming, onAsk, onCancel, onConfirm }) =>
+  confirming ? (
+    <span className="flex flex-col gap-2 pl-[26px]">
+      <span className="text-sm/normal text-gray-200">{consequence} The change is recorded in the decision log.</span>
+      <span className="flex gap-2">
+        <button type="button" className={button('primary')} onClick={onConfirm}>
+          Yes, {label.charAt(0).toLowerCase() + label.slice(1)}
+        </button>
+        <button type="button" className={button('ghost')} onClick={onCancel}>
+          Keep it
+        </button>
+      </span>
+    </span>
+  ) : (
+    <span className="pl-[26px]">
+      <button type="button" className={button('ghost')} onClick={onAsk}>
+        {label}
+      </button>
+    </span>
+  );
+
 /** The editor shown for one grid cell: its decision and the conditions the gateway supports today. */
 const CellDrawerBody: React.FC<{
   data: PermissionsData;
@@ -104,6 +135,15 @@ const CellDrawerBody: React.FC<{
         .flatMap((rule) => rule.inheritedConditions)
         .filter((condition, i, all) => all.findIndex((c) => sameCondition(c, condition)) === i);
   const readOnly = !data.canEdit || base.custom;
+  const customPolicyIds = base.perAction.filter((rule) => rule.custom).map((rule) => rule.policyId);
+  // Only the custom actions change when their rules are removed: each becomes this row's own Block.
+  const customPhrase = cellPhrase(
+    base.actions.filter((_, i) => base.perAction[i].custom),
+    verb.label,
+  );
+  const removeConsequence = `${isDefaultRow ? 'Every agent without its own rule' : agent.name} then can't ${customPhrase} until you choose another rule here.`;
+  // Which hand-written policies the admin asked to remove; nothing is sent until they confirm.
+  const [confirmRemove, setConfirmRemove] = useState<'custom' | 'overriding' | null>(null);
 
   const [decision, setDecision] = useState<Decision>(base.decision ?? 'allow');
   const [inherit, setInherit] = useState(base.inherit);
@@ -202,30 +242,46 @@ const CellDrawerBody: React.FC<{
             You can see this rule, but only workspace admins can change it.
           </p>
         ) : base.custom ? (
-          <p className={cx(note, 'border-gp-ask-tint/30 bg-gp-ask-tint/5 text-gray-200')} role="note">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-gp-ask" aria-hidden="true" />
-            <span>
-              This rule was edited as a JSON policy (
-              <code className="font-mono text-xs/normal">
-                {base.perAction
-                  .filter((rule) => rule.custom)
-                  .map((rule) => rule.policyId)
-                  .join(', ')}
-              </code>
-              ), so the grid shows it read-only: saving here would overwrite that edit. Change the policy itself
-              instead.
+          <div className={cx(note, 'flex-col border-gp-ask-tint/30 bg-gp-ask-tint/5 text-gray-200')} role="note">
+            <span className="flex items-start gap-2.5">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-gp-ask" aria-hidden="true" />
+              <span>
+                This rule was written as a JSON policy (
+                <code className="font-mono text-xs/normal">{customPolicyIds.join(', ')}</code>), which the grid cannot
+                edit. It stays in force until you remove it.
+              </span>
             </span>
-          </p>
+            <RemoveAction
+              label="Remove custom rule"
+              consequence={removeConsequence}
+              confirming={confirmRemove === 'custom'}
+              onAsk={() => setConfirmRemove('custom')}
+              onCancel={() => setConfirmRemove(null)}
+              onConfirm={() => onSave({ kind: 'remove', policyIds: customPolicyIds })}
+            />
+          </div>
         ) : null}
 
         {base.overriddenBy.length ? (
-          <p className={cx(note, 'border-gp-muted/60 text-gray-300')} role="note">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
-            <span>
-              A hand-written policy (<code className="font-mono text-xs/normal">{base.overriddenBy.join(', ')}</code>)
-              decides this today, so a change here only takes effect once that policy no longer applies.
+          <div className={cx(note, 'flex-col border-gp-muted/60 text-gray-300')} role="note">
+            <span className="flex items-start gap-2.5">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
+              <span>
+                A hand-written policy (<code className="font-mono text-xs/normal">{base.overriddenBy.join(', ')}</code>)
+                decides this today, so a change here only takes effect once that policy no longer applies.
+              </span>
             </span>
-          </p>
+            {data.canEdit ? (
+              <RemoveAction
+                label={base.overriddenBy.length === 1 ? 'Remove that policy' : 'Remove those policies'}
+                consequence="It stops applying to every agent and action it covers, and the grid's rules decide them instead."
+                confirming={confirmRemove === 'overriding'}
+                onAsk={() => setConfirmRemove('overriding')}
+                onCancel={() => setConfirmRemove(null)}
+                onConfirm={() => onSave({ kind: 'remove', policyIds: base.overriddenBy })}
+              />
+            ) : null}
+          </div>
         ) : null}
 
         {base.actions.length > 1 ? (

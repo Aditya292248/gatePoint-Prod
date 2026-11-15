@@ -1,22 +1,14 @@
 // Role matrix for one representative route per role level, against a real Postgres:
-// VIEWER (list agents), REVIEWER (approve and deny tool calls) and ADMIN (update and
-// create policies, save and delete policy tests), plus connections (listed by any role,
-// disconnected by their owner or an ADMIN). Negative cases: a VIEWER cannot approve, a
-// REVIEWER cannot update a policy, a VIEWER cannot disconnect another user's Gmail, and a VIEWER
+// VIEWER (list agents), REVIEWER (approve and deny tool calls) and ADMIN (remove a
+// hand-written policy), plus connections (listed by any role, disconnected by their owner or
+// an ADMIN). Negative cases: a VIEWER cannot approve, a REVIEWER cannot remove a policy, a VIEWER cannot disconnect another user's Gmail, and a VIEWER
 // can neither see nor revoke another user's agent grant.
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  ROOT_TOKEN,
-  cleanupTenants,
-  policyDocument,
-  seedTenant,
-  useTestDatabase,
-  type SeededTenant,
-} from "../../test/db";
+import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../../test/db";
 
 const databaseUrl = useTestDatabase();
 
@@ -109,66 +101,31 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
     });
   });
 
-  describe("ADMIN route: PUT /v1/dashboard/policies/:policyId", () => {
-    const put = (token: Record<string, string>) =>
-      request(app)
-        .put(`/v1/dashboard/policies/${t.policyIdentifier}`)
-        .set(token)
-        .send({ policy: policyDocument(t.tenantId, t.policyIdentifier, t.agentId) });
+  describe("ADMIN route: DELETE /v1/dashboard/policies/:policyId", () => {
+    const remove = (token: Record<string, string>) =>
+      request(app).delete(`/v1/dashboard/policies/${t.policyIdentifier}`).set(token);
+    const enabled = () =>
+      prisma.policy.count({ where: { tenantId: t.tenantId, policyIdentifier: t.policyIdentifier, isEnabled: true } });
 
     it.each(["viewer", "reviewer"] as const)("rejects a %s with 403 insufficient_role", async (role) => {
-      const response = await put(as(t.tokens[role]));
+      const response = await remove(as(t.tokens[role]));
       expect(response.status).toBe(403);
       expect(response.body.error.code).toBe("insufficient_role");
+      expect(await enabled()).toBe(1);
     });
 
     it("rejects the root token, which has no user to record as the editor", async () => {
-      const response = await put({ "X-Root-Admin-Token": ROOT_TOKEN, "X-Gatepoint-Tenant": t.tenantId });
+      const response = await remove({ "X-Root-Admin-Token": ROOT_TOKEN, "X-Gatepoint-Tenant": t.tenantId });
       expect(response.status).toBe(403);
       expect(response.body.error.code).toBe("insufficient_role");
+      expect(await enabled()).toBe(1);
     });
 
-    it("lets an ADMIN update the policy", async () => {
-      const response = await put(as(t.tokens.admin));
+    it("lets an ADMIN remove the policy", async () => {
+      const response = await remove(as(t.tokens.admin));
       expect(response.status).toBe(200);
-      expect(response.body.policy.version).toBe(2);
-    });
-  });
-
-  // Intentional change: creating a policy used to be open to any role.
-  describe("ADMIN routes that were open to every role", () => {
-    it.each(["viewer", "reviewer"] as const)("rejects a %s creating a policy", async (role) => {
-      const response = await request(app)
-        .post("/v1/dashboard/policies")
-        .set(as(t.tokens[role]))
-        .send({ policy: policyDocument(t.tenantId, `new-${role}`, t.spareAgentId) });
-      expect(response.status).toBe(403);
-      expect(response.body.error.code).toBe("insufficient_role");
-    });
-
-    it("lets an ADMIN create a policy", async () => {
-      const response = await request(app)
-        .post("/v1/dashboard/policies")
-        .set(as(t.tokens.admin))
-        .send({ policy: policyDocument(t.tenantId, "new-admin", t.spareAgentId) });
-      expect(response.status).toBe(200);
-    });
-
-    // Every policy governs connector actions, so a tool_id from the old HTTP tools is refused.
-    it("rejects a policy whose tool_id is not a connector action", async () => {
-      const policy = {
-        ...policyDocument(t.tenantId, "old-http-tool", t.spareAgentId),
-        scope: {
-          tenant_id: t.tenantId,
-          agent_id: t.spareAgentId,
-          tool_id: "http.fetch",
-        },
-      };
-      const response = await request(app).post("/v1/dashboard/policies").set(as(t.tokens.admin)).send({ policy });
-
-      expect(response.status).toBe(400);
-      expect(response.body.error.code).toBe("unknown_tool");
-      expect(await prisma.policy.count({ where: { tenantId: t.tenantId, policyIdentifier: "old-http-tool" } })).toBe(0);
+      expect(response.body.removed).toEqual({ policy_id: t.policyIdentifier, disabled_version: 1 });
+      expect(await enabled()).toBe(0);
     });
   });
 

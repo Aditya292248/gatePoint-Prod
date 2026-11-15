@@ -191,6 +191,13 @@ export interface PermissionsData {
   canEdit: boolean;
 }
 
+/** One hand-written policy the gateway removed (DELETE /v1/dashboard/policies/:policyId). */
+export interface RemovedPolicy {
+  policyId: string;
+  /** For a custom grid rule: the cell the gateway set to Block in its place. Null when it simply stopped applying. */
+  replacedBy: { agentId: string; actionId: string } | null;
+}
+
 /** What to save for one action: its decision and its own condition rows. */
 export interface ActionRuleUpdate {
   actionId: string;

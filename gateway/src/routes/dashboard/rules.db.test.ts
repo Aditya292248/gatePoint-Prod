@@ -2,13 +2,20 @@
 // which compiles the cell and versions its policy in one transaction, and DELETE (ADMIN), which
 // drops an agent's own cell so it follows the "*" row again. Negative cases: a VIEWER (and a
 // REVIEWER) can neither PUT nor DELETE, tenant B can neither read nor write tenant A's cells, a
-// cell whose policy was edited as JSON is a 409, and seeding twice creates nothing.
+// cell whose policy was written as JSON is a 409, and seeding twice creates nothing.
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../../test/db";
+import {
+  ROOT_TOKEN,
+  cleanupTenants,
+  seedTenant,
+  useTestDatabase,
+  writeHandWrittenPolicy,
+  type SeededTenant,
+} from "../../test/db";
 
 const databaseUrl = useTestDatabase();
 
@@ -293,11 +300,7 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         where: { tenantId: a.tenantId, policyIdentifier: policyId, isEnabled: true },
       });
       const edited = { ...(current.policyJson as Record<string, unknown>), default_effect: "require_approval" };
-      await request(app)
-        .put(`/v1/dashboard/policies/${encodeURIComponent(policyId)}`)
-        .set(as(a.tokens.admin))
-        .send({ policy: edited })
-        .expect(200);
+      await writeHandWrittenPolicy(prisma, a.tenantId, edited);
 
       const response = await request(app)
         .put("/v1/dashboard/rules/*/gmail.search_messages")
@@ -315,19 +318,13 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
 
     it("answers 409 for a grid policy created as JSON before its cell existed", async () => {
       const policyId = `grid:${a.spareAgentId}:gmail.forward`;
-      await request(app)
-        .post("/v1/dashboard/policies")
-        .set(as(a.tokens.admin))
-        .send({
-          policy: {
-            policy_id: policyId,
-            schema_version: "2024-05-01",
-            name: "hand-written",
-            scope: { tenant_id: a.tenantId, agent_id: a.spareAgentId, tool_id: "gmail.forward" },
-            default_effect: "deny",
-          },
-        })
-        .expect(200);
+      await writeHandWrittenPolicy(prisma, a.tenantId, {
+        policy_id: policyId,
+        schema_version: "2024-05-01",
+        name: "hand-written",
+        scope: { tenant_id: a.tenantId, agent_id: a.spareAgentId, tool_id: "gmail.forward" },
+        default_effect: "deny",
+      });
 
       const response = await request(app)
         .put(`/v1/dashboard/rules/${a.spareAgentId}/gmail.forward`)
@@ -570,11 +567,10 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
       const current = await prisma.policy.findFirstOrThrow({
         where: { tenantId: a.tenantId, policyIdentifier: policyId, isEnabled: true },
       });
-      await request(app)
-        .put(`/v1/dashboard/policies/${encodeURIComponent(policyId)}`)
-        .set(as(a.tokens.admin))
-        .send({ policy: { ...(current.policyJson as Record<string, unknown>), default_effect: "deny" } })
-        .expect(200);
+      await writeHandWrittenPolicy(prisma, a.tenantId, {
+        ...(current.policyJson as Record<string, unknown>),
+        default_effect: "deny",
+      });
 
       const response = await request(app)
         .delete(`/v1/dashboard/rules/${agentId}/gmail.create_draft`)

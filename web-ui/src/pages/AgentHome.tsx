@@ -171,8 +171,7 @@ const AgentHome: React.FC = () => {
             <div>
               <h1 className="text-3xl font-bold text-white">{agent?.name || agent?.id || 'Agent overview'}</h1>
               <p className="mt-2 max-w-2xl text-sm text-gray-400">
-                Monitor guardrail status, review recent activity, and quickly jump into guardrail creation or testing
-                workflows.
+                Review recent activity and jump to the permissions that decide what this agent may do.
               </p>
             </div>
             <Sparkles className="hidden h-12 w-12 text-gp-primary md:block" />
@@ -182,16 +181,16 @@ const AgentHome: React.FC = () => {
         <div className="mt-10 grid gap-6 md:grid-cols-2">
           <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/90 p-6">
             <ShieldCheck className="h-8 w-8 text-gp-primary" />
-            <h2 className="mt-4 text-lg font-semibold text-white">Guardrails</h2>
+            <h2 className="mt-4 text-lg font-semibold text-white">Permissions</h2>
             <p className="mt-2 text-sm text-gray-400">
-              Review current guardrails and deploy updates with approval-based workflows.
+              Choose what each agent may do in each tool: Allow, Ask me or Block.
             </p>
             <button
               type="button"
-              onClick={() => goTo('/guardrails/create')}
+              onClick={() => navigate('/permissions')}
               className="mt-4 flex items-center gap-2 text-sm font-semibold text-gp-primary hover:text-gp-highlight"
             >
-              Create guardrail <ArrowRight className="h-4 w-4" />
+              Open permissions <ArrowRight className="h-4 w-4" />
             </button>
           </div>
 

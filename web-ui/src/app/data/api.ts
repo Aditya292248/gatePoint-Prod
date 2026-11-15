@@ -19,6 +19,7 @@ import {
   type PermissionAction,
   type PermissionsData,
   type RuleCondition,
+  type RemovedPolicy,
   type RuleSet,
   type ShellData,
   type Verb,
@@ -242,6 +243,24 @@ export async function clearRules(
   for (const [index, actionId] of actionIds.entries()) {
     await gatewayRequest(rulePath(agentId, actionId), { method: 'DELETE' });
     onCleared?.(index);
+  }
+}
+
+/**
+ * Removes hand-written (custom) policies: one DELETE /v1/dashboard/policies/:policyId per id, one
+ * after another. A custom grid rule becomes Block on its cell (never looser than it was); any other
+ * hand-written policy stops applying, so the grid decides those actions again. Stops at the first error.
+ */
+export async function removePolicies(policyIds: string[], onRemoved?: (removed: RemovedPolicy) => void): Promise<void> {
+  for (const policyId of policyIds) {
+    const response = await gatewayRequest<{
+      replaced_by: { agent_key: string; action_id: string } | null;
+    }>(`/v1/dashboard/policies/${encodeURIComponent(policyId)}`, { method: 'DELETE' });
+    const replaced = response?.replaced_by ?? null;
+    onRemoved?.({
+      policyId,
+      replacedBy: replaced ? { agentId: replaced.agent_key, actionId: replaced.action_id } : null,
+    });
   }
 }
 

@@ -216,7 +216,7 @@ claude mcp add --transport http gatepoint http://localhost:3000/mcp
 
 then run `/mcp` in Claude Code and choose **Authenticate**. claude.ai and ChatGPT connect from the internet, so they need a public HTTPS URL: see the next section.
 
-Until the rule grid seeds defaults per risk tier, a newly connected app gets only the tools the workspace's tenant-wide connector policies allow (a policy with `"scope": { "agent_id": "*", "tool_id": "*" }`, created with `POST /v1/dashboard/policies`); without one, the consent screen says no tools are set up yet.
+A new workspace starts with a default rule per risk tier for every agent: reading is allowed, drafting and forwarding ask you first, and destructive actions are blocked. Change them on the **Permissions** page of the web UI (the permission grid; `PUT /v1/dashboard/rules/:agentKey/:actionId`). Policies written as JSON before the grid existed keep applying and show there as read-only custom cells, which an admin can remove.
 
 ### Connect Claude or ChatGPT through a tunnel
 

@@ -189,44 +189,22 @@ const docsContent: Record<string, { title: string; description?: string; content
     ),
   },
   'policy-management': {
-    title: 'Policy management',
-    description: 'Policies describe when to allow, deny, or require human approval before tools execute.',
+    title: 'Permissions',
+    description:
+      'Permissions decide, per agent and per action, whether a tool call runs, waits for you, or is blocked.',
     content: (
       <div className="space-y-6">
         <InfoCard
-          title="Building policies"
+          title="The permission grid"
           items={[
-            'Compose match conditions with JSONPath filters against invocation payloads.',
-            'Set default effects (allow, deny, require_approval) and override them with ordered rules.',
-            'Attach reviewers to approval queues so the right person can unblock the request.',
+            'Each cell is one agent and one kind of action in a tool: Allow, Ask me or Block.',
+            'The All agents row is the default; give an agent its own rule only where it needs one.',
+            'Pick preset conditions, such as asking first when mail goes outside your verified domains.',
           ]}
         />
-        <CodeSnippet
-          language="json"
-          code={`{
-  "policy_id": "support-guardrails",
-  "default_effect": "require_approval",
-  "rules": [
-    {
-      "effect": "allow",
-      "match": [
-        { "jsonpath": "$.payload.channel", "operator": "in", "values": ["#billing", "#support"] }
-      ]
-    },
-    {
-      "effect": "deny",
-      "match": [
-        { "jsonpath": "$.payload.attachments[*].type", "operator": "equals", "value": "file" }
-      ],
-      "reason": "File uploads disabled for this agent"
-    }
-  ]
-}`}
-        />
         <p className="text-xs text-gray-500">
-          Use the <span className="font-semibold text-white">Modify with AI</span> button in the guardrail builder to
-          generate new rules from natural language prompts. Every change is versioned and can be reviewed before
-          publishing.
+          Every change is recorded in the decision log. Policies written as JSON before the grid existed keep applying
+          and show as read-only custom cells; a workspace admin can remove one from the cell.
         </p>
       </div>
     ),

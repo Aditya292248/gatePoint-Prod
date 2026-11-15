@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { GENERATED_SECRETS, parseEnv, parseSetArgs, run as runEnv, updateEnv } from "./env.mjs";
-import { demoPolicy, gatewayUrl, rpcResult } from "./demo.mjs";
+import { demoRules, gatewayUrl, rpcResult } from "./demo.mjs";
 import net from "node:net";
 import { configuredPorts, portIsFree } from "./preflight.mjs";
 import { GUIDE, ROOT, SERVED_GUIDE } from "./paths.mjs";
@@ -210,11 +210,18 @@ describe("scripts/setup/demo.mjs and preflight.mjs", () => {
     });
   });
 
-  it("asks before external mail and allows the rest", () => {
-    const policy = demoPolicy("tenant-1", "agent-1");
-    assert.equal(policy.default_effect, "allow");
-    assert.deepEqual(policy.scope, { tenant_id: "tenant-1", surface: "connector", agent_id: "agent-1", tool_id: "*" });
-    assert.equal(policy.rules[0].effect, "require_approval");
+  it("asks before external mail and allows the rest, as grid rules", () => {
+    const rules = demoRules(["gmail.search_messages", "gmail.forward"]);
+    assert.deepEqual(rules, [
+      { actionId: "gmail.search_messages", body: { effect: "ALLOW", conditions: [] } },
+      {
+        actionId: "gmail.forward",
+        body: {
+          effect: "ALLOW",
+          conditions: [{ field: "derived.external_recipients", operator: "equals", value: true, effect: "ASK" }],
+        },
+      },
+    ]);
   });
 
   it("reads JSON-RPC results from JSON and SSE bodies, and surfaces errors", () => {

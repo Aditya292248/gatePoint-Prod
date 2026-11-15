@@ -12,7 +12,6 @@ interface DashboardLayoutProps {
 
 const pageLabels: Record<string, string> = {
   '': 'Overview',
-  '/guardrails/create': 'Create Guardrail',
   '/monitor': 'Monitor',
   '/settings': 'Agent Settings',
 };

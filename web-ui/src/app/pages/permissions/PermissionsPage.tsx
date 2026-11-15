@@ -11,7 +11,7 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
-import { clearRules, fetchPermissions, saveRules } from '../../data/api';
+import { clearRules, fetchPermissions, removePolicies, saveRules } from '../../data/api';
 import {
   ALL_AGENTS,
   type Decision,
@@ -30,7 +30,15 @@ import { Dot, Pill, Tile } from '../../ui/primitives';
 import { button, card, cx, iconButton, kbd, pillBase, pillNeutral, tone } from '../../ui/styles';
 import { useToast } from '../../ui/toastContext';
 import CellDrawerBody, { type CellSave, type CellTarget } from './CellDrawer';
-import { applyUpdates, cellPhrase, cycledUpdates, describeDecision, resolveCell, type ResolvedCell } from './rules';
+import {
+  applyRemoval,
+  applyUpdates,
+  cellPhrase,
+  cycledUpdates,
+  describeDecision,
+  resolveCell,
+  type ResolvedCell,
+} from './rules';
 
 const VERB_ICONS: Record<VerbId, LucideIcon> = {
   read: Eye,
@@ -474,14 +482,19 @@ const PermissionsPage: React.FC = () => {
   const persist = useCallback(
     (agentId: string, save: CellSave, success: string) => {
       const loaded = resource.status === 'ready' ? resource.data : null;
+      // What a removed policy leaves behind is only known once the gateway answers, so it is not shown early.
       const updates =
         save.kind === 'save'
           ? save.updates
-          : save.actionIds.map((actionId) => ({ actionId, decision: null, conditions: [] as RuleCondition[] }));
-      setView((current) => {
-        const base = current ?? loaded;
-        return base ? { ...base, rules: applyUpdates(base.rules, agentId, updates) } : current;
-      });
+          : save.kind === 'clear'
+            ? save.actionIds.map((actionId) => ({ actionId, decision: null, conditions: [] as RuleCondition[] }))
+            : [];
+      if (updates.length) {
+        setView((current) => {
+          const base = current ?? loaded;
+          return base ? { ...base, rules: applyUpdates(base.rules, agentId, updates) } : current;
+        });
+      }
 
       pending.current += 1;
       queue.current = queue.current.then(async () => {
@@ -492,7 +505,13 @@ const PermissionsPage: React.FC = () => {
         };
         try {
           if (save.kind === 'save') await saveRules(agentId, save.updates, accepted);
-          else await clearRules(agentId, save.actionIds, accepted);
+          else if (save.kind === 'clear') await clearRules(agentId, save.actionIds, accepted);
+          else
+            await removePolicies(save.policyIds, (removed) => {
+              // Shown if the reload below fails, so a removed custom rule does not come back on screen.
+              const known = confirmed.current;
+              if (known) confirmed.current = { ...known, rules: applyRemoval(known.rules, removed) };
+            });
           if (!runError.current) toast(success);
         } catch (error) {
           runError.current ??= toastMessage(error);
@@ -545,7 +564,9 @@ const PermissionsPage: React.FC = () => {
     }
     const cell = resolveCell(data, data.rules, t.agentId, t.toolId, t.verb);
     if (cell.custom) {
-      toast('This rule was edited as JSON, so the grid cannot change it.', { tone: 'error' });
+      toast('This rule was edited as JSON, so the grid cannot change it. Open it to remove the custom rule.', {
+        tone: 'error',
+      });
       return;
     }
     if (cell.ownConditionCount > 0 || cell.mixed || cell.overriddenBy.length) {
@@ -607,7 +628,13 @@ const PermissionsPage: React.FC = () => {
             target={editing.target}
             onClose={closeDrawer}
             onSave={(save) => {
-              persist(editing.target.agentId, save, 'Saved. New requests use this rule now.');
+              persist(
+                editing.target.agentId,
+                save,
+                save.kind === 'remove'
+                  ? 'Removed. New requests use the grid now.'
+                  : 'Saved. New requests use this rule now.',
+              );
               setDrawerOpen(false);
               const pos = lastCell.current;
               if (pos) window.setTimeout(() => setFlash((f) => ({ ...pos, n: (f?.n ?? 0) + 1 })), 0);
