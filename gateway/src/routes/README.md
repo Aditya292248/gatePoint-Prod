@@ -19,7 +19,7 @@ handlers. `index.ts` mounts the modules below in this order.
 | `dashboard/summary.ts`     | `GET /v1/dashboard/summary`                                           | Web UI (portal auth)              |
 | `dashboard/toolCalls.ts`   | read status, `/v1/dashboard/tool-calls/:callId/approve`, `/deny`      | Web UI (portal auth)              |
 | `dashboard/policies.ts`    | `/v1/dashboard/policies`, `/policies/generate`                        | Web UI (portal auth)              |
-| `dashboard/rules.ts`       | `/v1/dashboard/rules`, `/rules/:agentKey/:actionId` (PUT)             | Web UI (portal auth)              |
+| `dashboard/rules.ts`       | `/v1/dashboard/rules`, `/rules/:agentKey/:actionId` (PUT, DELETE)     | Web UI (portal auth)              |
 | `dashboard/connections.ts` | `/v1/dashboard/connections`, `/connections/:connectionId` (DELETE)    | Web UI (portal auth)              |
 | `connections/google.ts`    | `/v1/connections/google/start`, `/callback` (302 redirects)           | Browser (signed-in session)       |
 | `oauth/consent.ts`         | `/v1/oauth/consent/:requestId` (GET details, POST approve or deny)    | Consent screen (session)          |

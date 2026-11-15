@@ -1,16 +1,62 @@
-// The one place the signed-in app gets its data. Every function returns what the
-// matching gateway endpoint will return; for now they resolve sample data from ./mock.ts.
-// To go live, replace each body with a fetch to API_BASE_URL (see ../../config.ts).
-import { mockHome, mockPermissions, mockPreview, mockShell } from './mock';
-import type { Decision, HomeData, PermissionsData, Rule, RuleKey, RulePreview, ShellData, VerbId } from './types';
+// The one place the signed-in app gets its data. Every function returns what the page reads;
+// pages marked in SAMPLE_DATA still resolve sample data from ./mock.ts, the others call the gateway
+// with the portal session cookie (and the CSRF header on writes).
+import { API_BASE_URL } from '../../config';
+import { csrfHeaders } from '../../utils/adminToken';
+import { mockHome, mockShell } from './mock';
+import {
+  ALL_AGENTS,
+  type ActionRule,
+  type ActionRuleUpdate,
+  type Decision,
+  type HomeData,
+  type IconName,
+  type PermissionAction,
+  type PermissionsData,
+  type RuleCondition,
+  type RuleSet,
+  type ShellData,
+  type Verb,
+  type VerbId,
+} from './types';
 
 /**
  * Pages whose data still comes from ./mock.ts. They show a "Sample data" tag.
  * Set a page to false once its fetcher calls the gateway.
  */
-export const SAMPLE_DATA = { home: true, permissions: true } as const;
+export const SAMPLE_DATA = { home: true, permissions: false } as const;
 
 const clone = <T>(value: T): T => structuredClone(value);
+
+/** A gateway error, with its code (e.g. custom_policy, insufficient_role) and message. */
+export class GatewayError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'GatewayError';
+  }
+}
+
+async function gatewayRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...csrfHeaders(init.method), ...init.headers },
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = body?.error ?? {};
+    const code = typeof error.code === 'string' ? error.code : 'request_failed';
+    let message = typeof error.message === 'string' ? error.message : `Request failed (${response.status}).`;
+    if (response.status === 401) message = 'Your session has expired. Sign in again.';
+    else if (code === 'insufficient_role') message = 'Only workspace admins can change rules.';
+    throw new GatewayError(response.status, code, message);
+  }
+  return body as T;
+}
 
 /** Workspace, signed-in user and the approvals badge. Future: GET /v1/app/shell */
 export async function fetchShell(): Promise<ShellData> {
@@ -22,31 +68,174 @@ export async function fetchHome(): Promise<HomeData> {
   return clone(mockHome);
 }
 
-/** Tools, agents and rules for the permission grid. Future: GET /v1/permissions */
+// ---------- Permissions: GET/PUT/DELETE /v1/dashboard/rules ----------
+
+type WireEffect = 'ALLOW' | 'ASK' | 'BLOCK';
+
+interface WireCondition {
+  field: string;
+  operator: string;
+  value?: RuleCondition['value'];
+  effect: WireEffect;
+}
+
+/** GET /v1/dashboard/rules, as the gateway sends it. */
+export interface RulesResponse {
+  can_edit: boolean;
+  connectors: Array<{ id: string; name: string }>;
+  agents: Array<{ key: string; name: string; kind: 'SDK' | 'MCP_CLIENT' | null }>;
+  actions: Array<{
+    id: string;
+    connector_id: string;
+    verb: string;
+    title: string;
+    risk_tier: string;
+    default_effect: WireEffect;
+    args: string[];
+  }>;
+  cells: Array<{
+    agent_key: string;
+    action_id: string;
+    effect: WireEffect;
+    source: 'cell' | 'inherited' | 'none';
+    decided_by: string | null;
+    overridden_by: string | null;
+    conditions: WireCondition[];
+    inherited_conditions: WireCondition[];
+    custom: boolean;
+    policy_missing: boolean;
+    policy_id: string;
+    policy_version: number | null;
+    updated_by_user_id: string | null;
+    updated_at: string | null;
+  }>;
+}
+
+const FROM_WIRE: Record<WireEffect, Decision> = { ALLOW: 'allow', ASK: 'ask', BLOCK: 'block' };
+const TO_WIRE: Record<Decision, WireEffect> = { allow: 'ALLOW', ask: 'ASK', block: 'BLOCK' };
+
+/** Every connector maps its actions onto these five verbs: one grid column each, in this order. */
+export const VERBS: Verb[] = [
+  { id: 'read', label: 'Read' },
+  { id: 'create', label: 'Create' },
+  { id: 'update', label: 'Update' },
+  { id: 'send', label: 'Send / Share' },
+  { id: 'delete', label: 'Delete' },
+];
+
+const VERB_IDS = new Set<string>(VERBS.map((verb) => verb.id));
+
+const TOOL_ICONS: Record<string, IconName> = { gmail: 'mail', calendar: 'calendar', drive: 'hard-drive' };
+
+const AGENT_LOOK: Record<'SDK' | 'MCP_CLIENT', { sub: string; icon: IconName }> = {
+  MCP_CLIENT: { sub: 'AI app connected through MCP', icon: 'message-circle' },
+  SDK: { sub: 'Agent using the SDK', icon: 'terminal' },
+};
+
+const conditionFromWire = (condition: WireCondition): RuleCondition => {
+  const { effect, ...rest } = condition;
+  return { ...rest, decision: FROM_WIRE[effect] };
+};
+
+const conditionToWire = (condition: RuleCondition): WireCondition => {
+  const { decision, ...rest } = condition;
+  return { ...rest, effect: TO_WIRE[decision] };
+};
+
+/**
+ * The gateway's agents x actions grid as the page's tools x verbs grid. Actions keep their own
+ * rules; the page groups them by tool (connector) and verb. An action with a verb the page does
+ * not know is left out rather than shown in the wrong column.
+ */
+export function toPermissionsData(response: RulesResponse): PermissionsData {
+  const unknown = response.actions.filter((action) => !VERB_IDS.has(action.verb));
+  if (unknown.length) {
+    // Still enforced by the gateway, just not shown: say so for whoever adds the verb.
+    console.warn(
+      `Permissions: not showing actions with an unknown verb: ${unknown.map((a) => `${a.id} (${a.verb})`).join(', ')}`,
+    );
+  }
+  const actions: PermissionAction[] = response.actions
+    .filter((action) => VERB_IDS.has(action.verb))
+    .map((action) => ({
+      id: action.id,
+      toolId: action.connector_id,
+      verb: action.verb as VerbId,
+      title: action.title,
+      args: action.args,
+    }));
+
+  const rules: RuleSet = {};
+  for (const cell of response.cells) {
+    const rule: ActionRule = {
+      decision: FROM_WIRE[cell.effect],
+      source: cell.source === 'cell' ? 'own' : cell.source,
+      conditions: cell.conditions.map(conditionFromWire),
+      inheritedConditions: cell.inherited_conditions.map(conditionFromWire),
+      custom: cell.custom,
+      overriddenBy: cell.overridden_by,
+      policyId: cell.policy_id,
+    };
+    (rules[cell.agent_key] ??= {})[cell.action_id] = rule;
+  }
+
+  return {
+    tools: response.connectors.map((connector) => ({
+      id: connector.id,
+      name: connector.name,
+      icon: TOOL_ICONS[connector.id] ?? 'activity',
+    })),
+    verbs: VERBS,
+    agents: response.agents.map((agent) =>
+      agent.key === ALL_AGENTS
+        ? { id: ALL_AGENTS, name: agent.name, sub: 'Defaults for every agent', icon: 'users' }
+        : { id: agent.key, name: agent.name, ...(agent.kind ? AGENT_LOOK[agent.kind] : AGENT_LOOK.SDK) },
+    ),
+    actions,
+    rules,
+    canEdit: response.can_edit,
+  };
+}
+
+const rulePath = (agentId: string, actionId: string) =>
+  `/v1/dashboard/rules/${encodeURIComponent(agentId)}/${encodeURIComponent(actionId)}`;
+
+/** Tools, verbs, agents and every rule for the permission grid. GET /v1/dashboard/rules */
 export async function fetchPermissions(): Promise<PermissionsData> {
-  return clone(mockPermissions);
+  return toPermissionsData(await gatewayRequest<RulesResponse>('/v1/dashboard/rules'));
 }
 
 /**
- * Save one agent's rule, or pass `null` to drop it so the agent follows All agents again.
- * Future: PUT / DELETE /v1/permissions/:agentId/:ruleKey
+ * Saves one row's rules for the actions of a cell: one PUT /v1/dashboard/rules/:agentKey/:actionId
+ * per action, one after another (each is its own transaction and decision log entry). Stops at the
+ * first error; `onSaved` says which ones the gateway accepted, and the caller should reload the
+ * grid to show what was saved.
  */
-export async function saveRule(agentId: string, key: RuleKey, rule: Rule | null): Promise<void> {
-  const rules = mockPermissions.rules;
-  if (rule === null) {
-    delete rules[agentId]?.[key];
-    return;
+export async function saveRules(
+  agentId: string,
+  updates: ActionRuleUpdate[],
+  onSaved?: (index: number) => void,
+): Promise<void> {
+  for (const [index, update] of updates.entries()) {
+    await gatewayRequest(rulePath(agentId, update.actionId), {
+      method: 'PUT',
+      body: JSON.stringify({ effect: TO_WIRE[update.decision], conditions: update.conditions.map(conditionToWire) }),
+    });
+    onSaved?.(index);
   }
-  rules[agentId] = { ...rules[agentId], [key]: clone(rule) };
 }
 
-/** How the last requests of this kind would have gone under a draft rule. Future: POST /v1/permissions/preview */
-export async function previewRule(input: {
-  agentId: string;
-  toolId: string;
-  verb: VerbId;
-  decision: Decision;
-  conditions: string[];
-}): Promise<RulePreview | null> {
-  return mockPreview(input.agentId, input.toolId, input.verb, input.decision, input.conditions);
+/**
+ * Drops an agent's own rules for these actions, so it follows All agents again: one
+ * DELETE /v1/dashboard/rules/:agentKey/:actionId per action. Stops at the first error.
+ */
+export async function clearRules(
+  agentId: string,
+  actionIds: string[],
+  onCleared?: (index: number) => void,
+): Promise<void> {
+  for (const [index, actionId] of actionIds.entries()) {
+    await gatewayRequest(rulePath(agentId, actionId), { method: 'DELETE' });
+    onCleared?.(index);
+  }
 }
