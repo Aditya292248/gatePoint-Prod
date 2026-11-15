@@ -1,7 +1,7 @@
 // GET /v1/dashboard/onboarding: the signed-in user's first-run state, read-only. The web app's
 // Home checklist and Connect page read it: the /mcp URL people paste into ChatGPT or Claude,
 // whether the user has an ACTIVE Gmail connection, and whether an MCP client (OAuth consent or
-// a header token) holds a live grant for them.
+// a header token) has called /mcp with a live grant of theirs.
 import express from "express";
 import { ConnectionStatus } from "@prisma/client";
 
@@ -41,7 +41,9 @@ router.get(
         select: { externalEmail: true },
       }),
       prisma.agentUserGrant.findFirst({
-        where: { tenantId: tenant.id, userId: actor.userId, revokedAt: null },
+        // lastUsedAt is set when a client calls /mcp with the grant (mcp/auth.ts). Consent creates the
+        // grant before the client swaps its code, so an abandoned sign-in leaves it null.
+        where: { tenantId: tenant.id, userId: actor.userId, revokedAt: null, lastUsedAt: { not: null } },
         select: { id: true },
       }),
     ]);

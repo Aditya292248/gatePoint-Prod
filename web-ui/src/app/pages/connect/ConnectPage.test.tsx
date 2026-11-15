@@ -1,10 +1,10 @@
 // The Connect page against a stubbed gateway: the copy button copies the exact /mcp URL the
 // gateway reports, each app's tab shows its own steps, settings link and commands, and the tabs
 // work from the keyboard. Negative cases: a failed load shows no link or commands to copy, and
-// only the selected tab is in the Tab order.
+// only the selected tab is in the Tab order. A link to another ?client= switches the open page's tab.
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { OnboardingState } from '../../../services/dashboardApi';
@@ -159,5 +159,30 @@ describe('ConnectPage', () => {
     expect(await screen.findByText(/Couldn't load your link/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Copy/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  });
+  it('follows a link to another ?client= while the page is open', async () => {
+    const user = userEvent.setup();
+    stubFetch({ 'GET /v1/dashboard/onboarding': () => json(200, onboarding) });
+    render(
+      <MemoryRouter initialEntries={['/connect?client=chatgpt']}>
+        <Routes>
+          <Route
+            path="/connect"
+            element={
+              <>
+                <Link to="/connect?client=claude-code">Set up Claude Code</Link>
+                <ConnectPage />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('tab', { name: /ChatGPT/ })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('link', { name: 'Set up Claude Code' }));
+
+    expect(tab(/^Claude Code/)).toHaveAttribute('aria-selected', 'true');
+    expect(within(visiblePanel()).getByRole('heading', { name: 'Add Gatepoint to Claude Code' })).toBeInTheDocument();
   });
 });

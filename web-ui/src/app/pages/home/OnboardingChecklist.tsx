@@ -1,6 +1,6 @@
 // The first-run checklist on Home: Connect Gmail, connect ChatGPT or Claude, review your rules,
-// connect Slack for approvals. Steps come from GET /v1/dashboard/onboarding and
-// GET /v1/dashboard/slack; it can be hidden once every step is done.
+// connect Slack for approvals. Steps come from GET /v1/dashboard/onboarding, GET /v1/dashboard/rules
+// and GET /v1/dashboard/slack. It can be hidden once every step is done, and comes back if one undoes.
 import React, { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Check, Hash, Mail, X } from 'lucide-react';
@@ -8,13 +8,21 @@ import { consentApi } from '../../../services/consentApi';
 import { dashboardApi } from '../../../services/dashboardApi';
 import { slackApi, slackInstallUrl } from '../../../services/slackApi';
 import { Button, Card, Skeleton, cx } from '../../../ui';
+import { gatewayRequest, type RulesResponse } from '../../data/api';
 import { useResource } from '../../data/useResource';
 import { onboardingSteps, type OnboardingStep } from './onboardingSteps';
 
-/** The onboarding state and the Slack install. A failed Slack read only leaves the Slack step out. */
+/**
+ * The onboarding state, the workspace's rules and the Slack install. A failed rules read falls back to
+ * general wording; a failed Slack read leaves the Slack step open rather than done.
+ */
 const loadChecklist = async () => {
-  const [state, slack] = await Promise.all([dashboardApi.getOnboarding(), slackApi.getStatus().catch(() => null)]);
-  return { state, slack };
+  const [state, rules, slack] = await Promise.all([
+    dashboardApi.getOnboarding(),
+    gatewayRequest<RulesResponse>('/v1/dashboard/rules').catch(() => null),
+    slackApi.getStatus().catch(() => null),
+  ]);
+  return { state, rules, slack };
 };
 
 const readFlag = (key: string) => {
@@ -109,9 +117,9 @@ const OnboardingChecklist: React.FC<{ scope: string }> = ({ scope }) => {
   const [rulesReviewed, markRulesReviewed] = useStoredFlag(`gatepoint.onboarding.${scope}.rulesReviewed`);
   const [dismissed, dismiss] = useStoredFlag(`gatepoint.onboarding.${scope}.dismissed`);
 
-  if (dismissed) return null;
-
   if (onboarding.status !== 'ready') {
+    // Hidden before: stay hidden while loading, instead of flashing a skeleton.
+    if (dismissed) return null;
     return (
       <Card glow aria-busy={onboarding.status === 'loading'} className="p-6">
         {onboarding.status === 'error' ? (
@@ -131,6 +139,7 @@ const OnboardingChecklist: React.FC<{ scope: string }> = ({ scope }) => {
   const steps = onboardingSteps({
     state: onboarding.data.state,
     rulesReviewed,
+    rules: onboarding.data.rules,
     gmailConnectUrl: consentApi.googleConnectUrl('/home'),
     slack: onboarding.data.slack,
     slackInstallUrl: slackInstallUrl(),
@@ -139,6 +148,8 @@ const OnboardingChecklist: React.FC<{ scope: string }> = ({ scope }) => {
   const total = steps.length;
   const complete = doneCount === total;
   const left = total - doneCount;
+  // "Hide" lasts only while every step stays done: a disconnected Gmail or a revoked grant brings it back.
+  if (dismissed && complete) return null;
 
   return (
     <section aria-labelledby="setup-title">

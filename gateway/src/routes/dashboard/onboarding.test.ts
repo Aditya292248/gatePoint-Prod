@@ -1,7 +1,8 @@
 // GET /v1/dashboard/onboarding against a real Postgres: the /mcp URL matches the protected-resource
 // metadata, and the Gmail and client steps follow the caller's own rows only. Negative cases: a
 // user with no connection or grant sees both steps open (another user's rows do not count), a
-// REVOKED connection and a revoked grant do not count, and a PAT or the root token gets 403.
+// grant no client has used yet does not count, a REVOKED connection and a revoked grant do not
+// count, and a PAT or the root token gets 403.
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
@@ -45,7 +46,18 @@ describe.skipIf(!databaseUrl)("GET /v1/dashboard/onboarding (real database)", ()
     expect(onboarding.body.mcp_url).toBe(metadata.body.resource);
   });
 
-  it("marks Gmail and the client done for a user with an ACTIVE connection and a live grant", async () => {
+  it("does not count a grant no client has used yet", async () => {
+    // Like an OAuth consent whose code was never swapped for a token: the grant exists, unused.
+    const response = await request(app).get("/v1/dashboard/onboarding").set(as(t.tokens.reviewer));
+
+    expect(response.status).toBe(200);
+    expect(response.body.gmail).toMatchObject({ connected: true, email: t.connectionEmail });
+    expect(response.body.client).toEqual({ connected: false });
+  });
+
+  it("marks Gmail and the client done for a user with an ACTIVE connection and a used grant", async () => {
+    await prisma.agentUserGrant.update({ where: { id: t.grantId }, data: { lastUsedAt: new Date() } });
+
     const response = await request(app).get("/v1/dashboard/onboarding").set(as(t.tokens.reviewer));
 
     expect(response.status).toBe(200);

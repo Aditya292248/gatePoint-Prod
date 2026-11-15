@@ -1,17 +1,19 @@
-// The Home checklist against stubbed GET /v1/dashboard/onboarding and GET /v1/dashboard/slack: each
-// step's check and action follow the API state. Negative cases: with no Gmail connection step 1 is
-// not checked and its action is Connect Gmail on the gateway; a gateway without Google sign-in offers
-// no Gmail action; without a Slack install the Slack step is open, and a non-admin gets no install
-// button; a gateway without Slack (or a failed Slack read) leaves the step out; the checklist can't be
-// hidden until every step is done.
+// The Home checklist against stubbed GET /v1/dashboard/onboarding, /rules and /slack: each step's
+// check and action follow the API state. Negative cases: with no Gmail connection step 1 is not
+// checked and its action is Connect Gmail on the gateway; a gateway without Google sign-in offers no
+// Gmail action; the rules step stays open until it's visited or a rule is changed; without a Slack
+// install, or without a channel, the Slack step is open and a non-admin gets no button; a failed Slack
+// read leaves the step open, never done; the checklist can't be hidden until every step is done, and
+// comes back when a step undoes.
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OnboardingState } from '../../../services/dashboardApi';
 import type { SlackStatus } from '../../../services/slackApi';
-import { json, stubFetch } from '../../../test/fetchStub';
+import { apiError, json, stubFetch } from '../../../test/fetchStub';
+import type { RulesResponse } from '../../data/api';
 import OnboardingChecklist from './OnboardingChecklist';
 
 const GMAIL_CONNECT_URL = 'http://gateway.test/v1/connections/google/start?return_to=%2Fhome';
@@ -48,6 +50,53 @@ const installation = (channelId: string | null): SlackStatus['installation'] => 
   updated_at: '2026-11-01T00:00:00.000Z',
 });
 
+type Effect = 'ALLOW' | 'ASK' | 'BLOCK';
+
+/** The grid as a new workspace has it (the gateway's seeded defaults on the "*" row), plus `changes`. */
+function rules(changes: Record<string, { effect: Effect; by: string }> = {}): RulesResponse {
+  const actions: Array<{ id: string; verb: string; risk_tier: 'READ' | 'WRITE'; default_effect: Effect }> = [
+    { id: 'gmail.search_messages', verb: 'read', risk_tier: 'READ', default_effect: 'ALLOW' },
+    { id: 'gmail.get_message', verb: 'read', risk_tier: 'READ', default_effect: 'ALLOW' },
+    { id: 'gmail.create_draft', verb: 'create', risk_tier: 'WRITE', default_effect: 'ASK' },
+    { id: 'gmail.forward', verb: 'send', risk_tier: 'WRITE', default_effect: 'ASK' },
+  ];
+  const cell = (agentKey: string, actionId: string, effect: Effect, by: string | null) => ({
+    agent_key: agentKey,
+    action_id: actionId,
+    effect,
+    source: 'cell' as const,
+    decided_by: `grid:${agentKey}:${actionId}`,
+    overridden_by: null,
+    conditions: [],
+    inherited_conditions: [],
+    custom: false,
+    policy_missing: false,
+    policy_id: `grid:${agentKey}:${actionId}`,
+    policy_version: 1,
+    updated_by_user_id: by,
+    updated_at: null,
+  });
+  return {
+    can_edit: true,
+    connectors: [{ id: 'gmail', name: 'Gmail' }],
+    agents: [
+      { key: '*', name: 'All agents', kind: null },
+      { key: 'agent-1', name: 'Claude', kind: 'MCP_CLIENT' },
+    ],
+    actions: actions.map((a) => ({ ...a, connector_id: 'gmail', title: a.id, args: [] })),
+    cells: actions.flatMap((a) => [
+      cell('*', a.id, changes[a.id]?.effect ?? a.default_effect, changes[a.id]?.by ?? 'system'),
+      // An agent's own row never changes the "every agent" summary.
+      cell('agent-1', a.id, 'BLOCK', null),
+    ]),
+  };
+}
+
+/** Someone in the workspace blocked forwarding. */
+const changedRules = () => rules({ 'gmail.forward': { effect: 'BLOCK', by: 'u-1' } });
+
+const noSlack = () => slackStatus({ configured: false, mode: null });
+
 const allDone = () =>
   state({ gmail: { connected: true, email: 'priya@acme.test', can_connect: true }, client: { connected: true } });
 
@@ -55,11 +104,16 @@ beforeEach(() => {
   document.cookie = 'gp_csrf=test-csrf; path=/';
 });
 
-/** Without `slack`, GET /v1/dashboard/slack answers 404 (the Slack step is left out). */
-function renderChecklist(body: OnboardingState, slack?: SlackStatus) {
+/** By default the gateway has no Slack app (the step is left out) and the rules are the defaults. */
+function renderChecklist(
+  body: OnboardingState,
+  slack: SlackStatus | 'error' = noSlack(),
+  grid: RulesResponse | 'error' = rules(),
+) {
   const api = stubFetch({
     'GET /v1/dashboard/onboarding': () => json(200, body),
-    ...(slack ? { 'GET /v1/dashboard/slack': () => json(200, slack) } : {}),
+    'GET /v1/dashboard/slack': () => (slack === 'error' ? apiError(500, 'internal') : json(200, slack)),
+    'GET /v1/dashboard/rules': () => (grid === 'error' ? apiError(500, 'internal') : json(200, grid)),
   });
   const result = render(
     <MemoryRouter initialEntries={['/home']}>
@@ -146,9 +200,62 @@ describe('OnboardingChecklist', () => {
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
 
     unmount();
-    renderChecklist(done);
+    const { api } = renderChecklist(done);
+    await vi.waitFor(() => expect(api.calls).toHaveLength(3));
     expect(screen.queryByText('Getting started')).not.toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('comes back after Hide when a step is no longer done', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderChecklist(allDone(), noSlack(), changedRules());
+    await user.click(await screen.findByRole('button', { name: 'Hide' }));
+    unmount();
+
+    // Gmail was disconnected since.
+    renderChecklist(state({ client: { connected: true } }), noSlack(), changedRules());
+
+    const { gmail } = await steps();
+    expect(gmail).toHaveTextContent('Connect Gmail (not done yet)');
+    expect(screen.getByRole('heading', { name: 'Finish setting up Gatepoint' })).toBeInTheDocument();
+  });
+
+  describe('Rules step', () => {
+    it("says what the workspace's default rules do", async () => {
+      renderChecklist(allDone());
+
+      const { rules: step } = await steps();
+      expect(step).toHaveTextContent('Review your rules (not done yet)');
+      expect(step).toHaveTextContent('By default, reading is allowed and drafting or sending asks you first.');
+    });
+
+    it('reflects changed rules and counts as done once someone has saved one', async () => {
+      renderChecklist(allDone(), noSlack(), changedRules());
+
+      const { rules: step } = await steps();
+      expect(step).toHaveTextContent('Review your rules (done)');
+      expect(step).toHaveTextContent('Right now, reading is allowed and drafting or sending depends on the action.');
+      expect(within(step).queryByRole('link')).not.toBeInTheDocument();
+    });
+
+    it('keeps "By default" when only one agent has its own rule', async () => {
+      const grid = rules();
+      const agentCell = grid.cells.find((c) => c.agent_key === 'agent-1' && c.action_id === 'gmail.forward');
+      if (agentCell) agentCell.updated_by_user_id = 'u-1';
+      renderChecklist(allDone(), noSlack(), grid);
+
+      const { rules: step } = await steps();
+      expect(step).toHaveTextContent('Review your rules (done)');
+      expect(step).toHaveTextContent('By default, reading is allowed and drafting or sending asks you first.');
+    });
+
+    it('falls back to general wording when the rules cannot be read', async () => {
+      renderChecklist(allDone(), noSlack(), 'error');
+
+      const { rules: step } = await steps();
+      expect(step).toHaveTextContent('Review your rules (not done yet)');
+      expect(step).toHaveTextContent('Choose what your agents can do on their own');
+    });
   });
 
   describe('Slack step', () => {
@@ -180,12 +287,21 @@ describe('OnboardingChecklist', () => {
       expect(within(slack).queryByRole('link')).not.toBeInTheDocument();
     });
 
-    it('is done but asks for a channel when none is picked yet', async () => {
+    it('stays open and asks for a channel when none is picked yet', async () => {
       renderChecklist(allDone(), slackStatus({ installed: true, installation: installation(null) }));
 
       const { slack } = await steps();
-      expect(slack).toHaveTextContent('Connect Slack for approvals (done)');
+      expect(slack).toHaveTextContent('Connect Slack for approvals (not done yet)');
       expect(within(slack).getByRole('link', { name: 'Pick a channel' })).toHaveAttribute('href', '/settings');
+    });
+
+    it('tells a non-admin to ask for a channel, with no button', async () => {
+      renderChecklist(allDone(), slackStatus({ can_manage: false, installed: true, installation: installation(null) }));
+
+      const { slack } = await steps();
+      expect(slack).toHaveTextContent('Connect Slack for approvals (not done yet)');
+      expect(slack).toHaveTextContent('Ask a workspace admin to pick the channel');
+      expect(within(slack).queryByRole('link')).not.toBeInTheDocument();
     });
 
     it('is left out when the gateway has no Slack app configured', async () => {
@@ -196,12 +312,15 @@ describe('OnboardingChecklist', () => {
       expect(screen.queryByText(/Connect Slack/)).not.toBeInTheDocument();
     });
 
-    it('is left out when the Slack status cannot be read', async () => {
-      renderChecklist(allDone());
+    it('stays open when the Slack status cannot be read, so the checklist is never all set by mistake', async () => {
+      renderChecklist(allDone(), 'error', changedRules());
 
-      const { all } = await steps();
-      expect(all).toHaveLength(3);
-      expect(screen.getByRole('img', { name: '2 of 3 steps done' })).toBeInTheDocument();
+      const { slack, all } = await steps();
+      expect(all).toHaveLength(4);
+      expect(slack).toHaveTextContent('Connect Slack for approvals (not done yet)');
+      expect(within(slack).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
+      expect(screen.getByRole('img', { name: '3 of 4 steps done' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Hide' })).not.toBeInTheDocument();
     });
   });
 });

@@ -80,7 +80,7 @@ export type OnboardingState = {
   /** The gateway's /mcp URL, as in its OAuth protected-resource metadata. */
   mcp_url: string;
   gmail: { connected: boolean; email: string | null; can_connect: boolean };
-  /** An MCP client (ChatGPT, Claude, Claude Code) holds a live grant for this user. */
+  /** An MCP client (ChatGPT, Claude, Claude Code) has used a grant of this user's. */
   client: { connected: boolean };
 };
 

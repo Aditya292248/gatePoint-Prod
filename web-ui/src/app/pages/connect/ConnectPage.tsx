@@ -1,7 +1,7 @@
 // /connect: where people get Gatepoint into ChatGPT, Claude or Claude Code. Shows the gateway's
 // /mcp URL (from GET /v1/dashboard/onboarding) and three steps per app. The OAuth consent screen
 // those apps open lives at /connect/consent, outside the signed-in shell.
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Check, ExternalLink, MailX } from 'lucide-react';
 import { dashboardApi } from '../../../services/dashboardApi';
@@ -76,14 +76,13 @@ const ClientPanel: React.FC<{ guide: ClientGuide; hidden: boolean }> = ({ guide,
 
 /** Tabs for the three apps, with arrow, Home and End keys (WAI-ARIA tabs, automatic activation). */
 const ClientTabs: React.FC<{ guides: ClientGuide[] }> = ({ guides }) => {
+  // The URL is the only state, so a link to /connect?client=… switches tabs even while this page is open.
   const [params, setParams] = useSearchParams();
-  const fromUrl = guides.find((g) => g.id === params.get('client'))?.id;
-  const [selected, setSelected] = useState<ClientId>(fromUrl ?? guides[0].id);
+  const selected: ClientId = guides.find((g) => g.id === params.get('client'))?.id ?? guides[0].id;
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const select = (index: number) => {
     const guide = guides[(index + guides.length) % guides.length];
-    setSelected(guide.id);
     tabs.current[guides.indexOf(guide)]?.focus();
     setParams(
       (prev) => {
