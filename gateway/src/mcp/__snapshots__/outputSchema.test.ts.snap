@@ -1,0 +1,391 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`toolOutputSchema > matches the snapshot 1`] = `
+{
+  "gmail_create_draft": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "draftId": {
+            "type": "string",
+          },
+          "messageId": {
+            "type": "string",
+          },
+          "threadId": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "draftId",
+          "messageId",
+          "threadId",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), needs a connection (connection_required), or failed.",
+        "properties": {
+          "approval_id": {
+            "description": "The pending approval (approval_pending).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "failed",
+              "connection_required",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "gmail_forward": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "attachmentCount": {
+            "type": "number",
+          },
+          "forwardedMessageId": {
+            "type": "string",
+          },
+          "id": {
+            "type": "string",
+          },
+          "threadId": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "threadId",
+          "forwardedMessageId",
+          "attachmentCount",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), needs a connection (connection_required), or failed.",
+        "properties": {
+          "approval_id": {
+            "description": "The pending approval (approval_pending).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "failed",
+              "connection_required",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "gmail_get_message": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "attachments": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "filename": {
+                  "type": "string",
+                },
+                "mimeType": {
+                  "type": "string",
+                },
+                "size": {
+                  "type": "number",
+                },
+              },
+              "required": [
+                "filename",
+                "mimeType",
+                "size",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "cc": {
+            "type": "string",
+          },
+          "date": {
+            "type": "string",
+          },
+          "from": {
+            "type": "string",
+          },
+          "id": {
+            "type": "string",
+          },
+          "labelIds": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "subject": {
+            "type": "string",
+          },
+          "text": {
+            "type": "string",
+          },
+          "textTruncated": {
+            "type": "boolean",
+          },
+          "threadId": {
+            "type": "string",
+          },
+          "to": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "threadId",
+          "labelIds",
+          "from",
+          "to",
+          "cc",
+          "subject",
+          "date",
+          "text",
+          "textTruncated",
+          "attachments",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), needs a connection (connection_required), or failed.",
+        "properties": {
+          "approval_id": {
+            "description": "The pending approval (approval_pending).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "failed",
+              "connection_required",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "gmail_search_messages": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "date": {
+                  "type": "string",
+                },
+                "from": {
+                  "type": "string",
+                },
+                "id": {
+                  "type": "string",
+                },
+                "labelIds": {
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+                "snippet": {
+                  "type": "string",
+                },
+                "subject": {
+                  "type": "string",
+                },
+                "threadId": {
+                  "type": "string",
+                },
+                "to": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "threadId",
+                "from",
+                "to",
+                "subject",
+                "date",
+                "snippet",
+                "labelIds",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "nextPageToken": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "messages",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), needs a connection (connection_required), or failed.",
+        "properties": {
+          "approval_id": {
+            "description": "The pending approval (approval_pending).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "failed",
+              "connection_required",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+}
+`;
