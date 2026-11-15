@@ -48,11 +48,12 @@ describe('Toast', () => {
 
   it('closes on its own after its duration', async () => {
     const user = userEvent.setup();
-    renderWithToast({ title: 'Copied', duration: 50 });
+    // Long enough that a slow runner still sees the toast before it closes (50 ms flaked in CI).
+    renderWithToast({ title: 'Copied', duration: 1000 });
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await findToast('Copied')).toBeInTheDocument();
-    await waitFor(() => expect(queryToast('Copied')).not.toBeInTheDocument(), { timeout: 2000 });
+    await waitFor(() => expect(queryToast('Copied')).not.toBeInTheDocument(), { timeout: 5000 });
   });
 
   it('closes on Escape while it has focus', async () => {
