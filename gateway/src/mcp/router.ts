@@ -89,8 +89,8 @@ export function createMcpRouter(options: McpRouterOptions) {
         void server.close();
       });
       await server.connect(transport);
-      // req.auth (the legacy agent auth context) is never set on this route; the transport would
-      // read it as the SDK's AuthInfo, so it is passed as a plain IncomingMessage.
+      // The transport would read a req.auth as the SDK's AuthInfo; nothing sets one here, and req
+      // is passed as a plain IncomingMessage.
       await transport.handleRequest(req as IncomingMessage, res, req.body);
     }),
   );

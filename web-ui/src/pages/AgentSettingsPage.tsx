@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, Check, Copy, FileText, KeyRound, Loader2, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, Copy, KeyRound, Loader2, Trash2 } from 'lucide-react';
 import DashboardLayout from '../components/layout/DashboardLayout';
 import { useAgentsContext } from '../context/AgentsContext';
 
@@ -140,7 +140,7 @@ const AgentSettingsPage: React.FC = () => {
               <KeyRound className="h-6 w-6 text-emerald-400" />
               <div>
                 <h2 className="text-lg font-semibold text-white">Agent identity</h2>
-                <p className="text-sm text-gray-400">Copy identifiers for SDKs and API clients.</p>
+                <p className="text-sm text-gray-400">Identifiers for this agent and its workspace.</p>
               </div>
             </div>
 
@@ -171,35 +171,7 @@ const AgentSettingsPage: React.FC = () => {
                 <dt className="text-gray-400">Created</dt>
                 <dd className="text-white">{formatDateTime(agent.createdAt)}</dd>
               </div>
-              <div className="grid gap-2">
-                <dt className="text-gray-400">Registered</dt>
-                <dd className="text-white">
-                  {agent.registeredAt ? formatDateTime(agent.registeredAt) : 'Pending registration'}
-                </dd>
-              </div>
             </dl>
-          </div>
-
-          <div className="rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/85 p-6">
-            <div className="flex items-center gap-3">
-              <FileText className="h-6 w-6 text-gp-primary" />
-              <div>
-                <h2 className="text-lg font-semibold text-white">Environment template</h2>
-                <p className="text-sm text-gray-400">Reference values to connect this agent with the partner SDK.</p>
-              </div>
-            </div>
-
-            <pre className="mt-6 overflow-x-auto rounded-xl border border-gp-muted/60 bg-gp-background p-4 text-xs text-gray-300">
-              {`BASE_URL=<your-gatepoint-api-url>
-TENANT_ID=${agent.tenantId}
-TENANT_API_KEY=<tenant-api-key>
-AGENT_ID=${agent.id}
-AGENT_PRIVATE_KEY_PATH=.gatepoint/agent.ed25519`}
-            </pre>
-            <p className="mt-3 text-xs text-gray-500">
-              The SDK reads <code className="font-mono text-[11px] text-gray-300">AGENT_PRIVATE_KEY_PATH</code> to load
-              the Ed25519 key from disk. Store the private key securely and never commit it to version control.
-            </p>
           </div>
         </section>
 

@@ -38,10 +38,6 @@ Prisma cannot express partial indexes in `schema.prisma`, so hand-written SQL su
 
 Pure TypeScript with vitest tests; it must not import Prisma, Express or gateway code (a lint rule and `src/boundary.test.ts` check this). The gateway imports its built `dist/`, so run `pnpm --filter @gatepoint/policy build` before running gateway scripts directly. See [its README](packages/policy/README.md) for how evaluation works.
 
-### `partner-sdk/`: the partner SDK (`@gatepoint/sdk`)
-
-The SDK has no test suite yet; its build is the required check. `partner-sdk/dist/` is a build output and is not committed.
-
 ### `web-ui/`: React + Vite dashboard
 
 `pnpm --filter @gatepoint/web dev` serves it at http://localhost:5173. Its production build is the required check.
@@ -52,7 +48,7 @@ The SDK has no test suite yet; its build is the required check. `partner-sdk/dis
 - Branch from `main` and use a descriptive branch name.
 - Use a [Conventional Commits](https://www.conventionalcommits.org/) PR title, scoped to the package where it fits:
   - `fix(gateway): reject approvals for calls that are not pending`
-  - `feat(partner-sdk): ...`
+  - `feat(connectors): ...`
   - `chore(web-ui): ...`
   - `docs: ...`
 - PRs are squash-merged, so the PR title becomes the commit message on `main`.
@@ -61,7 +57,7 @@ The SDK has no test suite yet; its build is the required check. `partner-sdk/dis
 
 ## Releasing
 
-Releases use [changesets](https://github.com/changesets/changesets). Only `@gatepoint/sdk` is published; the root, `@gatepoint/gateway` and `@gatepoint/web` are private.
+Releases use [changesets](https://github.com/changesets/changesets). Every workspace package is private at the moment, so nothing is published to npm.
 
 - If your PR changes a published package, run `pnpm changeset`, pick the packages and bump type, and commit the generated file in `.changeset/`.
 - On every push to `main`, the release workflow opens or updates a "Version Packages" PR that applies pending changesets (`pnpm version-packages`): it bumps versions and writes each package's `CHANGELOG.md`. Merge it to cut a release. The workflow needs **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** enabled. PRs it opens with the default token do not trigger CI, so close and reopen the PR (or push to it) to run the checks.

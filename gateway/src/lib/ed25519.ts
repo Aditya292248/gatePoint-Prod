@@ -1,7 +1,8 @@
 // Ed25519 setup (noble needs a sha512 implementation) and the key/signature decoding
-// helpers shared by agent authentication, registration and certificates.
+// helpers for the gateway's CA key (GW_CA_ED25519_*). Nothing imports this since the signed
+// agent API was removed; it stays for the planned signed audit-checkpoint export.
 // Importing this module installs the sha512 hook, so any module that calls @noble/ed25519's
-// sign or verify must import it (every caller does today).
+// sign or verify must import it.
 import { createHash } from "crypto";
 import { TextEncoder } from "util";
 import { hashes as edHashes } from "@noble/ed25519";

@@ -26,7 +26,6 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().optional(),
   TRUST_PROXY: z.string().optional(),
   RATE_LIMIT_PORTAL_AUTH_PER_MIN: z.string().optional(),
-  RATE_LIMIT_AGENT_AUTH_PER_MIN: z.string().optional(),
   COOKIE_SECURE: z.string().optional(),
   SHUTDOWN_TIMEOUT_MS: z.string().optional(),
   SHUTDOWN_DRAIN_DELAY_MS: z.string().optional(),
@@ -192,7 +191,7 @@ export interface Config {
    * ROOT_ADMIN_TOKEN. Empty means no restriction.
    */
   readonly rootAdminAllowedIps: readonly string[];
-  readonly rateLimits: Readonly<{ portalAuthPerMinute: number; agentAuthPerMinute: number; oauthPerMinute: number }>;
+  readonly rateLimits: Readonly<{ portalAuthPerMinute: number; oauthPerMinute: number }>;
   /** How long graceful shutdown waits for in-flight requests before exiting 1. */
   readonly shutdownTimeoutMs: number;
   /**
@@ -600,10 +599,6 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     portalAuthPerMinute: derive(
       () => parsePositiveInt(raw.RATE_LIMIT_PORTAL_AUTH_PER_MIN, "RATE_LIMIT_PORTAL_AUTH_PER_MIN", 10),
       10,
-    ),
-    agentAuthPerMinute: derive(
-      () => parsePositiveInt(raw.RATE_LIMIT_AGENT_AUTH_PER_MIN, "RATE_LIMIT_AGENT_AUTH_PER_MIN", 30),
-      30,
     ),
     oauthPerMinute: derive(() => parsePositiveInt(raw.RATE_LIMIT_OAUTH_PER_MIN, "RATE_LIMIT_OAUTH_PER_MIN", 60), 60),
   };

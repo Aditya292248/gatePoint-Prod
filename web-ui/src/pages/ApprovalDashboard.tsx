@@ -5,7 +5,6 @@ import AgentList from '../components/dashboard/AgentList';
 import ToolList from '../components/dashboard/ToolList';
 import IntentHistory from '../components/dashboard/IntentHistory';
 import AdminTokenSetup, { type AdminAuthSession } from '../components/dashboard/AdminTokenSetup';
-import AgentIntegrationCard from '../components/dashboard/AgentIntegrationCard';
 import { dashboardApi, type DashboardAgent } from '../services/dashboardApi';
 import { authApi } from '../services/authApi';
 import { hasPortalSession } from '../utils/adminToken';
@@ -889,8 +888,6 @@ const ApprovalDashboard = () => {
 
   const selectedAgentDetails = agents.find((agent) => agent.id === selectedAgent);
   const selectedAgentDisplayName = selectedAgentDetails?.name || selectedAgent;
-  const resolvedTenantId = tenantMetadata.id || summary.tenantId || tenantContext.id;
-  const resolvedTenantName = tenantMetadata.name || summary.tenantName || tenantContext.name;
 
   const handleAuthSuccess = (session: AdminAuthSession) => {
     setSignedIn(true);
@@ -1046,16 +1043,6 @@ const ApprovalDashboard = () => {
           onCreateAgent={signedIn ? handleCreateAgent : undefined}
           isCreatingAgent={isCreatingAgent}
           createAgentError={createAgentError}
-        />
-
-        <AgentIntegrationCard
-          tenantId={resolvedTenantId}
-          tenantName={resolvedTenantName}
-          agentId={selectedAgent}
-          agentName={selectedAgentDetails?.name}
-          agentName={selectedAgentDetails?.name || ''}
-          agentRegistered={selectedAgentDetails?.hasRegisteredKey ?? false}
-          agentRegisteredAt={selectedAgentDetails?.registeredAt}
         />
 
         {/* Two Column Layout */}

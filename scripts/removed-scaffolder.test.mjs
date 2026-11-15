@@ -42,7 +42,7 @@ test("flags a removed package name outside release history", () => {
     { path: "README.md", text: "Intro\npnpm exec " + REMOVED_NAMES[0] + "\n" },
     { path: "gateway/Dockerfile", text: "COPY " + REMOVED_NAMES[1] + "-app/package.json ./\n" },
     { path: ".changeset/old.md", text: REMOVED_NAMES[0] },
-    { path: "partner-sdk/CHANGELOG.md", text: REMOVED_NAMES[1] },
+    { path: "packages/policy/CHANGELOG.md", text: REMOVED_NAMES[1] },
   ];
   assert.deepEqual(findRemovedNameReferences(files), [
     `README.md:2: ${REMOVED_NAMES[0]}`,

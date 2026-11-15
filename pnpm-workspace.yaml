@@ -1,6 +1,5 @@
 packages:
   - gateway
-  - partner-sdk
   - web-ui
   - packages/*
   - scripts/setup

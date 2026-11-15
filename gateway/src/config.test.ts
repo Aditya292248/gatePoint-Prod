@@ -53,7 +53,7 @@ describe("loadConfig", () => {
       PORT: "not-a-port",
       WEBHOOK_URL: "not a url",
       CORS_ORIGINS: "*",
-      RATE_LIMIT_AGENT_AUTH_PER_MIN: "0",
+      RATE_LIMIT_PORTAL_AUTH_PER_MIN: "0",
       SHUTDOWN_TIMEOUT_MS: "soon",
       SHUTDOWN_DRAIN_DELAY_MS: "-1",
     });
@@ -64,7 +64,7 @@ describe("loadConfig", () => {
       "WEBHOOK_URL: Invalid url",
       "PORT must be a number",
       "CORS_ORIGINS must not contain '*' because credentials are enabled; list explicit origins instead.",
-      "RATE_LIMIT_AGENT_AUTH_PER_MIN must be a positive integer.",
+      "RATE_LIMIT_PORTAL_AUTH_PER_MIN must be a positive integer.",
       "SHUTDOWN_TIMEOUT_MS must be a positive integer.",
       "SHUTDOWN_DRAIN_DELAY_MS must be a non-negative integer.",
     ]);
@@ -80,7 +80,7 @@ describe("loadConfig", () => {
       trustProxy: false,
       cookieSecure: false,
       rootAdminAllowedIps: [],
-      rateLimits: { portalAuthPerMinute: 10, agentAuthPerMinute: 30, oauthPerMinute: 60 },
+      rateLimits: { portalAuthPerMinute: 10, oauthPerMinute: 60 },
       oauth: { publicBaseUrl: "http://localhost:3000", cimdDevAllowHosts: [] },
       shutdownTimeoutMs: 10_000,
       shutdownDrainDelayMs: 0,

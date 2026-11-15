@@ -20,10 +20,6 @@ import { dashboardSlackRoutes } from "./dashboard/slack";
 import { dashboardAuditRoutes } from "./dashboard/audit";
 import { googleConnectionRoutes } from "./connections/google";
 import { oauthConsentRoutes } from "./oauth/consent";
-import { agentRegisterRoutes } from "./agent/register";
-import { agentAuthRoutes } from "./agent/auth";
-import { agentPolicyRoutes } from "./agent/policies";
-import { agentKeyRoutes } from "./agent/keys";
 import { auditRoutes } from "./audit";
 
 const router = express.Router();
@@ -45,10 +41,6 @@ router.use(dashboardSlackRoutes);
 router.use(dashboardAuditRoutes);
 router.use(googleConnectionRoutes);
 router.use(oauthConsentRoutes);
-router.use(agentRegisterRoutes);
-router.use(agentAuthRoutes);
-router.use(agentPolicyRoutes);
-router.use(agentKeyRoutes);
 router.use(auditRoutes);
 
 export { router as gatewayRoutes };

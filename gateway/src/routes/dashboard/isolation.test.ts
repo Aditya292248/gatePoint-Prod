@@ -56,9 +56,6 @@ type Probe = { query?: Record<string, string>; body?: unknown };
 // the request reaches the tenant check instead of stopping at a 400.
 const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
   "POST /v1/dashboard/agents": () => ({ body: { name: "isolation probe" } }),
-  "POST /v1/dashboard/agent-setup": (a) => ({
-    body: { agent_id: a.agentId, agent_pubkey_b64url: "A".repeat(43) },
-  }),
   "POST /v1/dashboard/agents/:agentId/read-status": () => ({ body: { read: true } }),
   "POST /v1/dashboard/tool-calls/:callId/read-status": () => ({ body: { read: true } }),
   "GET /v1/dashboard/policies": (a) => ({ query: { agent_id: a.agentId } }),

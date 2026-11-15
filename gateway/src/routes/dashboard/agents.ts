@@ -1,39 +1,16 @@
-// /v1/dashboard/agents, /v1/dashboard/agent-setup and an agent's tool-call list
+// /v1/dashboard/agents and an agent's tool-call list
 import express from "express";
 import { randomUUID } from "crypto";
-import { Prisma, ToolCallStatus } from "@prisma/client";
+import { ToolCallStatus } from "@prisma/client";
 import { z } from "zod";
 
 import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
-import { generateApiKey, hashApiKey, sanitizeTenantId } from "../../utils/security";
-import { Base64ValidationError } from "../../utils/base64";
 import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "../../services/auditLog";
 import { asyncHandler } from "../../lib/asyncHandler";
-import { decodeBase64Url, assertPublicKeyLength } from "../../lib/ed25519";
-import { agentIdValidator } from "../../lib/schemas";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 import { retireAgentPolicies } from "../../policies/gridCells";
-
-const agentSetupSchema = z
-  .object({
-    agent_id: agentIdValidator.optional(),
-    agent_name: z
-      .string()
-      .min(1, "Agent name must be at least 1 character")
-      .max(128, "Agent name must be at most 128 characters")
-      .optional(),
-    agent_pubkey_b64url: z
-      .string()
-      .min(1, "Agent public key is required")
-      .regex(/^[A-Za-z0-9_-]+$/, "Agent public key must be valid base64url format (no padding)")
-      .refine((val) => val.length >= 32 && val.length <= 256, {
-        message: "Agent public key must be between 32 and 256 characters",
-      }),
-    issue_api_key: z.boolean().optional(),
-  })
-  .strict("Unknown fields are not allowed");
 
 const dashboardCreateAgentSchema = z
   .object({
@@ -122,7 +99,6 @@ router.post(
           tenantId: createdAgent.tenantId,
           createdAt: createdAgent.createdAt.toISOString(),
           registeredAt: createdAgent.registeredAt ? createdAgent.registeredAt.toISOString() : null,
-          hasRegisteredKey: false,
         },
       });
     } catch (error) {
@@ -200,273 +176,6 @@ router.delete(
   }),
 );
 
-router.post(
-  "/v1/dashboard/agent-setup",
-  authenticateRootAdmin,
-  requireTenantRole("ADMIN", { actors: ["session", "pat"], scopes: ["agents:create", "agents:keys:attach"] }),
-  asyncHandler(async (req, res) => {
-    const tenant = tenantOf(req);
-    const payload = agentSetupSchema.parse(req.body ?? {});
-    const tenantId = tenant.id;
-    const tenantRecord = await prisma.tenant.findUnique({
-      where: { id: tenantId },
-      select: {
-        id: true,
-        name: true,
-        apiKey: {
-          select: {
-            id: true,
-            name: true,
-            expiresAt: true,
-            isActive: true,
-            revokedAt: true,
-          },
-        },
-      },
-    });
-
-    if (!tenantRecord) {
-      throw new HttpError(404, "tenant_not_found", "Unable to locate tenant for agent setup.");
-    }
-
-    const normalizedAgentName = payload.agent_name?.trim();
-    const agentName = normalizedAgentName && normalizedAgentName.length > 0 ? normalizedAgentName : null;
-
-    let agentId = payload.agent_id ?? null;
-
-    if (agentId) {
-      const agentRecord = await prisma.agent.findFirst({ where: { id: agentId, tenantId } });
-
-      if (!agentRecord) {
-        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
-      }
-    } else {
-      // Agent ids are global primary keys, so this collision check spans all tenants.
-      do {
-        agentId = randomUUID();
-      } while (await prisma.agent.findUnique({ where: { id: agentId } }));
-    }
-
-    const resolvedAgentId = agentId;
-
-    try {
-      const decodedKey = decodeBase64Url(payload.agent_pubkey_b64url);
-      assertPublicKeyLength(decodedKey);
-    } catch (error) {
-      if (error instanceof Base64ValidationError) {
-        throw new HttpError(400, "invalid_public_key_format", error.message);
-      }
-
-      throw new HttpError(400, "invalid_public_key", "Agent public key is not valid base64url.");
-    }
-
-    let createdAgent = false;
-    let createdKey = false;
-
-    await prisma.$transaction(async (tx) => {
-      const agentRecord = await tx.agent.findFirst({ where: { id: resolvedAgentId, tenantId } });
-      const now = new Date();
-
-      if (!agentRecord) {
-        createdAgent = true;
-        await tx.agent.create({
-          data: {
-            id: resolvedAgentId,
-            tenantId,
-            name: agentName,
-            slug: null,
-            registeredAt: now,
-          },
-        });
-      } else {
-        const updates: Prisma.AgentUpdateInput = {};
-
-        if (agentName && agentRecord.name !== agentName) {
-          updates.name = agentName;
-        }
-
-        if (!agentRecord.registeredAt) {
-          updates.registeredAt = now;
-        }
-
-        if (Object.keys(updates).length > 0) {
-          await tx.agent.update({
-            where: { id: resolvedAgentId, tenantId },
-            data: updates,
-          });
-        }
-      }
-
-      const existingKeyRecord = await tx.agentKey.findFirst({
-        where: {
-          agentId: resolvedAgentId,
-          pubkeyB64url: payload.agent_pubkey_b64url,
-          agent: { tenantId },
-        },
-      });
-
-      if (!existingKeyRecord) {
-        createdKey = true;
-        await tx.agentKey.create({
-          data: {
-            agentId: resolvedAgentId,
-            pubkeyB64url: payload.agent_pubkey_b64url,
-          },
-        });
-
-        await tx.agent.update({
-          where: { id: resolvedAgentId, tenantId },
-          data: { registeredAt: now },
-        });
-      }
-    });
-
-    if (createdAgent) {
-      logAuditEventAsync(
-        AUDIT_EVENTS.AGENT_CREATE_SUCCESS,
-        {
-          tenantId,
-          userId: tenant.actor.userId,
-          agentId: resolvedAgentId,
-          success: true,
-        },
-        extractAuditContext(req),
-      );
-    }
-
-    logAuditEventAsync(
-      AUDIT_EVENTS.AGENT_REGISTER_SUCCESS,
-      {
-        tenantId,
-        agentId: resolvedAgentId,
-        success: true,
-        metadata: {
-          createdAgent,
-          createdKey,
-          publicKeyLength: payload.agent_pubkey_b64url.length,
-        },
-      },
-      extractAuditContext(req),
-    );
-
-    if (createdKey) {
-      logAuditEventAsync(
-        AUDIT_EVENTS.AGENT_KEY_ADD,
-        {
-          tenantId,
-          agentId: resolvedAgentId,
-          success: true,
-          metadata: {
-            publicKeyLength: payload.agent_pubkey_b64url.length,
-          },
-        },
-        extractAuditContext(req),
-      );
-    }
-
-    let issuedApiKey: string | null = null;
-    let issuedApiKeyRecord: { name: string; createdAt: Date; expiresAt: Date | null } | null = null;
-
-    // Only issue/rotate tenant API key if explicitly requested (default is false)
-    if (payload.issue_api_key === true) {
-      const apiKey = generateApiKey();
-      const keyHash = await hashApiKey(apiKey);
-      const existingKey = tenantRecord.apiKey;
-      const expiresAt = existingKey?.expiresAt ?? null;
-      const label = existingKey?.name ?? "Agent setup API key";
-      const auditContext = extractAuditContext(req);
-      const auditEvent = existingKey ? AUDIT_EVENTS.TENANT_API_KEY_ROTATED : AUDIT_EVENTS.TENANT_API_KEY_ISSUED;
-
-      const apiKeyRecord = await prisma.tenantApiKey.upsert({
-        where: { tenantId },
-        create: {
-          tenantId,
-          keyHash,
-          name: label,
-          expiresAt,
-          isActive: true,
-          revokedAt: null,
-        },
-        update: {
-          keyHash,
-          name: label,
-          expiresAt,
-          isActive: true,
-          revokedAt: null,
-          lastUsedAt: null,
-          createdAt: new Date(),
-        },
-      });
-
-      // Structured logging for explicit key rotation during agent setup
-      console.info(
-        JSON.stringify({
-          event: "tenant_api_key_action",
-          action: existingKey ? "rotated" : "issued",
-          tenantId: sanitizeTenantId(tenantId),
-          userId: tenant.actor.userId,
-          agentId: resolvedAgentId,
-          explicit: true,
-          source: "agent_setup",
-          timestamp: new Date().toISOString(),
-        }),
-      );
-
-      logAuditEventAsync(
-        auditEvent,
-        {
-          tenantId,
-          userId: tenant.actor.userId,
-          success: true,
-          metadata: {
-            expiresAt: apiKeyRecord.expiresAt ? apiKeyRecord.expiresAt.toISOString() : null,
-            label,
-            rotated: Boolean(existingKey),
-            explicit: true,
-            source: "agent_setup",
-          },
-        },
-        auditContext,
-      );
-
-      issuedApiKey = apiKey;
-      issuedApiKeyRecord = {
-        name: apiKeyRecord.name,
-        createdAt: apiKeyRecord.createdAt,
-        expiresAt: apiKeyRecord.expiresAt,
-      };
-    }
-
-    const agentRecord = await prisma.agent.findFirst({
-      where: { id: resolvedAgentId, tenantId },
-      select: {
-        id: true,
-        name: true,
-      },
-    });
-
-    res.status(createdKey ? 201 : 200).json({
-      tenant: {
-        id: tenantRecord.id,
-        name: tenantRecord.name,
-      },
-      agent: {
-        id: agentRecord?.id ?? resolvedAgentId,
-        name: agentRecord?.name ?? resolvedAgentId,
-      },
-      tenant_api_key:
-        issuedApiKey && issuedApiKeyRecord
-          ? {
-              api_key: issuedApiKey,
-              name: issuedApiKeyRecord.name,
-              created_at: issuedApiKeyRecord.createdAt.toISOString(),
-              expires_at: issuedApiKeyRecord.expiresAt ? issuedApiKeyRecord.expiresAt.toISOString() : null,
-            }
-          : null,
-    });
-  }),
-);
-
 router.get(
   "/v1/dashboard/agents",
   authenticateRootAdmin,
@@ -476,16 +185,6 @@ router.get(
     const agents = await prisma.agent.findMany({
       where: { tenantId: tenantScope },
       include: {
-        keys: {
-          select: {
-            id: true,
-            createdAt: true,
-          },
-          orderBy: {
-            createdAt: "desc",
-          },
-          take: 1,
-        },
         _count: {
           select: {
             toolCalls: {
@@ -510,7 +209,6 @@ router.get(
       tenantId: agent.tenantId,
       createdAt: agent.createdAt.toISOString(),
       registeredAt: agent.registeredAt ? agent.registeredAt.toISOString() : null,
-      hasRegisteredKey: agent.keys.length > 0,
     }));
 
     res.json({ agents: formattedAgents });
