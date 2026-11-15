@@ -47,7 +47,7 @@ enum ConnectionStatus {
   ERROR
 }
 
-// SDK: an agent with Ed25519 keys (registered through the SDK) or one created in the dashboard.
+// SDK: an agent created in the dashboard (the name predates the removal of the signed-agent SDK).
 // MCP_CLIENT: created when a user authorizes an OAuth MCP client (Claude, ChatGPT, ...) for a
 // workspace; one per (client, user), named "<client> · <user>".
 enum AgentKind {
@@ -83,8 +83,6 @@ model Tenant {
   agents     Agent[]
   policies   Policy[]
   approvals  Approval[]
-  nonces     Nonce[]
-  requestNonces RequestNonce[]
   apiKey     TenantApiKey?
   toolCalls  ToolCall[]
   memberships TenantMembership[]
@@ -107,12 +105,9 @@ model Agent {
   slug       String?
   registeredAt DateTime?
   createdAt  DateTime  @default(now())
-  keys       AgentKey[]
   policies   Policy[]   @relation("PolicyTargetAgent")
   createdPolicies Policy[] @relation("PolicyCreatedBy")
   approvals  Approval[]
-  nonces     Nonce[]
-  requestNonces RequestNonce[]
   toolCalls  ToolCall[]
   userGrants AgentUserGrant[]
   kind       AgentKind @default(SDK)
@@ -123,18 +118,6 @@ model Agent {
   @@index([tenantId])
   @@index([oauthClientId])
   @@unique([tenantId, slug])
-}
-
-model AgentKey {
-  id            String   @id @default(cuid())
-  agentId       String
-  agent         Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  pubkeyB64url  String   @unique
-  alg           String   @default("Ed25519")
-  createdAt     DateTime @default(now())
-  revokedAt     DateTime? // When the key was revoked
-  revokedBy     String?   // Who revoked the key (agent_id)
-  revokedReason String?   // Reason for revocation
 }
 
 model Policy {
@@ -196,31 +179,6 @@ model Approval {
   @@index([agentId])
   @@index([toolCallId])
   @@index([status, expiresAt])
-}
-
-model Nonce {
-  nonce     String   @id
-  tenantId  String
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  agentId   String
-  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
-  usedAt    DateTime?
-
-  @@index([tenantId])
-  @@index([agentId])
-}
-
-model RequestNonce {
-  nonce     String   @id
-  tenantId  String
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  agentId   String
-  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
-
-  @@index([tenantId])
-  @@index([agentId])
 }
 
 model TenantApiKey {

@@ -39,6 +39,17 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
       expect(response.status).toBe(200);
       expect(response.body.agents.map((agent: { id: string }) => agent.id)).toContain(t.agentId);
     });
+
+    // There is no registration step any more, so an agent that never had one is not stuck
+    // in "pending_setup".
+    it("reports an agent without a registration date as active", async () => {
+      const unregistered = await prisma.agent.create({
+        data: { id: `${t.agentId}-unregistered`, tenantId: t.tenantId, name: "unregistered" },
+      });
+      const response = await request(app).get("/v1/dashboard/agents").set(as(t.tokens.viewer));
+      const agent = response.body.agents.find((candidate: { id: string }) => candidate.id === unregistered.id);
+      expect(agent).toMatchObject({ status: "active", registeredAt: null });
+    });
   });
 
   describe("REVIEWER route: approve and deny", () => {

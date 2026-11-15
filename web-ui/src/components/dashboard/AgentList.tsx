@@ -205,12 +205,12 @@ const AgentList: React.FC<AgentListProps> = ({
                 <div className="flex items-center gap-3">
                   <span
                     className={`text-sm px-3 py-1.5 rounded-full font-medium ${
-                      selectedAgentData.status === 'registered'
+                      selectedAgentData.status === 'active'
                         ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-lg shadow-emerald-500/10'
                         : 'bg-yellow-500/20 text-yellow-300 border border-yellow-500/40 shadow-lg shadow-yellow-500/10'
                     }`}
                   >
-                    {selectedAgentData.status === 'registered' ? '✓ Active' : '⚠ Setup Required'}
+                    {selectedAgentData.status === 'active' ? '✓ Active' : '⚠ Setup Required'}
                   </span>
                   {selectedAgentData.pendingCount > 0 && (
                     <span className="flex items-center gap-1.5 text-sm text-orange-300 bg-orange-500/20 px-3 py-1.5 rounded-full border border-orange-500/40 shadow-lg shadow-orange-500/10 font-medium">
@@ -288,12 +288,12 @@ const AgentList: React.FC<AgentListProps> = ({
                       <div className="flex items-center gap-3">
                         <span
                           className={`text-sm px-3 py-1.5 rounded-full font-medium ${
-                            agent.status === 'registered'
+                            agent.status === 'active'
                               ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                               : 'bg-yellow-500/20 text-yellow-300 border border-yellow-500/40'
                           }`}
                         >
-                          {agent.status === 'registered' ? '✓ Active' : '⚠ Setup'}
+                          {agent.status === 'active' ? '✓ Active' : '⚠ Setup'}
                         </span>
                         {agent.pendingCount > 0 && (
                           <span className="flex items-center gap-1.5 text-sm text-orange-300 bg-orange-500/20 px-3 py-1.5 rounded-full border border-orange-500/40 font-medium">
@@ -336,9 +336,7 @@ const AgentList: React.FC<AgentListProps> = ({
                 <Zap className="w-4 h-4 text-emerald-400" />
               </div>
               <div>
-                <div className="text-lg font-bold text-white">
-                  {agents.filter((a) => a.status === 'registered').length}
-                </div>
+                <div className="text-lg font-bold text-white">{agents.filter((a) => a.status === 'active').length}</div>
                 <div className="text-xs text-gray-400">Active</div>
               </div>
             </div>

@@ -3,8 +3,9 @@ import { Shield, Lock, CheckCircle, FileText, Code, AlertCircle } from 'lucide-r
 export const features = [
   {
     id: 1,
-    title: 'Cryptographic Auth',
-    description: 'Ed25519 signatures ensure only authorized agents can access your tools. No shared secrets to leak.',
+    title: 'Scoped Agent Access',
+    description:
+      'Agents sign in with OAuth or a revocable grant token. The gateway holds your tool credentials, so agents never see them.',
     icon: Shield,
     iconColor: 'text-gp-primary',
   },

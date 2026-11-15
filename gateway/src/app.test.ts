@@ -86,13 +86,23 @@ describe("app shell", () => {
     expect(response.body).toEqual({ error: { code: "not_found", message: "Not Found" } });
   });
 
-  // The advisory /v1/call path and the dashboard policy test runner were deleted. A request
-  // that used to reach authenticateAgent (401) or the role guard now gets the plain 404.
+  // The advisory /v1/call path, the dashboard policy test runner and the signed-agent SDK API
+  // (registration, challenge/response, certificates, policy read, key management) were
+  // deleted. A request that used to reach authenticateAgent, the tenant API key check or the
+  // role guard now gets the plain 404.
   it.each([
     ["POST", "/v1/call"],
     ["POST", "/v1/call/complete"],
     ["POST", "/v1/dashboard/tests/evaluate"],
     ["GET", "/v1/dashboard/tests"],
+    ["POST", "/v1/agents/register"],
+    ["POST", "/v1/auth/challenge"],
+    ["POST", "/v1/auth/verify"],
+    ["POST", "/v1/auth/certificate"],
+    ["GET", "/v1/policies"],
+    ["GET", "/v1/agent/keys"],
+    ["POST", "/v1/agent/keys/key-1/revoke"],
+    ["POST", "/v1/dashboard/agent-setup"],
   ] as const)("answers the removed %s %s with 404", async (method, path) => {
     const app = createApp();
     const response =

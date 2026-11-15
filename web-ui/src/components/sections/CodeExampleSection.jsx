@@ -9,7 +9,6 @@ const CodeExampleSection = ({ isVisible }) => {
       { question: 'How would you like to authenticate?', answer: 'Personal access token' },
       { question: 'Personal access token', answer: '••••-gatepoint-token' },
       { question: 'Agent display name (optional)', answer: 'My Agent' },
-      { question: 'Store a local Ed25519 key for this agent?', answer: 'yes' },
       { question: 'Save the generated policy?', answer: 'yes' },
     ],
     [],
@@ -152,7 +151,7 @@ const CodeExampleSection = ({ isVisible }) => {
           <div className="space-y-6">
             <h2 className="text-4xl md:text-5xl font-semibold text-white">Create a secured agent from the CLI</h2>
             <p className="text-base sm:text-lg text-white/70">
-              Ship your first Gateway-protected workflow with a single command. Gatepoint provisions keys, scaffolds
+              Ship your first Gateway-protected workflow with a single command. Gatepoint registers the agent, scaffolds
               policies, and walks your team through reviews automatically.
             </p>
           </div>
@@ -181,8 +180,8 @@ const CodeExampleSection = ({ isVisible }) => {
               </div>
             </div>
             <p className="mt-6 text-sm text-white/60">
-              The guided CLI walks you through tenant keys, agent enrollment, and policy templates so you can stay
-              focused on product logic.
+              The guided CLI walks you through agent enrollment and policy templates so you can stay focused on product
+              logic.
             </p>
           </div>
         </div>
@@ -191,7 +190,7 @@ const CodeExampleSection = ({ isVisible }) => {
           <ul className="space-y-5 text-sm text-white/70">
             <li className="flex items-start gap-3">
               <span className="mt-1 h-2 w-2 rounded-full bg-white/70" />
-              <span>Ed25519 credentials paired with your tenant.</span>
+              <span>An agent grant token for the gateway&apos;s MCP URL.</span>
             </li>
             <li className="flex items-start gap-3">
               <span className="mt-1 h-2 w-2 rounded-full bg-white/70" />

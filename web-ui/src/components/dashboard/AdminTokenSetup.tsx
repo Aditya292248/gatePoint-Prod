@@ -360,8 +360,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
               {isSubmitting ? 'Creating tenant…' : 'Create workspace'}
             </button>
             <p className="text-xs text-gray-500">
-              Private keys are generated client-side. After signup, you can manage agents, attach keys, and invite
-              teammates from the dashboard.
+              After signup, you can manage agents and invite teammates from the dashboard.
             </p>
           </form>
         )}

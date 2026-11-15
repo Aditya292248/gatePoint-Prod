@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, BookOpen, Check, Code, Copy, FileText, Play, Search, Settings, Shield } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, Copy, FileText, Play, Search, Shield } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 
 const navigationItems = [
@@ -7,14 +7,12 @@ const navigationItems = [
     category: 'Get started',
     items: [
       { id: 'getting-started', title: 'Overview', icon: BookOpen },
-      { id: 'installation', title: 'Installation', icon: Play },
-      { id: 'quick-start', title: 'Quick Start', icon: Code },
+      { id: 'installation', title: 'Connect an agent', icon: Play },
     ],
   },
   {
     category: 'Core concepts',
     items: [
-      { id: 'partner-sdk', title: 'Partner SDK', icon: Settings },
       { id: 'policy-management', title: 'AI Policy Builder', icon: Shield },
       { id: 'security', title: 'Security', icon: Shield },
       { id: 'examples', title: 'Examples', icon: FileText },
@@ -123,14 +121,14 @@ const docsContent: Record<string, { title: string; description?: string; content
   'getting-started': {
     title: 'Gatepoint Platform',
     description:
-      'Gatepoint protects the tools your agents call with policy enforcement, human-in-the-loop approvals, and auditable signatures.',
+      'Gatepoint protects the tools your agents call with policy enforcement, human-in-the-loop approvals, and an audit log.',
     content: (
       <div className="space-y-8">
         <div className="grid gap-6 sm:grid-cols-2">
           {[
             {
               heading: 'Authenticate every tool call',
-              copy: 'Issue Ed25519 credentials to agents and require signed invocations before any downstream tool executes.',
+              copy: 'Agents reach your tools only through the gateway: they sign in with OAuth or a per-agent grant token, and the gateway runs each call itself.',
             },
             {
               heading: 'Enforce real-time policy',
@@ -142,7 +140,7 @@ const docsContent: Record<string, { title: string; description?: string; content
             },
             {
               heading: 'Integrate quickly',
-              copy: 'Use the CLI to scaffold a secured gateway, attach your agent, and invite reviewers in under ten minutes.',
+              copy: 'Paste the gateway URL into ChatGPT, Claude or any MCP client, approve access, and invite reviewers.',
             },
           ].map((item) => (
             <article key={item.heading} className="rounded-2xl border border-gp-neutral-border bg-[#0f0f0f]/80 p-6">
@@ -155,104 +153,38 @@ const docsContent: Record<string, { title: string; description?: string; content
     ),
   },
   installation: {
-    title: 'Install the CLI',
-    description: 'Create a Gatepoint workspace and provision credentials directly from your terminal.',
+    title: 'Connect an agent',
+    description: 'Give an MCP client access to your workspace through the gateway.',
     content: (
       <div className="space-y-6">
         <p className="text-sm text-gray-300">
-          The CLI authenticates with your admin token, scaffolds policy templates, and registers Ed25519 key material.
-          Run it from any machine with Node.js 18+ installed.
+          Agents call tools through the gateway&apos;s MCP server at <span className="font-mono text-white">/mcp</span>.
+          The gateway holds the upstream credentials, checks each call against your rules and runs it, so the agent
+          never sees a Gmail token.
         </p>
-        <CodeSnippet
-          language="bash"
-          code={`npm install -g gatepoint-cli
-
-# Or run without installing globally
-npx gatepoint create-agent`}
-        />
         <div className="space-y-3 text-sm text-gray-300">
-          <StepItem title="Authenticate">
-            Paste the one-time admin token from the dashboard. The CLI exchanges it for a tenant session and stores it
-            securely.
+          <StepItem title="Paste the MCP URL">
+            Add <span className="font-mono text-white">https://&lt;your-gateway&gt;/mcp</span> as a connector in
+            ChatGPT, Claude or another MCP client that supports OAuth.
           </StepItem>
-          <StepItem title="Confirm workspace">
-            Choose a directory for generated configs and whether to persist the Ed25519 private key to disk.
+          <StepItem title="Approve access">
+            Sign in on the consent screen and pick the workspace. The client becomes an agent you can set rules for.
           </StepItem>
-          <StepItem title="Review output">
-            Inspect the summary table to confirm that the gateway endpoint, policy ID, and signing key were provisioned.
+          <StepItem title="Or use a grant token">
+            For a client without OAuth, create an agent grant token in the dashboard and send it as a bearer token.
           </StepItem>
         </div>
-      </div>
-    ),
-  },
-  'quick-start': {
-    title: 'Bootstrap in minutes',
-    description: 'Use the guided wizard to connect an agent, sign tool calls, and ship a monitored workflow.',
-    content: (
-      <div className="space-y-6">
         <CodeSnippet
-          language="bash"
-          code={`$ npx gatepoint create-agent
-? Workspace name              support-bot
-? Directory                   ./support-bot
-? Gateway base URL            https://gateway.gatepoint.run
-? Authentication              Personal access token
-? Store Ed25519 key locally   yes
-✔ Workspace scaffolded and ready.`}
+          language="json"
+          code={`{
+  "mcpServers": {
+    "gatepoint": {
+      "url": "https://<your-gateway>/mcp",
+      "headers": { "Authorization": "Bearer gp_agt_..." }
+    }
+  }
+}`}
         />
-        <div className="grid gap-6 md:grid-cols-2">
-          <InfoCard
-            title="Generated structure"
-            items={[
-              'Policy templates for allow, deny, and review pathways.',
-              'A pre-configured approval dashboard for security reviewers.',
-              'Ed25519 keypair stored locally with public key registered to your tenant.',
-            ]}
-          />
-          <InfoCard
-            title="Next steps"
-            items={[
-              'Deploy the gateway container or use the hosted endpoint.',
-              'Point your agent runtime at the signed request endpoint.',
-              'Invite reviewers so approvals appear in the workspace inbox.',
-            ]}
-          />
-        </div>
-      </div>
-    ),
-  },
-  'partner-sdk': {
-    title: 'Partner SDK integration',
-    description: 'Register an agent and manage its signing keys with a lightweight TypeScript client.',
-    content: (
-      <div className="space-y-6">
-        <p className="text-sm text-gray-300">
-          Agents call tools through the gateway&apos;s MCP server at <span className="font-mono text-white">/mcp</span>,
-          and the gateway runs each call itself. The SDK registers an agent, signs its requests and manages its keys.
-          Configure it with the values shown in the dashboard under{' '}
-          <span className="font-semibold text-white">Environment template</span>.
-        </p>
-        <CodeSnippet
-          language="ts"
-          code={`import { createGatepointAgent } from '@gatepoint/sdk';
-
-const agent = createGatepointAgent({
-  baseUrl: process.env.GATEPOINT_BASE_URL!,
-  tenantId: process.env.TENANT_ID!,
-  tenantApiKey: process.env.TENANT_API_KEY!,
-  agentId: process.env.AGENT_ID!,
-  agentPrivateKey: process.env.AGENT_PRIVATE_KEY_B64URL!,
-});
-
-// Registers the agent with your workspace (once) and issues a short-lived certificate.
-await agent.ready();
-
-const { keys } = await agent.getClient().listKeys();`}
-        />
-        <p className="text-xs text-gray-500">
-          Store secrets (tenant key, agent key) outside of your repository. The SDK only reads from disk and never
-          uploads private keys to Gatepoint.
-        </p>
       </div>
     ),
   },
@@ -283,8 +215,8 @@ const { keys } = await agent.getClient().listKeys();`}
     content: (
       <div className="grid gap-6 md:grid-cols-2">
         <SecurityCard
-          title="Signing"
-          copy="All invocations require Ed25519 signatures. Reject unsigned requests or mismatched key IDs automatically."
+          title="Agent access"
+          copy="Agents authenticate with OAuth or a grant token stored only as a hash. Revoke either from the dashboard."
         />
         <SecurityCard
           title="Approvals"
@@ -296,7 +228,7 @@ const { keys } = await agent.getClient().listKeys();`}
         />
         <SecurityCard
           title="Isolation"
-          copy="Agents run in isolated projects. Rotate keys, revoke access, or delete agents without downtime."
+          copy="Agents run in isolated workspaces. Revoke access or delete an agent without downtime."
         />
       </div>
     ),
@@ -363,18 +295,17 @@ const { keys } = await agent.getClient().listKeys();`}
     content: (
       <div className="space-y-6">
         <p className="text-sm text-gray-300">
-          Authenticate requests with the tenant API key and the agent signing key. All requests must include the
-          <code className="mx-1 font-mono text-xs text-white">X-Gatepoint-Signature</code> header generated by the SDK.
+          Agents call tools through the MCP server at <span className="font-mono text-white">/mcp</span>. Clients that
+          support OAuth sign in with the URL alone; others send an agent grant token as
+          <code className="mx-1 font-mono text-xs text-white">Authorization: Bearer gp_agt_...</code>.
         </p>
         <CodeSnippet
           language="bash"
-          code={`curl -X POST "$GATEPOINT_BASE_URL/v1/agents/$AGENT_ID/invoke" \
-  -H "Content-Type: application/json" \
-  -H "X-Gatepoint-Signature: $(gatepoint sign payload.json)" \
-  -d '{
-        "tool": "slack.postMessage",
-        "payload": { "channel": "#support", "text": "Escalated to human reviewer." }
-      }'`}
+          code={`curl -X POST "$GATEPOINT_BASE_URL/mcp" \\
+  -H "Authorization: Bearer $GATEPOINT_AGENT_TOKEN" \\
+  -H "Content-Type: application/json" \\
+  -H "Accept: application/json, text/event-stream" \\
+  -d '{ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }'`}
         />
         <p className="text-xs text-gray-500">
           See <span className="font-semibold text-white">/docs/api</span> in the workspace for schema definitions and

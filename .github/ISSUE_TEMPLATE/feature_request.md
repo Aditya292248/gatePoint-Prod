@@ -12,4 +12,4 @@ labels: enhancement
 
 **Alternatives considered**
 
-**Component**: gateway / partner-sdk / web-ui / connectors
+**Component**: gateway / web-ui / connectors
