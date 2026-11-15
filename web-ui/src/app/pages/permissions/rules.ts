@@ -165,6 +165,14 @@ export const otherConditions = (perAction: ActionRule[]) => {
   return [...seen.values()];
 };
 
+/**
+ * Condition rows whose effect is looser than `decision`. The engine applies a matched condition
+ * from any applicable policy before the rule's own decision (which only applies when nothing
+ * matched), so these make some requests pass more easily than the decision says.
+ */
+export const looserThan = (conditions: readonly RuleCondition[], decision: Decision) =>
+  conditions.filter((condition) => STRICTNESS[condition.decision] < STRICTNESS[decision]);
+
 /** Plain text for a condition row the page has no wording for, e.g. "derived.recipient_count greater than 10". */
 export function describeCondition(condition: RuleCondition): string {
   const operator = condition.operator.replace(/_/g, ' ');
@@ -175,19 +183,20 @@ export function describeCondition(condition: RuleCondition): string {
 
 /**
  * The saves for a cell: every action gets `decision`. Each action keeps the condition rows no
- * preset stands for, and gets the presets that are on (presets only apply with their `when`
- * decision, so other decisions drop them).
+ * preset stands for, except those in `removed`, and gets the presets that are on (presets only
+ * apply with their `when` decision, so other decisions drop them).
  */
 export function cellUpdates(
   cell: Pick<ResolvedCell, 'actions' | 'perAction'>,
   decision: Decision,
   presetIds: readonly string[],
-  keepOwnConditions: boolean,
+  removed: readonly RuleCondition[] = [],
 ): ActionRuleUpdate[] {
   const presets = CONDITION_PRESETS.filter((preset) => presetIds.includes(preset.id) && preset.when === decision);
   return cell.actions.map((action, i) => {
-    const own = keepOwnConditions ? cell.perAction[i].conditions : [];
-    const kept = own.filter((condition) => !isPresetCondition(condition));
+    const kept = cell.perAction[i].conditions.filter(
+      (condition) => !isPresetCondition(condition) && !removed.some((r) => sameCondition(r, condition)),
+    );
     const added = presets.filter((preset) => preset.actions.includes(action.id)).map((preset) => preset.condition);
     return { actionId: action.id, decision, conditions: [...kept, ...added] };
   });
@@ -200,7 +209,7 @@ export function cellUpdates(
  */
 export function cycledUpdates(cell: ResolvedCell): ActionRuleUpdate[] {
   if (cell.ownConditionCount > 0) throw new Error('A cell with conditions of its own is changed in the drawer.');
-  return cellUpdates(cell, nextDecision(cell.decision ?? 'allow'), [], true);
+  return cellUpdates(cell, nextDecision(cell.decision ?? 'allow'), []);
 }
 
 /**

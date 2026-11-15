@@ -49,10 +49,10 @@ describe('permission grid rules', () => {
     const cell = resolveCell(data, data.rules, CHATGPT, 'gmail', 'send');
     cell.perAction[0] = { ...cell.perAction[0], conditions: [...cell.perAction[0].conditions, bulk] };
 
-    expect(cellUpdates(cell, 'allow', ['external-ask'], true)[0].conditions).toEqual([
+    expect(cellUpdates(cell, 'allow', ['external-ask'])[0].conditions).toEqual([
       bulk,
       { field: 'derived.external_recipients', operator: 'equals', value: true, decision: 'ask' },
     ]);
-    expect(cellUpdates(cell, 'block', ['external-ask'], true)[0].conditions).toEqual([bulk]);
+    expect(cellUpdates(cell, 'block', ['external-ask'])[0].conditions).toEqual([bulk]);
   });
 });

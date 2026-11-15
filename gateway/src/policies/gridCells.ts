@@ -129,8 +129,8 @@ export interface ClearedGridCell {
 /**
  * Removes an agent's own cell so the agent follows the "*" row again: deletes the cell and
  * disables its compiled policy (rule.changed), in the caller's transaction. The "*" row cannot be
- * cleared (it is what every agent falls back to), a missing cell is a 404, and a custom cell is a
- * 409 for the same reason saveGridCell refuses one.
+ * cleared (it is what every agent falls back to), a missing cell is a 404, a custom cell is a 409
+ * for the same reason saveGridCell refuses one, and so is a cell saved concurrently.
  */
 export async function clearGridCell(
   db: Db,
@@ -160,9 +160,16 @@ export async function clearGridCell(
     throw new HttpError(404, "cell_not_found", "This agent has no rule of its own for this action.");
   }
 
+  // Nothing above holds a lock, so a save can commit in between. If the policy or the cell changed
+  // since they were read, refuse (the transaction rolls back) rather than delete a cell whose new
+  // policy stays enabled: a policy without a cell reads as custom and the grid could never edit it.
+  const conflict = () => new HttpError(409, "conflict", "This cell was saved concurrently. Reload and try again.");
+
   const disabledPolicy = await disablePolicyVersion(db, key.tenantId, policyIdentifier, { recordAs: { userId } });
-  // deleteMany: a concurrent clear may have removed the row already, which is the same outcome.
-  await db.ruleGridCell.deleteMany({ where: { id: existing.id } });
+  if ((current?.id ?? null) !== (disabledPolicy?.id ?? null)) throw conflict();
+
+  const { count } = await db.ruleGridCell.deleteMany({ where: { id: existing.id, updatedAt: existing.updatedAt } });
+  if (count === 0) throw conflict();
 
   return { cell: existing, disabledPolicy };
 }

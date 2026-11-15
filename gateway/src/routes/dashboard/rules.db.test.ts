@@ -30,6 +30,7 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
   let b: SeededTenant;
   let seedGridDefaults: typeof import("../../policies/gridCells").seedGridDefaults;
   let backfillGridDefaults: typeof import("../../policies/gridCells").backfillGridDefaults;
+  let clearGridCell: typeof import("../../policies/gridCells").clearGridCell;
 
   const as = (token: string) => ({ "X-Root-Admin-Token": token });
   const cellOf = (body: { cells: CellBody[] }, agentKey: string, actionId: string) =>
@@ -45,7 +46,7 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
     const { createApp } = await import("../../app");
     app = createApp();
     ({ prisma } = await import("../../prisma"));
-    ({ seedGridDefaults, backfillGridDefaults } = await import("../../policies/gridCells"));
+    ({ seedGridDefaults, backfillGridDefaults, clearGridCell } = await import("../../policies/gridCells"));
     a = await seedTenant(prisma, "grid-a");
     b = await seedTenant(prisma, "grid-b");
     for (const tenant of [a, b]) {
@@ -581,6 +582,60 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
       expect(response.status).toBe(409);
       expect(response.body.error.code).toBe("custom_policy");
       expect(await cellRow(agentId, "gmail.create_draft")).toMatchObject({ custom: true });
+    });
+
+    it("answers 409 and changes nothing when a save commits while the clear is running", async () => {
+      const { CHAIN_TX_OPTIONS } = await import("../../audit/chain");
+      const agentId = await agentWithCell("ALLOW");
+      const policyId = `grid:${agentId}:gmail.create_draft`;
+      const key = { tenantId: a.tenantId, agentKey: agentId, actionId: "gmail.create_draft" };
+
+      // Run the clear in a transaction whose first policy read lets another admin's save commit
+      // right after it, on its own connection: the clear has read v1 but locked nothing yet.
+      let interleaved = false;
+      const clear = prisma.$transaction(async (tx) => {
+        const policy = new Proxy(tx.policy, {
+          get(target, prop, receiver) {
+            if (prop !== "findFirst") return Reflect.get(target, prop, receiver);
+            return async (args: Parameters<typeof tx.policy.findFirst>[0]) => {
+              const row = await target.findFirst(args);
+              if (!interleaved) {
+                interleaved = true;
+                await request(app)
+                  .put(`/v1/dashboard/rules/${agentId}/gmail.create_draft`)
+                  .set(as(a.tokens.admin))
+                  .send({ effect: "BLOCK" })
+                  .expect(200);
+              }
+              return row;
+            };
+          },
+        });
+        const db = new Proxy(tx, { get: (target, prop) => (prop === "policy" ? policy : Reflect.get(target, prop)) });
+        return clearGridCell(db, key, a.userIds.admin);
+      }, CHAIN_TX_OPTIONS);
+
+      await expect(clear).rejects.toMatchObject({ status: 409, code: "conflict" });
+      expect(interleaved).toBe(true);
+      // The concurrent save stands: its cell and its version 2, nothing disabled by the clear.
+      expect(await cellRow(agentId, "gmail.create_draft")).toMatchObject({ effect: "BLOCK", custom: false });
+      expect(await enabledVersions(policyId)).toEqual([{ version: 2 }]);
+    });
+
+    it("clears a cell whose policy is no longer enabled, with nothing to disable", async () => {
+      const agentId = await agentWithCell("ALLOW");
+      await prisma.policy.updateMany({
+        where: { tenantId: a.tenantId, policyIdentifier: `grid:${agentId}:gmail.create_draft` },
+        data: { isEnabled: false },
+      });
+
+      const response = await request(app)
+        .delete(`/v1/dashboard/rules/${agentId}/gmail.create_draft`)
+        .set(as(a.tokens.admin));
+
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      expect(response.body.cleared).toMatchObject({ disabled_version: null });
+      expect(await cellRow(agentId, "gmail.create_draft")).toBeNull();
     });
 
     it("does not let tenant B clear tenant A's cells", async () => {

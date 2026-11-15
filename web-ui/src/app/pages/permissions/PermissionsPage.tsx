@@ -17,6 +17,7 @@ import {
   type Decision,
   type PermissionAgent,
   type PermissionsData,
+  type RuleCondition,
   type Tool,
   type Verb,
   type VerbId,
@@ -462,38 +463,59 @@ const PermissionsPage: React.FC = () => {
   // Saves run one at a time, in order; the grid reloads from the gateway once none are left.
   const queue = useRef<Promise<void>>(Promise.resolve());
   const pending = useRef(0);
+  // The grid as the gateway has confirmed it: the last load plus each write it accepted. Shown
+  // when a reload fails, so a rule that was never saved does not stay on screen.
+  const confirmed = useRef<PermissionsData | null>(null);
+  // The first failure of the current run of saves; later successes do not hide its toast.
+  const runError = useRef<string | null>(null);
 
   const data = view ?? (resource.status === 'ready' ? resource.data : null);
 
   const persist = useCallback(
     (agentId: string, save: CellSave, success: string) => {
+      const loaded = resource.status === 'ready' ? resource.data : null;
+      const updates =
+        save.kind === 'save'
+          ? save.updates
+          : save.actionIds.map((actionId) => ({ actionId, decision: null, conditions: [] as RuleCondition[] }));
       setView((current) => {
-        const base = current ?? (resource.status === 'ready' ? resource.data : null);
-        if (!base) return current;
-        const updates =
-          save.kind === 'save'
-            ? save.updates
-            : save.actionIds.map((actionId) => ({ actionId, decision: null, conditions: [] }));
-        return { ...base, rules: applyUpdates(base.rules, agentId, updates) };
+        const base = current ?? loaded;
+        return base ? { ...base, rules: applyUpdates(base.rules, agentId, updates) } : current;
       });
 
       pending.current += 1;
       queue.current = queue.current.then(async () => {
+        confirmed.current ??= loaded;
+        const accepted = (index: number) => {
+          const known = confirmed.current;
+          if (known) confirmed.current = { ...known, rules: applyUpdates(known.rules, agentId, [updates[index]]) };
+        };
         try {
-          if (save.kind === 'save') await saveRules(agentId, save.updates);
-          else await clearRules(agentId, save.actionIds);
-          toast(success);
+          if (save.kind === 'save') await saveRules(agentId, save.updates, accepted);
+          else await clearRules(agentId, save.actionIds, accepted);
+          if (!runError.current) toast(success);
         } catch (error) {
-          toast(toastMessage(error), { tone: 'error' });
+          runError.current ??= toastMessage(error);
+          toast(runError.current, { tone: 'error' });
         } finally {
           pending.current -= 1;
         }
         if (pending.current > 0) return;
+
+        const failed = runError.current;
+        runError.current = null;
         try {
           const fresh = await fetchPermissions();
+          confirmed.current = fresh;
           if (pending.current === 0) setView(fresh);
         } catch (error) {
-          toast(`Could not reload the rules: ${toastMessage(error)}`, { tone: 'error' });
+          if (pending.current === 0 && confirmed.current) setView(confirmed.current);
+          toast(
+            failed
+              ? `${failed} The rules could not be reloaded either, so the grid shows what was last saved.`
+              : `Could not reload the rules: ${toastMessage(error)}`,
+            { tone: 'error' },
+          );
         }
       });
     },
@@ -526,8 +548,10 @@ const PermissionsPage: React.FC = () => {
       toast('This rule was edited as JSON, so the grid cannot change it.', { tone: 'error' });
       return;
     }
-    if (cell.ownConditionCount > 0) {
-      // Its conditions were written for its current decision; change both together in the drawer.
+    if (cell.ownConditionCount > 0 || cell.mixed || cell.overriddenBy.length) {
+      // Its conditions were written for its current decision, its actions differ (one keypress would
+      // give them all the same, maybe looser, decision), or a hand-written policy decides it so a
+      // change would not take effect. The drawer explains each; change it there.
       openCell(t);
       return;
     }

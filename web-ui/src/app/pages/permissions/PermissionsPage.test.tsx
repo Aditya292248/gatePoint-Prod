@@ -242,4 +242,125 @@ describe('PermissionsPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Your session has expired. Sign in again.');
   });
+
+  describe('review fixes', () => {
+    it('warns when an All agents condition is looser than the agent’s own Block', async () => {
+      const cells = {
+        '* gmail.forward': { effect: 'ALLOW' as const, conditions: [EXTERNAL_ASK] },
+        [`${OPENCLAW} gmail.forward`]: { effect: 'ALLOW' as const, inherited_conditions: [EXTERNAL_ASK] },
+      };
+      stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse({ cells })) });
+      renderPage();
+
+      await userEvent.click(
+        await cell(/^OpenClaw · Sam, Gmail Send \/ Share: Allow, 1 condition, same as All agents$/),
+      );
+      const drawer = await screen.findByRole('dialog');
+      // While it follows All agents, the condition is part of the rule it follows: no warning.
+      expect(within(drawer).queryByText(/not every request gets/i)).toBeNull();
+
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Block' }));
+      expect(within(drawer).getByRole('note')).toHaveTextContent(/not every request gets block/i);
+      expect(within(drawer).getByRole('note')).toHaveTextContent(/only be changed on the All agents row/i);
+      expect(within(drawer).getByRole('list', { name: 'Conditions from All agents' })).toHaveTextContent(
+        'Looser than this rule',
+      );
+    });
+
+    it('flags an API-set condition looser than the new decision and lets the user remove it', async () => {
+      const loose = { field: 'derived.recipient_count', operator: 'less_than', value: 2, effect: 'ALLOW' as const };
+      const { calls } = stubFetch({
+        'GET /v1/dashboard/rules': () =>
+          json(200, rulesResponse({ cells: { [`${CHATGPT} gmail.forward`]: { effect: 'ASK', conditions: [loose] } } })),
+        [`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]: ok,
+      });
+      renderPage();
+
+      await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Ask me, 1 condition$/));
+      const drawer = await screen.findByRole('dialog');
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Block' }));
+      expect(within(drawer).getByRole('note')).toHaveTextContent(/remove those conditions/i);
+      expect(within(drawer).getByRole('list', { name: 'Other conditions' })).toHaveTextContent('Looser than this rule');
+
+      await userEvent.click(within(drawer).getByRole('button', { name: /remove condition derived.recipient_count/i }));
+      expect(within(drawer).queryByRole('note')).toBeNull();
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+
+      await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
+      expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ effect: 'BLOCK', conditions: [] });
+    });
+
+    it('shows what the gateway accepted when a save and the reload after it both fail', async () => {
+      let loads = 0;
+      stubFetch({
+        'GET /v1/dashboard/rules': () => (loads++ === 0 ? json(200, rulesResponse()) : apiError(503, 'unavailable')),
+        'PUT /v1/dashboard/rules/*/gmail.search_messages': ok,
+        'PUT /v1/dashboard/rules/*/gmail.get_message': () => apiError(500, 'internal_error', 'The save failed.'),
+      });
+      renderPage();
+
+      (await cell(/^All agents, Gmail Read: Allow$/)).focus();
+      await userEvent.keyboard(' ');
+
+      await waitFor(() =>
+        expect(toast()).toHaveTextContent(/the save failed\. the rules could not be reloaded either/i),
+      );
+      // search_messages was saved (Ask me), get_message was not (still Allow): not the all-Ask optimistic grid.
+      expect(await cell(/^All agents, Gmail Read: Ask me, varies by action$/)).toBeInTheDocument();
+    });
+
+    it('keeps an earlier error on screen when a later save succeeds', async () => {
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { calls } = stubFetch({
+        'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
+        'PUT /v1/dashboard/rules/*/gmail.forward': async () => {
+          await held;
+          return apiError(500, 'internal_error', 'Forward rule not saved.');
+        },
+        'PUT /v1/dashboard/rules/*/gmail.create_draft': ok,
+      });
+      renderPage();
+
+      (await cell(/^All agents, Gmail Send \/ Share: Ask me$/)).focus();
+      await userEvent.keyboard(' ');
+      (await cell(/^All agents, Gmail Create: Ask me$/)).focus();
+      await userEvent.keyboard(' ');
+      release();
+
+      await waitFor(() => expect(toast()).toHaveTextContent('Forward rule not saved.'));
+      // The create save ran after it and succeeded, and the grid reloaded, but the error stays.
+      await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(2));
+      expect(calls.filter((call) => call.method === 'PUT').map((call) => call.path)).toEqual([
+        '/v1/dashboard/rules/*/gmail.forward',
+        '/v1/dashboard/rules/*/gmail.create_draft',
+      ]);
+      expect(toast()).toHaveTextContent('Forward rule not saved.');
+      expect(toast()).toHaveAttribute('data-tone', 'error');
+    });
+
+    it.each([
+      [
+        'whose actions differ',
+        { [`${OPENCLAW} gmail.get_message`]: { effect: 'ASK' as const, source: 'cell' as const } },
+        /^OpenClaw · Sam, Gmail Read: Ask me, varies by action$/,
+      ],
+      [
+        'decided by a hand-written policy',
+        { [`${OPENCLAW} gmail.forward`]: { overridden_by: 'hand-written' } },
+        /^OpenClaw · Sam, Gmail Send \/ Share: Ask me, set by a policy, same as All agents$/,
+      ],
+    ])('opens the drawer instead of cycling a cell %s', async (_label, cells, name) => {
+      const { calls } = stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse({ cells })) });
+      renderPage();
+
+      (await cell(name)).focus();
+      await userEvent.keyboard(' ');
+
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+    });
+  });
 });

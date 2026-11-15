@@ -148,6 +148,13 @@ const conditionToWire = (condition: RuleCondition): WireCondition => {
  * not know is left out rather than shown in the wrong column.
  */
 export function toPermissionsData(response: RulesResponse): PermissionsData {
+  const unknown = response.actions.filter((action) => !VERB_IDS.has(action.verb));
+  if (unknown.length) {
+    // Still enforced by the gateway, just not shown: say so for whoever adds the verb.
+    console.warn(
+      `Permissions: not showing actions with an unknown verb: ${unknown.map((a) => `${a.id} (${a.verb})`).join(', ')}`,
+    );
+  }
   const actions: PermissionAction[] = response.actions
     .filter((action) => VERB_IDS.has(action.verb))
     .map((action) => ({
@@ -201,14 +208,20 @@ export async function fetchPermissions(): Promise<PermissionsData> {
 /**
  * Saves one row's rules for the actions of a cell: one PUT /v1/dashboard/rules/:agentKey/:actionId
  * per action, one after another (each is its own transaction and decision log entry). Stops at the
- * first error, so the caller should reload the grid to show what was saved.
+ * first error; `onSaved` says which ones the gateway accepted, and the caller should reload the
+ * grid to show what was saved.
  */
-export async function saveRules(agentId: string, updates: ActionRuleUpdate[]): Promise<void> {
-  for (const update of updates) {
+export async function saveRules(
+  agentId: string,
+  updates: ActionRuleUpdate[],
+  onSaved?: (index: number) => void,
+): Promise<void> {
+  for (const [index, update] of updates.entries()) {
     await gatewayRequest(rulePath(agentId, update.actionId), {
       method: 'PUT',
       body: JSON.stringify({ effect: TO_WIRE[update.decision], conditions: update.conditions.map(conditionToWire) }),
     });
+    onSaved?.(index);
   }
 }
 
@@ -216,8 +229,13 @@ export async function saveRules(agentId: string, updates: ActionRuleUpdate[]): P
  * Drops an agent's own rules for these actions, so it follows All agents again: one
  * DELETE /v1/dashboard/rules/:agentKey/:actionId per action. Stops at the first error.
  */
-export async function clearRules(agentId: string, actionIds: string[]): Promise<void> {
-  for (const actionId of actionIds) {
+export async function clearRules(
+  agentId: string,
+  actionIds: string[],
+  onCleared?: (index: number) => void,
+): Promise<void> {
+  for (const [index, actionId] of actionIds.entries()) {
     await gatewayRequest(rulePath(agentId, actionId), { method: 'DELETE' });
+    onCleared?.(index);
   }
 }

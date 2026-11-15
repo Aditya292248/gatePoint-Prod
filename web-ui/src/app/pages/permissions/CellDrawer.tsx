@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlaskConical, Info, Lock, X } from 'lucide-react';
+import { AlertTriangle, FlaskConical, Info, Lock, X } from 'lucide-react';
 import { ALL_AGENTS, type Decision, type PermissionsData, type RuleCondition, type VerbId } from '../../data/types';
 import { DECISION_META } from '../../ui/decisions';
 import { DecisionToggle, Switch, Tile } from '../../ui/primitives';
@@ -11,6 +11,7 @@ import {
   conditionText,
   describeCondition,
   describeDecision,
+  looserThan,
   otherConditions,
   presetOn,
   presetsFor,
@@ -38,17 +39,44 @@ const condRow = (on: boolean, disabled: boolean) =>
 
 const note = 'flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm/normal';
 
-/** A condition row in words: the preset's wording when there is one, else field, operator and value. */
-const ConditionLine: React.FC<{ condition: RuleCondition }> = ({ condition }) => {
+/**
+ * A condition row in words: the preset's wording when there is one, else field, operator and value.
+ * `looser` marks a row whose result is looser than the rule's decision; `onRemove` offers to drop it.
+ */
+const ConditionLine: React.FC<{ condition: RuleCondition; looser?: boolean; onRemove?: () => void }> = ({
+  condition,
+  looser,
+  onRemove,
+}) => {
   const preset = CONDITION_PRESETS.find((p) => sameCondition(p.condition, condition));
   const text = preset ? conditionText(preset.text) : describeCondition(condition);
   return (
-    <li className="flex items-start justify-between gap-3 rounded-lg border border-gp-muted/60 bg-[#070707] px-3 py-2">
+    <li
+      className={cx(
+        'flex items-start justify-between gap-3 rounded-lg border bg-[#070707] px-3 py-2',
+        looser ? 'border-gp-ask-tint/40' : 'border-gp-muted/60',
+      )}
+    >
       <span className={cx('text-sm/normal', preset ? 'text-gray-200' : 'font-mono text-xs/normal text-gray-300')}>
         {text}
+        {looser ? (
+          <span className="mt-0.5 block font-sans text-xs/normal text-gp-ask">Looser than this rule</span>
+        ) : null}
       </span>
-      <span className={cx('shrink-0 text-xs/normal font-semibold', toneText[condition.decision])}>
-        {DECISION_META[condition.decision].label}
+      <span className="flex shrink-0 items-center gap-2">
+        <span className={cx('text-xs/normal font-semibold', toneText[condition.decision])}>
+          {DECISION_META[condition.decision].label}
+        </span>
+        {onRemove ? (
+          <button
+            type="button"
+            className={cx(iconButton, '!h-[26px] !w-[26px]')}
+            aria-label={`Remove condition ${text}`}
+            onClick={onRemove}
+          >
+            <X aria-hidden="true" />
+          </button>
+        ) : null}
       </span>
     </li>
   );
@@ -82,6 +110,9 @@ const CellDrawerBody: React.FC<{
   const [presetIds, setPresetIds] = useState<string[]>(() =>
     presets.filter((preset) => presetOn(preset, base.perAction)).map((preset) => preset.id),
   );
+  // API-set condition rows the user chose to drop on save.
+  const [removed, setRemoved] = useState<RuleCondition[]>([]);
+  const keptExtras = extras.filter((condition) => !removed.some((r) => sameCondition(r, condition)));
 
   const visiblePresets = presets.filter((preset) => preset.when === decision);
   const activePresets = visiblePresets.filter((preset) => presetIds.includes(preset.id)).map((p) => p.id);
@@ -92,7 +123,21 @@ const CellDrawerBody: React.FC<{
     inherit === base.inherit &&
     decision === base.decision &&
     !base.mixed &&
+    removed.length === 0 &&
     activePresets.join() === loadedPresets.join();
+
+  // Rows that give matching requests a looser result than `decision`: a matched condition applies
+  // before the rule's own decision. Inherited rows only count once the agent has its own rule (when
+  // it follows All agents, they are part of that rule). They cannot be removed here.
+  const looserExtras = looserThan(keptExtras, decision);
+  const looserInherited = inherit ? [] : looserThan(inheritedConditions, decision);
+  const isLooser = (condition: RuleCondition) =>
+    [...looserExtras, ...looserInherited].some((c) => sameCondition(c, condition));
+
+  const removeExtra = (condition: RuleCondition) => {
+    setRemoved((list) => [...list, condition]);
+    setInherit(false);
+  };
 
   // Any edit gives the agent its own rule, so Save keeps it.
   const chooseDecision = (next: Decision) => {
@@ -123,7 +168,7 @@ const CellDrawerBody: React.FC<{
       onSave({ kind: 'clear', actionIds: own.map((action) => action.id) });
       return;
     }
-    onSave({ kind: 'save', updates: cellUpdates(base, decision, activePresets, true) });
+    onSave({ kind: 'save', updates: cellUpdates(base, decision, activePresets, removed) });
   };
 
   const sentence =
@@ -220,9 +265,20 @@ const CellDrawerBody: React.FC<{
           </span>
           <DecisionToggle value={decision} onChange={chooseDecision} large disabled={readOnly} />
           <p className="mt-1 text-sm/normal text-gray-400">{sentence}.</p>
+          {looserExtras.length || looserInherited.length ? (
+            <p className={cx(note, 'mt-1 border-gp-ask-tint/30 bg-gp-ask-tint/5 text-gray-200')} role="note">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-gp-ask" aria-hidden="true" />
+              <span>
+                Not every request gets {DECISION_META[decision].label}: a request that matches a condition marked looser
+                below gets that condition&apos;s result instead.
+                {looserExtras.length ? ' Remove those conditions to apply this rule to every request.' : ''}
+                {looserInherited.length ? ' Conditions from All agents can only be changed on the All agents row.' : ''}
+              </span>
+            </p>
+          ) : null}
         </div>
 
-        {visiblePresets.length || extras.length || inheritedConditions.length ? (
+        {visiblePresets.length || keptExtras.length || inheritedConditions.length ? (
           <div className="flex flex-col gap-2">
             <span className="text-sm/normal text-gray-300">Conditions</span>
             {visiblePresets.map((preset) => {
@@ -245,14 +301,19 @@ const CellDrawerBody: React.FC<{
                 </label>
               );
             })}
-            {extras.length ? (
+            {keptExtras.length ? (
               <>
                 <span className="mt-1 text-xs/normal text-gray-500">
-                  Set through the API. Saving here keeps them as they are.
+                  Set through the API. Saving here keeps them unless you remove them.
                 </span>
                 <ul className="flex flex-col gap-1.5" aria-label="Other conditions">
-                  {extras.map((condition) => (
-                    <ConditionLine key={describeCondition(condition) + condition.decision} condition={condition} />
+                  {keptExtras.map((condition) => (
+                    <ConditionLine
+                      key={describeCondition(condition) + condition.decision}
+                      condition={condition}
+                      looser={isLooser(condition)}
+                      onRemove={readOnly ? undefined : () => removeExtra(condition)}
+                    />
                   ))}
                 </ul>
               </>
@@ -264,7 +325,11 @@ const CellDrawerBody: React.FC<{
                 </span>
                 <ul className="flex flex-col gap-1.5" aria-label="Conditions from All agents">
                   {inheritedConditions.map((condition) => (
-                    <ConditionLine key={describeCondition(condition) + condition.decision} condition={condition} />
+                    <ConditionLine
+                      key={describeCondition(condition) + condition.decision}
+                      condition={condition}
+                      looser={isLooser(condition)}
+                    />
                   ))}
                 </ul>
               </>
