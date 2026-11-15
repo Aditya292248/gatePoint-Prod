@@ -8,6 +8,11 @@ import {
   ALL_AGENTS,
   type ActionRule,
   type ActionRuleUpdate,
+  type ApprovalDecision,
+  type ApprovalDetail,
+  type ApprovalItem,
+  type ApprovalsList,
+  type ApprovalStatus,
   type Decision,
   type HomeData,
   type IconName,
@@ -238,4 +243,87 @@ export async function clearRules(
     await gatewayRequest(rulePath(agentId, actionId), { method: 'DELETE' });
     onCleared?.(index);
   }
+}
+
+// ---------- Approvals: GET /v1/dashboard/approvals, POST /v1/dashboard/tool-calls/:callId/approve|deny ----------
+
+/** One item of GET /v1/dashboard/approvals, as the gateway sends it. */
+export interface WireApproval {
+  id: string;
+  tool_call_id: string;
+  status: ApprovalStatus;
+  action: { id: string; title: string; connector_id: string | null };
+  agent: { id: string; name: string };
+  user: { id: string; email: string | null } | null;
+  mailbox: string | null;
+  summary: string;
+  flags: Array<{ code: string; label: string }>;
+  reason: string | null;
+  created_at: string;
+  expires_at: string | null;
+  decided_at: string | null;
+  decided_by: { user_id: string; email: string | null } | null;
+  decided_via: 'dashboard' | 'slack' | 'system' | null;
+  outcome: string;
+}
+
+export interface ApprovalsResponse {
+  can_decide: boolean;
+  pending_count: number;
+  approvals: WireApproval[];
+}
+
+export interface ApprovalResponse {
+  can_decide: boolean;
+  approval: WireApproval & { args: unknown; args_hash: string | null; derived: Record<string, unknown> };
+}
+
+const approvalFromWire = (item: WireApproval): ApprovalItem => ({
+  id: item.id,
+  toolCallId: item.tool_call_id,
+  status: item.status,
+  actionId: item.action.id,
+  actionTitle: item.action.title,
+  agentName: item.agent.name,
+  userEmail: item.user?.email ?? null,
+  mailbox: item.mailbox,
+  summary: item.summary,
+  flags: item.flags,
+  reason: item.reason,
+  createdAt: item.created_at,
+  expiresAt: item.expires_at,
+  decidedAt: item.decided_at,
+  decidedBy: item.decided_by?.email ?? null,
+  decidedVia: item.decided_via,
+  outcome: item.outcome,
+});
+
+/** Pending (newest first) or decided approvals, and the pending count. */
+export async function fetchApprovals(status: 'pending' | 'decided', limit?: number): Promise<ApprovalsList> {
+  const query = new URLSearchParams({ status });
+  if (limit) query.set('limit', String(limit));
+  const response = await gatewayRequest<ApprovalsResponse>(`/v1/dashboard/approvals?${query}`);
+  return {
+    canDecide: response.can_decide,
+    pendingCount: response.pending_count,
+    approvals: response.approvals.map(approvalFromWire),
+  };
+}
+
+/** One approval with its arguments, for the Details view. */
+export async function fetchApproval(approvalId: string): Promise<ApprovalDetail> {
+  const response = await gatewayRequest<ApprovalResponse>(`/v1/dashboard/approvals/${encodeURIComponent(approvalId)}`);
+  const { args, args_hash: argsHash, derived } = response.approval;
+  return {
+    canDecide: response.can_decide,
+    approval: { ...approvalFromWire(response.approval), args, argsHash, derived },
+  };
+}
+
+/**
+ * Approves or denies a held call. Approving does not run it here: the agent's waiting request
+ * runs it, once. A 409 means someone already decided it, or it expired.
+ */
+export async function decideApproval(toolCallId: string, decision: ApprovalDecision): Promise<void> {
+  await gatewayRequest(`/v1/dashboard/tool-calls/${encodeURIComponent(toolCallId)}/${decision}`, { method: 'POST' });
 }

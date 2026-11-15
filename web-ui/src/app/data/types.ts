@@ -197,3 +197,58 @@ export interface ActionRuleUpdate {
   decision: Decision;
   conditions: RuleCondition[];
 }
+
+// ---------- Approvals ----------
+
+/** expired: nobody answered before the approval ran out, so the call never ran. */
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
+
+export type ApprovalDecision = 'approve' | 'deny';
+
+export interface ApprovalFlag {
+  /** 'external_recipient' today; open-ended so a new flag from the gateway still shows. */
+  code: string;
+  label: string;
+}
+
+/** One held "Ask me" call, as the inbox shows it. */
+export interface ApprovalItem {
+  id: string;
+  toolCallId: string;
+  status: ApprovalStatus;
+  actionId: string;
+  actionTitle: string;
+  agentName: string;
+  /** The person the agent acts for, and the mailbox it uses. */
+  userEmail: string | null;
+  mailbox: string | null;
+  /** One sentence written by the gateway from the call's arguments, e.g. Forward message "x" to y. */
+  summary: string;
+  flags: ApprovalFlag[];
+  /** Why it is waiting: the matched rule's reason. */
+  reason: string | null;
+  createdAt: string;
+  expiresAt: string | null;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  decidedVia: 'dashboard' | 'slack' | 'system' | null;
+  /** The call's own status, lowercased (approval_pending, succeeded, denied, ...). */
+  outcome: string;
+}
+
+export interface ApprovalsList {
+  /** REVIEWER or ADMIN: may approve and deny. */
+  canDecide: boolean;
+  pendingCount: number;
+  approvals: ApprovalItem[];
+}
+
+export interface ApprovalDetail {
+  canDecide: boolean;
+  approval: ApprovalItem & {
+    /** The call's arguments without email text or attachment content. */
+    args: unknown;
+    argsHash: string | null;
+    derived: Record<string, unknown>;
+  };
+}

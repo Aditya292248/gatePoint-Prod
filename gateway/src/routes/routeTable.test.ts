@@ -94,6 +94,8 @@ describe("route table", () => {
         "POST /v1/dashboard/tool-calls/:callId/read-status [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "POST /v1/dashboard/tool-calls/:callId/approve [authenticateRootAdmin, requireTenantRole(REVIEWER), <anonymous>]",
         "POST /v1/dashboard/tool-calls/:callId/deny [authenticateRootAdmin, requireTenantRole(REVIEWER), <anonymous>]",
+        "GET /v1/dashboard/approvals [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
+        "GET /v1/dashboard/approvals/:approvalId [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "GET /v1/dashboard/policies [authenticateRootAdmin, requireTenantRole(VIEWER, session|pat), <anonymous>]",
         "POST /v1/dashboard/policies/generate [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "POST /v1/dashboard/policies [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat), <anonymous>]",
