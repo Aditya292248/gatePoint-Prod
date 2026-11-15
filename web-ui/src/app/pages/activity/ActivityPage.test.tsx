@@ -23,8 +23,8 @@ const verified = () => json(200, { ok: true, checked: 9, verifiedAt: now() });
 const agents = () =>
   json(200, {
     agents: [
-      { ...CLAUDE, status: 'registered' },
-      { ...READER, status: 'registered' },
+      { ...CLAUDE, status: 'active' },
+      { ...READER, status: 'active' },
     ],
   });
 const params = (call: RecordedCall) => Object.fromEntries(new URL(call.url).searchParams);

@@ -17,7 +17,6 @@ import { prisma } from "./prisma";
 import { SLACK_ROUTE_PREFIX, slackRawBody } from "./slack/requests";
 import { createHealthRouter } from "./routes/health";
 import { CSRF_HEADER } from "./utils/sessionCookie";
-import { SIGNATURE_CORS_HEADERS } from "./utils/signatureHeaders";
 
 export interface AppOptions {
   /**
@@ -72,14 +71,7 @@ export function createApp(options: AppOptions = {}): Express {
       origin: [...config.corsOrigins],
       credentials: config.corsCredentials,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowedHeaders: [
-        "Content-Type",
-        "Authorization",
-        "X-Root-Admin-Token",
-        "X-Tenant-Api-Key",
-        ...SIGNATURE_CORS_HEADERS,
-        CSRF_HEADER,
-      ],
+      allowedHeaders: ["Content-Type", "Authorization", "X-Root-Admin-Token", CSRF_HEADER],
     }),
   );
 
@@ -90,9 +82,6 @@ export function createApp(options: AppOptions = {}): Express {
   app.use("/v1/portal/login", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
   app.use("/v1/portal/signup", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
   app.use("/v1/portal/google", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
-  app.use("/v1/auth/challenge", createRateLimiter({ limit: config.rateLimits.agentAuthPerMinute }));
-  app.use("/v1/auth/verify", createRateLimiter({ limit: config.rateLimits.agentAuthPerMinute }));
-  app.use("/v1/auth/certificate", createRateLimiter({ limit: config.rateLimits.agentAuthPerMinute }));
 
   // /mcp authenticates from the Authorization header, then parses its own (larger) body, so it
   // is mounted before the global JSON parser.

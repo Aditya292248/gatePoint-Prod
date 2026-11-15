@@ -28,7 +28,6 @@ The agent follows [`docs/setup/AGENT_SETUP.md`](docs/setup/AGENT_SETUP.md): it c
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | [`gateway/`](gateway/)                           | Express + Prisma (PostgreSQL) service: agent auth, policy evaluation, approvals, audit logs and the dashboard API. |
 | [`packages/policy/`](packages/policy/)           | Policy engine (`@gatepoint/policy`, private): the policy DSL, its validation and evaluation. No database code.     |
-| [`partner-sdk/`](partner-sdk/)                   | TypeScript SDK (`@gatepoint/sdk`) that agents use to make signed calls through the gateway.                        |
 | [`web-ui/`](web-ui/)                             | React + Vite dashboard for managing agents, policies, approvals and tokens.                                        |
 | [`examples/inbox-agent/`](examples/inbox-agent/) | Demo MCP agent that falls for a prompt injection in a seeded fake mailbox; the gateway blocks the forwards.        |
 | [`WEBHOOK_SETUP.md`](WEBHOOK_SETUP.md)           | Webhook notifications for approval decisions.                                                                      |
@@ -264,13 +263,13 @@ What the gateway needs behind the tunnel, all set in `docker-compose.yml`:
 
 ## How it works
 
-### Agents and signed requests
+### Agents
 
-Each agent has an Ed25519 key pair; the private key never leaves the agent. Registering an agent requires a tenant API key. After that, the agent authenticates with a challenge/response (`/v1/auth/challenge`, `/v1/auth/verify`) to get a short-lived bearer token. The signed agent routes (`/v1/auth/certificate`, `GET /v1/policies`, `/v1/agent/keys`) also need an Ed25519 signature over the request (`X-Gatepoint-Date`, `X-Gatepoint-Nonce`, `X-Gatepoint-Signature`, `X-Gatepoint-Alg`), so a stolen bearer token alone is not enough. Agents call tools through the MCP server at `/mcp`, and the gateway runs each call itself (see "Connector actions").
+Agents call tools through the MCP server at `/mcp`, and the gateway runs each call itself (see "Connector actions"). An MCP client signs in with OAuth 2.1 when the user pastes the `/mcp` URL, or sends an agent grant token (`gp_agt_...`, see "Credentials") as a bearer token.
 
 ### Policies, approvals and audit
 
-Policies are deterministic JSON documents evaluated on both the request and the response of a tool call. They can `deny` a call, `require_approval` (the call waits until a human approves or denies it in the dashboard), or `redact` fields in the response using JSONPath. Only humans create, edit, enable or disable policies, from the dashboard. Agents can only read them, via `GET /v1/policies`. Calls, decisions and admin actions are written to an audit log.
+Policies are deterministic JSON documents evaluated on both the request and the response of a tool call. They can `deny` a call, `require_approval` (the call waits until a human approves or denies it in the dashboard), or `redact` fields in the response using JSONPath. Only humans create, edit, enable or disable policies, from the dashboard. Calls, decisions and admin actions are written to an audit log.
 
 ### Connector actions
 
@@ -279,50 +278,20 @@ For connector actions (`gmail.search_messages`, `gmail.get_message`, `gmail.crea
 ### Credentials
 
 - **Root admin token** (`ROOT_ADMIN_TOKEN`): server-side admin credential, used to create tenants. Never ship it to agents or browsers.
-- **Tenant API keys**: register agents. Random 32-byte keys, stored bcrypt-hashed, compared in constant time, with optional expiry. Generate one from the dashboard's **Connect partner SDK** card.
+- **Tenant API keys**: random 32-byte keys, stored bcrypt-hashed, with optional expiry, issued from **Settings**. They registered SDK agents; no gateway route accepts them since the SDK was removed.
 - **Credential vault**: OAuth refresh tokens the gateway holds for a tenant are stored encrypted (AES-256-GCM with a per-record key, wrapped by `VAULT_KEK_V1`) and bound to their tenant and owner, so a row copied elsewhere does not decrypt. Keep the key out of the database and its backups; losing it makes stored credentials unreadable.
 - **User connections**: when a user connects Gmail, only the refresh token is kept, in the vault, under the `Connection` row it belongs to. Access tokens are fetched from Google when the gateway needs one, cached in memory for at most 50 minutes, and never stored or logged. The OAuth flow uses PKCE and a one-time `state` bound to the signed-in user, valid for 10 minutes.
 - **Google sign-in**: nothing from Google is stored but the account's `sub` (`PortalUser.googleSub`); the access token from the sign-in exchange is dropped unread. The attempt's `state` is stored hashed, works once, expires after 10 minutes and must match a cookie set on the browser that started it.
 - **Agent grants** (`gp_agt_...`): the MCP bearer token for one agent acting for one user. Shown once, stored as a sha256 hash, compared in constant time, revocable from the dashboard. It stops working when it is revoked, its agent is deleted or its user leaves the tenant.
 - **Personal access tokens**: short-lived tokens issued from the dashboard for development CLIs, so you don't have to hand out long-lived tenant API keys. Each token is shown once.
 
-## Using the partner SDK
-
-The SDK registers an agent, signs its requests and manages its keys. Tool calls go through the MCP server at `/mcp`, not the SDK. `GatepointAgent` registers the agent on first use and issues it a short-lived certificate:
-
-```ts
-import { promises as fs } from "node:fs";
-import { GatepointAgent } from "@gatepoint/sdk";
-
-const privateKey = (await fs.readFile(process.env.AGENT_PRIVATE_KEY_PATH!, "utf8")).trim();
-
-const agent = new GatepointAgent({
-  baseUrl: process.env.BASE_URL!,
-  tenantId: process.env.TENANT_ID!,
-  agentId: process.env.AGENT_ID!,
-  agentPrivateKey: privateKey,
-  tenantApiKey: process.env.TENANT_API_KEY!,
-});
-
-await agent.ready();
-const { keys } = await agent.getClient().listKeys();
-```
-
-Pass `{ autoRegister: false }` to manage registration yourself with `await agent.register()`.
-
-Agents can read their policies with `client.listPolicies({ policyId, toolId, agentId, includeDisabled })` and revoke a key with `client.revokeKey(keyId, reason)`.
-
 ## Migrating from Conduit
 
-Most code written against the Conduit names keeps working. The package names are the exception: install `@gatepoint/sdk` and update imports.
+One Conduit name that integrations may depend on changed:
 
-| Before                                                                                                              | Now                                                              | Old name still works?                                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ConduitAgent`, `createConduitAgent`, `ConduitClient`, `ConduitHttpError` and the `Conduit*` types                  | `GatepointAgent`, `createGatepointAgent`, `GatepointClient`, ... | Yes, as deprecated aliases. Thrown errors now report `name` as `Gatepoint*`.                                                                                                                                                                                                                           |
-| `X-Conduit-Date`, `X-Conduit-Nonce`, `X-Conduit-Signature`, `X-Conduit-Alg`                                         | `X-Gatepoint-*`                                                  | Yes, the gateway accepts either set. The header names are part of the signed payload, so a request must use one set consistently; sending both with different values is rejected with `400 conflicting_signature_headers`. Upgrade the gateway before the SDK: older gateways only read `X-Conduit-*`. |
-| `CONDUIT_*` environment variables (`CONDUIT_ENV_FILE`, `CONDUIT_SDK_DIR`, `CONDUIT_BASE_URL`, `CONDUIT_DEBUG`, ...) | `GATEPOINT_*`                                                    | Yes, with a one-time deprecation warning.                                                                                                                                                                                                                                                              |
-| Webhook `User-Agent: Conduit-Gateway/1.0`                                                                           | `Gatepoint-Gateway/1.0`                                          | No. Verify webhooks with `X-Webhook-Signature`, not the user agent.                                                                                                                                                                                                                                    |
-| npm package `conduit` (SDK)                                                                                         | `@gatepoint/sdk`                                                 | No. Change imports from `conduit` to `@gatepoint/sdk`. The `conduit` package on npm is unrelated to this project.                                                                                                                                                                                      |
+| Before                                    | Now                     | Old name still works?                                               |
+| ----------------------------------------- | ----------------------- | ------------------------------------------------------------------- |
+| Webhook `User-Agent: Conduit-Gateway/1.0` | `Gatepoint-Gateway/1.0` | No. Verify webhooks with `X-Webhook-Signature`, not the user agent. |
 
 ## Contributing
 

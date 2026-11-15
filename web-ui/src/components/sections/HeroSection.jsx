@@ -18,8 +18,8 @@ const HeroSection = ({ isVisible }) => {
                 Protect every agent call with <span className="text-gp-primary">Gatepoint</span>
               </h1>
               <p className="mt-6 max-w-2xl text-base sm:text-lg text-gray-300">
-                Gatepoint is the hosted gateway your agents rely on to reach sensitive tools. Sign invocations with
-                Ed25519, enforce policy decisions in real time, and route reviews to the right humans automatically.
+                Gatepoint is the hosted gateway your agents rely on to reach sensitive tools. Connect agents over MCP,
+                enforce policy decisions in real time, and route reviews to the right humans automatically.
               </p>
             </div>
             <div className="flex flex-col gap-4 sm:flex-row">

@@ -19,7 +19,7 @@ Report them privately through GitHub Security Advisories:
 
 1. Open the repository's **Security** tab.
 2. Click **Report a vulnerability**.
-3. Describe the issue, the affected component (`gateway/`, `partner-sdk/` or `web-ui/`), steps to reproduce, and the impact you expect.
+3. Describe the issue, the affected component (`gateway/`, `web-ui/` or a package under `packages/`), steps to reproduce, and the impact you expect.
 
 ## What to expect
 

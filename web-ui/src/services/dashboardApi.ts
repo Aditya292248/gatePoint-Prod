@@ -144,7 +144,6 @@ export type DashboardAgent = {
   tenantId: string;
   createdAt: string;
   registeredAt: string | null;
-  hasRegisteredKey: boolean;
 };
 
 export type TenantMetadataResponse = {
