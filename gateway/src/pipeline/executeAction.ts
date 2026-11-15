@@ -22,8 +22,9 @@
  * ToolCall.status records the upstream outcome: SUCCEEDED means the upstream call completed,
  * even when the result was then withheld (errorCode response_withheld / result_invalid).
  *
- * M6 seam: an approved call is executed server-side by a worker that claims the
- * APPROVAL_PENDING/APPROVED row and calls runUpstream() with the stored args (bound by argsHash).
+ * An approved call is executed later by approvals/execute.ts, which claims the APPROVED row
+ * (so it runs at most once), checks the stored args against argsHash, then calls runUpstream()
+ * and recordOutcome() like an allowed call does here.
  */
 import { createHash } from "crypto";
 import {
@@ -51,7 +52,9 @@ import {
 } from "@prisma/client";
 import { canonicalize } from "json-canonicalize";
 
+import { APPROVAL_CHANNEL } from "../approvals/listener";
 import { appendDecision, appendDecisionBestEffort, CHAIN_TX_OPTIONS } from "../audit/chain";
+import { getConfig } from "../config";
 import { GoogleConnectionError } from "../connections/google";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { loadActivePolicies } from "../policies/load";
@@ -107,6 +110,10 @@ export type ExecutionFailureCode =
   | "upstream_timeout"
   /** The action ran, but its result did not match the result schema (after redaction). */
   | "result_invalid"
+  /** An approved call's stored args no longer match what the reviewer approved; it did not run. */
+  | "args_mismatch"
+  /** The gateway stopped while the call was running: it may or may not have happened. */
+  | "outcome_unknown"
   | "internal_error";
 
 interface Recorded {
@@ -116,7 +123,8 @@ interface Recorded {
 
 export type ExecuteActionResult =
   | (Recorded & { status: "succeeded"; result: unknown })
-  | (Recorded & { status: "denied"; phase: "request" | "response"; reason: string })
+  /** phase "approval": a reviewer denied the call, or nobody decided before the approval expired. */
+  | (Recorded & { status: "denied"; phase: "request" | "response" | "approval"; reason: string })
   | (Recorded & { status: "approval_pending"; approvalId: string; reason: string })
   | (Recorded & { status: "failed"; code: ExecutionFailureCode; message: string });
 
@@ -365,7 +373,7 @@ export async function executeAction(
 
   if (evaluation.decision.effect === "require_approval") {
     // The full args are kept: an approved call runs later from exactly these (see argsHash).
-    // Holding the caller and executing on approve are M6.
+    // The MCP handler then holds the caller while a reviewer decides (approvals/hold.ts).
     const toolCall = await prisma.$transaction(async (tx) => {
       const created = await tx.toolCall.create({
         data: {
@@ -380,6 +388,8 @@ export async function executeAction(
               kind: ApprovalKind.PRE_EXECUTION,
               status: ApprovalStatus.PENDING,
               argsRedacted: asJson(boundForStorage(args)),
+              argsHash: base.argsHash,
+              expiresAt: new Date(Date.now() + getConfig().approvals.expiryMs),
               reason,
             },
           },
@@ -431,10 +441,40 @@ export async function executeAction(
     log,
   });
 
-  const recorded = { toolCallId: toolCall.id, actionId: action.id };
+  return recordOutcome({
+    toolCallId: toolCall.id,
+    input,
+    actionId: action.id,
+    connectionId: connection.id,
+    outcome,
+    auditBase,
+    log,
+    decisionLogClient: deps.decisionLogClient,
+  });
+}
+
+/**
+ * Saves the outcome of a call that went upstream (or was stopped just before), then appends
+ * call.executed and the ops audit entry, and maps it to the result the caller gets. For an
+ * approved call, `approvalId` wakes whoever waits on it (approvals/hold.ts) once the outcome
+ * has committed.
+ */
+export async function recordOutcome(options: {
+  toolCallId: string;
+  input: Pick<ExecuteActionInput, "tenantId" | "agentId" | "userId">;
+  actionId: string;
+  connectionId: string;
+  outcome: UpstreamOutcome;
+  auditBase: Record<string, unknown>;
+  log: Logger;
+  decisionLogClient?: Pick<PrismaClient, "$transaction">;
+  approvalId?: string;
+}): Promise<ExecuteActionResult> {
+  const { toolCallId, input, actionId, connectionId, outcome, log } = options;
+  const recorded = { toolCallId, actionId };
   await prisma.$transaction([
     prisma.toolCall.update({
-      where: { id: toolCall.id },
+      where: { id: toolCallId },
       data: {
         status: outcome.upstreamCompleted ? ToolCallStatus.SUCCEEDED : ToolCallStatus.FAILED,
         response: outcome.kind === "succeeded" ? asJson(outcome.result) : Prisma.DbNull,
@@ -445,9 +485,10 @@ export async function executeAction(
       },
     }),
     prisma.connection.updateMany({
-      where: { id: connection.id, tenantId: input.tenantId },
+      where: { id: connectionId, tenantId: input.tenantId },
       data: { lastUsedAt: new Date() },
     }),
+    ...(options.approvalId ? [prisma.$executeRaw`SELECT pg_notify(${APPROVAL_CHANNEL}, ${options.approvalId})`] : []),
   ]);
   // After the outcome is saved, and never fatal: the action already ran.
   await appendDecisionBestEffort(
@@ -455,8 +496,9 @@ export async function executeAction(
       tenantId: input.tenantId,
       kind: "call.executed",
       payload: {
-        toolCallId: toolCall.id,
-        actionId: action.id,
+        toolCallId,
+        actionId,
+        ...(options.approvalId ? { approvalId: options.approvalId } : {}),
         outcome: outcome.kind,
         upstreamCompleted: outcome.upstreamCompleted,
         errorCode: outcome.kind === "succeeded" ? null : outcome.code,
@@ -464,22 +506,23 @@ export async function executeAction(
         redactionCount: outcome.kind === "succeeded" ? outcome.redactionCount : null,
       },
     },
-    { client: deps.decisionLogClient, log },
+    { client: options.decisionLogClient, log },
   );
 
-  const outcomeAudit = { toolCallId: toolCall.id, ...auditBase, durationMs: outcome.durationMs };
+  const auditInput = { ...input, actionId, args: undefined };
+  const outcomeAudit = { toolCallId, ...options.auditBase, durationMs: outcome.durationMs };
   if (outcome.kind === "succeeded") {
-    await audit("connector.action.succeeded", input, true, {
+    await audit("connector.action.succeeded", auditInput, true, {
       ...outcomeAudit,
       redactionCount: outcome.redactionCount,
     });
-    log.info({ toolCallId: toolCall.id, durationMs: outcome.durationMs }, "Connector action succeeded");
+    log.info({ toolCallId, durationMs: outcome.durationMs }, "Connector action succeeded");
     return { status: "succeeded", result: outcome.result, ...recorded };
   }
 
-  await audit("connector.action.failed", input, false, outcomeAudit, outcome.code);
+  await audit("connector.action.failed", auditInput, false, outcomeAudit, outcome.code);
   log.warn(
-    { toolCallId: toolCall.id, code: outcome.code, upstreamCompleted: outcome.upstreamCompleted },
+    { toolCallId, code: outcome.code, upstreamCompleted: outcome.upstreamCompleted },
     "Connector action did not return a result",
   );
   if (outcome.kind === "withheld") {
@@ -488,7 +531,7 @@ export async function executeAction(
   return { status: "failed", code: outcome.code, message: outcome.message, ...recorded };
 }
 
-type UpstreamOutcome = { durationMs: number; upstreamCompleted: boolean } & (
+export type UpstreamOutcome = { durationMs: number; upstreamCompleted: boolean } & (
   | { kind: "succeeded"; result: unknown; redactionCount: number }
   | { kind: "withheld"; code: "response_withheld"; message: string }
   | { kind: "failed"; code: ExecutionFailureCode; message: string }

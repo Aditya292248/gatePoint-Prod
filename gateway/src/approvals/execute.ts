@@ -1,0 +1,256 @@
+/**
+ * Runs an approved call, at most once.
+ *
+ * Gmail send is not idempotent, so an approved call must never run twice, however many
+ * requests race for it (the held tools/call, gatepoint_await_approval, a second instance):
+ *
+ *   1. claim:   UPDATE ToolCall SET status = EXECUTING WHERE id = ? AND status = APPROVED.
+ *               Postgres row locks make this a compare-and-set: exactly one claimer sees 1 row;
+ *               everyone else sees 0 and does not execute (they wait for the outcome instead).
+ *   2. verify:  the stored args still hash to the argsHash the reviewer approved, on both the
+ *               ToolCall and the Approval, and still pass the action's schema. Anything else
+ *               fails closed (args_mismatch) without calling upstream.
+ *   3. execute: runUpstream with those args, through the call's own connection.
+ *   4. record:  SUCCEEDED / FAILED with the result, call.executed, and a NOTIFY for waiters.
+ *
+ * If the process dies between 1 and 4 the row stays EXECUTING. It is never retried: a sweeper
+ * (a later change) marks it OUTCOME_UNKNOWN, because the email may or may not have been sent.
+ */
+import type { AnyActionDefinition, DerivedFacts, GmailClient } from "@gatepoint/connectors";
+import type { LoadedPolicy } from "@gatepoint/policy";
+import { ApprovalKind, ApprovalStatus, ConnectionStatus, ToolCallStatus, type ToolCall } from "@prisma/client";
+
+import type { Logger } from "../lib/logger";
+import { loadActivePolicies } from "../policies/load";
+import { prisma } from "../prisma";
+import { defaultGmailClientFactory, type GmailClientFactory } from "../pipeline/clients";
+import {
+  findConnectorAction,
+  hashArgs,
+  recordOutcome,
+  runUpstream,
+  type ExecuteActionResult,
+  type ExecutionFailureCode,
+  type UpstreamOutcome,
+} from "../pipeline/executeAction";
+
+export interface ExecuteApprovedDeps {
+  gmailClient?: GmailClientFactory;
+  log: Logger;
+}
+
+type Claimed = ToolCall & { userId: string; actionId: string; connectionId: string; argsHash: string };
+
+function stopped(code: ExecutionFailureCode, message: string): UpstreamOutcome {
+  return { kind: "failed", code, message, upstreamCompleted: false, durationMs: 0 };
+}
+
+/**
+ * Claims the APPROVED call and runs it. Returns its outcome, or null when this caller did not
+ * get the claim (it was not APPROVED: someone else is running or ran it, or it was never approved).
+ */
+export async function executeApprovedCall(
+  target: { tenantId: string; toolCallId: string },
+  deps: ExecuteApprovedDeps,
+): Promise<ExecuteActionResult | null> {
+  const claim = await prisma.toolCall.updateMany({
+    where: { id: target.toolCallId, tenantId: target.tenantId, status: ToolCallStatus.APPROVED },
+    data: { status: ToolCallStatus.EXECUTING },
+  });
+  if (claim.count === 0) return null;
+
+  const log = deps.log.child({
+    component: "execute-approved",
+    tenantId: target.tenantId,
+    toolCallId: target.toolCallId,
+  });
+  // From here on this caller owns the call. Anything that fails before upstream is reached is
+  // recorded as FAILED (nothing was sent), so the row does not sit in EXECUTING.
+  let prepared: Awaited<ReturnType<typeof prepare>>;
+  try {
+    prepared = await prepare(target);
+  } catch (error) {
+    log.error({ err: error instanceof Error ? error.name : "unknown" }, "Preparing an approved call failed");
+    prepared = {
+      ok: false,
+      call: null,
+      approvalId: null,
+      outcome: stopped("internal_error", "The action failed inside the gateway."),
+    };
+  }
+
+  if (!prepared.ok) {
+    const call = prepared.call ?? (await prisma.toolCall.findUniqueOrThrow({ where: { id: target.toolCallId } }));
+    if (prepared.outcome.kind === "failed" && prepared.outcome.code === "args_mismatch") {
+      log.error("An approved call's stored args do not match what was approved; it was not run");
+    }
+    return recordOutcome({
+      toolCallId: call.id,
+      input: { tenantId: call.tenantId, agentId: call.agentId, userId: call.userId ?? "" },
+      actionId: call.actionId ?? call.toolId,
+      connectionId: call.connectionId ?? "",
+      outcome: prepared.outcome,
+      auditBase: { actionId: call.actionId ?? call.toolId, approved: true },
+      log,
+      ...(prepared.approvalId ? { approvalId: prepared.approvalId } : {}),
+    });
+  }
+
+  // Only runUpstream itself is past the point of no return: a throw there leaves the row in
+  // EXECUTING (the outcome is unknown), which the sweeper turns into OUTCOME_UNKNOWN.
+  const { call, action, args, approvalId, tenantVerifiedDomains, connectionId, derived, requestPayload, policies } =
+    prepared;
+  const outcome = await runUpstream({
+    action,
+    args,
+    connection: { id: connectionId, tenantId: call.tenantId },
+    tenantVerifiedDomains,
+    requestPayload,
+    policies,
+    clientFactory: deps.gmailClient ?? defaultGmailClientFactory(),
+    log,
+  });
+  return recordOutcome({
+    toolCallId: call.id,
+    input: { tenantId: call.tenantId, agentId: call.agentId, userId: call.userId },
+    actionId: action.id,
+    connectionId,
+    outcome,
+    auditBase: { actionId: action.id, connectionId, derived, approvalId, approved: true },
+    log,
+    approvalId,
+  });
+}
+
+type Prepared =
+  | {
+      ok: true;
+      call: Claimed;
+      action: AnyActionDefinition<GmailClient>;
+      args: unknown;
+      approvalId: string;
+      tenantVerifiedDomains: readonly string[];
+      connectionId: string;
+      derived: DerivedFacts;
+      requestPayload: Record<string, unknown> & { agent_id: string };
+      policies: LoadedPolicy[];
+    }
+  | { ok: false; call: ToolCall | null; approvalId: string | null; outcome: UpstreamOutcome };
+
+/** Loads the claimed call and checks that it may run exactly as approved. */
+async function prepare(target: { tenantId: string; toolCallId: string }): Promise<Prepared> {
+  const call = await prisma.toolCall.findFirstOrThrow({
+    where: { id: target.toolCallId, tenantId: target.tenantId },
+    include: {
+      approvals: {
+        where: { kind: ApprovalKind.PRE_EXECUTION, status: ApprovalStatus.APPROVED },
+        select: { id: true, argsHash: true },
+      },
+    },
+  });
+  const approval = call.approvals.length === 1 ? call.approvals[0] : null;
+  const fail = (code: ExecutionFailureCode, message: string): Prepared => ({
+    ok: false,
+    call,
+    approvalId: approval?.id ?? null,
+    outcome: stopped(code, message),
+  });
+
+  const action = call.actionId ? findConnectorAction(call.actionId) : undefined;
+  if (!action || !call.userId || !call.connectionId || !call.argsHash) {
+    return fail("internal_error", "This call cannot be run: it is not a connector action.");
+  }
+
+  // The args the reviewer approved are the ones that run, or nothing runs.
+  const mismatch = "The stored arguments no longer match what was approved, so the call was not run.";
+  if (!approval || approval.argsHash !== call.argsHash || hashArgs(call.args) !== call.argsHash) {
+    return fail("args_mismatch", mismatch);
+  }
+  const parsed = action.args.safeParse(call.args);
+  if (!parsed.success || hashArgs(parsed.data) !== call.argsHash) {
+    return fail("args_mismatch", mismatch);
+  }
+
+  // The connection the call was evaluated against, if it is still usable.
+  const connection = await prisma.connection.findFirst({
+    where: { id: call.connectionId, tenantId: call.tenantId, userId: call.userId },
+    select: { id: true, status: true, grantedScopes: true },
+  });
+  if (
+    !connection ||
+    connection.status !== ConnectionStatus.ACTIVE ||
+    !action.scopes.every((scope) => connection.grantedScopes.includes(scope))
+  ) {
+    return fail(
+      "connection_required",
+      `The ${action.connectorId} connection this call was approved for is no longer usable.`,
+    );
+  }
+
+  const tenant = await prisma.tenant.findUnique({ where: { id: call.tenantId }, select: { verifiedDomains: true } });
+  const tenantVerifiedDomains = tenant?.verifiedDomains ?? [];
+  const args: unknown = parsed.data;
+  const derived = action.derive(args, { tenantVerifiedDomains });
+  return {
+    ok: true,
+    call: call as Claimed,
+    action,
+    args,
+    approvalId: approval.id,
+    tenantVerifiedDomains,
+    connectionId: connection.id,
+    derived,
+    requestPayload: {
+      tenant_id: call.tenantId,
+      agent_id: call.agentId,
+      user_id: call.userId,
+      connector_id: action.connectorId,
+      action_id: action.id,
+      args,
+      derived,
+    },
+    // The response phase uses the tenant's policies as they are now.
+    policies: await loadActivePolicies(call.tenantId, call.agentId, action.id),
+  };
+}
+
+/**
+ * The result a waiter reports for a call that is finished, or null while it is not. Rebuilt
+ * from the stored row, so whoever did not run the call reports the same outcome as whoever did.
+ */
+export function storedOutcome(
+  call: Pick<ToolCall, "id" | "toolId" | "actionId" | "status" | "response" | "errorCode" | "errorMessage">,
+): ExecuteActionResult | null {
+  const recorded = { toolCallId: call.id, actionId: call.actionId ?? call.toolId };
+  const message = call.errorMessage ?? "The action did not complete.";
+  switch (call.status) {
+    case ToolCallStatus.SUCCEEDED:
+      if (!call.errorCode) return { status: "succeeded", result: call.response, ...recorded };
+      if (call.errorCode === "response_withheld")
+        return { status: "denied", phase: "response", reason: message, ...recorded };
+      return { status: "failed", code: call.errorCode as ExecutionFailureCode, message, ...recorded };
+    case ToolCallStatus.FAILED:
+      return {
+        status: "failed",
+        code: (call.errorCode ?? "internal_error") as ExecutionFailureCode,
+        message,
+        ...recorded,
+      };
+    case ToolCallStatus.DENIED:
+      return {
+        status: "denied",
+        phase: call.errorCode === "policy_denied" ? "request" : "approval",
+        reason: call.errorMessage ?? "The call was denied.",
+        ...recorded,
+      };
+    case ToolCallStatus.OUTCOME_UNKNOWN:
+      return {
+        status: "failed",
+        code: "outcome_unknown",
+        message: "Gatepoint stopped while running this call, so it may or may not have happened.",
+        ...recorded,
+      };
+    default:
+      return null;
+  }
+}

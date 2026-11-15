@@ -375,6 +375,47 @@ describe("loadConfig", () => {
     });
   });
 
+  describe("approvals", () => {
+    it("holds 45 s, polls every 2 s and expires approvals after 15 min by default, without LISTEN", () => {
+      expect(loadConfig(VALID_ENV).approvals).toEqual({
+        holdMs: 45_000,
+        pollMs: 2_000,
+        expiryMs: 900_000,
+        listenUrl: null,
+      });
+    });
+
+    it("reads the overrides, and keeps the LISTEN URL (it has a password) out of env", () => {
+      const listenUrl = "postgresql://gatepoint:listen-secret@db.example.test:5432/gatepoint";
+      const config = loadConfig({
+        ...VALID_ENV,
+        APPROVAL_HOLD_MS: "0",
+        APPROVAL_POLL_MS: "500",
+        APPROVAL_EXPIRY_MS: "60000",
+        DATABASE_LISTEN_URL: listenUrl,
+      });
+      expect(config.approvals).toEqual({ holdMs: 0, pollMs: 500, expiryMs: 60_000, listenUrl });
+      expect(config.env).not.toHaveProperty("DATABASE_LISTEN_URL");
+    });
+
+    it("rejects a hold longer than MCP clients wait, bad numbers and a non-Postgres LISTEN URL", () => {
+      expect(
+        configError({
+          ...VALID_ENV,
+          APPROVAL_HOLD_MS: "60000",
+          APPROVAL_POLL_MS: "fast",
+          APPROVAL_EXPIRY_MS: "10",
+          DATABASE_LISTEN_URL: "mysql://db",
+        }).issues,
+      ).toEqual([
+        "APPROVAL_HOLD_MS must be a whole number of milliseconds from 0 to 55000.",
+        "APPROVAL_POLL_MS must be a whole number of milliseconds from 50 to 60000.",
+        "APPROVAL_EXPIRY_MS must be a whole number of milliseconds from 1000 to 604800000.",
+        "DATABASE_LISTEN_URL must be a postgresql:// URL.",
+      ]);
+    });
+  });
+
   describe("OAuth authorization server", () => {
     it("takes PUBLIC_BASE_URL as an origin, without a trailing slash", () => {
       const config = loadConfig({

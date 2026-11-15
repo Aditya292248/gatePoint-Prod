@@ -11,7 +11,13 @@
 import { actionOutputSchema, type AnyActionDefinition, type JsonSchema } from "@gatepoint/connectors";
 
 /** Every `status` server.ts puts in structuredContent when the action did not succeed. */
-export const GATEPOINT_OUTCOME_STATUSES = ["denied", "approval_pending", "failed", "connection_required"] as const;
+export const GATEPOINT_OUTCOME_STATUSES = [
+  "denied",
+  "approval_pending",
+  "approved_running",
+  "failed",
+  "connection_required",
+] as const;
 
 /**
  * structuredContent of a call that did not run (denied, approval_pending, connection_required) or
@@ -20,10 +26,10 @@ export const GATEPOINT_OUTCOME_STATUSES = ["denied", "approval_pending", "failed
 export const GATEPOINT_STATUS_SCHEMA: JsonSchema = {
   type: "object",
   description:
-    "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), needs a connection (connection_required), or failed.",
+    "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), or failed.",
   properties: {
     status: { type: "string", enum: [...GATEPOINT_OUTCOME_STATUSES] },
-    approval_id: { type: "string", description: "The pending approval (approval_pending)." },
+    approval_id: { type: "string", description: "The approval (approval_pending, approved_running)." },
     tool_call_id: { type: "string", description: "Gatepoint's record of this call." },
     reason: { type: "string", description: "Why the call was blocked, or why a connection is needed." },
     message: { type: "string" },
@@ -40,5 +46,18 @@ export function toolOutputSchema(action: AnyActionDefinition): JsonSchema & { ty
     description:
       'The action\'s result, or a Gatepoint status object (it has "status") when the call did not run or failed.',
     anyOf: [actionOutputSchema(action), GATEPOINT_STATUS_SCHEMA],
+  };
+}
+
+/**
+ * gatepoint_await_approval returns the approved action's result once it has run, so its output is
+ * any action's result or a Gatepoint status object.
+ */
+export function awaitApprovalOutputSchema(actions: readonly AnyActionDefinition[]): JsonSchema & { type: "object" } {
+  return {
+    type: "object",
+    description:
+      'The result of the approved action once it has run, or a Gatepoint status object (it has "status") when it has not, was denied or failed.',
+    anyOf: [...actions.map((action) => actionOutputSchema(action)), GATEPOINT_STATUS_SCHEMA],
   };
 }

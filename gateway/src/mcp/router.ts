@@ -2,8 +2,10 @@
 //
 // Stateless: every POST gets a fresh server and transport, bound to the caller resolved by
 // authenticateMcp, so no session state is kept between requests and any instance can answer.
-// Responses are plain JSON (no SSE stream) until M6 needs progress notifications while holding a
-// call for approval. GET (server-initiated stream) and DELETE (end session) answer 405.
+// Responses are plain JSON, except for a tools/call that carries a progressToken: that one is
+// answered as an SSE stream, so progress notifications can reach the client while the call is
+// held for approval (server.ts), followed by the result. GET (server-initiated stream) and
+// DELETE (end session) answer 405.
 //
 // Mounted before app.ts's global 10 kB JSON parser: authentication runs first, from the header
 // only, and only then is the (larger) body parsed, so an unauthenticated caller can't make the
@@ -15,7 +17,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { asyncHandler } from "../lib/asyncHandler";
 import type { GmailClientFactory } from "../pipeline/clients";
 import { createMcpAuthMiddleware, createOAuthAccessTokenVerifier, mcpAuthOf, verifyAgentGrantToken } from "./auth";
-import { createMcpServer } from "./server";
+import { createMcpServer, type McpApprovalOptions } from "./server";
 
 import { MCP_PATH } from "./paths";
 
@@ -29,6 +31,16 @@ export interface McpRouterOptions {
   gmailClient?: GmailClientFactory;
   /** The OAuth audience (this gateway's /mcp URL) and where its RFC 9728 metadata is. */
   oauth: { resource: URL; protectedResourceMetadata: URL };
+  /** Overrides how calls are held for approval (tests). */
+  approvals?: McpApprovalOptions;
+}
+
+/** A single tools/call request whose client asked for progress notifications. */
+export function wantsProgressStream(body: unknown): boolean {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+  const message = body as { method?: unknown; params?: { _meta?: { progressToken?: unknown } } };
+  const token = message.params?._meta?.progressToken;
+  return message.method === "tools/call" && (typeof token === "string" || typeof token === "number");
 }
 
 function methodNotAllowed(_req: Request, res: Response): void {
@@ -67,8 +79,11 @@ export function createMcpRouter(options: McpRouterOptions) {
     asyncHandler(async (req, res) => {
       const auth = mcpAuthOf(req);
       const log = req.log.child({ component: "mcp", tenantId: auth.tenantId, agentId: auth.agentId });
-      const server = createMcpServer(auth, { log, gmailClient: options.gmailClient });
-      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+      const server = createMcpServer(auth, { log, gmailClient: options.gmailClient, approvals: options.approvals });
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: !wantsProgressStream(req.body),
+      });
       res.on("close", () => {
         void transport.close();
         void server.close();

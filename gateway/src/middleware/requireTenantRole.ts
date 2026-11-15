@@ -35,6 +35,11 @@ const ROLE_RANK: Record<MembershipRole, number> = {
   [MembershipRole.ADMIN]: 2,
 };
 
+/** Whether `role` is `minRole` or higher. */
+export function hasTenantRole(role: MembershipRole, minRole: TenantRole): boolean {
+  return ROLE_RANK[role] >= ROLE_RANK[minRole];
+}
+
 const ALL_ACTORS: readonly TenantActorKind[] = ["root", "session", "pat"];
 
 const ACTOR_LABELS: Record<TenantActorKind, string> = {

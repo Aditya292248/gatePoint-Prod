@@ -216,6 +216,7 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
         "gmail_search_messages",
         "gmail_get_message",
         "gmail_create_draft",
+        "gatepoint_await_approval",
       ]);
       for (const tool of tools) {
         expect(tool.name).toMatch(TOOL_NAME);
@@ -229,6 +230,8 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
       expect(byName.gmail_create_draft.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
       expect(byName.gmail_create_draft.description).toContain("approve");
       expect(byName.gmail_create_draft.inputSchema.required).toEqual(expect.arrayContaining(["to", "subject", "body"]));
+      expect(byName.gatepoint_await_approval.inputSchema.required).toEqual(["approval_id"]);
+      expect(byName.gatepoint_await_approval.annotations).toMatchObject({ readOnlyHint: false, idempotentHint: true });
     });
 
     it("lists a Block cell that has a rule which can still allow some calls", async () => {
@@ -248,7 +251,10 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
       });
       const client = await connect(await grantFor(agentId));
 
-      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["gmail_forward"]);
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
+        "gmail_forward",
+        "gatepoint_await_approval",
+      ]);
     });
 
     it("lists nothing when no policy applies (default deny)", async () => {
@@ -265,6 +271,7 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
       expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
         "gmail_search_messages",
         "gmail_get_message",
+        "gatepoint_await_approval",
       ]);
     });
 
@@ -505,7 +512,9 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
       expect(result.isError).toBe(true);
       expect(result.structuredContent).toMatchObject({ status: "denied" });
       expect(executorCalls).toBe(0);
-      const calls = await prisma.toolCall.findMany({ where: { agentId: other.agentId, actionId: { not: null } } });
+      const calls = await prisma.toolCall.findMany({
+        where: { agentId: other.agentId, actionId: "gmail.search_messages" },
+      });
       expect(calls.map((c) => [c.tenantId, c.userId, c.status])).toEqual([
         [other.tenantId, other.userIds.reviewer, "DENIED"],
       ]);
