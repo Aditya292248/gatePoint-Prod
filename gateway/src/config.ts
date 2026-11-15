@@ -107,6 +107,73 @@ export interface ConnectorsConfig {
   readonly gmailApiUrl: string;
 }
 
+// ---- Rate limits on MCP tool calls ---------------------------------------------------------------
+// Per (tenant, agent), counted in Postgres so every gateway instance shares them (src/limits).
+
+/** One bucket of a tool-call rate limit. */
+export interface ToolCallBucketLimit {
+  /** Sustained calls per minute; 0 turns this bucket off. */
+  readonly perMinute: number;
+  /** How many calls the agent can make back to back before perMinute paces it. At least 1. */
+  readonly burst: number;
+}
+
+/**
+ * Two separate buckets: "write" for WRITE and DESTRUCTIVE actions (sending, drafting, changing
+ * things), "read" for everything else (READ actions, gatepoint_await_approval, unknown tool
+ * names). A call counts against one bucket only.
+ */
+export interface ToolCallRateLimitsConfig {
+  readonly read: ToolCallBucketLimit;
+  readonly write: ToolCallBucketLimit;
+}
+
+export const TOOL_CALL_RATE_LIMIT_DEFAULTS: ToolCallRateLimitsConfig = Object.freeze({
+  read: Object.freeze({ perMinute: 30, burst: 10 }),
+  write: Object.freeze({ perMinute: 10, burst: 3 }),
+});
+
+/** An optional whole number from `minimum` to 10000; unset or empty means `fallback`. */
+const toolCallRateNumber = (minimum: number, fallback: number) =>
+  z
+    .string()
+    .optional()
+    .transform((value, ctx) => {
+      const trimmed = value?.trim();
+      if (!trimmed) return fallback;
+      if (!/^\d+$/.test(trimmed) || Number(trimmed) < minimum || Number(trimmed) > 10_000) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `must be a whole number from ${minimum} to 10000` });
+        return z.NEVER;
+      }
+      return Number(trimmed);
+    });
+
+const toolCallRateLimitsSchema = z.object({
+  RATE_LIMIT_TOOL_CALLS_PER_MIN: toolCallRateNumber(0, TOOL_CALL_RATE_LIMIT_DEFAULTS.read.perMinute),
+  RATE_LIMIT_TOOL_CALLS_BURST: toolCallRateNumber(1, TOOL_CALL_RATE_LIMIT_DEFAULTS.read.burst),
+  RATE_LIMIT_WRITE_TOOL_CALLS_PER_MIN: toolCallRateNumber(0, TOOL_CALL_RATE_LIMIT_DEFAULTS.write.perMinute),
+  RATE_LIMIT_WRITE_TOOL_CALLS_BURST: toolCallRateNumber(1, TOOL_CALL_RATE_LIMIT_DEFAULTS.write.burst),
+});
+
+/** Reads RATE_LIMIT_{,WRITE_}TOOL_CALLS_{PER_MIN,BURST}. */
+function parseToolCallRateLimits(source: NodeJS.ProcessEnv, issues: string[]): ToolCallRateLimitsConfig {
+  const parsed = toolCallRateLimitsSchema.safeParse(source);
+  if (!parsed.success) {
+    issues.push(...parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}.`));
+    return TOOL_CALL_RATE_LIMIT_DEFAULTS;
+  }
+  const values = parsed.data;
+  return Object.freeze({
+    read: Object.freeze({ perMinute: values.RATE_LIMIT_TOOL_CALLS_PER_MIN, burst: values.RATE_LIMIT_TOOL_CALLS_BURST }),
+    write: Object.freeze({
+      perMinute: values.RATE_LIMIT_WRITE_TOOL_CALLS_PER_MIN,
+      burst: values.RATE_LIMIT_WRITE_TOOL_CALLS_BURST,
+    }),
+  });
+}
+
+// ---- End of rate limits on MCP tool calls --------------------------------------------------------
+
 export const SLACK_CALLBACK_PATH = "/v1/dashboard/slack/callback";
 export const SLACK_ENDPOINT_DEFAULTS = Object.freeze({
   authorizeUrl: "https://slack.com/oauth/v2/authorize",
@@ -191,6 +258,8 @@ export interface Config {
    */
   readonly rootAdminAllowedIps: readonly string[];
   readonly rateLimits: Readonly<{ portalAuthPerMinute: number; oauthPerMinute: number }>;
+  /** Per-agent limits on MCP tools/call (src/limits/rateLimit.ts), shared across instances. */
+  readonly toolCallRateLimits: ToolCallRateLimitsConfig;
   /** How long graceful shutdown waits for in-flight requests before exiting 1. */
   readonly shutdownTimeoutMs: number;
   /**
@@ -602,6 +671,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     oauthPerMinute: derive(() => parsePositiveInt(raw.RATE_LIMIT_OAUTH_PER_MIN, "RATE_LIMIT_OAUTH_PER_MIN", 60), 60),
   };
 
+  const toolCallRateLimits = parseToolCallRateLimits(source, issues);
+
   const shutdownTimeoutMs = derive(
     () => parsePositiveInt(raw.SHUTDOWN_TIMEOUT_MS, "SHUTDOWN_TIMEOUT_MS", DEFAULT_SHUTDOWN_TIMEOUT_MS),
     DEFAULT_SHUTDOWN_TIMEOUT_MS,
@@ -660,6 +731,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     cookieSecure: raw.COOKIE_SECURE?.trim().toLowerCase() === "true",
     rootAdminAllowedIps: Object.freeze(parseAllowedIps(raw.ROOT_ADMIN_ALLOWED_IPS)),
     rateLimits: Object.freeze(rateLimits),
+    toolCallRateLimits,
     shutdownTimeoutMs,
     shutdownDrainDelayMs,
     vault,

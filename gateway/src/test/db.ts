@@ -28,6 +28,10 @@ export function useTestDatabase(): string | undefined {
   process.env.ROOT_ADMIN_ALLOWED_IPS = "";
   // An Ask call answers approval_pending at once unless a test sets a hold (approvals.db.test.ts).
   process.env.APPROVAL_HOLD_MS ??= "0";
+  // Tool-call rate limits are off unless a test passes its own (limits/rateLimit.db.test.ts), so
+  // suites that make many calls as one agent are not refused.
+  process.env.RATE_LIMIT_TOOL_CALLS_PER_MIN ??= "0";
+  process.env.RATE_LIMIT_WRITE_TOOL_CALLS_PER_MIN ??= "0";
 
   return url;
 }
@@ -233,6 +237,8 @@ export async function cleanupTenants(prisma: PrismaClient, tenantIds: string[]):
   await prisma.policy.deleteMany({ where: { tenantId: { in: tenantIds } } });
   // Grid cells have no relation to Tenant, so the tenant delete does not cascade to them.
   await prisma.ruleGridCell.deleteMany({ where: { tenantId: { in: tenantIds } } });
+  // Rate-limit rows have no relation either (limits/rateLimit.ts).
+  await prisma.toolCallRateLimit.deleteMany({ where: { tenantId: { in: tenantIds } } });
   await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
   await prisma.portalUser.deleteMany({ where: { id: { in: memberships.map((m) => m.userId) } } });
 }

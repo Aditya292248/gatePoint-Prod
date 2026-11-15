@@ -4,7 +4,8 @@
 // MCP (2025-06-18 and later) says a server that declares an outputSchema MUST return
 // structuredContent that conforms to it, and clients (the official TS SDK client among them)
 // validate structuredContent on every result that has it, isError ones included. Gatepoint
-// returns structuredContent on denied, approval_pending, failed and connection_required results so
+// returns structuredContent on denied, approval_pending, failed, connection_required and
+// rate_limited results so
 // that agents can read the status and approval_id without parsing text, so the schema is a union:
 // typed clients and Code Mode get `ActionResult | GatepointStatus`, and must check for `status`
 // before using the result.
@@ -17,6 +18,7 @@ export const GATEPOINT_OUTCOME_STATUSES = [
   "approved_running",
   "failed",
   "connection_required",
+  "rate_limited",
 ] as const;
 
 /**
@@ -26,7 +28,7 @@ export const GATEPOINT_OUTCOME_STATUSES = [
 export const GATEPOINT_STATUS_SCHEMA: JsonSchema = {
   type: "object",
   description:
-    "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), or failed.",
+    "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), failed, or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
   properties: {
     status: { type: "string", enum: [...GATEPOINT_OUTCOME_STATUSES] },
     approval_id: { type: "string", description: "The approval (approval_pending, approved_running)." },
@@ -36,6 +38,11 @@ export const GATEPOINT_STATUS_SCHEMA: JsonSchema = {
     code: { type: "string", description: "The failure code (failed)." },
     connectorId: { type: "string" },
     missingScopes: { type: "array", items: { type: "string" } },
+    retry_after_seconds: {
+      type: "integer",
+      minimum: 1,
+      description: "How long to wait before calling again (rate_limited).",
+    },
   },
   required: ["status"],
 };

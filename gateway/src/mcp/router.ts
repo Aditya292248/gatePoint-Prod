@@ -15,6 +15,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
 import { asyncHandler } from "../lib/asyncHandler";
+import type { ToolCallRateLimitOptions } from "../limits/rateLimit";
 import type { GmailClientFactory } from "../pipeline/clients";
 import { createMcpAuthMiddleware, createOAuthAccessTokenVerifier, mcpAuthOf, verifyAgentGrantToken } from "./auth";
 import { createMcpServer, type McpApprovalOptions } from "./server";
@@ -33,6 +34,8 @@ export interface McpRouterOptions {
   oauth: { resource: URL; protectedResourceMetadata: URL };
   /** Overrides how calls are held for approval (tests). */
   approvals?: McpApprovalOptions;
+  /** Overrides the per-agent tool-call rate limits and their clock (tests). */
+  rateLimits?: ToolCallRateLimitOptions;
 }
 
 /** A single tools/call request whose client asked for progress notifications. */
@@ -79,7 +82,12 @@ export function createMcpRouter(options: McpRouterOptions) {
     asyncHandler(async (req, res) => {
       const auth = mcpAuthOf(req);
       const log = req.log.child({ component: "mcp", tenantId: auth.tenantId, agentId: auth.agentId });
-      const server = createMcpServer(auth, { log, gmailClient: options.gmailClient, approvals: options.approvals });
+      const server = createMcpServer(auth, {
+        log,
+        gmailClient: options.gmailClient,
+        approvals: options.approvals,
+        rateLimits: options.rateLimits,
+      });
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: !wantsProgressStream(req.body),

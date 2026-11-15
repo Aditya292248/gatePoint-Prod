@@ -9,6 +9,7 @@ import { gatewayRoutes } from "./routes";
 import { HttpError } from "./lib/errors";
 import { createRequestLogger, logger as defaultLogger, type Logger } from "./lib/logger";
 import { createMcpRouter } from "./mcp/router";
+import type { ToolCallRateLimitOptions } from "./limits/rateLimit";
 import type { McpApprovalOptions } from "./mcp/server";
 import { createOAuthServer } from "./oauth/router";
 import { createRateLimiter } from "./middleware/rateLimits";
@@ -32,6 +33,8 @@ export interface AppOptions {
   gmailClient?: GmailClientFactory;
   /** Overrides how MCP calls are held for approval (tests). */
   mcpApprovals?: McpApprovalOptions;
+  /** Overrides the per-agent MCP tool-call rate limits and their clock (tests). */
+  mcpRateLimits?: ToolCallRateLimitOptions;
 }
 
 const pingDatabase = () => prisma.$queryRaw`SELECT 1`;
@@ -89,6 +92,7 @@ export function createApp(options: AppOptions = {}): Express {
     createMcpRouter({
       gmailClient: options.gmailClient,
       approvals: options.mcpApprovals,
+      rateLimits: options.mcpRateLimits,
       oauth: { resource: oauth.urls.resource, protectedResourceMetadata: oauth.urls.protectedResourceMetadata },
     }),
   );

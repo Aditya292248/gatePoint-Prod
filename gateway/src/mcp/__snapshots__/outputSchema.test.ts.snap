@@ -25,7 +25,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
         "type": "object",
       },
       {
-        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), or failed.",
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), failed, or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
         "properties": {
           "approval_id": {
             "description": "The approval (approval_pending, approved_running).",
@@ -51,6 +51,11 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             "description": "Why the call was blocked, or why a connection is needed.",
             "type": "string",
           },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
           "status": {
             "enum": [
               "denied",
@@ -58,6 +63,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
               "approved_running",
               "failed",
               "connection_required",
+              "rate_limited",
             ],
             "type": "string",
           },
@@ -102,7 +108,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
         "type": "object",
       },
       {
-        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), or failed.",
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), failed, or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
         "properties": {
           "approval_id": {
             "description": "The approval (approval_pending, approved_running).",
@@ -128,6 +134,11 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             "description": "Why the call was blocked, or why a connection is needed.",
             "type": "string",
           },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
           "status": {
             "enum": [
               "denied",
@@ -135,6 +146,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
               "approved_running",
               "failed",
               "connection_required",
+              "rate_limited",
             ],
             "type": "string",
           },
@@ -230,7 +242,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
         "type": "object",
       },
       {
-        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), or failed.",
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), failed, or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
         "properties": {
           "approval_id": {
             "description": "The approval (approval_pending, approved_running).",
@@ -256,6 +268,11 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             "description": "Why the call was blocked, or why a connection is needed.",
             "type": "string",
           },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
           "status": {
             "enum": [
               "denied",
@@ -263,6 +280,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
               "approved_running",
               "failed",
               "connection_required",
+              "rate_limited",
             ],
             "type": "string",
           },
@@ -341,7 +359,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
         "type": "object",
       },
       {
-        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), or failed.",
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), needs a connection (connection_required), failed, or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
         "properties": {
           "approval_id": {
             "description": "The approval (approval_pending, approved_running).",
@@ -367,6 +385,11 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             "description": "Why the call was blocked, or why a connection is needed.",
             "type": "string",
           },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
           "status": {
             "enum": [
               "denied",
@@ -374,6 +397,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
               "approved_running",
               "failed",
               "connection_required",
+              "rate_limited",
             ],
             "type": "string",
           },
