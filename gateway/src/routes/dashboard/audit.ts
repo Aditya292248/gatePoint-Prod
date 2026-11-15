@@ -1,0 +1,241 @@
+// /v1/dashboard/audit: the tenant's decision log (audit/chain.ts) for the Activity page, newest
+// first, with a plain-language line per entry; /v1/dashboard/audit/verify recomputes the chain.
+//
+// GET /v1/dashboard/audit?limit=&before=&kind=&agent_id=&tool_call_id=&approval_id=
+//   before       seq cursor: entries with a lower seq (the previous page's nextCursor).
+//   kind         one or more kinds, repeated or comma-separated.
+//   agent_id     entries naming the agent, and every entry of its tool calls.
+//   tool_call_id entries of one tool call.
+//   approval_id  entries naming the approval, and every entry of the call it belongs to.
+// Each entry carries its seq (a decimal string: it is a bigint), hash, prevHash and the stored
+// payload, so the page can show exactly what was hashed.
+import express from "express";
+import { Prisma } from "@prisma/client";
+import { z } from "zod";
+
+import { DECISION_KINDS, GENESIS_KIND, verifyChain, type ChainVerification } from "../../audit/chain";
+import { callArgsSummary, describeEntry, type CallContext } from "../../audit/describe";
+import { asyncHandler } from "../../lib/asyncHandler";
+import { logger } from "../../lib/logger";
+import { agentIdValidator } from "../../lib/schemas";
+import { authenticateRootAdmin } from "../../middleware/portalAuth";
+import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
+import { prisma } from "../../prisma";
+
+const KNOWN_KINDS = new Set<string>([GENESIS_KIND, ...DECISION_KINDS]);
+
+const idSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[a-zA-Z0-9_-]+$/, "Expected an id");
+
+const kindSchema = z
+  .union([z.string(), z.array(z.string())])
+  .transform((value) => (Array.isArray(value) ? value : [value]).flatMap((item) => item.split(",")).filter(Boolean))
+  .refine((kinds) => kinds.length <= KNOWN_KINDS.size && kinds.every((kind) => KNOWN_KINDS.has(kind)), {
+    message: `kind must be one of: ${[...KNOWN_KINDS].join(", ")}`,
+  });
+
+const listQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    before: z
+      .string()
+      .regex(/^[1-9]\d{0,17}$/, "before must be a seq from nextCursor")
+      .optional(),
+    kind: kindSchema.optional(),
+    agent_id: agentIdValidator.optional(),
+    tool_call_id: idSchema.optional(),
+    approval_id: idSchema.optional(),
+  })
+  .strict("Unknown fields are not allowed");
+
+interface Row {
+  seq: bigint;
+  at: Date;
+  kind: string;
+  payload: Prisma.JsonValue;
+  prevHash: string;
+  hash: string;
+}
+
+type Payload = Record<string, unknown>;
+
+const asPayload = (value: Prisma.JsonValue): Payload =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Payload) : {};
+
+const idOf = (payload: Payload, key: string): string | null =>
+  typeof payload[key] === "string" && payload[key] !== "" ? (payload[key] as string) : null;
+
+const USER_KEYS = ["userId", "decidedByUserId", "changedByUserId", "ownerUserId", "revokedByUserId"] as const;
+
+/** The agent a grid policy identifier (grid:<agentKey>:<actionId>) names, if it is not "*". */
+function gridAgent(payload: Payload): string | null {
+  const policy = idOf(payload, "policyIdentifier");
+  const agentKey = policy?.startsWith("grid:") ? policy.split(":")[1] : null;
+  return agentKey && agentKey !== "*" ? agentKey : null;
+}
+
+function filterSql(tenantId: string, query: z.infer<typeof listQuerySchema>): Prisma.Sql {
+  const conditions: Prisma.Sql[] = [Prisma.sql`d."tenantId" = ${tenantId}`];
+  if (query.before) conditions.push(Prisma.sql`d."seq" < ${BigInt(query.before)}`);
+  if (query.kind && query.kind.length > 0) conditions.push(Prisma.sql`d."kind" IN (${Prisma.join(query.kind)})`);
+  if (query.tool_call_id) conditions.push(Prisma.sql`d."payload"->>'toolCallId' = ${query.tool_call_id}`);
+  if (query.approval_id) {
+    conditions.push(Prisma.sql`(
+      d."payload"->>'approvalId' = ${query.approval_id}
+      OR d."payload"->>'toolCallId' IN (
+        SELECT a."toolCallId" FROM "Approval" a WHERE a."tenantId" = ${tenantId} AND a."id" = ${query.approval_id}
+      )
+    )`);
+  }
+  if (query.agent_id) {
+    conditions.push(Prisma.sql`(
+      d."payload"->>'agentId' = ${query.agent_id}
+      OR d."payload"->>'toolCallId' IN (
+        SELECT c."id" FROM "ToolCall" c WHERE c."tenantId" = ${tenantId} AND c."agentId" = ${query.agent_id}
+      )
+    )`);
+  }
+  return Prisma.join(conditions, " AND ");
+}
+
+/** Agent names, member names and call summaries for the lines of one page, all from this tenant. */
+async function loadContext(tenantId: string, payloads: Payload[]) {
+  const callIds = [...new Set(payloads.map((p) => idOf(p, "toolCallId")).filter((id): id is string => !!id))];
+  const calls = callIds.length
+    ? await prisma.toolCall.findMany({
+        where: { tenantId, id: { in: callIds } },
+        select: { id: true, agentId: true, userId: true, actionId: true, args: true },
+      })
+    : [];
+  const callById = new Map<string, CallContext>(
+    calls.map((call) => [
+      call.id,
+      {
+        agentId: call.agentId,
+        userId: call.userId,
+        actionId: call.actionId,
+        ...callArgsSummary(call.actionId, call.args),
+      },
+    ]),
+  );
+
+  const agentIds = new Set<string>(calls.map((call) => call.agentId));
+  const userIds = new Set<string>(calls.flatMap((call) => (call.userId ? [call.userId] : [])));
+  for (const payload of payloads) {
+    for (const id of [idOf(payload, "agentId"), gridAgent(payload)]) if (id) agentIds.add(id);
+    for (const key of USER_KEYS) {
+      const id = idOf(payload, key);
+      if (id) userIds.add(id);
+    }
+  }
+
+  const [agents, members] = await Promise.all([
+    agentIds.size
+      ? prisma.agent.findMany({ where: { tenantId, id: { in: [...agentIds] } }, select: { id: true, name: true } })
+      : [],
+    // Only members of this tenant: a user id in the log never resolves to someone outside it.
+    userIds.size
+      ? prisma.tenantMembership.findMany({
+          where: { tenantId, userId: { in: [...userIds] } },
+          select: { user: { select: { id: true, displayName: true, email: true } } },
+        })
+      : [],
+  ]);
+  const agentNames = new Map(agents.map((agent) => [agent.id, agent.name || "Unnamed agent"]));
+  const userNames = new Map(members.map(({ user }) => [user.id, user.displayName || user.email]));
+
+  return {
+    callById,
+    agentName: (id: string | null | undefined) => (id ? (agentNames.get(id) ?? null) : null),
+    userName: (id: string | null | undefined) => (id ? (userNames.get(id) ?? null) : null),
+  };
+}
+
+// One verification per tenant at a time: concurrent requests share the run in progress.
+const verifying = new Map<string, Promise<ChainVerification>>();
+
+function verifyOnce(tenantId: string): Promise<ChainVerification> {
+  let run = verifying.get(tenantId);
+  if (!run) {
+    run = verifyChain(tenantId).finally(() => verifying.delete(tenantId));
+    verifying.set(tenantId, run);
+  }
+  return run;
+}
+
+const router = express.Router();
+
+router.get(
+  "/v1/dashboard/audit",
+  authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
+  asyncHandler(async (req, res) => {
+    const query = listQuerySchema.parse(req.query);
+    const tenantId = tenantOf(req).id;
+
+    const rows = await prisma.$queryRaw<Row[]>`
+      SELECT d."seq", d."at", d."kind", d."payload", d."prevHash", d."hash"
+      FROM "DecisionLog" d
+      WHERE ${filterSql(tenantId, query)}
+      ORDER BY d."seq" DESC
+      LIMIT ${query.limit + 1}
+    `;
+    const page = rows.slice(0, query.limit);
+    const payloads = page.map((row) => asPayload(row.payload));
+    const ctx = await loadContext(tenantId, payloads);
+
+    const entries = page.map((row, index) => {
+      const payload = payloads[index];
+      const toolCallId = idOf(payload, "toolCallId");
+      const call = toolCallId ? ctx.callById.get(toolCallId) : undefined;
+      const agentId = idOf(payload, "agentId") ?? call?.agentId ?? null;
+      const { line, tone } = describeEntry(row.kind, payload, { ...ctx, call });
+      return {
+        seq: row.seq.toString(),
+        at: row.at.toISOString(),
+        kind: row.kind,
+        hash: row.hash,
+        prevHash: row.prevHash,
+        payload: row.payload,
+        toolCallId,
+        approvalId: idOf(payload, "approvalId"),
+        actionId: idOf(payload, "actionId") ?? call?.actionId ?? null,
+        agent: agentId ? { id: agentId, name: ctx.agentName(agentId) } : null,
+        line,
+        tone,
+      };
+    });
+
+    res.json({
+      entries,
+      nextCursor: rows.length > query.limit ? page[page.length - 1].seq.toString() : null,
+    });
+  }),
+);
+
+router.get(
+  "/v1/dashboard/audit/verify",
+  authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
+  asyncHandler(async (req, res) => {
+    const tenantId = tenantOf(req).id;
+    const result = await verifyOnce(tenantId);
+    if (!result.ok) {
+      logger.warn(
+        { component: "decision-log", tenantId, firstBadSeq: result.firstBadSeq.toString(), checked: result.checked },
+        "Decision log chain verification failed",
+      );
+    }
+    res.json({
+      ok: result.ok,
+      checked: result.checked,
+      ...(result.ok ? {} : { firstBadSeq: result.firstBadSeq.toString() }),
+      verifiedAt: new Date().toISOString(),
+    });
+  }),
+);
+
+export { router as dashboardAuditRoutes };

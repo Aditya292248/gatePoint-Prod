@@ -22,6 +22,7 @@ import HomePage from './app/pages/HomePage';
 import PermissionsPage from './app/pages/permissions/PermissionsPage';
 import ApprovalsPage from './app/pages/approvals/ApprovalsPage';
 import ApprovalPage from './app/pages/approvals/ApprovalPage';
+import ActivityPage from './app/pages/activity/ActivityPage';
 import PlaceholderPage from './app/pages/PlaceholderPage';
 
 function LandingPage() {
@@ -99,12 +100,7 @@ function App() {
           <Route path="/permissions" element={<PermissionsPage />} />
           <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/approvals/:approvalId" element={<ApprovalPage />} />
-          <Route
-            path="/activity"
-            element={
-              <PlaceholderPage title="Activity" lede="Every request your agents made, and what happened to it." />
-            }
-          />
+          <Route path="/activity" element={<ActivityPage />} />
           <Route
             path="/workspace/people"
             element={<PlaceholderPage title="People" lede="Invite teammates and choose who can approve requests." />}
