@@ -1,0 +1,270 @@
+// /v1/dashboard/rules: the permission grid (agents x connector actions). GET returns every cell with
+// the effect the engine would actually apply (from all enabled policies, so a hand-written policy that
+// overrides a cell shows as overridden_by); PUT saves one cell and compiles it into its policy (see
+// policies/compileGrid.ts).
+import express from "express";
+import type { Policy, RuleGridCell } from "@prisma/client";
+import { z } from "zod";
+import {
+  GRID_ANY_AGENT,
+  gridConditionsSchema,
+  gridEffectSchema,
+  summarizeRequestPolicies,
+  toLoadedPolicies,
+  type GridCondition,
+  type GridEffect,
+  type LoadedPolicy,
+} from "@gatepoint/policy";
+import { actionInputSchema } from "@gatepoint/connectors";
+
+import { CHAIN_TX_OPTIONS } from "../../audit/chain";
+import { HttpError } from "../../lib/errors";
+import { prisma } from "../../prisma";
+import { asyncHandler } from "../../lib/asyncHandler";
+import { authenticateRootAdmin } from "../../middleware/portalAuth";
+import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
+import { findConnectorAction } from "../../pipeline/executeAction";
+import { gridPolicyIdentifier, isGridPolicyIdentifier } from "../../policies/compileGrid";
+import {
+  RISK_TIER_DEFAULT_EFFECT,
+  assertConditionsFitAction,
+  gridActions,
+  isCustomCell,
+  saveGridCell,
+  storedConditions,
+} from "../../policies/gridCells";
+import { isConcurrentPolicyWrite } from "../../utils/policyUpdate";
+
+const saveCellSchema = z
+  .object({
+    effect: gridEffectSchema,
+    conditions: gridConditionsSchema.default([]),
+  })
+  .strict("Unknown fields are not allowed");
+
+const POLICY_TO_GRID_EFFECT = {
+  allow: "ALLOW",
+  require_approval: "ASK",
+  deny: "BLOCK",
+} as const satisfies Record<"allow" | "require_approval" | "deny", GridEffect>;
+
+// The "*" row is evaluated as an agent with no policies of its own: no agent id equals this.
+const NO_SPECIFIC_AGENT = "\u0000any-agent";
+
+type CellSource = "cell" | "inherited" | "none";
+
+interface CellView {
+  agent_key: string;
+  action_id: string;
+  /**
+   * What a request gets when no condition matches, as the engine decides it from every enabled
+   * policy of the tenant (grid or not).
+   */
+  effect: GridEffect;
+  /** "cell": this cell is saved; "inherited": no cell of its own, a broader policy decides; "none": no policy applies, so deny. */
+  source: CellSource;
+  /** The policy the effect comes from; null when none applies (or one is invalid, which denies). */
+  decided_by: string | null;
+  /** The id of a policy outside the grid that decides the effect; saving the grid cell does not change it. */
+  overridden_by: string | null;
+  /** This cell's own condition rows. */
+  conditions: GridCondition[];
+  /** The "*" row's condition rows, which also apply to this agent (always empty on the "*" row). */
+  inherited_conditions: GridCondition[];
+  /** Backed by a policy edited as JSON: read-only in the grid. */
+  custom: boolean;
+  /** The cell is saved but its compiled policy is not enabled; saving the cell again restores it. */
+  policy_missing: boolean;
+  policy_id: string;
+  policy_version: number | null;
+  updated_by_user_id: string | null;
+  updated_at: string | null;
+}
+
+interface CellInput {
+  tenantId: string;
+  agentKey: string;
+  actionId: string;
+  cell: RuleGridCell | undefined;
+  /** The enabled grid:<agentKey>:<actionId> policy, if any. */
+  gridPolicy: Policy | undefined;
+  loaded: LoadedPolicy[];
+  inheritedConditions: GridCondition[];
+}
+
+function cellView(input: CellInput): CellView {
+  const { agentKey, actionId, cell, gridPolicy } = input;
+  const summary = summarizeRequestPolicies(input.loaded, {
+    tenantId: input.tenantId,
+    agentId: agentKey === GRID_ANY_AGENT ? NO_SPECIFIC_AGENT : agentKey,
+    toolId: actionId,
+  });
+  const decidedBy = summary.policy?.identifier ?? null;
+  const custom = isCustomCell(cell ?? null, gridPolicy ?? null);
+
+  return {
+    agent_key: agentKey,
+    action_id: actionId,
+    effect: POLICY_TO_GRID_EFFECT[summary.defaultEffect],
+    source: cell ? "cell" : summary.policy ? "inherited" : "none",
+    decided_by: decidedBy,
+    overridden_by: decidedBy && !isGridPolicyIdentifier(decidedBy) ? decidedBy : null,
+    conditions: cell && !custom ? (storedConditions(cell) ?? []) : [],
+    inherited_conditions: input.inheritedConditions,
+    custom,
+    policy_missing: Boolean(cell) && !gridPolicy,
+    policy_id: gridPolicyIdentifier(agentKey, actionId),
+    policy_version: gridPolicy?.version ?? null,
+    updated_by_user_id: cell?.updatedByUserId ?? null,
+    updated_at: cell?.updatedAt.toISOString() ?? null,
+  };
+}
+
+const router = express.Router();
+
+router.get(
+  "/v1/dashboard/rules",
+  authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
+  asyncHandler(async (req, res) => {
+    const tenantId = tenantOf(req).id;
+
+    const [agents, cells, policies] = await Promise.all([
+      prisma.agent.findMany({
+        where: { tenantId },
+        select: { id: true, name: true, kind: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      }),
+      prisma.ruleGridCell.findMany({ where: { tenantId } }),
+      // Every enabled policy, not only grid ones: a hand-written policy can decide a cell too.
+      prisma.policy.findMany({ where: { tenantId, isEnabled: true } }),
+    ]);
+
+    const loaded = toLoadedPolicies(policies);
+    const cellByKey = new Map(cells.map((cell) => [`${cell.agentKey}\u0000${cell.actionId}`, cell]));
+    const gridPolicyById = new Map(
+      policies
+        .filter((policy) => isGridPolicyIdentifier(policy.policyIdentifier))
+        .map((policy) => [policy.policyIdentifier, policy]),
+    );
+    const actions = gridActions();
+
+    const views: CellView[] = [];
+    for (const action of actions) {
+      const view = (agentKey: string, inheritedConditions: GridCondition[]) =>
+        cellView({
+          tenantId,
+          agentKey,
+          actionId: action.id,
+          cell: cellByKey.get(`${agentKey}\u0000${action.id}`),
+          gridPolicy: gridPolicyById.get(gridPolicyIdentifier(agentKey, action.id)),
+          loaded,
+          inheritedConditions,
+        });
+
+      const anyAgent = view(GRID_ANY_AGENT, []);
+      views.push(anyAgent);
+      for (const agent of agents) {
+        views.push(view(agent.id, anyAgent.conditions));
+      }
+    }
+
+    res.json({
+      agents: [
+        { key: GRID_ANY_AGENT, name: "All agents", kind: null },
+        ...agents.map((agent) => ({ key: agent.id, name: agent.name, kind: agent.kind })),
+      ],
+      actions: actions.map((action) => ({
+        id: action.id,
+        connector_id: action.connectorId,
+        title: action.title,
+        risk_tier: action.riskTier,
+        default_effect: RISK_TIER_DEFAULT_EFFECT[action.riskTier],
+        args: Object.keys((actionInputSchema(action).properties as Record<string, unknown> | undefined) ?? {}),
+      })),
+      cells: views,
+    });
+  }),
+);
+
+router.put(
+  "/v1/dashboard/rules/:agentKey/:actionId",
+  authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session", "pat"] }),
+  asyncHandler(async (req, res) => {
+    const tenant = tenantOf(req);
+    const { agentKey, actionId } = req.params;
+    const userId = tenant.actor.userId;
+    if (!userId) {
+      throw new HttpError(403, "forbidden", "Saving a grid cell needs a signed-in user.");
+    }
+
+    const action = findConnectorAction(actionId);
+    if (!action) {
+      throw new HttpError(404, "unknown_action", `There is no action called ${actionId}.`);
+    }
+
+    if (agentKey !== GRID_ANY_AGENT) {
+      const agent = await prisma.agent.findFirst({
+        where: { id: agentKey, tenantId: tenant.id },
+        select: { id: true },
+      });
+      if (!agent) {
+        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
+      }
+    }
+
+    const payload = saveCellSchema.parse(req.body ?? {});
+    assertConditionsFitAction(action, payload.conditions);
+
+    const saved = await prisma
+      .$transaction(async (tx) => {
+        const result = await saveGridCell(
+          tx,
+          { tenantId: tenant.id, agentKey, actionId, effect: payload.effect, conditions: payload.conditions },
+          userId,
+        );
+        await tx.auditLog.create({
+          data: {
+            tenantId: tenant.id,
+            agentId: agentKey === GRID_ANY_AGENT ? null : agentKey,
+            userId,
+            eventType: "POLICY_UPDATED",
+            success: true,
+            metadata: {
+              source: "grid",
+              policy_id: result.policy.policyIdentifier,
+              old_version: result.previousVersion,
+              new_version: result.policy.version,
+              effect: payload.effect,
+              condition_count: payload.conditions.length,
+            },
+          },
+        });
+        return result;
+      }, CHAIN_TX_OPTIONS)
+      .catch((error: unknown) => {
+        if (isConcurrentPolicyWrite(error)) {
+          throw new HttpError(409, "conflict", "This cell was saved concurrently. Reload and try again.");
+        }
+        throw error;
+      });
+
+    res.json({
+      cell: {
+        agent_key: saved.cell.agentKey,
+        action_id: saved.cell.actionId,
+        effect: saved.cell.effect,
+        conditions: storedConditions(saved.cell) ?? [],
+        custom: saved.cell.custom,
+        policy_id: saved.policy.policyIdentifier,
+        policy_version: saved.policy.version,
+        updated_by_user_id: saved.cell.updatedByUserId,
+        updated_at: saved.cell.updatedAt.toISOString(),
+      },
+      previous_version: saved.previousVersion,
+    });
+  }),
+);
+
+export { router as dashboardRuleRoutes };

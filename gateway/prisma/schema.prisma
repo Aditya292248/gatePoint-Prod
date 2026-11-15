@@ -598,3 +598,35 @@ model DecisionLog {
 
   @@unique([tenantId, seq])
 }
+
+// ---- Permission grid (M5-2) ----------------------------------------------------------------------
+
+enum GridEffect {
+  ALLOW
+  ASK
+  BLOCK
+}
+
+// One cell of the agents x actions permission grid. Saving a cell compiles it into the policy
+// grid:<agentKey>:<actionId> (gateway/src/policies/compileGrid.ts) and versions that policy in the
+// same transaction. agentKey is an agent id or "*" (every agent): a sentinel instead of a nullable
+// column, so the unique key also covers the wildcard row. `custom` means the compiled policy was
+// edited as JSON; the grid then leaves the cell alone. No relation to Tenant, to keep this block
+// self-contained; tenantId is always filtered on, and @@unique leads with it.
+model RuleGridCell {
+  id                       String     @id @default(cuid())
+  tenantId                 String
+  agentKey                 String
+  // A connector action id, e.g. "gmail.forward".
+  actionId                 String
+  effect                   GridEffect
+  // Condition rows, validated by gridConditionsSchema (@gatepoint/policy).
+  conditions               Json       @default("[]")
+  custom                   Boolean    @default(false)
+  compiledPolicyIdentifier String
+  // A portal user id, or "system" for risk-tier defaults.
+  updatedByUserId          String
+  updatedAt                DateTime   @updatedAt
+
+  @@unique([tenantId, agentKey, actionId])
+}

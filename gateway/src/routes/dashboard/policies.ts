@@ -8,7 +8,8 @@ import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { policyDocumentSchema } from "@gatepoint/policy";
 import { openai } from "../../services/openai";
-import { latestEnabledPolicyQuery } from "../../utils/policyUpdate";
+import { isConcurrentPolicyWrite, savePolicyVersion } from "../../utils/policyUpdate";
+import { markGridCellCustom } from "../../policies/gridCells";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
@@ -324,7 +325,8 @@ router.post(
       select: { version: true },
     });
 
-    // Create new policy, recorded in the decision log in the same transaction
+    // Create the policy, record it in the decision log and, for a hand-written grid policy, flag its
+    // grid cell custom, all in one transaction, so the grid can never overwrite it.
     const newPolicy = await prisma.$transaction(async (tx) => {
       const created = await tx.policy.create({
         data: {
@@ -357,6 +359,10 @@ router.post(
           changedByUserId: tenant.actor.userId ?? null,
         },
       });
+      // A disabled version does not govern anything, so it leaves the cell to the grid.
+      if (created.isEnabled) {
+        await markGridCellCustom(tx, tenant.id, created.policyIdentifier);
+      }
       return created;
     }, CHAIN_TX_OPTIONS);
 
@@ -477,62 +483,17 @@ router.put(
       await assertAgentInTenant(agentId, tenant.id);
     }
 
-    const { existingPolicy, updatedPolicy } = await prisma
+    const { previous: existingPolicy, created: updatedPolicy } = await prisma
       .$transaction(async (tx) => {
-        const existing = await tx.policy.findFirst(latestEnabledPolicyQuery(tenant.id, policyId));
-
-        if (!existing) {
-          throw new HttpError(
-            404,
-            "not_found",
-            "Policy not found for this tenant. Use create endpoint for new policies.",
-          );
-        }
-
-        // Disable old version
-        await tx.policy.update({
-          where: { id: existing.id },
-          data: { isEnabled: false },
+        const saved = await savePolicyVersion(tx, tenant.id, validatedPolicy, {
+          createIfMissing: false,
+          recordAs: { userId: tenant.actor.userId ?? null },
         });
-
-        // Create new version
-        const created = await tx.policy.create({
-          data: {
-            policyIdentifier: validatedPolicy.policy_id,
-            version: existing.version + 1, // Increment version
-            tenantId: tenant.id,
-            agentId,
-            toolId: validatedPolicy.scope.tool_id === "*" ? null : validatedPolicy.scope.tool_id,
-            name: validatedPolicy.name,
-            description: validatedPolicy.description,
-            schemaVersion: validatedPolicy.schema_version,
-            policyJson: validatedPolicy as any,
-            isEnabled: true,
-          },
-        });
-
-        await appendDecision(tx, {
-          tenantId: tenant.id,
-          kind: "rule.changed",
-          payload: {
-            change: "updated",
-            policyIdentifier: created.policyIdentifier,
-            policyRowId: created.id,
-            previousPolicyRowId: existing.id,
-            oldVersion: existing.version,
-            newVersion: created.version,
-            agentId: created.agentId,
-            toolId: created.toolId,
-            documentHash: hashJson(validatedPolicy),
-            changedByUserId: tenant.actor.userId ?? null,
-          },
-        });
-
-        return { existingPolicy: existing, updatedPolicy: created };
+        await markGridCellCustom(tx, tenant.id, validatedPolicy.policy_id);
+        return saved;
       }, CHAIN_TX_OPTIONS)
       .catch((error: unknown) => {
-        // A concurrent update already wrote the next version (or the enabled row).
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        if (isConcurrentPolicyWrite(error)) {
           throw new HttpError(409, "conflict", "Policy was updated concurrently. Reload and try again.");
         }
         throw error;
@@ -547,7 +508,7 @@ router.put(
         success: true,
         metadata: {
           policy_id: validatedPolicy.policy_id,
-          old_version: existingPolicy.version,
+          old_version: existingPolicy?.version,
           new_version: updatedPolicy.version,
           message: `Policy ${validatedPolicy.policy_id} updated via dashboard`,
         },

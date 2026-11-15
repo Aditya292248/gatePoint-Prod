@@ -14,6 +14,7 @@ import { decodeBase64Url, assertPublicKeyLength } from "../../lib/ed25519";
 import { agentIdValidator } from "../../lib/schemas";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
+import { retireAgentPolicies } from "../../policies/gridCells";
 
 const agentSetupSchema = z
   .object({
@@ -161,7 +162,11 @@ router.delete(
     }
 
     try {
-      await prisma.agent.delete({ where: { id: agentRecord.id, tenantId: tenant.id } });
+      // Its policies must not outlive it as every-agent policies (see retireAgentPolicies).
+      await prisma.$transaction(async (tx) => {
+        await retireAgentPolicies(tx, tenant.id, agentRecord.id);
+        await tx.agent.delete({ where: { id: agentRecord.id, tenantId: tenant.id } });
+      });
 
       logAuditEventAsync(
         AUDIT_EVENTS.AGENT_DELETE_SUCCESS,

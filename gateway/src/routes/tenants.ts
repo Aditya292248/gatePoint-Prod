@@ -6,6 +6,7 @@ import { HttpError } from "../lib/errors";
 import { prisma } from "../prisma";
 import { generateApiKey, hashApiKey, sanitizeTenantId } from "../utils/security";
 import { asyncHandler } from "../lib/asyncHandler";
+import { seedGridDefaults } from "../policies/gridCells";
 import { type PortalRequest, authenticateRootAdmin } from "../middleware/portalAuth";
 
 const createTenantSchema = z
@@ -84,6 +85,7 @@ router.post(
           },
         },
       });
+      await seedGridDefaults(tx, payload.tenant_id);
     });
 
     // Log tenant creation for audit

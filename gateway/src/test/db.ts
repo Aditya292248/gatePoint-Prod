@@ -186,6 +186,8 @@ export async function cleanupTenants(prisma: PrismaClient, tenantIds: string[]):
   await prisma.auditLog.deleteMany({ where: { tenantId: { in: tenantIds } } });
   // Policies reference agents without a cascade, so remove them before the tenant.
   await prisma.policy.deleteMany({ where: { tenantId: { in: tenantIds } } });
+  // Grid cells have no relation to Tenant, so the tenant delete does not cascade to them.
+  await prisma.ruleGridCell.deleteMany({ where: { tenantId: { in: tenantIds } } });
   await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
   await prisma.portalUser.deleteMany({ where: { id: { in: memberships.map((m) => m.userId) } } });
 }

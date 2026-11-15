@@ -44,6 +44,9 @@ const PARAM_VALUES: Record<string, (a: SeededTenant) => string> = {
   tokenId: (a) => a.patId,
   connectionId: (a) => a.connectionId,
   grantId: (a) => a.grantId,
+  agentKey: (a) => a.agentId,
+  // Action ids are the same in every tenant; the agentKey is what belongs to tenant A.
+  actionId: () => "gmail.forward",
 };
 
 type Probe = { query?: Record<string, string>; body?: unknown };
@@ -67,6 +70,7 @@ const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
   "PUT /v1/dashboard/policies/:policyId": (a, b) => ({
     body: { policy: policyDocument(b.tenantId, a.policyIdentifier, "*") },
   }),
+  "PUT /v1/dashboard/rules/:agentKey/:actionId": () => ({ body: { effect: "ALLOW" } }),
   "GET /v1/audit-logs": (a) => ({ query: { tenantId: a.tenantId } }),
   "PUT /v1/dashboard/slack/channel": () => ({ body: { channel_id: SLACK_CHANNEL_A } }),
 };
@@ -92,6 +96,8 @@ const NO_TENANT_RESOURCE = new Set([
   "GET /v1/dashboard/connections",
   // Tenant B's own Slack install status; takes no resource ID.
   "GET /v1/dashboard/slack",
+  // Tenant B's own permission grid; takes no resource ID.
+  "GET /v1/dashboard/rules",
 ]);
 
 // Browser navigations that answer 302 into tenant B's own flow (Slack's install screen, or the

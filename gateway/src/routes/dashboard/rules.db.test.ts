@@ -1,0 +1,443 @@
+// The permission grid API against a real Postgres: risk-tier seeding, GET (VIEWER+) and PUT
+// (ADMIN), which compiles the cell and versions its policy in one transaction. Negative cases: a
+// VIEWER (and a REVIEWER) cannot PUT, tenant B can neither read nor write tenant A's cells, a cell
+// whose policy was edited as JSON is a 409, and seeding twice creates nothing.
+import type { Express } from "express";
+import type { PrismaClient } from "@prisma/client";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../../test/db";
+
+const databaseUrl = useTestDatabase();
+
+const ACTIONS = ["gmail.search_messages", "gmail.get_message", "gmail.create_draft", "gmail.forward"];
+
+interface CellBody {
+  agent_key: string;
+  action_id: string;
+  effect: string;
+  source: string;
+  custom: boolean;
+  policy_version: number | null;
+}
+
+describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
+  let app: Express;
+  let prisma: PrismaClient;
+  let a: SeededTenant;
+  let b: SeededTenant;
+  let seedGridDefaults: typeof import("../../policies/gridCells").seedGridDefaults;
+  let backfillGridDefaults: typeof import("../../policies/gridCells").backfillGridDefaults;
+
+  const as = (token: string) => ({ "X-Root-Admin-Token": token });
+  const cellOf = (body: { cells: CellBody[] }, agentKey: string, actionId: string) =>
+    body.cells.find((cell) => cell.agent_key === agentKey && cell.action_id === actionId);
+  const gridPolicies = (tenantId: string) =>
+    prisma.policy.findMany({
+      where: { tenantId, policyIdentifier: { startsWith: "grid:" } },
+      orderBy: [{ policyIdentifier: "asc" }, { version: "asc" }],
+      select: { policyIdentifier: true, version: true, isEnabled: true, policyJson: true },
+    });
+
+  beforeAll(async () => {
+    const { createApp } = await import("../../app");
+    app = createApp();
+    ({ prisma } = await import("../../prisma"));
+    ({ seedGridDefaults, backfillGridDefaults } = await import("../../policies/gridCells"));
+    a = await seedTenant(prisma, "grid-a");
+    b = await seedTenant(prisma, "grid-b");
+    for (const tenant of [a, b]) {
+      await prisma.$transaction((tx) => seedGridDefaults(tx, tenant.tenantId));
+    }
+  }, 60_000);
+
+  afterAll(async () => {
+    if (prisma) {
+      await cleanupTenants(prisma, [a?.tenantId, b?.tenantId].filter(Boolean));
+      await prisma.$disconnect();
+    }
+  });
+
+  describe("risk-tier defaults", () => {
+    it("seeds one * cell and one compiled policy per action", async () => {
+      const cells = await prisma.ruleGridCell.findMany({ where: { tenantId: a.tenantId } });
+      expect(Object.fromEntries(cells.map((cell) => [cell.actionId, [cell.agentKey, cell.effect]]))).toEqual({
+        "gmail.search_messages": ["*", "ALLOW"],
+        "gmail.get_message": ["*", "ALLOW"],
+        "gmail.create_draft": ["*", "ASK"],
+        "gmail.forward": ["*", "ASK"],
+      });
+      expect((await gridPolicies(a.tenantId)).map((p) => [p.policyIdentifier, p.version, p.isEnabled])).toEqual(
+        [...ACTIONS].sort().map((action) => [`grid:*:${action}`, 1, true]),
+      );
+    });
+
+    it("is idempotent: seeding and the backfill again create nothing", async () => {
+      const before = await gridPolicies(a.tenantId);
+
+      expect(await prisma.$transaction((tx) => seedGridDefaults(tx, a.tenantId))).toBe(0);
+      const result = await backfillGridDefaults(prisma, { tenantIds: [a.tenantId] });
+
+      expect(result).toEqual({ tenants: 1, cellsCreated: 0, failedTenantIds: [] });
+      expect(await prisma.ruleGridCell.count({ where: { tenantId: a.tenantId } })).toBe(ACTIONS.length);
+      expect(await gridPolicies(a.tenantId)).toEqual(before);
+    });
+
+    it("backfills a tenant that has no cells yet, then nothing on the second run", async () => {
+      const { tenantId } = await seedTenant(prisma, "grid-backfill");
+      try {
+        expect(await backfillGridDefaults(prisma, { tenantIds: [tenantId] })).toMatchObject({ cellsCreated: 4 });
+        expect(await backfillGridDefaults(prisma, { tenantIds: [tenantId] })).toMatchObject({ cellsCreated: 0 });
+        expect(await prisma.policy.count({ where: { tenantId, policyIdentifier: { startsWith: "grid:" } } })).toBe(4);
+      } finally {
+        await cleanupTenants(prisma, [tenantId]);
+      }
+    });
+  });
+
+  describe("GET /v1/dashboard/rules", () => {
+    it("lets a VIEWER read every agent x action cell", async () => {
+      const response = await request(app).get("/v1/dashboard/rules").set(as(a.tokens.viewer));
+
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      expect(response.body.actions.map((action: { id: string }) => action.id)).toEqual(ACTIONS);
+      expect(response.body.agents.map((agent: { key: string }) => agent.key)).toEqual(
+        expect.arrayContaining(["*", a.agentId, a.spareAgentId]),
+      );
+      expect(cellOf(response.body, "*", "gmail.forward")).toMatchObject({
+        effect: "ASK",
+        source: "cell",
+        custom: false,
+      });
+      expect(cellOf(response.body, a.spareAgentId, "gmail.get_message")).toMatchObject({
+        effect: "ALLOW",
+        source: "inherited",
+        policy_version: null,
+      });
+    });
+
+    it("never shows tenant A's agents or cells to tenant B", async () => {
+      await request(app)
+        .put(`/v1/dashboard/rules/${a.agentId}/gmail.create_draft`)
+        .set(as(a.tokens.admin))
+        .send({ effect: "BLOCK" })
+        .expect(200);
+
+      const response = await request(app).get("/v1/dashboard/rules").set(as(b.tokens.admin));
+      const body = JSON.stringify(response.body);
+
+      expect(response.status).toBe(200);
+      for (const marker of [a.tenantId, a.agentId, a.spareAgentId, a.agentName]) {
+        expect(body).not.toContain(marker);
+      }
+      expect(cellOf(response.body, "*", "gmail.create_draft")).toMatchObject({ effect: "ASK" });
+    });
+  });
+
+  describe("PUT /v1/dashboard/rules/:agentKey/:actionId", () => {
+    const external = { field: "derived.external_recipients", operator: "equals", value: true, effect: "ASK" };
+
+    it("rejects a VIEWER with 403 insufficient_role and changes nothing", async () => {
+      const before = await gridPolicies(a.tenantId);
+      const response = await request(app)
+        .put("/v1/dashboard/rules/*/gmail.forward")
+        .set(as(a.tokens.viewer))
+        .send({ effect: "ALLOW" });
+
+      expect(response.status).toBe(403);
+      expect(response.body.error.code).toBe("insufficient_role");
+      expect(await gridPolicies(a.tenantId)).toEqual(before);
+      expect(
+        await prisma.ruleGridCell.findUniqueOrThrow({
+          where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey: "*", actionId: "gmail.forward" } },
+        }),
+      ).toMatchObject({ effect: "ASK" });
+    });
+
+    it("records the save as rule.changed in the decision log, in the same transaction", async () => {
+      const logged = () =>
+        prisma.decisionLog.findMany({
+          where: { tenantId: b.tenantId, kind: "rule.changed" },
+          orderBy: { seq: "asc" },
+          select: { payload: true },
+        });
+      // Seeding the defaults is not a change anyone made, so it is not in the log.
+      expect(await logged()).toEqual([]);
+
+      const response = await request(app)
+        .put("/v1/dashboard/rules/*/gmail.create_draft")
+        .set(as(b.tokens.admin))
+        .send({ effect: "BLOCK" });
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+
+      expect(await logged()).toEqual([
+        {
+          payload: expect.objectContaining({
+            change: "updated",
+            policyIdentifier: "grid:*:gmail.create_draft",
+            oldVersion: 1,
+            newVersion: 2,
+            changedByUserId: b.userIds.admin,
+            documentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+          }),
+        },
+      ]);
+    });
+
+    it("rejects a REVIEWER with 403 insufficient_role", async () => {
+      const response = await request(app)
+        .put("/v1/dashboard/rules/*/gmail.forward")
+        .set(as(a.tokens.reviewer))
+        .send({ effect: "ALLOW" });
+      expect(response.status).toBe(403);
+      expect(response.body.error.code).toBe("insufficient_role");
+    });
+
+    it("saves an agent's cell and compiles it into a new policy", async () => {
+      const response = await request(app)
+        .put(`/v1/dashboard/rules/${a.agentId}/gmail.forward`)
+        .set(as(a.tokens.admin))
+        .send({ effect: "ALLOW", conditions: [external] });
+
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      expect(response.body).toMatchObject({
+        cell: { agent_key: a.agentId, effect: "ALLOW", custom: false, policy_version: 1 },
+        previous_version: null,
+      });
+
+      const policy = await prisma.policy.findFirstOrThrow({
+        where: { tenantId: a.tenantId, policyIdentifier: `grid:${a.agentId}:gmail.forward`, isEnabled: true },
+      });
+      expect(policy).toMatchObject({ agentId: a.agentId, toolId: "gmail.forward", version: 1 });
+      expect(policy.policyJson).toMatchObject({
+        default_effect: "allow",
+        rules: [{ match: [{ jsonpath: "$.derived.external_recipients", operator: "equals", value: true }] }],
+      });
+
+      const cell = await prisma.ruleGridCell.findUniqueOrThrow({
+        where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey: a.agentId, actionId: "gmail.forward" } },
+      });
+      expect(cell).toMatchObject({ effect: "ALLOW", updatedByUserId: a.userIds.admin, custom: false });
+    });
+
+    it("versions the * row's policy: the old version is disabled", async () => {
+      const response = await request(app)
+        .put("/v1/dashboard/rules/*/gmail.forward")
+        .set(as(a.tokens.pat))
+        .send({ effect: "BLOCK" });
+
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      expect(response.body.previous_version).toBe(1);
+      const versions = (await gridPolicies(a.tenantId)).filter((p) => p.policyIdentifier === "grid:*:gmail.forward");
+      expect(versions.map((p) => [p.version, p.isEnabled])).toEqual([
+        [1, false],
+        [2, true],
+      ]);
+      expect(versions[1].policyJson).toMatchObject({ default_effect: "deny" });
+    });
+
+    it("does not let tenant B write tenant A's cells", async () => {
+      const before = await gridPolicies(a.tenantId);
+
+      const agentCell = await request(app)
+        .put(`/v1/dashboard/rules/${a.agentId}/gmail.forward`)
+        .set(as(b.tokens.admin))
+        .send({ effect: "BLOCK" });
+      expect(agentCell.status).toBe(404);
+      expect(agentCell.body.error.code).toBe("agent_not_found");
+
+      // B's * row is B's own: it never touches A's grid:*:gmail.get_message.
+      await request(app)
+        .put("/v1/dashboard/rules/*/gmail.get_message")
+        .set(as(b.tokens.admin))
+        .send({ effect: "BLOCK" })
+        .expect(200);
+
+      expect(await gridPolicies(a.tenantId)).toEqual(before);
+      expect(
+        await prisma.ruleGridCell.findUniqueOrThrow({
+          where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey: "*", actionId: "gmail.get_message" } },
+        }),
+      ).toMatchObject({ effect: "ALLOW" });
+    });
+
+    it("answers 409 for a cell whose policy was edited as JSON", async () => {
+      const policyId = "grid:*:gmail.search_messages";
+      const current = await prisma.policy.findFirstOrThrow({
+        where: { tenantId: a.tenantId, policyIdentifier: policyId, isEnabled: true },
+      });
+      const edited = { ...(current.policyJson as Record<string, unknown>), default_effect: "require_approval" };
+      await request(app)
+        .put(`/v1/dashboard/policies/${encodeURIComponent(policyId)}`)
+        .set(as(a.tokens.admin))
+        .send({ policy: edited })
+        .expect(200);
+
+      const response = await request(app)
+        .put("/v1/dashboard/rules/*/gmail.search_messages")
+        .set(as(a.tokens.admin))
+        .send({ effect: "ALLOW" });
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe("custom_policy");
+
+      const grid = await request(app).get("/v1/dashboard/rules").set(as(a.tokens.viewer));
+      expect(cellOf(grid.body, "*", "gmail.search_messages")).toMatchObject({ custom: true, effect: "ASK" });
+      expect(
+        (await gridPolicies(a.tenantId)).filter((p) => p.policyIdentifier === policyId && p.isEnabled),
+      ).toMatchObject([{ version: 2, policyJson: { default_effect: "require_approval" } }]);
+    });
+
+    it("answers 409 for a grid policy created as JSON before its cell existed", async () => {
+      const policyId = `grid:${a.spareAgentId}:gmail.forward`;
+      await request(app)
+        .post("/v1/dashboard/policies")
+        .set(as(a.tokens.admin))
+        .send({
+          policy: {
+            policy_id: policyId,
+            schema_version: "2024-05-01",
+            name: "hand-written",
+            scope: { tenant_id: a.tenantId, agent_id: a.spareAgentId, tool_id: "gmail.forward" },
+            default_effect: "deny",
+          },
+        })
+        .expect(200);
+
+      const response = await request(app)
+        .put(`/v1/dashboard/rules/${a.spareAgentId}/gmail.forward`)
+        .set(as(a.tokens.admin))
+        .send({ effect: "ALLOW" });
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe("custom_policy");
+
+      const grid = await request(app).get("/v1/dashboard/rules").set(as(a.tokens.viewer));
+      expect(cellOf(grid.body, a.spareAgentId, "gmail.forward")).toMatchObject({ custom: true, effect: "BLOCK" });
+    });
+
+    it("shows a hand-written policy that decides a cell as overridden_by", async () => {
+      // seedTenant gave a.agentId an allow-all policy for every tool (agent + *), which is more
+      // specific than the * row's grid:*:gmail.get_message, so it decides that cell.
+      const grid = await request(app).get("/v1/dashboard/rules").set(as(a.tokens.viewer));
+      expect(cellOf(grid.body, a.agentId, "gmail.get_message")).toMatchObject({
+        effect: "ALLOW",
+        source: "inherited",
+        decided_by: a.policyIdentifier,
+        overridden_by: a.policyIdentifier,
+      });
+      // The agent's own grid cell (agent + action) is more specific still.
+      expect(cellOf(grid.body, a.agentId, "gmail.forward")).toMatchObject({
+        decided_by: `grid:${a.agentId}:gmail.forward`,
+        overridden_by: null,
+      });
+    });
+
+    it("shows the * row's conditions on every agent as inherited_conditions", async () => {
+      const condition = { field: "args.subject", operator: "prefix", value: "[secret]", effect: "BLOCK" };
+      await request(app)
+        .put("/v1/dashboard/rules/*/gmail.create_draft")
+        .set(as(a.tokens.admin))
+        .send({ effect: "ASK", conditions: [condition] })
+        .expect(200);
+
+      const grid = await request(app).get("/v1/dashboard/rules").set(as(a.tokens.viewer));
+      expect(cellOf(grid.body, a.spareAgentId, "gmail.create_draft")).toMatchObject({
+        effect: "ASK",
+        source: "inherited",
+        conditions: [],
+        inherited_conditions: [condition],
+      });
+      expect(cellOf(grid.body, "*", "gmail.create_draft")).toMatchObject({
+        conditions: [condition],
+        inherited_conditions: [],
+      });
+    });
+
+    it("flags a saved cell whose policy is no longer enabled, and saving it again restores it", async () => {
+      await request(app)
+        .put(`/v1/dashboard/rules/${a.spareAgentId}/gmail.get_message`)
+        .set(as(a.tokens.admin))
+        .send({ effect: "BLOCK" })
+        .expect(200);
+      await prisma.policy.updateMany({
+        where: { tenantId: a.tenantId, policyIdentifier: `grid:${a.spareAgentId}:gmail.get_message` },
+        data: { isEnabled: false },
+      });
+
+      let grid = await request(app).get("/v1/dashboard/rules").set(as(a.tokens.viewer));
+      // The engine falls back to the * row (ALLOW), and GET says so instead of the stored BLOCK.
+      expect(cellOf(grid.body, a.spareAgentId, "gmail.get_message")).toMatchObject({
+        effect: "ALLOW",
+        source: "cell",
+        policy_missing: true,
+        decided_by: "grid:*:gmail.get_message",
+      });
+
+      await request(app)
+        .put(`/v1/dashboard/rules/${a.spareAgentId}/gmail.get_message`)
+        .set(as(a.tokens.admin))
+        .send({ effect: "BLOCK" })
+        .expect(200);
+      grid = await request(app).get("/v1/dashboard/rules").set(as(a.tokens.viewer));
+      expect(cellOf(grid.body, a.spareAgentId, "gmail.get_message")).toMatchObject({
+        effect: "BLOCK",
+        policy_missing: false,
+      });
+    });
+
+    it("deleting an agent removes its cells and disables its policies, so they never apply to other agents", async () => {
+      const { randomUUID } = await import("crypto");
+      const doomed = randomUUID();
+      const bystander = randomUUID();
+      await prisma.agent.create({ data: { id: doomed, tenantId: a.tenantId, name: "doomed" } });
+      await prisma.agent.create({ data: { id: bystander, tenantId: a.tenantId, name: "bystander" } });
+      await request(app)
+        .put(`/v1/dashboard/rules/${doomed}/gmail.forward`)
+        .set(as(a.tokens.admin))
+        .send({ effect: "ALLOW", conditions: [{ field: "args.note", operator: "exists", effect: "ALLOW" }] })
+        .expect(200);
+      // Saved twice, so its version (2) would beat the * row's on a specificity tie.
+      await request(app)
+        .put(`/v1/dashboard/rules/${doomed}/gmail.forward`)
+        .set(as(a.tokens.admin))
+        .send({ effect: "ALLOW" })
+        .expect(200);
+
+      const deleted = await request(app).delete(`/v1/dashboard/agents/${doomed}`).set(as(a.tokens.admin));
+      expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+
+      expect(await prisma.ruleGridCell.count({ where: { tenantId: a.tenantId, agentKey: doomed } })).toBe(0);
+      const leftovers = await prisma.policy.findMany({
+        where: { tenantId: a.tenantId, policyIdentifier: `grid:${doomed}:gmail.forward` },
+      });
+      expect(leftovers.map((p) => [p.agentId, p.isEnabled])).toEqual([
+        [null, false],
+        [null, false],
+      ]);
+
+      // Every remaining agent is still governed by the * row (BLOCK since the versioning test).
+      const grid = await request(app).get("/v1/dashboard/rules").set(as(a.tokens.viewer));
+      expect(cellOf(grid.body, bystander, "gmail.forward")).toMatchObject({
+        effect: "BLOCK",
+        decided_by: "grid:*:gmail.forward",
+      });
+    });
+
+    it.each([
+      ["an unknown action", "*/gmail.delete_everything", { effect: "BLOCK" }, 404, "unknown_action"],
+      [
+        "an argument the action does not have",
+        "*/gmail.forward",
+        { effect: "ASK", conditions: [{ ...external, field: "args.amount" }] },
+        400,
+        "invalid_condition",
+      ],
+      ["an invalid effect", "*/gmail.forward", { effect: "MAYBE" }, 400, undefined],
+      ["an unknown body field", "*/gmail.forward", { effect: "ASK", custom: true }, 400, undefined],
+    ])("refuses %s", async (_label, path, body, status, code) => {
+      const response = await request(app).put(`/v1/dashboard/rules/${path}`).set(as(a.tokens.admin)).send(body);
+      expect(response.status, JSON.stringify(response.body)).toBe(status);
+      if (code) expect(response.body.error.code).toBe(code);
+    });
+  });
+});
