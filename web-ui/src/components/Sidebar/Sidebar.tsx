@@ -59,7 +59,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
 
   const items = [
     { icon: Home, label: 'Home', route: basePath },
-    { icon: Shield, label: 'Create Guardrail', route: `${basePath}/guardrails/create` },
+    { icon: Shield, label: 'Permissions', route: '/permissions' },
     { icon: Activity, label: 'Monitor', route: `${basePath}/monitor` },
     { icon: Settings, label: 'Agent Settings', route: `${basePath}/settings` },
   ];

@@ -178,6 +178,52 @@ describe('PermissionsPage', () => {
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
   });
 
+  it('lets an admin remove a custom rule once confirmed: one DELETE per custom policy, then a reload', async () => {
+    const policyPath = `/v1/dashboard/policies/${encodeURIComponent(`grid:${OPENCLAW}:gmail.create_draft`)}`;
+    const { calls } = stubFetch({
+      'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
+      [`DELETE ${policyPath}`]: ok,
+    });
+    renderPage();
+
+    await userEvent.click(await cell(/^OpenClaw · Sam, Gmail Create: Block, edited as JSON$/));
+    const drawer = await screen.findByRole('dialog');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Remove custom rule' }));
+    // Nothing is sent until the admin confirms; Keep it backs out.
+    expect(within(drawer).getByText(/blocks these actions until you choose another rule/)).toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Keep it' }));
+    expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Remove custom rule' }));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Yes, remove custom rule' }));
+
+    await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(2));
+    const writes = calls.filter((call) => call.method !== 'GET');
+    expect(writes.map((call) => `${call.method} ${call.path}`)).toEqual([`DELETE ${policyPath}`]);
+    expect(writes[0].headers['x-csrf-token']).toBe('csrf-token');
+    expect(toast()).toHaveTextContent('Removed.');
+  });
+
+  it('lets an admin remove a hand-written policy that decides a cell', async () => {
+    const { calls } = stubFetch({
+      'GET /v1/dashboard/rules': () =>
+        json(200, rulesResponse({ cells: { [`${OPENCLAW} gmail.forward`]: { overridden_by: 'hand-written' } } })),
+      'DELETE /v1/dashboard/policies/hand-written': ok,
+    });
+    renderPage();
+
+    await userEvent.click(await cell(/^OpenClaw · Sam, Gmail Send \/ Share: Ask me, set by a policy/));
+    const drawer = await screen.findByRole('dialog');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Remove that policy' }));
+    expect(within(drawer).getByText(/stops applying to every agent and action it covers/)).toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Yes, remove that policy' }));
+
+    await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(2));
+    expect(calls.filter((call) => call.method === 'DELETE').map((call) => call.path)).toEqual([
+      '/v1/dashboard/policies/hand-written',
+    ]);
+  });
+
   it('shows the gateway error in a toast and reloads the grid', async () => {
     const { calls } = stubFetch({
       'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
@@ -214,6 +260,30 @@ describe('PermissionsPage', () => {
         expect(within(drawer).getByRole('button', { name })).toBeDisabled();
       }
       expect(within(drawer).queryByRole('button', { name: 'Save rule' })).toBeNull();
+      expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+    });
+
+    it('cannot remove a custom rule or a hand-written policy', async () => {
+      const { calls } = stubFetch({
+        'GET /v1/dashboard/rules': () =>
+          json(
+            200,
+            rulesResponse({
+              canEdit: false,
+              cells: { [`${OPENCLAW} gmail.forward`]: { overridden_by: 'hand-written' } },
+            }),
+          ),
+      });
+      renderPage();
+
+      await userEvent.click(await cell(/^OpenClaw · Sam, Gmail Create: Block, edited as JSON$/));
+      let drawer = await screen.findByRole('dialog');
+      expect(within(drawer).queryByRole('button', { name: /remove/i })).toBeNull();
+      await userEvent.click(within(drawer).getAllByRole('button', { name: 'Close' })[0]);
+
+      await userEvent.click(await cell(/^OpenClaw · Sam, Gmail Send \/ Share: Ask me, set by a policy/));
+      drawer = await screen.findByRole('dialog');
+      expect(within(drawer).queryByRole('button', { name: /remove/i })).toBeNull();
       expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
     });
 

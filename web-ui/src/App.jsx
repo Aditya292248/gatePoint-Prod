@@ -10,7 +10,6 @@ import CTASection from './components/sections/CTASection';
 import Footer from './components/layout/Footer';
 import SettingsPage from './pages/SettingsPage';
 import AgentHome from './pages/AgentHome';
-import CreateGuardrail from './pages/CreateGuardrail';
 import MonitorApplication from './pages/MonitorApplication';
 import AgentSettingsPage from './pages/AgentSettingsPage';
 import DocsPage from './pages/DocsPage';
@@ -123,14 +122,6 @@ function App() {
           element={
             <RequireAuth>
               <AgentHome />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/agents/:agentId/guardrails/create"
-          element={
-            <RequireAuth>
-              <CreateGuardrail />
             </RequireAuth>
           }
         />

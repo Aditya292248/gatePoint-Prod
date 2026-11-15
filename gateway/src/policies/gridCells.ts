@@ -5,7 +5,7 @@ import { actionInputSchema, type AnyActionDefinition, type RiskTier } from "@gat
 import { GRID_ANY_AGENT, gridConditionsSchema, type GridCondition, type GridEffect } from "@gatepoint/policy";
 
 import { HttpError } from "../lib/errors";
-import { CONNECTOR_MANIFESTS } from "../pipeline/executeAction";
+import { CONNECTOR_MANIFESTS, findConnectorAction } from "../pipeline/executeAction";
 import { disablePolicyVersion, latestEnabledPolicyQuery, savePolicyVersion } from "../utils/policyUpdate";
 import { compileGridCell, gridPolicyIdentifier, isGridPolicyIdentifier, type GridCell } from "./compileGrid";
 
@@ -35,8 +35,8 @@ export function storedConditions(cell: { conditions: unknown }): GridCondition[]
 type StoredCell = Pick<RuleGridCell, "custom"> & { conditions: unknown };
 
 /**
- * Whether the grid must leave this cell alone. A cell is custom once its policy was written through
- * the JSON policy routes (they flag it), or if its condition rows no longer validate. With no cell,
+ * Whether the grid must leave this cell alone. A cell is custom when its policy was written as JSON
+ * (the JSON policy routes, now removed, flagged it), or if its condition rows no longer validate. With no cell,
  * an enabled grid:<agentKey>:<actionId> policy can only have been written by hand, so it is custom
  * too. Compiled output is deliberately not compared with the stored policy: a later change to the
  * compiler would otherwise turn every saved cell custom.
@@ -44,15 +44,6 @@ type StoredCell = Pick<RuleGridCell, "custom"> & { conditions: unknown };
 export function isCustomCell(cell: StoredCell | null, policy: Pick<Policy, "id"> | null): boolean {
   if (cell) return cell.custom || storedConditions(cell) === null;
   return policy !== null;
-}
-
-/** Flags the cell behind a grid policy as custom; called when that policy is written as JSON. */
-export async function markGridCellCustom(db: Db, tenantId: string, policyIdentifier: string): Promise<void> {
-  if (!isGridPolicyIdentifier(policyIdentifier)) return;
-  await db.ruleGridCell.updateMany({
-    where: { tenantId, compiledPolicyIdentifier: policyIdentifier },
-    data: { custom: true },
-  });
 }
 
 /**
@@ -97,7 +88,7 @@ export async function saveGridCell(db: Db, cell: GridCell, userId: string): Prom
     throw new HttpError(
       409,
       "custom_policy",
-      `${policyIdentifier} was edited as JSON, so the grid cannot change it. Edit that policy instead.`,
+      `${policyIdentifier} was edited as JSON, so the grid cannot change it. Remove that custom rule first.`,
     );
   }
 
@@ -153,7 +144,7 @@ export async function clearGridCell(
     throw new HttpError(
       409,
       "custom_policy",
-      `${policyIdentifier} was edited as JSON, so the grid cannot change it. Edit that policy instead.`,
+      `${policyIdentifier} was edited as JSON, so the grid cannot change it. Remove that custom rule first.`,
     );
   }
   if (!existing) {
@@ -172,6 +163,95 @@ export async function clearGridCell(
   if (count === 0) throw conflict();
 
   return { cell: existing, disabledPolicy };
+}
+
+export interface RemovedCustomPolicy {
+  /** The hand-written version that no longer applies. */
+  disabledPolicy: Policy;
+  /** For a custom grid policy: the grid Block that took its place, and its cell. */
+  replacement: { policy: Policy; cell: RuleGridCell } | null;
+}
+
+/** The agent key and action id of a grid:<agentKey>:<actionId> policy id; null when it is not one. */
+function parseGridPolicyIdentifier(policyIdentifier: string): { agentKey: string; actionId: string } | null {
+  if (!isGridPolicyIdentifier(policyIdentifier)) return null;
+  const rest = policyIdentifier.slice("grid:".length);
+  const split = rest.lastIndexOf(":");
+  if (split <= 0 || split === rest.length - 1) return null;
+  return { agentKey: rest.slice(0, split), actionId: rest.slice(split + 1) };
+}
+
+/**
+ * Takes a hand-written (custom) policy out, in the caller's transaction (open it with
+ * CHAIN_TX_OPTIONS), so the grid decides again. Every step appends rule.changed.
+ *
+ * - A custom grid policy (grid:<agentKey>:<actionId>) is replaced by a grid Block for that cell, in
+ *   one savePolicyVersion, and the cell stops being custom. Block, not the cell's old effect or the
+ *   risk-tier default: removing a rule must never quietly allow more than the hand-written policy
+ *   did. The admin then sets the cell like any other.
+ * - Any other enabled policy is hand-written by definition (the grid only writes grid: ids) and is
+ *   disabled; the grid's own policies decide the actions it covered.
+ * - A grid policy that is not custom is the grid's own: 409 not_custom (clear or save the cell instead).
+ * - No enabled version: 404 policy_not_found. A concurrent change: 409 conflict.
+ */
+export async function removeCustomPolicy(
+  db: Db,
+  tenantId: string,
+  policyIdentifier: string,
+  userId: string,
+): Promise<RemovedCustomPolicy> {
+  const current = await db.policy.findFirst(latestEnabledPolicyQuery(tenantId, policyIdentifier));
+  if (!current) {
+    throw new HttpError(404, "policy_not_found", "No enabled policy with this id in this workspace.");
+  }
+  const conflict = () => new HttpError(409, "conflict", "This policy was changed concurrently. Reload and try again.");
+
+  const parsed = parseGridPolicyIdentifier(policyIdentifier);
+  const cell = parsed
+    ? await db.ruleGridCell.findFirst({ where: { tenantId, compiledPolicyIdentifier: policyIdentifier } })
+    : null;
+  if (parsed && !isCustomCell(cell, current)) {
+    throw new HttpError(
+      409,
+      "not_custom",
+      `${policyIdentifier} is a grid rule, not a custom one. Change or clear it in the grid instead.`,
+    );
+  }
+
+  const key = cell ? { agentKey: cell.agentKey, actionId: cell.actionId } : parsed;
+  const agentExists =
+    key !== null &&
+    (key.agentKey === GRID_ANY_AGENT || (await db.agent.count({ where: { id: key.agentKey, tenantId } })) > 0);
+
+  if (!key || !agentExists || !findConnectorAction(key.actionId)) {
+    // Not a cell the grid can show (a hand-written policy, or a grid id for an unknown action or
+    // agent): disable it.
+    const disabled = await disablePolicyVersion(db, tenantId, policyIdentifier, { recordAs: { userId } });
+    if (disabled?.id !== current.id) throw conflict();
+    return { disabledPolicy: disabled, replacement: null };
+  }
+
+  const blocked: GridCell = { tenantId, ...key, effect: "BLOCK", conditions: [] };
+  const saved = await savePolicyVersion(db, tenantId, compileGridCell(blocked), {
+    createIfMissing: true,
+    recordAs: { userId },
+  });
+  if (saved.previous?.id !== current.id) throw conflict();
+
+  const data = {
+    effect: blocked.effect,
+    conditions: [] as Prisma.InputJsonValue,
+    custom: false,
+    compiledPolicyIdentifier: policyIdentifier,
+    updatedByUserId: userId,
+  };
+  const row = await db.ruleGridCell.upsert({
+    where: { tenantId_agentKey_actionId: { tenantId, ...key } },
+    create: { tenantId, ...key, ...data },
+    update: data,
+  });
+
+  return { disabledPolicy: { ...current, isEnabled: false }, replacement: { policy: saved.created, cell: row } };
 }
 
 /**

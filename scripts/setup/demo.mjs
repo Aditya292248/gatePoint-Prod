@@ -37,23 +37,19 @@ export function gatewayUrl(argv, envText) {
   return `http://localhost:${port || "3000"}`;
 }
 
-/** The demo policy: everything allowed, mail to anyone outside the workspace waits for approval. */
-export function demoPolicy(tenantId, agentId) {
-  return {
-    policy_id: `demo-${agentId}`,
-    schema_version: "2024-05-01",
-    name: "Demo: ask before mail leaves the workspace",
-    scope: { tenant_id: tenantId, surface: "connector", agent_id: agentId, tool_id: "*" },
-    default_effect: "allow",
-    rules: [
-      {
-        id: "external-recipients",
-        match: [{ jsonpath: "$.derived.external_recipients", operator: "equals", value: true }],
-        effect: "require_approval",
-        reason: "Mail to addresses outside the workspace needs approval",
-      },
-    ],
-  };
+// The actions that send mail somewhere, where the "ask before mail leaves the workspace" condition applies.
+const MAIL_OUT_ACTIONS = new Set(["gmail.create_draft", "gmail.forward"]);
+const EXTERNAL_ASK = { field: "derived.external_recipients", operator: "equals", value: true, effect: "ASK" };
+
+/**
+ * The demo agent's permission-grid rules (PUT /v1/dashboard/rules/:agentId/:actionId bodies): every
+ * action allowed, but mail to anyone outside the workspace waits for approval.
+ */
+export function demoRules(actionIds) {
+  return actionIds.map((actionId) => ({
+    actionId,
+    body: { effect: "ALLOW", conditions: MAIL_OUT_ACTIONS.has(actionId) ? [EXTERNAL_ASK] : [] },
+  }));
 }
 
 /** Reads a JSON-RPC result from a JSON or an SSE (text/event-stream) response body. */
@@ -151,7 +147,11 @@ export async function run({ argv = process.argv.slice(2), log = console.log } = 
 
   const agent = await call(base, "POST", "/v1/dashboard/agents", { session, body: { name: "coding-agent" } });
   const agentId = agent.json.agent.id;
-  await call(base, "POST", "/v1/dashboard/policies", { session, body: { policy: demoPolicy(tenantId, agentId) } });
+  const grid = await call(base, "GET", "/v1/dashboard/rules", { session });
+  for (const rule of demoRules(grid.json.actions.map((action) => action.id))) {
+    const path = `/v1/dashboard/rules/${encodeURIComponent(agentId)}/${encodeURIComponent(rule.actionId)}`;
+    await call(base, "PUT", path, { session, body: rule.body });
+  }
 
   for (const id of [tenantId, userId]) {
     if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`Unexpected id from the gateway: ${id}`);

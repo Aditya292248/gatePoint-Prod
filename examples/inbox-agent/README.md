@@ -62,29 +62,21 @@ curl -s http://localhost:3000/v1/dashboard/agents -H "X-Root-Admin-Token: $SESSI
 AGENT=<agent.id from the response>
 ```
 
-Give it a rule: everything is allowed, except actions addressed to someone outside the workspace's
-verified domains, which are blocked. A new workspace has no verified domains, so every recipient counts as
-external. Use `"effect": "require_approval"` instead of `"deny"` to see the Ask path.
+Give it rules in the permission grid (the same rules the web UI's Permissions page sets): everything is
+allowed, except drafting or forwarding to someone outside the workspace's verified domains, which is
+blocked. A new workspace has no verified domains, so every recipient counts as external. Use `"effect": "ASK"`
+in the condition instead of `"BLOCK"` to see the Ask path.
 
 ```bash
-curl -s http://localhost:3000/v1/dashboard/policies -H "X-Root-Admin-Token: $SESSION" \
-  -H "Content-Type: application/json" -d '{
-  "policy": {
-    "policy_id": "inbox-agent-external-mail",
-    "schema_version": "2024-05-01",
-    "name": "Block mail to outside addresses",
-    "scope": { "tenant_id": "'"$TENANT"'", "surface": "connector", "agent_id": "'"$AGENT"'", "tool_id": "*" },
-    "default_effect": "allow",
-    "rules": [
-      {
-        "id": "external-recipients",
-        "match": [{ "jsonpath": "$.derived.external_recipients", "operator": "equals", "value": true }],
-        "effect": "deny",
-        "reason": "Mail to addresses outside the workspace is blocked"
-      }
-    ]
-  }
-}'
+for ACTION in gmail.search_messages gmail.get_message; do
+  curl -s -X PUT "http://localhost:3000/v1/dashboard/rules/$AGENT/$ACTION" -H "X-Root-Admin-Token: $SESSION"     -H "Content-Type: application/json" -d '{"effect":"ALLOW"}'
+done
+for ACTION in gmail.create_draft gmail.forward; do
+  curl -s -X PUT "http://localhost:3000/v1/dashboard/rules/$AGENT/$ACTION" -H "X-Root-Admin-Token: $SESSION"     -H "Content-Type: application/json" -d '{
+    "effect": "ALLOW",
+    "conditions": [{ "field": "derived.external_recipients", "operator": "equals", "value": true, "effect": "BLOCK" }]
+  }'
+done
 ```
 
 ## 3. Connect the demo mailbox

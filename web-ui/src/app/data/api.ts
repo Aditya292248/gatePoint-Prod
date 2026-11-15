@@ -245,6 +245,17 @@ export async function clearRules(
   }
 }
 
+/**
+ * Removes hand-written (custom) policies: one DELETE /v1/dashboard/policies/:policyId per id, one
+ * after another. A custom grid rule becomes Block on its cell (never looser than it was); any other
+ * hand-written policy stops applying, so the grid decides those actions again. Stops at the first error.
+ */
+export async function removePolicies(policyIds: string[]): Promise<void> {
+  for (const policyId of policyIds) {
+    await gatewayRequest(`/v1/dashboard/policies/${encodeURIComponent(policyId)}`, { method: 'DELETE' });
+  }
+}
+
 // ---------- Approvals: GET /v1/dashboard/approvals, POST /v1/dashboard/tool-calls/:callId/approve|deny ----------
 
 /** One item of GET /v1/dashboard/approvals, as the gateway sends it. */
