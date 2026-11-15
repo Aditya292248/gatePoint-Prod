@@ -1,13 +1,14 @@
 // The Activity page against a stubbed gateway: the timeline groups the decision log by tool call
 // (requested → rule matched → approval requested → denied), an entry expands to its seq, hash and
 // raw payload, filters and "Load older entries" send the right query, and the chain badge shows
-// "Chain verified ✓ · N entries · just now". Negative case: verify answering ok: false shows the
-// red "Chain broken at entry #seq" state and marks that entry in the timeline.
+// "Chain verified ✓ · N entries · just now". Negative cases: verify answering ok: false shows the
+// red "Chain broken at entry #seq" state and marks that entry in the timeline; a failed older page
+// is not re-fetched by the scroll trigger in a loop; an earlier verify answering last does not win.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionGlobalConfig } from 'framer-motion';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { apiError, json, stubFetch, type RecordedCall } from '../../../test/fetchStub';
 import { AUDIT_ENTRIES, CLAUDE, READER } from '../../../test/auditFixture';
@@ -95,7 +96,8 @@ describe('ActivityPage', () => {
 
     const badge = await screen.findByRole('button', { name: /Chain verified ✓/ });
     expect(badge).toHaveTextContent('Chain verified ✓9 entries · just now');
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('Chain verified, 9 entries.');
+    expect(screen.getByRole('alert')).toBeEmptyDOMElement();
 
     await userEvent.click(badge);
     await waitFor(() => expect(calls.filter((call) => call.path.endsWith('/verify'))).toHaveLength(2));
@@ -109,8 +111,8 @@ describe('ActivityPage', () => {
     });
     renderPage();
 
-    const alert = await screen.findByRole('alert');
-    expect(within(alert).getByRole('button')).toHaveTextContent('Chain broken at entry #3');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Chain broken at entry #3.'));
+    expect(screen.getByRole('button', { name: /Chain broken at entry #3/ })).toBeInTheDocument();
     expect(screen.queryByText(/Chain verified/)).toBeNull();
     expect(screen.getByTestId('chain-broken')).toHaveTextContent('Entry #3 does not match the chain.');
 
@@ -162,5 +164,61 @@ describe('ActivityPage', () => {
     renderPage();
     expect(await screen.findByText('Could not load activity')).toBeInTheDocument();
     expect(screen.getByText('The gateway failed.')).toBeInTheDocument();
+  });
+  it('does not retry a failed older page on its own while the list end stays in view', async () => {
+    // An observer that reports the sentinel as visible as soon as it is observed, like a short list.
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private readonly callback: IntersectionObserverCallback) {}
+        observe() {
+          this.callback(
+            [{ isIntersecting: true } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
+        }
+        disconnect() {}
+      },
+    );
+    const { calls } = stubFetch({
+      'GET /v1/dashboard/audit': (call) =>
+        params(call).before
+          ? apiError(503, 'unavailable', 'The gateway is unavailable.')
+          : json(200, { entries: AUDIT_ENTRIES.slice(0, 5), nextCursor: '4' }),
+      'GET /v1/dashboard/audit/verify': verified,
+      'GET /v1/dashboard/agents': agents,
+    });
+    const pages = () => calls.filter((call) => call.path === '/v1/dashboard/audit');
+    renderPage();
+
+    expect(await screen.findByText('The gateway is unavailable.')).toBeInTheDocument();
+    // Let any re-created observer fire: the failed page must not be fetched again by itself.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(pages().filter((call) => params(call).before === '4')).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Load older entries' }));
+    await waitFor(() => expect(pages().filter((call) => params(call).before === '4')).toHaveLength(2));
+  });
+
+  it('keeps the latest verify result when an earlier check answers last', async () => {
+    let answerFirst: (response: Response) => void = () => {};
+    let verifies = 0;
+    stubFetch({
+      'GET /v1/dashboard/audit': () => json(200, { entries: AUDIT_ENTRIES, nextCursor: null }),
+      'GET /v1/dashboard/audit/verify': () => {
+        verifies += 1;
+        if (verifies === 1) return new Promise<Response>((resolve) => (answerFirst = resolve));
+        return json(200, { ok: false, checked: 3, firstBadSeq: '3', verifiedAt: now() });
+      },
+      'GET /v1/dashboard/agents': agents,
+    });
+    renderPage();
+
+    await userEvent.click(await screen.findByRole('button', { name: /Verifying chain/ }));
+    expect(await screen.findByRole('button', { name: /Chain broken at entry #3/ })).toBeInTheDocument();
+    answerFirst(json(200, { ok: true, checked: 9, verifiedAt: now() }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole('button', { name: /Chain broken at entry #3/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Chain verified/)).toBeNull();
   });
 });

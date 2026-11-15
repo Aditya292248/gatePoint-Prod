@@ -113,14 +113,13 @@ const GroupCard: React.FC<{ group: AuditGroup; brokenSeq: string | null; index: 
   index,
 }) => {
   const preset = useMotionPreset('slideUp');
-  const title = group.toolCallId ? group.title : (group.agentName ?? 'Workspace');
   return (
     <motion.li
       initial={preset.initial}
       animate={preset.animate}
       transition={{ ...preset.transition, delay: Math.min(index, 8) * 0.03 }}
     >
-      <Card className="p-5 max-[640px]:p-4" aria-label={title}>
+      <Card className="p-5 max-[640px]:p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">
@@ -176,43 +175,49 @@ const ActivityPage: React.FC = () => {
     [loaded, filters],
   );
 
-  const loadMore = useCallback(() => {
-    if (list.status !== 'ready' || !list.nextCursor || list.loadingMore) return;
-    const id = request.current;
-    setList({ ...list, loadingMore: true, moreError: undefined });
-    fetchAuditPage(filters, list.nextCursor).then(
-      (page) =>
-        id === request.current &&
-        setList((current) =>
-          current.status === 'ready'
-            ? {
-                ...current,
-                status: 'ready',
-                entries: mergeEntries(current.entries, page.entries),
-                nextCursor: page.nextCursor,
-                loadingMore: false,
-              }
-            : current,
-        ),
-      (error: unknown) =>
-        id === request.current &&
-        setList((current) =>
-          current.status === 'ready'
-            ? {
-                ...current,
-                loadingMore: false,
-                moreError: error instanceof Error ? error.message : 'Could not load older entries.',
-              }
-            : current,
-        ),
-    );
-  }, [filters, list]);
+  // `auto` is the scroll trigger: after a failed page it waits for the "Load older entries" button,
+  // so an observer re-created on the error does not retry in a loop while the gateway is down.
+  const loadMore = useCallback(
+    (auto = false) => {
+      if (list.status !== 'ready' || !list.nextCursor || list.loadingMore) return;
+      if (auto && list.moreError) return;
+      const id = request.current;
+      setList({ ...list, loadingMore: true, moreError: undefined });
+      fetchAuditPage(filters, list.nextCursor).then(
+        (page) =>
+          id === request.current &&
+          setList((current) =>
+            current.status === 'ready'
+              ? {
+                  ...current,
+                  status: 'ready',
+                  entries: mergeEntries(current.entries, page.entries),
+                  nextCursor: page.nextCursor,
+                  loadingMore: false,
+                }
+              : current,
+          ),
+        (error: unknown) =>
+          id === request.current &&
+          setList((current) =>
+            current.status === 'ready'
+              ? {
+                  ...current,
+                  loadingMore: false,
+                  moreError: error instanceof Error ? error.message : 'Could not load older entries.',
+                }
+              : current,
+          ),
+      );
+    },
+    [filters, list],
+  );
 
   // Infinite scroll: load the next page as the end of the list comes into view.
   useEffect(() => {
     const target = sentinel.current;
     if (!target || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver((seen) => seen.some((item) => item.isIntersecting) && loadMore(), {
+    const observer = new IntersectionObserver((seen) => seen.some((item) => item.isIntersecting) && loadMore(true), {
       rootMargin: '400px 0px',
     });
     observer.observe(target);
@@ -328,7 +333,7 @@ const ActivityPage: React.FC = () => {
           </ol>
           <div ref={sentinel} className="flex flex-col items-center gap-2 py-2">
             {list.nextCursor ? (
-              <Button variant="secondary" size="sm" loading={list.loadingMore} onClick={loadMore}>
+              <Button variant="secondary" size="sm" loading={list.loadingMore} onClick={() => loadMore()}>
                 Load older entries
               </Button>
             ) : (
