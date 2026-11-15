@@ -417,6 +417,35 @@ describe("loadConfig", () => {
     });
   });
 
+  describe("approval cap", () => {
+    it("allows 10 pending approvals per agent and 50 per tenant by default, and treats blank as unset", () => {
+      expect(loadConfig(VALID_ENV).approvalCap).toEqual({ perAgent: 10, perTenant: 50 });
+      expect(
+        loadConfig({ ...VALID_ENV, APPROVAL_CAP_PER_AGENT: " ", APPROVAL_CAP_PER_TENANT: "" }).approvalCap,
+      ).toEqual({ perAgent: 10, perTenant: 50 });
+    });
+
+    it("reads the overrides", () => {
+      const config = loadConfig({ ...VALID_ENV, APPROVAL_CAP_PER_AGENT: "3", APPROVAL_CAP_PER_TENANT: "200" });
+      expect(config.approvalCap).toEqual({ perAgent: 3, perTenant: 200 });
+    });
+
+    it("rejects zero (it would deny every Ask call), fractions, words and huge values", () => {
+      for (const [perAgent, perTenant] of [
+        ["0", "-1.5"],
+        ["2.5", "lots"],
+        ["10001", "1e9"],
+      ]) {
+        expect(
+          configError({ ...VALID_ENV, APPROVAL_CAP_PER_AGENT: perAgent, APPROVAL_CAP_PER_TENANT: perTenant }).issues,
+        ).toEqual([
+          "APPROVAL_CAP_PER_AGENT must be a whole number from 1 to 10000.",
+          "APPROVAL_CAP_PER_TENANT must be a whole number from 1 to 10000.",
+        ]);
+      }
+    });
+  });
+
   describe("OAuth authorization server", () => {
     it("takes PUBLIC_BASE_URL as an origin, without a trailing slash", () => {
       const config = loadConfig({
