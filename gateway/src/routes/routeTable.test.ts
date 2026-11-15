@@ -101,6 +101,7 @@ describe("route table", () => {
         "PUT /v1/dashboard/policies/:policyId [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat), <anonymous>]",
         "GET /v1/dashboard/rules [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "PUT /v1/dashboard/rules/:agentKey/:actionId [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat), <anonymous>]",
+        "DELETE /v1/dashboard/rules/:agentKey/:actionId [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat), <anonymous>]",
         "GET /v1/dashboard/connections [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "DELETE /v1/dashboard/connections/:connectionId [authenticateRootAdmin, requireTenantRole(VIEWER, root|session), <anonymous>]",
         "GET /v1/dashboard/slack [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",

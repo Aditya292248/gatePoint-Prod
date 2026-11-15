@@ -6,7 +6,7 @@ import { GRID_ANY_AGENT, gridConditionsSchema, type GridCondition, type GridEffe
 
 import { HttpError } from "../lib/errors";
 import { CONNECTOR_MANIFESTS } from "../pipeline/executeAction";
-import { latestEnabledPolicyQuery, savePolicyVersion } from "../utils/policyUpdate";
+import { disablePolicyVersion, latestEnabledPolicyQuery, savePolicyVersion } from "../utils/policyUpdate";
 import { compileGridCell, gridPolicyIdentifier, isGridPolicyIdentifier, type GridCell } from "./compileGrid";
 
 type Db = Prisma.TransactionClient;
@@ -118,6 +118,53 @@ export async function saveGridCell(db: Db, cell: GridCell, userId: string): Prom
   });
 
   return { cell: row, policy: saved.created, previousVersion: saved.previous?.version ?? null };
+}
+
+export interface ClearedGridCell {
+  cell: RuleGridCell;
+  /** The compiled policy version that was disabled; null when it was not enabled any more. */
+  disabledPolicy: Policy | null;
+}
+
+/**
+ * Removes an agent's own cell so the agent follows the "*" row again: deletes the cell and
+ * disables its compiled policy (rule.changed), in the caller's transaction. The "*" row cannot be
+ * cleared (it is what every agent falls back to), a missing cell is a 404, and a custom cell is a
+ * 409 for the same reason saveGridCell refuses one.
+ */
+export async function clearGridCell(
+  db: Db,
+  key: { tenantId: string; agentKey: string; actionId: string },
+  userId: string,
+): Promise<ClearedGridCell> {
+  if (key.agentKey === GRID_ANY_AGENT) {
+    throw new HttpError(
+      400,
+      "cannot_clear_default",
+      "The All agents row is the fallback for every agent, so it cannot be cleared. Save a different effect instead.",
+    );
+  }
+
+  const policyIdentifier = gridPolicyIdentifier(key.agentKey, key.actionId);
+  const existing = await db.ruleGridCell.findUnique({ where: { tenantId_agentKey_actionId: key } });
+  const current = await db.policy.findFirst(latestEnabledPolicyQuery(key.tenantId, policyIdentifier));
+
+  if (isCustomCell(existing, current)) {
+    throw new HttpError(
+      409,
+      "custom_policy",
+      `${policyIdentifier} was edited as JSON, so the grid cannot change it. Edit that policy instead.`,
+    );
+  }
+  if (!existing) {
+    throw new HttpError(404, "cell_not_found", "This agent has no rule of its own for this action.");
+  }
+
+  const disabledPolicy = await disablePolicyVersion(db, key.tenantId, policyIdentifier, { recordAs: { userId } });
+  // deleteMany: a concurrent clear may have removed the row already, which is the same outcome.
+  await db.ruleGridCell.deleteMany({ where: { id: existing.id } });
+
+  return { cell: existing, disabledPolicy };
 }
 
 /**

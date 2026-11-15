@@ -1,9 +1,11 @@
 // /v1/dashboard/rules: the permission grid (agents x connector actions). GET returns every cell with
 // the effect the engine would actually apply (from all enabled policies, so a hand-written policy that
 // overrides a cell shows as overridden_by); PUT saves one cell and compiles it into its policy (see
-// policies/compileGrid.ts).
+// policies/compileGrid.ts); DELETE removes an agent's own cell so the agent follows the "*" row again.
+// Each action carries its connector's verb (read, create, update, send, delete): the web UI shows
+// one column per connector and verb, and a verb cell applies one effect to all of its actions.
 import express from "express";
-import type { Policy, RuleGridCell } from "@prisma/client";
+import { MembershipRole, type Policy, type RuleGridCell } from "@prisma/client";
 import { z } from "zod";
 import {
   GRID_ANY_AGENT,
@@ -23,11 +25,12 @@ import { prisma } from "../../prisma";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
-import { findConnectorAction } from "../../pipeline/executeAction";
+import { CONNECTOR_MANIFESTS, findConnectorAction } from "../../pipeline/executeAction";
 import { gridPolicyIdentifier, isGridPolicyIdentifier } from "../../policies/compileGrid";
 import {
   RISK_TIER_DEFAULT_EFFECT,
   assertConditionsFitAction,
+  clearGridCell,
   gridActions,
   isCustomCell,
   saveGridCell,
@@ -127,7 +130,8 @@ router.get(
   authenticateRootAdmin,
   requireTenantRole("VIEWER"),
   asyncHandler(async (req, res) => {
-    const tenantId = tenantOf(req).id;
+    const tenant = tenantOf(req);
+    const tenantId = tenant.id;
 
     const [agents, cells, policies] = await Promise.all([
       prisma.agent.findMany({
@@ -170,6 +174,10 @@ router.get(
     }
 
     res.json({
+      // Whether this caller may save and clear cells (PUT and DELETE need an ADMIN user, not the
+      // root token); the web UI shows the grid read-only otherwise.
+      can_edit: tenant.role === MembershipRole.ADMIN && tenant.actor.kind !== "root",
+      connectors: CONNECTOR_MANIFESTS.map((manifest) => ({ id: manifest.id, name: manifest.name })),
       agents: [
         { key: GRID_ANY_AGENT, name: "All agents", kind: null },
         ...agents.map((agent) => ({ key: agent.id, name: agent.name, kind: agent.kind })),
@@ -177,6 +185,7 @@ router.get(
       actions: actions.map((action) => ({
         id: action.id,
         connector_id: action.connectorId,
+        verb: action.verb,
         title: action.title,
         risk_tier: action.riskTier,
         default_effect: RISK_TIER_DEFAULT_EFFECT[action.riskTier],
@@ -263,6 +272,71 @@ router.put(
         updated_at: saved.cell.updatedAt.toISOString(),
       },
       previous_version: saved.previousVersion,
+    });
+  }),
+);
+
+router.delete(
+  "/v1/dashboard/rules/:agentKey/:actionId",
+  authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session", "pat"] }),
+  asyncHandler(async (req, res) => {
+    const tenant = tenantOf(req);
+    const { agentKey, actionId } = req.params;
+    const userId = tenant.actor.userId;
+    if (!userId) {
+      throw new HttpError(403, "forbidden", "Clearing a grid cell needs a signed-in user.");
+    }
+
+    if (!findConnectorAction(actionId)) {
+      throw new HttpError(404, "unknown_action", `There is no action called ${actionId}.`);
+    }
+
+    if (agentKey !== GRID_ANY_AGENT) {
+      const agent = await prisma.agent.findFirst({
+        where: { id: agentKey, tenantId: tenant.id },
+        select: { id: true },
+      });
+      if (!agent) {
+        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
+      }
+    }
+
+    const cleared = await prisma
+      .$transaction(async (tx) => {
+        const result = await clearGridCell(tx, { tenantId: tenant.id, agentKey, actionId }, userId);
+        await tx.auditLog.create({
+          data: {
+            tenantId: tenant.id,
+            agentId: agentKey,
+            userId,
+            eventType: "POLICY_UPDATED",
+            success: true,
+            metadata: {
+              source: "grid",
+              change: "cleared",
+              policy_id: result.cell.compiledPolicyIdentifier,
+              old_version: result.disabledPolicy?.version ?? null,
+              new_version: null,
+            },
+          },
+        });
+        return result;
+      }, CHAIN_TX_OPTIONS)
+      .catch((error: unknown) => {
+        if (isConcurrentPolicyWrite(error)) {
+          throw new HttpError(409, "conflict", "This cell was saved concurrently. Reload and try again.");
+        }
+        throw error;
+      });
+
+    res.json({
+      cleared: {
+        agent_key: cleared.cell.agentKey,
+        action_id: cleared.cell.actionId,
+        policy_id: cleared.cell.compiledPolicyIdentifier,
+        disabled_version: cleared.disabledPolicy?.version ?? null,
+      },
     });
   }),
 );

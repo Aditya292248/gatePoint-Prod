@@ -1,13 +1,14 @@
-// The permission grid API against a real Postgres: risk-tier seeding, GET (VIEWER+) and PUT
-// (ADMIN), which compiles the cell and versions its policy in one transaction. Negative cases: a
-// VIEWER (and a REVIEWER) cannot PUT, tenant B can neither read nor write tenant A's cells, a cell
-// whose policy was edited as JSON is a 409, and seeding twice creates nothing.
+// The permission grid API against a real Postgres: risk-tier seeding, GET (VIEWER+), PUT (ADMIN),
+// which compiles the cell and versions its policy in one transaction, and DELETE (ADMIN), which
+// drops an agent's own cell so it follows the "*" row again. Negative cases: a VIEWER (and a
+// REVIEWER) can neither PUT nor DELETE, tenant B can neither read nor write tenant A's cells, a
+// cell whose policy was edited as JSON is a 409, and seeding twice creates nothing.
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../../test/db";
+import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../../test/db";
 
 const databaseUrl = useTestDatabase();
 
@@ -102,6 +103,19 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
 
       expect(response.status, JSON.stringify(response.body)).toBe(200);
       expect(response.body.actions.map((action: { id: string }) => action.id)).toEqual(ACTIONS);
+      expect(response.body.connectors).toEqual([{ id: "gmail", name: "Gmail" }]);
+      expect(
+        Object.fromEntries(
+          response.body.actions.map((action: { id: string; verb: string }) => [action.id, action.verb]),
+        ),
+      ).toEqual({
+        "gmail.search_messages": "read",
+        "gmail.get_message": "read",
+        "gmail.create_draft": "create",
+        "gmail.forward": "send",
+      });
+      // A VIEWER sees the grid but cannot change it.
+      expect(response.body.can_edit).toBe(false);
       expect(response.body.agents.map((agent: { key: string }) => agent.key)).toEqual(
         expect.arrayContaining(["*", a.agentId, a.spareAgentId]),
       );
@@ -115,6 +129,16 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         source: "inherited",
         policy_version: null,
       });
+    });
+
+    it("says only ADMIN users can edit: not a REVIEWER, and not the root token", async () => {
+      const canEdit = async (headers: Record<string, string>) =>
+        (await request(app).get("/v1/dashboard/rules").set(headers).expect(200)).body.can_edit;
+
+      expect(await canEdit(as(a.tokens.admin))).toBe(true);
+      expect(await canEdit(as(a.tokens.pat))).toBe(true);
+      expect(await canEdit(as(a.tokens.reviewer))).toBe(false);
+      expect(await canEdit({ ...as(ROOT_TOKEN), "X-Gatepoint-Tenant": a.tenantId })).toBe(false);
     });
 
     it("never shows tenant A's agents or cells to tenant B", async () => {
@@ -438,6 +462,136 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
       const response = await request(app).put(`/v1/dashboard/rules/${path}`).set(as(a.tokens.admin)).send(body);
       expect(response.status, JSON.stringify(response.body)).toBe(status);
       if (code) expect(response.body.error.code).toBe(code);
+    });
+  });
+
+  describe("DELETE /v1/dashboard/rules/:agentKey/:actionId", () => {
+    const cellRow = (agentKey: string, actionId: string) =>
+      prisma.ruleGridCell.findUnique({
+        where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey, actionId } },
+      });
+    const enabledVersions = (policyIdentifier: string) =>
+      prisma.policy.findMany({
+        where: { tenantId: a.tenantId, policyIdentifier, isEnabled: true },
+        select: { version: true },
+      });
+
+    async function agentWithCell(effect: string): Promise<string> {
+      const { randomUUID } = await import("crypto");
+      const agentId = randomUUID();
+      await prisma.agent.create({ data: { id: agentId, tenantId: a.tenantId, name: `clear-${effect}` } });
+      await request(app)
+        .put(`/v1/dashboard/rules/${agentId}/gmail.create_draft`)
+        .set(as(a.tokens.admin))
+        .send({ effect })
+        .expect(200);
+      return agentId;
+    }
+
+    it("rejects a VIEWER and a REVIEWER with 403 and keeps the cell", async () => {
+      const agentId = await agentWithCell("ALLOW");
+
+      for (const token of [a.tokens.viewer, a.tokens.reviewer]) {
+        const response = await request(app).delete(`/v1/dashboard/rules/${agentId}/gmail.create_draft`).set(as(token));
+        expect(response.status).toBe(403);
+        expect(response.body.error.code).toBe("insufficient_role");
+      }
+
+      expect(await cellRow(agentId, "gmail.create_draft")).toMatchObject({ effect: "ALLOW" });
+      expect(await enabledVersions(`grid:${agentId}:gmail.create_draft`)).toEqual([{ version: 1 }]);
+    });
+
+    it("drops the agent's cell, disables its policy and logs rule.changed, so the agent follows *", async () => {
+      const agentId = await agentWithCell("ALLOW");
+      const policyId = `grid:${agentId}:gmail.create_draft`;
+
+      const response = await request(app)
+        .delete(`/v1/dashboard/rules/${agentId}/gmail.create_draft`)
+        .set(as(a.tokens.admin));
+
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      expect(response.body).toEqual({
+        cleared: { agent_key: agentId, action_id: "gmail.create_draft", policy_id: policyId, disabled_version: 1 },
+      });
+      expect(await cellRow(agentId, "gmail.create_draft")).toBeNull();
+      expect(await enabledVersions(policyId)).toEqual([]);
+
+      const logged = await prisma.decisionLog.findMany({
+        where: { tenantId: a.tenantId, kind: "rule.changed" },
+        orderBy: { seq: "desc" },
+        take: 1,
+        select: { payload: true },
+      });
+      expect(logged[0].payload).toMatchObject({
+        change: "disabled",
+        policyIdentifier: policyId,
+        oldVersion: 1,
+        newVersion: null,
+        enabled: false,
+        changedByUserId: a.userIds.admin,
+      });
+
+      const grid = await request(app).get("/v1/dashboard/rules").set(as(a.tokens.viewer));
+      const star = cellOf(grid.body, "*", "gmail.create_draft");
+      expect(cellOf(grid.body, agentId, "gmail.create_draft")).toMatchObject({
+        source: "inherited",
+        effect: star?.effect,
+        decided_by: "grid:*:gmail.create_draft",
+      });
+
+      // Saving the cell again continues the version numbers.
+      const saved = await request(app)
+        .put(`/v1/dashboard/rules/${agentId}/gmail.create_draft`)
+        .set(as(a.tokens.admin))
+        .send({ effect: "BLOCK" });
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      expect(saved.body.cell).toMatchObject({ policy_version: 2 });
+    });
+
+    it("refuses to clear the * row", async () => {
+      const response = await request(app).delete("/v1/dashboard/rules/*/gmail.create_draft").set(as(a.tokens.admin));
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe("cannot_clear_default");
+      expect(await cellRow("*", "gmail.create_draft")).not.toBeNull();
+    });
+
+    it("answers 404 when the agent has no cell of its own", async () => {
+      const response = await request(app)
+        .delete(`/v1/dashboard/rules/${a.spareAgentId}/gmail.create_draft`)
+        .set(as(a.tokens.admin));
+      expect(response.status).toBe(404);
+      expect(response.body.error.code).toBe("cell_not_found");
+    });
+
+    it("answers 409 for a cell whose policy was edited as JSON", async () => {
+      const agentId = await agentWithCell("ASK");
+      const policyId = `grid:${agentId}:gmail.create_draft`;
+      const current = await prisma.policy.findFirstOrThrow({
+        where: { tenantId: a.tenantId, policyIdentifier: policyId, isEnabled: true },
+      });
+      await request(app)
+        .put(`/v1/dashboard/policies/${encodeURIComponent(policyId)}`)
+        .set(as(a.tokens.admin))
+        .send({ policy: { ...(current.policyJson as Record<string, unknown>), default_effect: "deny" } })
+        .expect(200);
+
+      const response = await request(app)
+        .delete(`/v1/dashboard/rules/${agentId}/gmail.create_draft`)
+        .set(as(a.tokens.admin));
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe("custom_policy");
+      expect(await cellRow(agentId, "gmail.create_draft")).toMatchObject({ custom: true });
+    });
+
+    it("does not let tenant B clear tenant A's cells", async () => {
+      const agentId = await agentWithCell("ALLOW");
+
+      const response = await request(app)
+        .delete(`/v1/dashboard/rules/${agentId}/gmail.create_draft`)
+        .set(as(b.tokens.admin));
+      expect(response.status).toBe(404);
+      expect(response.body.error.code).toBe("agent_not_found");
+      expect(await cellRow(agentId, "gmail.create_draft")).toMatchObject({ effect: "ALLOW" });
     });
   });
 });

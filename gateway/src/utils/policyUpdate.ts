@@ -94,6 +94,49 @@ export async function savePolicyVersion(
   return { previous, created };
 }
 
+/**
+ * Disables the latest enabled version of `policyIdentifier`, inside the caller's transaction, and
+ * appends rule.changed (change "disabled") like savePolicyVersion does. Returns the disabled row,
+ * or null when no version was enabled (nothing changed, nothing logged). Open the transaction with
+ * CHAIN_TX_OPTIONS.
+ */
+export async function disablePolicyVersion(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  policyIdentifier: string,
+  options: { recordAs: { userId: string | null } },
+): Promise<Policy | null> {
+  const previous = await tx.policy.findFirst(latestEnabledPolicyQuery(tenantId, policyIdentifier));
+  if (!previous) return null;
+
+  // updateMany with isEnabled in the filter: a concurrent disable leaves nothing to update here.
+  const { count } = await tx.policy.updateMany({
+    where: { id: previous.id, isEnabled: true },
+    data: { isEnabled: false },
+  });
+  if (count === 0) return null;
+
+  await appendDecision(tx, {
+    tenantId,
+    kind: "rule.changed",
+    payload: {
+      change: "disabled",
+      policyIdentifier: previous.policyIdentifier,
+      policyRowId: null,
+      previousPolicyRowId: previous.id,
+      oldVersion: previous.version,
+      newVersion: null,
+      enabled: false,
+      agentId: previous.agentId,
+      toolId: previous.toolId,
+      documentHash: hashJson(previous.policyJson),
+      changedByUserId: options.recordAs.userId,
+    },
+  });
+
+  return { ...previous, isEnabled: false };
+}
+
 /** A concurrent save already wrote the next version (or the enabled row). */
 export function isConcurrentPolicyWrite(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";

@@ -75,7 +75,8 @@ export const DecisionToggle: React.FC<{
   value: Decision;
   onChange: (value: Decision) => void;
   large?: boolean;
-}> = ({ value, onChange, large }) => (
+  disabled?: boolean;
+}> = ({ value, onChange, large, disabled }) => (
   <div
     role="group"
     aria-label="Decision"
@@ -89,11 +90,13 @@ export const DecisionToggle: React.FC<{
           key={d}
           type="button"
           aria-pressed={pressed}
+          disabled={disabled}
           onClick={() => onChange(d)}
           className={cx(
-            'inline-flex items-center gap-1.5 rounded-lg border font-semibold transition-all duration-150 [&_svg]:h-3.5 [&_svg]:w-3.5',
+            'inline-flex items-center gap-1.5 rounded-lg border font-semibold transition-all duration-150 disabled:cursor-not-allowed [&_svg]:h-3.5 [&_svg]:w-3.5',
             large ? 'h-[38px] px-4 text-sm/normal' : 'h-[30px] px-3 text-xs/normal',
-            pressed ? tone[d] : 'border-transparent bg-transparent text-gray-400 hover:text-white',
+            pressed ? tone[d] : 'border-transparent bg-transparent text-gray-400 enabled:hover:text-white',
+            disabled && !pressed && 'opacity-50',
           )}
         >
           <Icon />
@@ -108,15 +111,17 @@ export const Switch: React.FC<{
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
-}> = ({ checked, onChange, label }) => (
+  disabled?: boolean;
+}> = ({ checked, onChange, label, disabled }) => (
   <button
     type="button"
     role="switch"
     aria-checked={checked}
     aria-label={label}
+    disabled={disabled}
     onClick={() => onChange(!checked)}
     className={cx(
-      'relative h-[22px] w-10 shrink-0 cursor-pointer rounded-full border p-0 transition-colors duration-150',
+      'relative h-[22px] w-10 shrink-0 cursor-pointer rounded-full border p-0 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50',
       checked ? 'border-transparent bg-gp-primary' : 'border-gp-muted/60 bg-[#2e2e2e]',
     )}
   >

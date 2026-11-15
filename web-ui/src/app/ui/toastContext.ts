@@ -1,6 +1,8 @@
 import { createContext, useContext } from 'react';
 
-export type ShowToast = (message: string) => void;
+export type ToastTone = 'success' | 'error';
+
+export type ShowToast = (message: string, options?: { tone?: ToastTone }) => void;
 
 export const ToastContext = createContext<ShowToast>(() => undefined);
 

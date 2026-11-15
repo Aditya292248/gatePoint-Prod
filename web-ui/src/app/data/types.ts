@@ -102,12 +102,17 @@ export interface HomeData {
 }
 
 // ---------- Permissions ----------
+// The grid comes from GET /v1/dashboard/rules. The gateway stores one rule per agent and connector
+// action (gmail.search_messages, gmail.forward, ...); each action belongs to one of the five verbs,
+// and the page shows one cell per tool and verb. See ./api.ts for the mapping.
 
 export interface Tool {
+  /** The connector id, e.g. "gmail". */
   id: string;
   name: string;
   icon: IconName;
-  connected: boolean;
+  /** Whether the tool is connected. Undefined when the page does not know, so no status is shown. */
+  connected?: boolean;
   account?: string;
 }
 
@@ -117,65 +122,78 @@ export interface Verb {
 }
 
 export interface PermissionAgent {
+  /** The agent id, or ALL_AGENTS for the row every agent falls back to. */
   id: string;
   name: string;
   sub: string;
   icon: IconName;
-  /** Person who approves this agent's requests by default. */
-  owner: string;
 }
 
-/** `${toolId}.${verbId}` */
-export type RuleKey = string;
-
-/** Who answers "Ask me" requests: the agent's owner, or any workspace admin. */
-export type Approver = 'owner' | 'admins';
-
-export interface Rule {
-  decision: Decision;
-  conditions?: string[];
-  /** Defaults to the agent's owner. */
-  approver?: Approver;
-  /** Message the agent gets when blocked or denied. Defaults to PermissionsData.feedback for the verb. */
-  feedback?: string;
-  /** Short note shown in the grid cell. */
-  short?: string;
-  /** Full sentence shown in the tooltip and the drawer. */
-  long?: string;
-}
-
-/** The id of the row that holds workspace defaults. */
-export const ALL_AGENTS = 'all';
-
-/** Rules by agent id, then rule key. Agents without a rule follow `ALL_AGENTS`. */
-export type RuleSet = Record<string, Record<RuleKey, Rule>>;
-
-/** Condition text: plain strings, plus editable values drawn as chips. */
-export type ConditionText = Array<string | { chip: string }>;
-
-export interface ConditionOption {
+/** One connector action: what the gateway stores a rule for. */
+export interface PermissionAction {
+  /** e.g. "gmail.forward" */
   id: string;
-  text: ConditionText;
-  help?: string;
+  toolId: string;
+  verb: VerbId;
+  /** e.g. "Forward an email" */
+  title: string;
+  /** Top-level argument names, the `args.<name>` a condition may test. */
+  args: string[];
 }
+
+/** One condition row of a rule, as the gateway's grid conditions express it. */
+export interface RuleCondition {
+  /** `args.<argument>` or `derived.<fact>`, e.g. "derived.external_recipients". */
+  field: string;
+  operator: string;
+  value?: string | number | boolean | Array<string | number | boolean>;
+  /** What happens to a request this condition matches. */
+  decision: Decision;
+}
+
+/** The rule one agent gets for one action, as the gateway's engine decides it today. */
+export interface ActionRule {
+  /** What a request gets when no condition matches. */
+  decision: Decision;
+  /**
+   * "own": this row has a rule of its own for the action. "inherited": it follows All agents (or a
+   * broader policy). "none": no policy applies, so requests are blocked.
+   */
+  source: 'own' | 'inherited' | 'none';
+  /** This row's own condition rows. */
+  conditions: RuleCondition[];
+  /** The All agents row's condition rows, which apply to this agent too. */
+  inheritedConditions: RuleCondition[];
+  /** The rule was edited as a JSON policy, so the grid shows it read-only. */
+  custom: boolean;
+  /** A hand-written policy outside the grid that decides this action; saving the grid does not change it. */
+  overriddenBy: string | null;
+  /** The policy id the grid compiles this rule into, e.g. "grid:*:gmail.forward". */
+  policyId: string;
+}
+
+/** The id of the row that holds workspace defaults (the gateway's agentKey "*"). */
+export const ALL_AGENTS = '*';
+
+/** Rules by agent id, then action id. */
+export type RuleSet = Record<string, Record<string, ActionRule>>;
+
+/** Condition text: plain strings, plus values drawn as chips. */
+export type ConditionText = Array<string | { chip: string }>;
 
 export interface PermissionsData {
   tools: Tool[];
   verbs: Verb[];
   agents: PermissionAgent[];
+  actions: PermissionAction[];
   rules: RuleSet;
-  /** What an agent does for each rule key, e.g. "send, reply and forward email". */
-  phrases: Record<RuleKey, string>;
-  conditions: Record<VerbId, ConditionOption[]>;
-  /** Default message the agent gets when a request is blocked or denied. */
-  feedback: Record<VerbId, string>;
-  /** Short summary cards above the grid. */
-  summary: Array<{ decision: Decision; title: string; body: string }>;
+  /** Whether the signed-in user may change rules (workspace admins). Everyone else sees the grid read-only. */
+  canEdit: boolean;
 }
 
-export interface RulePreview {
-  total: number;
-  allow: number;
-  ask: number;
-  block: number;
+/** What to save for one action: its decision and its own condition rows. */
+export interface ActionRuleUpdate {
+  actionId: string;
+  decision: Decision;
+  conditions: RuleCondition[];
 }
