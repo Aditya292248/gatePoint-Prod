@@ -12,7 +12,7 @@ handlers. `index.ts` mounts the modules below in this order.
 | `portal.ts`                | `/v1/portal/signup`, `/login`, `/logout`                             | Web UI (sign-in and sign-out)   |
 | `portalGoogle.ts`          | `/v1/portal/google/start`, `/callback` (302 redirects)               | Browser (Sign in with Google)   |
 | `tenants.ts`               | `POST /v1/tenants`                                                   | Operators (root admin token)    |
-| `dashboard/tenant.ts`      | `/v1/dashboard/tenant`, `/v1/dashboard/tenant/api-key`               | Web UI (portal auth)            |
+| `dashboard/tenant.ts`      | `GET /v1/dashboard/tenant`                                           | Web UI (portal auth)            |
 | `dashboard/pats.ts`        | `/v1/dashboard/personal-access-tokens`                               | Web UI (portal auth)            |
 | `dashboard/agents.ts`      | `/v1/dashboard/agents`, `/agents/:agentId/tool-calls`                | Web UI (portal auth)            |
 | `dashboard/agentGrants.ts` | `/v1/dashboard/agents/:agentId/grants`, `/grants/:grantId` (DELETE)  | Web UI (portal auth)            |
@@ -31,7 +31,7 @@ Authentication lives in `../middleware/`: `portalAuth.ts` (root token, portal se
 personal access token, plus CSRF for cookie sessions).
 
 Every dashboard and audit-log route runs `authenticateRootAdmin`, then
-`requireTenantRole(minRole, { actors?, scopes? })` from `../middleware/requireTenantRole.ts`.
+`requireTenantRole(minRole, { actors? })` from `../middleware/requireTenantRole.ts`.
 The guard sets `req.tenant` (`id`, `role`, `actor`); handlers read it with `tenantOf(req)`
 and put `tenantId: tenant.id` in every Prisma `where`. Roles rank `VIEWER < REVIEWER <
 ADMIN`; the root token counts as ADMIN of the tenant named in `X-Gatepoint-Tenant`.

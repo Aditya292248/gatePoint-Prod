@@ -13,8 +13,6 @@ import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole"
 
 const PAT_DEFAULT_TTL_MS = 60 * 60 * 1000;
 
-const DEFAULT_PAT_SCOPES = ["agents:create", "agents:keys:attach", "agents:keys:verify"] as const;
-
 const dashboardCreatePersonalAccessTokenSchema = z
   .object({
     label: z
@@ -92,7 +90,9 @@ router.post(
         name: label,
         tokenHash,
         tokenPrefix,
-        scopes: [...DEFAULT_PAT_SCOPES],
+        // PATs carry no scopes: a PAT acts with its user's role (requireTenantRole). The
+        // column stays so tokens issued before scopes were dropped still list theirs.
+        scopes: [],
         expiresAt,
       },
     });

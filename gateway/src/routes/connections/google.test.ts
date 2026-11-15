@@ -9,7 +9,6 @@ import { gmailOAuthScopes } from "../../connections/google";
 import { scrubUrl } from "../../lib/logger";
 
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
-process.env.JWT_SECRET ??= "test-jwt-secret";
 process.env.ROOT_ADMIN_TOKEN ??= "test-root-admin-token";
 process.env.OPENAI_API_KEY ??= "test-openai-key";
 // Empty, not deleted, so a GOOGLE_CLIENT_* in a local gateway/.env cannot come back when the

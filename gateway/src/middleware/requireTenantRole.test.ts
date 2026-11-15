@@ -16,13 +16,12 @@ const session = (role: MembershipRole): PortalAuth => ({
   role,
 });
 
-const pat = (role: MembershipRole, scopes: string[] = []): PortalAuth => ({
+const pat = (role: MembershipRole): PortalAuth => ({
   kind: "pat",
   via: "header",
   tenantId: "tenant-a",
   userId: "user-1",
   role,
-  scopes,
   tokenId: "token-1",
 });
 
@@ -94,23 +93,6 @@ describe("requireTenantRole", () => {
     expectHttpError(run("VIEWER", root(), { actors: ["session", "pat"] }).error, 403, "insufficient_role");
   });
 
-  it("requires every listed scope from a PAT and returns 403 insufficient_scope otherwise", () => {
-    const opts = { scopes: ["agents:create", "agents:keys:attach"] };
-    expectHttpError(run("ADMIN", pat(MembershipRole.ADMIN, ["agents:create"]), opts).error, 403, "insufficient_scope");
-    expect(
-      run("ADMIN", pat(MembershipRole.ADMIN, ["agents:create", "agents:keys:attach"]), opts).error,
-    ).toBeUndefined();
-  });
-
-  it("checks the role before the scopes", () => {
-    const opts = { scopes: ["agents:create"] };
-    expectHttpError(run("ADMIN", pat(MembershipRole.VIEWER, ["agents:create"]), opts).error, 403, "insufficient_role");
-  });
-
-  it("does not scope-check sessions", () => {
-    expect(run("ADMIN", session(MembershipRole.ADMIN), { scopes: ["agents:create"] }).error).toBeUndefined();
-  });
-
   it("sets req.tenant from the session", () => {
     const { req } = run("VIEWER", session(MembershipRole.REVIEWER));
     expect(tenantOf(req)).toEqual({
@@ -129,8 +111,8 @@ describe("requireTenantRole", () => {
   it("names the middleware after its arguments so the route table shows each route's role", () => {
     expect(requireTenantRole("VIEWER").name).toBe("requireTenantRole(VIEWER)");
     expect(requireTenantRole("ADMIN", { actors: ["session"] }).name).toBe("requireTenantRole(ADMIN, session)");
-    expect(requireTenantRole("ADMIN", { actors: ["session", "pat"], scopes: ["a", "b"] }).name).toBe(
-      "requireTenantRole(ADMIN, session|pat, scopes=a,b)",
+    expect(requireTenantRole("ADMIN", { actors: ["session", "pat"] }).name).toBe(
+      "requireTenantRole(ADMIN, session|pat)",
     );
   });
 });

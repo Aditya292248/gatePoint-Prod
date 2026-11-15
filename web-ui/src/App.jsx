@@ -2,7 +2,6 @@ import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { useScrollAnimation } from './hooks/useScrollAnimation';
 import Navbar from './components/layout/Navbar';
 import HeroSection from './components/sections/HeroSection';
-import CodeExampleSection from './components/sections/CodeExampleSection';
 import DemoSection from './components/sections/DemoSection';
 import FeaturesSection from './components/sections/FeaturesSection';
 import UseCasesSection from './components/sections/UseCasesSection';
@@ -37,11 +36,6 @@ function LandingPage() {
           <section className="relative min-h-screen">
             <div className="sticky top-0">
               <HeroSection isVisible={visibleSections.hero} />
-            </div>
-          </section>
-          <section className="relative min-h-[160vh]">
-            <div className="sticky top-24">
-              <CodeExampleSection isVisible={visibleSections.code} />
             </div>
           </section>
           <section className="relative min-h-[160vh]">

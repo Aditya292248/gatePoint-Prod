@@ -14,7 +14,6 @@ import { VAULT_KEY_BYTES, VaultKeyring } from "./vault/keyring";
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
-  JWT_SECRET: z.string().min(1, "JWT_SECRET is required"),
   PORT: z.string().optional(),
   GW_CA_ED25519_PRIVATE_B64: z.string().optional(),
   GW_CA_ED25519_PUBLIC_B64: z.string().optional(),

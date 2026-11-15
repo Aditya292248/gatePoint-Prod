@@ -9,7 +9,6 @@ import { createLogger } from "./lib/logger";
 // No test here opens a database connection or listens on a port: /readyz gets a stub
 // checkDb, and the other requests never reach a query.
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
-process.env.JWT_SECRET ??= "test-jwt-secret";
 process.env.ROOT_ADMIN_TOKEN ??= "test-root-admin-token";
 process.env.OPENAI_API_KEY ??= "test-openai-key";
 
@@ -86,10 +85,10 @@ describe("app shell", () => {
     expect(response.body).toEqual({ error: { code: "not_found", message: "Not Found" } });
   });
 
-  // The advisory /v1/call path, the dashboard policy test runner and the signed-agent SDK API
-  // (registration, challenge/response, certificates, policy read, key management) were
-  // deleted. A request that used to reach authenticateAgent, the tenant API key check or the
-  // role guard now gets the plain 404.
+  // The advisory /v1/call path, the dashboard policy test runner, the signed-agent SDK API
+  // (registration, challenge/response, certificates, policy read, key management) and the
+  // tenant API keys it used were deleted. A request that used to reach authenticateAgent,
+  // the tenant API key check or the role guard now gets the plain 404.
   it.each([
     ["POST", "/v1/call"],
     ["POST", "/v1/call/complete"],
@@ -103,6 +102,8 @@ describe("app shell", () => {
     ["GET", "/v1/agent/keys"],
     ["POST", "/v1/agent/keys/key-1/revoke"],
     ["POST", "/v1/dashboard/agent-setup"],
+    ["POST", "/v1/dashboard/tenant/api-key"],
+    ["DELETE", "/v1/dashboard/tenant/api-key"],
   ] as const)("answers the removed %s %s with 404", async (method, path) => {
     const app = createApp();
     const response =
@@ -111,7 +112,9 @@ describe("app shell", () => {
             .post(path)
             .set("Authorization", "Bearer not-a-real-token")
             .send({ tenant_id: "tenant-1", agent_id: "agent-1", tool_id: "tool" })
-        : await request(app).get(path).set("Authorization", "Bearer not-a-real-token");
+        : await request(app)
+            [method === "DELETE" ? "delete" : "get"](path)
+            .set("Authorization", "Bearer not-a-real-token");
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({ error: { code: "not_found", message: "Not Found" } });

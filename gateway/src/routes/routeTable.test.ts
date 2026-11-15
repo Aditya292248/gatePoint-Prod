@@ -6,14 +6,13 @@ import { appLayerNames, listRoutes } from "../test/routeTable";
 // The routes validate env at import time; these placeholders only let the modules load.
 // Nothing here opens a database connection or starts the HTTP listener.
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
-process.env.JWT_SECRET ??= "test-jwt-secret";
 process.env.ROOT_ADMIN_TOKEN ??= "test-root-admin-token";
 process.env.OPENAI_API_KEY ??= "test-openai-key";
 
 // One line per route, in the order Express matches them: method, path and the names of
 // the route's handlers ("<anonymous>" for asyncHandler-wrapped functions). The
-// requireTenantRole guard is named after its arguments, so this also pins the role,
-// accepted credential kinds and PAT scopes of every dashboard route.
+// requireTenantRole guard is named after its arguments, so this also pins the role and
+// accepted credential kinds of every dashboard route.
 function describeRoutes(app: Express): string[] {
   return listRoutes(app).map((route) => `${route.method} ${route.path} [${route.handlers.join(", ")}]`);
 }
@@ -73,8 +72,6 @@ describe("route table", () => {
         "GET /v1/portal/google/callback [requireSignInConfigured, <anonymous>]",
         "POST /v1/tenants [authenticateRootAdmin, <anonymous>]",
         "GET /v1/dashboard/tenant [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
-        "POST /v1/dashboard/tenant/api-key [authenticateRootAdmin, requireTenantRole(ADMIN, session), <anonymous>]",
-        "DELETE /v1/dashboard/tenant/api-key [authenticateRootAdmin, requireTenantRole(ADMIN, session), <anonymous>]",
         "GET /v1/dashboard/personal-access-tokens [authenticateRootAdmin, requireTenantRole(ADMIN, session), <anonymous>]",
         "POST /v1/dashboard/personal-access-tokens [authenticateRootAdmin, requireTenantRole(ADMIN, session), <anonymous>]",
         "POST /v1/dashboard/personal-access-tokens/:tokenId/revoke [authenticateRootAdmin, requireTenantRole(ADMIN, session), <anonymous>]",

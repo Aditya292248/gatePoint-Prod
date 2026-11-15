@@ -83,7 +83,6 @@ model Tenant {
   agents     Agent[]
   policies   Policy[]
   approvals  Approval[]
-  apiKey     TenantApiKey?
   toolCalls  ToolCall[]
   memberships TenantMembership[]
   sessions   PortalSession[]
@@ -179,21 +178,6 @@ model Approval {
   @@index([agentId])
   @@index([toolCallId])
   @@index([status, expiresAt])
-}
-
-model TenantApiKey {
-  id          String    @id @default(cuid())
-  tenantId    String    @unique // One-to-one relationship
-  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  keyHash     String    // bcrypt hash of the API key
-  name        String    // Human-readable name for the key
-  createdAt   DateTime  @default(now())
-  expiresAt   DateTime? // Optional expiration date
-  lastUsedAt  DateTime? // Track last usage
-  isActive    Boolean   @default(true) // Allow soft disabling
-  revokedAt   DateTime? // Track revocation timestamp
-
-  @@index([keyHash])
 }
 
 model ToolCall {
