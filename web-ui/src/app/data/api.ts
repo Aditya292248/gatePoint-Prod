@@ -40,7 +40,7 @@ export class GatewayError extends Error {
   }
 }
 
-async function gatewayRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function gatewayRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     credentials: 'include',

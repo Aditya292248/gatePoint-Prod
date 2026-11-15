@@ -72,6 +72,9 @@ const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
   }),
   "PUT /v1/dashboard/rules/:agentKey/:actionId": () => ({ body: { effect: "ALLOW" } }),
   "GET /v1/audit-logs": (a) => ({ query: { tenantId: a.tenantId } }),
+  "GET /v1/dashboard/audit": (a) => ({
+    query: { agent_id: a.agentId, tool_call_id: a.toolCallIds[0], kind: "call.requested,approval.decided" },
+  }),
   "PUT /v1/dashboard/slack/channel": () => ({ body: { channel_id: SLACK_CHANNEL_A } }),
 };
 
@@ -98,6 +101,10 @@ const NO_TENANT_RESOURCE = new Set([
   "GET /v1/dashboard/slack",
   // Tenant B's own permission grid; takes no resource ID.
   "GET /v1/dashboard/rules",
+  // Tenant B's own decision log, filtered by agent and tool call; tenant A's ids match nothing.
+  "GET /v1/dashboard/audit",
+  // Verifies tenant B's own chain; takes no resource ID.
+  "GET /v1/dashboard/audit/verify",
 ]);
 
 // Browser navigations that answer 302 into tenant B's own flow (Slack's install screen, or the

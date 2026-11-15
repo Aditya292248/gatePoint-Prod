@@ -20,6 +20,7 @@ import RequireAuth from './components/auth/RequireAuth';
 import AppShell from './app/shell/AppShell';
 import HomePage from './app/pages/HomePage';
 import PermissionsPage from './app/pages/permissions/PermissionsPage';
+import ActivityPage from './app/pages/activity/ActivityPage';
 import PlaceholderPage from './app/pages/PlaceholderPage';
 
 function LandingPage() {
@@ -99,12 +100,7 @@ function App() {
             path="/approvals"
             element={<PlaceholderPage title="Approvals" lede="Requests your agents are waiting on you to answer." />}
           />
-          <Route
-            path="/activity"
-            element={
-              <PlaceholderPage title="Activity" lede="Every request your agents made, and what happened to it." />
-            }
-          />
+          <Route path="/activity" element={<ActivityPage />} />
           <Route
             path="/workspace/people"
             element={<PlaceholderPage title="People" lede="Invite teammates and choose who can approve requests." />}
