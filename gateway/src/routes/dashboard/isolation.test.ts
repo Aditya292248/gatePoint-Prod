@@ -40,6 +40,7 @@ const routeKey = (route: Pick<RouteEntry, "method" | "path">) => `${route.method
 const PARAM_VALUES: Record<string, (a: SeededTenant) => string> = {
   agentId: (a) => a.agentId,
   callId: (a) => a.toolCallIds[0],
+  approvalId: (a) => a.approvalIds[0],
   policyId: (a) => a.policyIdentifier,
   tokenId: (a) => a.patId,
   connectionId: (a) => a.connectionId,
@@ -98,6 +99,8 @@ const NO_TENANT_RESOURCE = new Set([
   "GET /v1/dashboard/slack",
   // Tenant B's own permission grid; takes no resource ID.
   "GET /v1/dashboard/rules",
+  // Lists tenant B's own approvals; takes no resource ID.
+  "GET /v1/dashboard/approvals",
 ]);
 
 // Browser navigations that answer 302 into tenant B's own flow (Slack's install screen, or the
@@ -168,6 +171,7 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
       a.connectionEmail,
       SLACK_TEAM_A,
       ...a.toolCallIds,
+      ...a.approvalIds,
     ];
   }
 

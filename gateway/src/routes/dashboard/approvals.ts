@@ -1,0 +1,253 @@
+// /v1/dashboard/approvals: the approvals inbox. GET lists a tenant's held calls ("Ask me"), pending or
+// decided, each with a one-line summary built here from the call's args and derived facts; GET
+// /:approvalId adds the args for a Details view. Neither ever returns email text or attachment
+// content (approvals/summary.ts). Approving and denying go through
+// POST /v1/dashboard/tool-calls/:callId/approve | deny (toolCalls.ts), which call decide().
+import express from "express";
+import {
+  ApprovalDecidedVia,
+  ApprovalKind,
+  ApprovalStatus,
+  type Approval,
+  type Prisma,
+  type ToolCallStatus,
+} from "@prisma/client";
+import { z } from "zod";
+
+import {
+  argsForReview,
+  reviewReason,
+  storedDerivedFacts,
+  summarizeAction,
+  type ApprovalFlag,
+} from "../../approvals/summary";
+import { HttpError } from "../../lib/errors";
+import { asyncHandler } from "../../lib/asyncHandler";
+import { prisma } from "../../prisma";
+import { authenticateRootAdmin } from "../../middleware/portalAuth";
+import { hasTenantRole, requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
+import { findConnectorAction } from "../../pipeline/executeAction";
+
+const listQuerySchema = z.object({
+  status: z.enum(["pending", "decided"]).default("pending"),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+type InboxStatus = "pending" | "approved" | "denied" | "expired";
+
+const DECIDED_VIA: Record<ApprovalDecidedVia, "dashboard" | "slack" | "system"> = {
+  DASHBOARD: "dashboard",
+  SLACK: "slack",
+  SYSTEM: "system",
+};
+
+// Only approvals that hold a connector call: the removed /v1/call path left rows without one.
+const inboxRows = (tenantId: string): Prisma.ApprovalWhereInput => ({
+  tenantId,
+  kind: ApprovalKind.PRE_EXECUTION,
+  toolCall: { is: { actionId: { not: null } } },
+});
+
+const pendingWhere = (tenantId: string, now: Date): Prisma.ApprovalWhereInput => ({
+  ...inboxRows(tenantId),
+  status: ApprovalStatus.PENDING,
+  expiresAt: { gt: now },
+});
+
+// Decided, or no longer decidable because it expired before anyone answered.
+const decidedWhere = (tenantId: string, now: Date): Prisma.ApprovalWhereInput => ({
+  ...inboxRows(tenantId),
+  OR: [
+    { status: { in: [ApprovalStatus.APPROVED, ApprovalStatus.DENIED] } },
+    { status: ApprovalStatus.PENDING, OR: [{ expiresAt: null }, { expiresAt: { lte: now } }] },
+  ],
+});
+
+const INCLUDE = {
+  agent: { select: { id: true, name: true } },
+  toolCall: {
+    select: {
+      id: true,
+      actionId: true,
+      status: true,
+      args: true,
+      evaluatedPayload: true,
+      meta: true,
+      userId: true,
+      connectionId: true,
+      errorCode: true,
+    },
+  },
+} satisfies Prisma.ApprovalInclude;
+
+type InboxRow = Approval & Prisma.ApprovalGetPayload<{ include: typeof INCLUDE }>;
+
+function inboxStatus(row: Approval, now: Date): InboxStatus {
+  if (row.status === ApprovalStatus.PENDING) {
+    return row.expiresAt && row.expiresAt > now ? "pending" : "expired";
+  }
+  // The gateway itself denies approvals nobody answered in time.
+  if (row.status === ApprovalStatus.DENIED && row.decidedVia === ApprovalDecidedVia.SYSTEM) return "expired";
+  return row.status === ApprovalStatus.APPROVED ? "approved" : "denied";
+}
+
+const outcome = (status: ToolCallStatus) => status.toLowerCase();
+
+interface People {
+  emails: Map<string, string>;
+  mailboxes: Map<string, string>;
+  verifiedDomains: string[];
+}
+
+/** The portal users and Gmail mailboxes the rows point at, and the tenant's verified domains. */
+async function loadPeople(tenantId: string, rows: InboxRow[]): Promise<People> {
+  const userIds = new Set<string>();
+  const connectionIds = new Set<string>();
+  for (const row of rows) {
+    if (row.toolCall?.userId) userIds.add(row.toolCall.userId);
+    if (row.decidedByUserId) userIds.add(row.decidedByUserId);
+    if (row.toolCall?.connectionId) connectionIds.add(row.toolCall.connectionId);
+  }
+  const [users, connections, tenant] = await Promise.all([
+    userIds.size
+      ? prisma.portalUser.findMany({
+          // Only users of this tenant, even though the ids came from this tenant's rows.
+          where: { id: { in: [...userIds] }, memberships: { some: { tenantId } } },
+          select: { id: true, email: true },
+        })
+      : [],
+    connectionIds.size
+      ? prisma.connection.findMany({
+          where: { id: { in: [...connectionIds] }, tenantId },
+          select: { id: true, externalEmail: true },
+        })
+      : [],
+    prisma.tenant.findUnique({ where: { id: tenantId }, select: { verifiedDomains: true } }),
+  ]);
+  return {
+    emails: new Map(users.map((user) => [user.id, user.email])),
+    mailboxes: new Map(connections.map((connection) => [connection.id, connection.externalEmail])),
+    verifiedDomains: tenant?.verifiedDomains ?? [],
+  };
+}
+
+interface InboxItem {
+  id: string;
+  tool_call_id: string;
+  status: InboxStatus;
+  action: { id: string; title: string; connector_id: string | null };
+  agent: { id: string; name: string };
+  user: { id: string; email: string | null } | null;
+  mailbox: string | null;
+  summary: string;
+  flags: ApprovalFlag[];
+  reason: string | null;
+  created_at: string;
+  expires_at: string | null;
+  decided_at: string | null;
+  decided_by: { user_id: string; email: string | null } | null;
+  decided_via: "dashboard" | "slack" | "system" | null;
+  outcome: string;
+}
+
+/** The policy that asked for approval, from ToolCall.meta.decision (executeAction). */
+function policyIdentifierOf(meta: Prisma.JsonValue | null): string | null {
+  const decision = meta && typeof meta === "object" && !Array.isArray(meta) ? meta.decision : null;
+  const identifier =
+    decision && typeof decision === "object" && !Array.isArray(decision) ? decision.policyIdentifier : null;
+  return typeof identifier === "string" ? identifier : null;
+}
+
+/** The args the reviewer is shown: the bounded copy kept on the approval, else the call's. */
+const reviewedArgs = (row: InboxRow) => row.argsRedacted ?? row.toolCall?.args ?? {};
+
+function toItem(row: InboxRow, people: People, now: Date): InboxItem {
+  const call = row.toolCall!;
+  const actionId = call.actionId ?? row.toolId;
+  const { title, summary, flags } = summarizeAction(
+    actionId,
+    reviewedArgs(row),
+    storedDerivedFacts(call.evaluatedPayload),
+    people.verifiedDomains,
+  );
+  return {
+    id: row.id,
+    tool_call_id: call.id,
+    status: inboxStatus(row, now),
+    action: { id: actionId, title, connector_id: findConnectorAction(actionId)?.connectorId ?? null },
+    agent: { id: row.agent.id, name: row.agent.name ?? "Unnamed agent" },
+    user: call.userId ? { id: call.userId, email: people.emails.get(call.userId) ?? null } : null,
+    mailbox: call.connectionId ? (people.mailboxes.get(call.connectionId) ?? null) : null,
+    summary,
+    flags,
+    reason: reviewReason(row.reason, policyIdentifierOf(call.meta), title),
+    created_at: row.createdAt.toISOString(),
+    expires_at: row.expiresAt?.toISOString() ?? null,
+    decided_at: row.decidedAt?.toISOString() ?? null,
+    decided_by: row.decidedByUserId
+      ? { user_id: row.decidedByUserId, email: people.emails.get(row.decidedByUserId) ?? null }
+      : null,
+    decided_via: row.decidedVia ? DECIDED_VIA[row.decidedVia] : null,
+    outcome: outcome(call.status),
+  };
+}
+
+const router = express.Router();
+
+router.get(
+  "/v1/dashboard/approvals",
+  authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
+  asyncHandler(async (req, res) => {
+    const tenant = tenantOf(req);
+    const query = listQuerySchema.parse(req.query);
+    const now = new Date();
+
+    const [rows, pendingCount] = await Promise.all([
+      prisma.approval.findMany({
+        where: query.status === "pending" ? pendingWhere(tenant.id, now) : decidedWhere(tenant.id, now),
+        include: INCLUDE,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: query.limit,
+      }),
+      prisma.approval.count({ where: pendingWhere(tenant.id, now) }),
+    ]);
+    const people = await loadPeople(tenant.id, rows);
+
+    res.json({
+      can_decide: hasTenantRole(tenant.role, "REVIEWER"),
+      pending_count: pendingCount,
+      approvals: rows.map((row) => toItem(row, people, now)),
+    });
+  }),
+);
+
+router.get(
+  "/v1/dashboard/approvals/:approvalId",
+  authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
+  asyncHandler(async (req, res) => {
+    const tenant = tenantOf(req);
+    const now = new Date();
+    const row = await prisma.approval.findFirst({
+      where: { ...inboxRows(tenant.id), id: req.params.approvalId },
+      include: INCLUDE,
+    });
+    if (!row) {
+      throw new HttpError(404, "approval_not_found", "Approval not found for this tenant.");
+    }
+    const people = await loadPeople(tenant.id, [row]);
+
+    res.json({
+      can_decide: hasTenantRole(tenant.role, "REVIEWER"),
+      approval: {
+        ...toItem(row, people, now),
+        args: argsForReview(reviewedArgs(row)),
+        args_hash: row.argsHash,
+        derived: storedDerivedFacts(row.toolCall?.evaluatedPayload) ?? {},
+      },
+    });
+  }),
+);
+
+export { router as dashboardApprovalRoutes };
