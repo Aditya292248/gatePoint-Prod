@@ -1,8 +1,9 @@
 // The approvals inbox against a stubbed gateway: pending and decided lists with the gateway's summary,
 // countdown and external-recipient badge; Approve sends POST /tool-calls/:callId/approve with the CSRF
 // header and moves the request to Decided at once; polling picks up new requests; the badge count is
-// passed to the shell. Negative cases: a 409 puts the request back and says "Someone already decided
-// this"; a VIEWER sees disabled buttons and nothing is sent.
+// passed to the shell from the gateway's pending_count (not the page length). Negative cases: a 409 puts the request back and says "Someone already decided
+// this"; a VIEWER sees disabled buttons and nothing is sent; a poll that started before an answer and
+// returns after the reload that followed it does not bring the answered request back.
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -137,6 +138,62 @@ describe('ApprovalsPage', () => {
 
     await userEvent.click(buttons[0]);
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+  });
+
+  it('counts every waiting request from pending_count, not just the page it shows', async () => {
+    stubFetch({
+      ...listRoutes({ ...pendingResponse(), pending_count: 60 }),
+      'POST /v1/dashboard/tool-calls/call-forward/approve': () => json(200, { success: true }),
+    });
+    renderPage();
+
+    const waiting = await waitingList();
+    expect(screen.getByText('Showing the newest 2 of 60. Older ones appear as you answer these.')).toBeInTheDocument();
+    expect(setCount).toHaveBeenLastCalledWith(60);
+
+    await userEvent.click(within(waiting).getByRole('button', { name: `Approve: ${FORWARD.summary}` }));
+    expect(setCount).toHaveBeenCalledWith(59);
+  });
+
+  it('drops a poll response that is older than the reload after an answer', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let releaseSlowPoll: () => void = () => undefined;
+    let pendingCalls = 0;
+    stubFetch({
+      'GET /v1/dashboard/approvals': async (call) => {
+        if (new URL(call.url).searchParams.get('status') === 'decided') return json(200, decidedResponse());
+        pendingCalls += 1;
+        // Call 2 is the poll: it answers last, with the list from before the answer.
+        if (pendingCalls === 2) {
+          await new Promise<void>((resolve) => {
+            releaseSlowPoll = resolve;
+          });
+          return json(200, pendingResponse());
+        }
+        return json(200, pendingCalls === 1 ? pendingResponse() : pendingResponse([DRAFT]));
+      },
+      'POST /v1/dashboard/tool-calls/call-forward/approve': () => json(200, { success: true }),
+    });
+    renderPage();
+    const waiting = await waitingList();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(pendingCalls).toBe(2);
+    await userEvent.click(within(waiting).getByRole('button', { name: `Approve: ${FORWARD.summary}` }));
+    // The reload after the answer shows the gateway's list without it...
+    await waitFor(() => expect(pendingCalls).toBe(3));
+    await waitFor(async () => expect(within(await waitingList()).getAllByRole('listitem')).toHaveLength(1));
+
+    // ...and the slow poll, still listing it as waiting, changes nothing.
+    await act(async () => releaseSlowPoll());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const items = within(await waitingList()).getAllByRole('listitem');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent(DRAFT.summary);
   });
 
   it('reloads every 5 seconds and shows new requests', async () => {

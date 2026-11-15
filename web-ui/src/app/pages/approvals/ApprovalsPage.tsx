@@ -40,27 +40,44 @@ const DECIDED_SHOWN = 20;
 
 interface Inbox {
   canDecide: boolean;
+  /** Every request waiting, which can be more than the rows in `pending` (one page). */
+  pendingCount: number;
   pending: ApprovalItem[];
   decided: ApprovalItem[];
 }
 
-/** Loads both lists now and every POLL_MS; `refresh` reloads at once. */
+/**
+ * Loads both lists now and every POLL_MS; `refresh` reloads at once. Reloads can overlap (a poll
+ * and the reload after an answer), so a response older than the last one shown is dropped:
+ * otherwise a slow poll could bring back a request that was just answered.
+ */
 function useInbox() {
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const active = useRef(true);
+  const started = useRef(0);
+  const shown = useRef(0);
 
   const refresh = useCallback(async () => {
+    const request = ++started.current;
     try {
       const [pending, decided] = await Promise.all([
         fetchApprovals('pending'),
         fetchApprovals('decided', DECIDED_SHOWN),
       ]);
-      if (!active.current) return;
-      setInbox({ canDecide: pending.canDecide, pending: pending.approvals, decided: decided.approvals });
+      if (!active.current || request < shown.current) return;
+      shown.current = request;
+      setInbox({
+        canDecide: pending.canDecide,
+        pendingCount: pending.pendingCount,
+        pending: pending.approvals,
+        decided: decided.approvals,
+      });
       setError(null);
     } catch (err) {
-      if (active.current) setError(err instanceof Error ? err : new Error(String(err)));
+      if (active.current && request >= shown.current) {
+        setError(err instanceof Error ? err : new Error(String(err)));
+      }
     }
   }, []);
 
@@ -94,9 +111,11 @@ const ApprovalsPage: React.FC = () => {
     return [...optimistic, ...inbox.decided.filter((item) => !ids.has(item.id))];
   }, [inbox, answered]);
 
+  // The gateway's count, less the answers it has not confirmed yet: the list itself is one page.
+  const waitingCount = inbox ? Math.max(0, inbox.pendingCount - (inbox.pending.length - pending.length)) : 0;
   useEffect(() => {
-    if (inbox) setCount(pending.length);
-  }, [inbox, pending.length, setCount]);
+    if (inbox) setCount(waitingCount);
+  }, [inbox, waitingCount, setCount]);
 
   // Once a reload no longer lists an answered request as pending, the gateway's list takes over.
   useEffect(() => {
@@ -149,18 +168,25 @@ const ApprovalsPage: React.FC = () => {
               <div>
                 <CardTitle className="flex items-center gap-2">
                   Waiting for you
-                  {pending.length ? <Badge tone="ask">{pending.length}</Badge> : null}
+                  {waitingCount ? <Badge tone="ask">{waitingCount}</Badge> : null}
                 </CardTitle>
                 {!inbox.canDecide ? <CardDescription>{NOT_A_REVIEWER}</CardDescription> : null}
               </div>
             </CardHeader>
             <CardBody>
               {pending.length ? (
-                <ul aria-label="Waiting for you" className="flex flex-col gap-3">
-                  {pending.map((item) => (
-                    <PendingRow key={item.id} item={item} canDecide={inbox.canDecide} onDecide={decide} />
-                  ))}
-                </ul>
+                <>
+                  <ul aria-label="Waiting for you" className="flex flex-col gap-3">
+                    {pending.map((item) => (
+                      <PendingRow key={item.id} item={item} canDecide={inbox.canDecide} onDecide={decide} />
+                    ))}
+                  </ul>
+                  {waitingCount > pending.length ? (
+                    <p className="mt-3 text-sm/normal text-gray-400">
+                      Showing the newest {pending.length} of {waitingCount}. Older ones appear as you answer these.
+                    </p>
+                  ) : null}
+                </>
               ) : (
                 <EmptyState
                   icon={Inbox}

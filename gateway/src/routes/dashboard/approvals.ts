@@ -26,7 +26,7 @@ import { asyncHandler } from "../../lib/asyncHandler";
 import { prisma } from "../../prisma";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { hasTenantRole, requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
-import { findConnectorAction } from "../../pipeline/executeAction";
+import { boundForStorage, findConnectorAction } from "../../pipeline/executeAction";
 
 const listQuerySchema = z.object({
   status: z.enum(["pending", "decided"]).default("pending"),
@@ -70,7 +70,8 @@ const INCLUDE = {
       id: true,
       actionId: true,
       status: true,
-      args: true,
+      // Not args: a held call keeps them in full (attachments included). The reviewer's view is
+      // the bounded copy on the approval (argsRedacted); see reviewedArgs.
       evaluatedPayload: true,
       meta: true,
       userId: true,
@@ -158,15 +159,27 @@ function policyIdentifierOf(meta: Prisma.JsonValue | null): string | null {
   return typeof identifier === "string" ? identifier : null;
 }
 
-/** The args the reviewer is shown: the bounded copy kept on the approval, else the call's. */
-const reviewedArgs = (row: InboxRow) => row.argsRedacted ?? row.toolCall?.args ?? {};
+/** The call's args, bounded, for rows saved before approvals kept their own copy (argsRedacted). */
+async function loadMissingArgs(tenantId: string, rows: InboxRow[]): Promise<Map<string, unknown>> {
+  const callIds = rows.filter((row) => row.argsRedacted === null && row.toolCall).map((row) => row.toolCall!.id);
+  if (callIds.length === 0) return new Map();
+  const calls = await prisma.toolCall.findMany({
+    where: { id: { in: callIds }, tenantId },
+    select: { id: true, args: true },
+  });
+  return new Map(calls.map((call) => [call.id, boundForStorage(call.args)]));
+}
 
-function toItem(row: InboxRow, people: People, now: Date): InboxItem {
+/** The args the reviewer is shown: the bounded copy kept on the approval, else the call's. */
+const reviewedArgs = (row: InboxRow, missingArgs: Map<string, unknown>) =>
+  row.argsRedacted ?? (row.toolCall ? missingArgs.get(row.toolCall.id) : undefined) ?? {};
+
+function toItem(row: InboxRow, people: People, missingArgs: Map<string, unknown>, now: Date): InboxItem {
   const call = row.toolCall!;
   const actionId = call.actionId ?? row.toolId;
   const { title, summary, flags } = summarizeAction(
     actionId,
-    reviewedArgs(row),
+    reviewedArgs(row, missingArgs),
     storedDerivedFacts(call.evaluatedPayload),
     people.verifiedDomains,
   );
@@ -212,12 +225,12 @@ router.get(
       }),
       prisma.approval.count({ where: pendingWhere(tenant.id, now) }),
     ]);
-    const people = await loadPeople(tenant.id, rows);
+    const [people, missingArgs] = await Promise.all([loadPeople(tenant.id, rows), loadMissingArgs(tenant.id, rows)]);
 
     res.json({
       can_decide: hasTenantRole(tenant.role, "REVIEWER"),
       pending_count: pendingCount,
-      approvals: rows.map((row) => toItem(row, people, now)),
+      approvals: rows.map((row) => toItem(row, people, missingArgs, now)),
     });
   }),
 );
@@ -236,13 +249,13 @@ router.get(
     if (!row) {
       throw new HttpError(404, "approval_not_found", "Approval not found for this tenant.");
     }
-    const people = await loadPeople(tenant.id, [row]);
+    const [people, missingArgs] = await Promise.all([loadPeople(tenant.id, [row]), loadMissingArgs(tenant.id, [row])]);
 
     res.json({
       can_decide: hasTenantRole(tenant.role, "REVIEWER"),
       approval: {
-        ...toItem(row, people, now),
-        args: argsForReview(reviewedArgs(row)),
+        ...toItem(row, people, missingArgs, now),
+        args: argsForReview(reviewedArgs(row, missingArgs)),
         args_hash: row.argsHash,
         derived: storedDerivedFacts(row.toolCall?.evaluatedPayload) ?? {},
       },

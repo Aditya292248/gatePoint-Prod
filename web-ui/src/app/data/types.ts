@@ -206,7 +206,8 @@ export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
 export type ApprovalDecision = 'approve' | 'deny';
 
 export interface ApprovalFlag {
-  code: 'external_recipient' | string;
+  /** 'external_recipient' today; open-ended so a new flag from the gateway still shows. */
+  code: string;
   label: string;
 }
 

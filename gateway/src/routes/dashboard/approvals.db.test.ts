@@ -34,6 +34,7 @@ describe.skipIf(!databaseUrl)("approvals inbox (real database)", () => {
     args: Record<string, unknown>,
     derived: Record<string, unknown>,
     expiresInMs = 60 * 60 * 1000,
+    { keepApprovalCopy = true }: { keepApprovalCopy?: boolean } = {},
   ) {
     const argsHash = hashArgs(args);
     const call = await prisma.toolCall.create({
@@ -58,7 +59,8 @@ describe.skipIf(!databaseUrl)("approvals inbox (real database)", () => {
         toolCallId: call.id,
         toolId: actionId,
         kind: "PRE_EXECUTION",
-        argsRedacted: args,
+        // Rows from before approvals kept their own bounded copy of the args have none.
+        ...(keepApprovalCopy ? { argsRedacted: args } : {}),
         argsHash,
         reason: "Ask before sending outside the workspace",
         expiresAt: new Date(Date.now() + expiresInMs),
@@ -268,6 +270,28 @@ describe.skipIf(!databaseUrl)("approvals inbox (real database)", () => {
       outcome: "denied",
     });
     expect(item.decided_by.email).toMatch(/^reviewer-inbox-a-/);
+  });
+
+  it("summarizes an older approval without its own copy of the args from the call, bounded", async () => {
+    const old = await holdCall(
+      b,
+      "gmail.create_draft",
+      { to: ["x@acme.example"], cc: [], bcc: [], subject: "Old row", body: "x".repeat(20_000), attachments: [] },
+      { external_recipients: true, recipient_domains: ["acme.example"], recipient_count: 1 },
+      60 * 60 * 1000,
+      { keepApprovalCopy: false },
+    );
+    const list = await request(app).get("/v1/dashboard/approvals").set(as(b.tokens.reviewer));
+    expect(list.body.approvals).toEqual([
+      expect.objectContaining({
+        id: old.approvalId,
+        summary: 'Draft "Old row" to x@acme.example · external recipient',
+      }),
+    ]);
+    const detail = await request(app).get(`/v1/dashboard/approvals/${old.approvalId}`).set(as(b.tokens.reviewer));
+    expect(detail.body.approval.args).toMatchObject({ subject: "Old row" });
+    expect(detail.body.approval.args.body).toMatch(/^\[email text, \d+ characters, not shown\]$/);
+    expect(JSON.stringify(detail.body)).not.toContain("x".repeat(100));
   });
 
   it("rejects an unknown status filter with 400", async () => {

@@ -41,6 +41,7 @@ function useApproval(approvalId: string) {
     }
   }, [approvalId]);
 
+  const loaded = detail !== null;
   const waiting = detail?.approval.status === 'pending';
   useEffect(() => {
     active.current = true;
@@ -50,10 +51,11 @@ function useApproval(approvalId: string) {
     };
   }, [refresh]);
   useEffect(() => {
-    if (detail && !waiting) return undefined;
+    // Keep polling until it loads, and while it waits for an answer.
+    if (loaded && !waiting) return undefined;
     const timer = window.setInterval(() => void refresh(), POLL_MS);
     return () => window.clearInterval(timer);
-  }, [detail, waiting, refresh]);
+  }, [loaded, waiting, refresh]);
 
   return { detail, error, refresh };
 }
