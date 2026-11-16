@@ -1,8 +1,14 @@
 // Permission-grid cells in the database: risk-tier defaults, saving a cell (compile + version its
 // policy in one transaction) and telling which cells are backed by a hand-edited policy.
 import type { Policy, Prisma, PrismaClient, RuleGridCell } from "@prisma/client";
-import { actionInputSchema, type AnyActionDefinition, type RiskTier } from "@gatepoint/connectors";
-import { GRID_ANY_AGENT, gridConditionsSchema, type GridCondition, type GridEffect } from "@gatepoint/policy";
+import { conditionFields, type AnyActionDefinition, type RiskTier } from "@gatepoint/connectors";
+import {
+  GRID_ANY_AGENT,
+  gridConditionKindProblem,
+  gridConditionsSchema,
+  type GridCondition,
+  type GridEffect,
+} from "@gatepoint/policy";
 
 import { HttpError } from "../lib/errors";
 import { CONNECTOR_MANIFESTS, findConnectorAction } from "../pipeline/executeAction";
@@ -47,21 +53,27 @@ export function isCustomCell(cell: StoredCell | null, policy: Pick<Policy, "id">
 }
 
 /**
- * Rejects condition fields the action does not have: `args.<name>` must be a top-level property of
- * the action's args JSON Schema. `derived.<name>` facts are not declared by the manifests, so any
- * name passes (an unknown fact never matches).
+ * Rejects any condition row the Permissions page's condition builder could not have made: the
+ * field must be one of the action's condition fields (its declared derived facts and the arguments
+ * it offers, see conditionFields), and the operator and value must fit that field's kind (no
+ * presence checks, no domain operator on a subject, no number written as text). Rows the builder
+ * cannot show in words are refused here rather than stored and shown as raw JSON.
  */
 export function assertConditionsFitAction(action: AnyActionDefinition, conditions: readonly GridCondition[]): void {
-  const properties = Object.keys((actionInputSchema(action).properties as Record<string, unknown> | undefined) ?? {});
+  const fields = conditionFields(action);
 
   conditions.forEach((condition, index) => {
-    const [source, name] = condition.field.split(".");
-    if (source === "args" && !properties.includes(name)) {
+    const field = fields.find((candidate) => candidate.field === condition.field);
+    if (!field) {
       throw new HttpError(
         400,
         "invalid_condition",
-        `Condition ${index + 1}: ${action.id} has no argument "${name}". Arguments: ${properties.join(", ")}.`,
+        `Condition ${index + 1}: ${action.id} has no condition field "${condition.field}". Fields: ${fields.map((f) => f.field).join(", ") || "none"}.`,
       );
+    }
+    const problem = gridConditionKindProblem(condition, field.kind);
+    if (problem) {
+      throw new HttpError(400, "invalid_condition", `Condition ${index + 1} (${field.label}): ${problem}.`);
     }
   });
 }

@@ -1,6 +1,7 @@
 // The shape every connector action has. The gateway lists actions as MCP tools, validates the agent's
 // arguments with `args`, computes policy facts with `derive`, evaluates policy, and only then calls
 // `execute`. Nothing here touches a database, a token vault or HTTP routes.
+import type { GridConditionField, GridFieldKind } from "@gatepoint/policy";
 import type { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 
@@ -21,6 +22,15 @@ export interface ActionAnnotations {
 // never on anything the agent sends about itself.
 export type FactValue = string | number | boolean | string[];
 export type DerivedFacts = Record<string, FactValue>;
+
+// A fact `derive` computes, as the permission grid's condition builder offers it.
+export interface FactDeclaration {
+  kind: GridFieldKind;
+  // How it reads in a sentence, e.g. "Any recipient is outside my organization".
+  label: string;
+  // For a boolean fact: how it reads when false.
+  falseLabel?: string;
+}
 
 // What `derive` may read: the validated arguments plus tenant settings. No upstream calls.
 export interface DeriveContext {
@@ -52,6 +62,11 @@ export interface ActionDefinition<
   // Upstream OAuth scopes the action needs.
   scopes: readonly string[];
   derive(args: z.output<TArgs>, ctx: DeriveContext): DerivedFacts;
+  // Every fact `derive` returns, by name. The grid offers each one as a condition field.
+  facts: Readonly<Record<string, FactDeclaration>>;
+  // The top-level arguments worth a condition, by name, with their label ("Subject"). Their kind
+  // comes from the args JSON Schema (string -> text, number -> number, boolean -> boolean).
+  conditionArgs: Readonly<Record<string, string>>;
   execute(ctx: ActionContext<TClient>, args: z.output<TArgs>): Promise<z.input<TResult>>;
 }
 
@@ -94,6 +109,33 @@ export function actionInputSchema(action: AnyActionDefinition): JsonSchema {
 
 export function actionOutputSchema(action: AnyActionDefinition): JsonSchema {
   return toJsonSchema(action.result);
+}
+
+function argKind(property: unknown): GridFieldKind | null {
+  const type = (property as { type?: unknown } | undefined)?.type;
+  if (type === "string") return "text";
+  if (type === "number" || type === "integer") return "number";
+  if (type === "boolean") return "boolean";
+  return null;
+}
+
+// The fields a grid condition row may test on this action, in the order the builder lists them:
+// derived facts first, then the arguments the action names in `conditionArgs`. Throws for an
+// argument the schema does not have, or one whose type has no condition kind (a manifest bug).
+export function conditionFields(action: AnyActionDefinition): GridConditionField[] {
+  const properties = (actionInputSchema(action).properties as Record<string, unknown> | undefined) ?? {};
+  const facts = Object.entries(action.facts).map(([name, fact]) => ({
+    field: `derived.${name}`,
+    kind: fact.kind,
+    label: fact.label,
+    ...(fact.falseLabel ? { falseLabel: fact.falseLabel } : {}),
+  }));
+  const args = Object.entries(action.conditionArgs).map(([name, label]) => {
+    const kind = argKind(properties[name]);
+    if (!kind) throw new Error(`${action.id}: argument ${name} cannot be a condition field`);
+    return { field: `args.${name}`, kind, label };
+  });
+  return [...facts, ...args];
 }
 
 // MCP tool names allow [A-Za-z0-9_-], so "gmail.forward" is listed as "gmail_forward".

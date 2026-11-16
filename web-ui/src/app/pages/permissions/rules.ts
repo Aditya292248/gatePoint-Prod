@@ -6,7 +6,8 @@ import {
   ALL_AGENTS,
   type ActionRule,
   type ActionRuleUpdate,
-  type ConditionText,
+  type ConditionField,
+  type ConditionFieldKind,
   type Decision,
   type PermissionAction,
   type PermissionsData,
@@ -111,58 +112,122 @@ export const sameCondition = (a: RuleCondition, b: RuleCondition) => conditionKe
 // ---------- Conditions ----------
 
 /**
- * Conditions the page offers as a checkbox. Each is exactly one grid condition the gateway
- * supports today, on a fact the gateway derives itself from the request (never something the
- * agent says about itself). `actions` lists the actions that derive the fact; a preset shows only
- * on a cell whose every action does. The full condition builder comes later.
+ * The fields a condition row may test on a cell: those every one of its actions has, with the same
+ * kind, in the first action's order. They come from the gateway (each action's derived facts and
+ * the arguments it offers), so a new connector action brings its own fields.
  */
-export interface ConditionPreset {
-  id: string;
-  text: ConditionText;
-  help?: string;
-  /** The rule decision the preset refines: it is offered only while the cell is set to this. */
-  when: Decision;
-  /** Appended to the rule's sentence while the preset is on. */
-  sentence: string;
-  condition: RuleCondition;
-  actions: readonly string[];
+export function cellFields(actions: readonly PermissionAction[]): ConditionField[] {
+  if (!actions.length) return [];
+  const [first, ...rest] = actions;
+  return first.conditionFields.filter((field) =>
+    rest.every((action) => action.conditionFields.some((f) => f.field === field.field && f.kind === field.kind)),
+  );
 }
 
-export const CONDITION_PRESETS: readonly ConditionPreset[] = [
-  {
-    id: 'external-ask',
-    text: ['Ask me first if any recipient is outside your verified domains'],
-    help: 'Recipients come from the request itself. With no verified domains, every recipient counts as outside.',
-    when: 'allow',
-    sentence: ', but asks you first when a recipient is outside your verified domains',
-    condition: { field: 'derived.external_recipients', operator: 'equals', value: true, decision: 'ask' },
-    actions: ['gmail.create_draft', 'gmail.forward'],
+/** Each operator in plain words, as it reads after the field ("Number of recipients is more than"). */
+export const OPERATOR_WORDS: Record<ConditionFieldKind, Record<string, string>> = {
+  boolean: { equals: 'is' },
+  number: {
+    greater_than: 'is more than',
+    greater_than_or_equal: 'is at least',
+    less_than: 'is less than',
+    less_than_or_equal: 'is at most',
+    equals: 'is exactly',
   },
-];
+  text: {
+    contains: 'contains',
+    contains_any: 'contains any of',
+    equals: 'is exactly',
+    prefix: 'starts with',
+    suffix: 'ends with',
+  },
+  domains: { any_domain_not_in: 'include one outside', any_domain_in: 'include one at' },
+};
 
-export const conditionText = (text: ConditionText) =>
-  text.map((part) => (typeof part === 'string' ? part : part.chip)).join('');
+/** The operators the builder offers for a field: the gateway's, where the page has words for them. */
+export const operatorsFor = (field: ConditionField) =>
+  field.operators.filter((operator) => operator in OPERATOR_WORDS[field.kind]);
 
-/** The presets a cell offers: those that fit every one of its actions. */
-export const presetsFor = (actions: PermissionAction[]) =>
-  actions.length ? CONDITION_PRESETS.filter((preset) => actions.every((a) => preset.actions.includes(a.id))) : [];
+/** How a row's effect starts its sentence: "Ask me when any recipient is outside acme.com". */
+export const EFFECT_LEAD: Record<Decision, string> = { ask: 'Ask me when', block: 'Block when', allow: 'Allow when' };
 
-/** A preset is on when every action of the cell has its condition. */
-export const presetOn = (preset: ConditionPreset, perAction: ActionRule[]) =>
-  perAction.length > 0 &&
-  perAction.every((rule) => rule.conditions.some((condition) => sameCondition(condition, preset.condition)));
+/**
+ * The one fact that depends on the workspace's verified domains (the gateway's
+ * $.derived.external_recipients). The drawer explains what "my organization" means next to it.
+ */
+export const ORGANIZATION_FIELD = 'derived.external_recipients';
 
-const isPresetCondition = (condition: RuleCondition) =>
-  CONDITION_PRESETS.some((preset) => sameCondition(preset.condition, condition));
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
-/** Condition rows on these rules that no preset stands for (saved through the API): shown and kept as they are. */
-export const otherConditions = (perAction: ActionRule[]) => {
-  const seen = new Map<string, RuleCondition>();
-  for (const rule of perAction) {
-    for (const condition of rule.conditions) {
-      if (!isPresetCondition(condition)) seen.set(conditionKey(condition), condition);
+const asList = (value: RuleCondition['value']) =>
+  (Array.isArray(value) ? value : value === undefined ? [] : [value]).map(String);
+
+const joinWords = (items: string[], last: 'and' | 'or') =>
+  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} ${last} ${items[items.length - 1]}`;
+
+/** Whether a stored row is one the builder can show and edit: a field of the cell, an operator and value of its kind. */
+export function fitsField(condition: RuleCondition, field: ConditionField | undefined): field is ConditionField {
+  if (!field || field.field !== condition.field || !operatorsFor(field).includes(condition.operator)) return false;
+  const { value } = condition;
+  switch (field.kind) {
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'number':
+      return typeof value === 'number' && value >= 0;
+    case 'text':
+      return condition.operator === 'contains_any'
+        ? Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string' && v.trim() !== '')
+        : typeof value === 'string' && value.trim() !== '';
+    case 'domains':
+      return Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string');
+  }
+}
+
+/** What a row tests, as the end of a sentence: "any recipient is outside acme.com". */
+export function conditionPhrase(condition: RuleCondition, field: ConditionField | undefined): string {
+  if (!fitsField(condition, field)) return describeCondition(condition);
+  const words = OPERATOR_WORDS[field.kind][condition.operator];
+  switch (field.kind) {
+    case 'boolean':
+      return condition.value === true ? lower(field.label) : lower(field.falseLabel ?? `not: ${field.label}`);
+    case 'number':
+      return `${lower(field.label)} ${words} ${String(condition.value)}`;
+    case 'text': {
+      const quoted = asList(condition.value).map((text) => `“${text}”`);
+      return `${lower(field.label)} ${words} ${joinWords(quoted, 'or')}`;
+    }
+    case 'domains': {
+      const domains = asList(condition.value);
+      return condition.operator === 'any_domain_not_in'
+        ? `any recipient is outside ${joinWords(domains, 'and')}`
+        : `any recipient is at ${joinWords(domains, 'or')}`;
     }
   }
+}
+
+/** The field a stored row tests, looked up on the cell's actions (undefined when none has it). */
+export const fieldOf = (actions: readonly PermissionAction[], condition: RuleCondition) =>
+  actions.flatMap((action) => action.conditionFields).find((field) => field.field === condition.field);
+
+/** A row as one sentence, e.g. "Ask me when any recipient is outside my organization". */
+export const conditionSentence = (condition: RuleCondition, field: ConditionField | undefined) =>
+  `${EFFECT_LEAD[condition.decision]} ${conditionPhrase(condition, field)}`;
+
+/** Every distinct condition row on a cell (own, then those from All agents), each as a sentence. */
+export function cellConditionSentences(cell: Pick<ResolvedCell, 'actions' | 'perAction'>): string[] {
+  const seen = new Map<string, string>();
+  for (const rule of cell.perAction) {
+    for (const condition of [...rule.conditions, ...rule.inheritedConditions]) {
+      seen.set(conditionKey(condition), conditionSentence(condition, fieldOf(cell.actions, condition)));
+    }
+  }
+  return [...seen.values()];
+}
+
+/** The rule's own condition rows across its actions, without repeats. */
+export const ownConditions = (perAction: readonly ActionRule[]) => {
+  const seen = new Map<string, RuleCondition>();
+  for (const rule of perAction) for (const condition of rule.conditions) seen.set(conditionKey(condition), condition);
   return [...seen.values()];
 };
 
@@ -182,26 +247,149 @@ export function describeCondition(condition: RuleCondition): string {
   return `${condition.field} ${operator} ${value}`;
 }
 
+// ---------- Condition builder rows ----------
+
+/** One row being edited in the drawer: what the user typed, not yet a condition. */
+export interface DraftRow {
+  key: number;
+  field: string;
+  operator: string;
+  /** For a boolean field: whether the row tests the fact being true. */
+  truth: boolean;
+  /** For number, text and domain fields: the value as typed (lists comma-separated). */
+  input: string;
+  decision: Decision;
+}
+
+const startingInput = (field: ConditionField, organizationDomains: readonly string[]) =>
+  field.kind === 'domains' ? organizationDomains.join(', ') : '';
+
+/** The row "Add condition" starts with: the cell's first field, a stricter effect than the rule's. */
+export function newDraftRow(
+  key: number,
+  fields: readonly ConditionField[],
+  decision: Decision,
+  organizationDomains: readonly string[],
+): DraftRow {
+  const field = fields[0];
+  return {
+    key,
+    field: field.field,
+    operator: operatorsFor(field)[0],
+    truth: true,
+    input: startingInput(field, organizationDomains),
+    decision: decision === 'ask' ? 'block' : 'ask',
+  };
+}
+
+/** A stored row as a draft (only for rows that fit a field; see fitsField). */
+export function draftFromCondition(key: number, condition: RuleCondition, field: ConditionField): DraftRow {
+  const input =
+    field.kind === 'boolean'
+      ? ''
+      : Array.isArray(condition.value)
+        ? condition.value.join(', ')
+        : String(condition.value ?? '');
+  return {
+    key,
+    field: condition.field,
+    operator: condition.operator,
+    truth: condition.value === true,
+    input,
+    decision: condition.decision,
+  };
+}
+
+/** A draft switched to another field: keeps the effect, starts the operator and value over. */
+export function withField(
+  row: DraftRow,
+  field: ConditionField,
+  truth: boolean,
+  organizationDomains: readonly string[],
+): DraftRow {
+  if (row.field === field.field) return { ...row, truth };
+  return {
+    ...row,
+    field: field.field,
+    operator: operatorsFor(field)[0],
+    truth,
+    input: startingInput(field, organizationDomains),
+  };
+}
+
+const splitList = (input: string) =>
+  input
+    .split(/[,;\n]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+// A domain (acme.com) or an address at one (bob@acme.com). The gateway checks them again.
+const DOMAIN_ENTRY = /^(?:[^\s@]+@)?(?:[^\s@.,;:/\\]+\.)+[^\s@.,;:/\\]+$/;
+
+/** The condition a draft stands for, or what the user has to fix first. */
+export function draftToCondition(
+  row: DraftRow,
+  fields: readonly ConditionField[],
+): { condition: RuleCondition } | { error: string } {
+  const field = fields.find((f) => f.field === row.field);
+  if (!field) return { error: 'Choose what to check.' };
+  const base = { field: row.field, operator: row.operator, decision: row.decision };
+  switch (field.kind) {
+    case 'boolean':
+      return { condition: { ...base, operator: 'equals', value: row.truth } };
+    case 'number': {
+      const text = row.input.trim();
+      const value = Number(text);
+      if (text === '' || !Number.isFinite(value) || value < 0) return { error: 'Enter a number of 0 or more.' };
+      return { condition: { ...base, value } };
+    }
+    case 'text': {
+      if (row.operator === 'contains_any') {
+        const items = splitList(row.input);
+        return items.length
+          ? { condition: { ...base, value: items } }
+          : { error: 'Enter at least one word or phrase.' };
+      }
+      const text = row.input.trim();
+      return text ? { condition: { ...base, value: text } } : { error: 'Enter the text to look for.' };
+    }
+    case 'domains': {
+      const domains = splitList(row.input).map((entry) => entry.toLowerCase());
+      if (!domains.length) return { error: 'Enter at least one domain, such as acme.com.' };
+      const bad = domains.find((entry) => !DOMAIN_ENTRY.test(entry));
+      if (bad) return { error: `“${bad}” is not a domain. Enter domains such as acme.com.` };
+      return { condition: { ...base, value: [...new Set(domains)] } };
+    }
+  }
+}
+
 /**
- * The saves for a cell: every action gets `decision`. Each action keeps the condition rows no
- * preset stands for, except those in `removed`, and gets the presets that are on (presets only
- * apply with their `when` decision, so other decisions drop them).
+ * The saves for a cell: every action gets `decision` and the builder's rows. Rows the builder
+ * cannot show (`kept`, saved some other way) stay on the actions that had them.
  */
 export function cellUpdates(
   cell: Pick<ResolvedCell, 'actions' | 'perAction'>,
   decision: Decision,
-  presetIds: readonly string[],
-  removed: readonly RuleCondition[] = [],
+  rows: readonly RuleCondition[],
+  kept: readonly RuleCondition[] = [],
 ): ActionRuleUpdate[] {
-  const presets = CONDITION_PRESETS.filter((preset) => presetIds.includes(preset.id) && preset.when === decision);
   return cell.actions.map((action, i) => {
-    const kept = cell.perAction[i].conditions.filter(
-      (condition) => !isPresetCondition(condition) && !removed.some((r) => sameCondition(r, condition)),
-    );
-    const added = presets.filter((preset) => preset.actions.includes(action.id)).map((preset) => preset.condition);
-    return { actionId: action.id, decision, conditions: [...kept, ...added] };
+    const own = cell.perAction[i].conditions.filter((condition) => kept.some((k) => sameCondition(k, condition)));
+    return { actionId: action.id, decision, conditions: [...rows, ...own] };
   });
 }
+
+/** Whether these saves would change nothing about the cell. */
+export const sameAsSaved = (cell: Pick<ResolvedCell, 'perAction'>, updates: readonly ActionRuleUpdate[]) =>
+  updates.every((update, i) => {
+    const rule = cell.perAction[i];
+    return (
+      rule.source === 'own' &&
+      rule.decision === update.decision &&
+      rule.conditions.length === update.conditions.length &&
+      rule.conditions.every((condition, j) => sameCondition(condition, update.conditions[j]))
+    );
+  });
 
 /**
  * The saves when Space moves a cell to its next decision. Only for cells with no condition rows of

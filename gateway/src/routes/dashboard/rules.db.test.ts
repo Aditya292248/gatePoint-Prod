@@ -139,6 +139,37 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
       });
     });
 
+    it("lists each action's condition fields with their operators, and the tenant's verified domains", async () => {
+      await prisma.tenant.update({ where: { id: a.tenantId }, data: { verifiedDomains: ["acme.com"] } });
+      const response = await request(app).get("/v1/dashboard/rules").set(as(a.tokens.viewer));
+
+      expect(response.body.organization_domains).toEqual(["acme.com"]);
+      const forward = response.body.actions.find((action: { id: string }) => action.id === "gmail.forward");
+      expect(forward.condition_fields).toEqual([
+        {
+          field: "derived.external_recipients",
+          kind: "boolean",
+          label: "Any recipient is outside my organization",
+          false_label: "Every recipient is in my organization",
+          operators: ["equals"],
+        },
+        {
+          field: "derived.recipient_domains",
+          kind: "domains",
+          label: "Recipient domains",
+          false_label: null,
+          operators: ["any_domain_not_in", "any_domain_in"],
+        },
+        expect.objectContaining({ field: "derived.recipient_count", kind: "number" }),
+        expect.objectContaining({ field: "args.note", kind: "text" }),
+      ]);
+      const read = response.body.actions.find((action: { id: string }) => action.id === "gmail.get_message");
+      expect(read.condition_fields).toEqual([]);
+
+      const other = await request(app).get("/v1/dashboard/rules").set(as(b.tokens.viewer));
+      expect(other.body.organization_domains).toEqual([]);
+    });
+
     it("says only ADMIN users can edit: not a REVIEWER, and not the root token", async () => {
       const canEdit = async (headers: Record<string, string>) =>
         (await request(app).get("/v1/dashboard/rules").set(headers).expect(200)).body.can_edit;
@@ -416,7 +447,10 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
       await request(app)
         .put(`/v1/dashboard/rules/${doomed}/gmail.forward`)
         .set(as(a.tokens.admin))
-        .send({ effect: "ALLOW", conditions: [{ field: "args.note", operator: "exists", effect: "ALLOW" }] })
+        .send({
+          effect: "ALLOW",
+          conditions: [{ field: "args.note", operator: "contains", value: "x", effect: "ALLOW" }],
+        })
         .expect(200);
       // Saved twice, so its version (2) would beat the * row's on a specificity tie.
       await request(app)
@@ -454,12 +488,79 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         400,
         "invalid_condition",
       ],
+      [
+        "a presence check (the builder never makes one)",
+        "*/gmail.forward",
+        { effect: "ASK", conditions: [{ field: "args.note", operator: "exists", effect: "ASK" }] },
+        400,
+        "invalid_condition",
+      ],
+      [
+        "a fact the action does not derive",
+        "*/gmail.forward",
+        { effect: "ASK", conditions: [{ ...external, field: "derived.attachment_count", value: 0 }] },
+        400,
+        "invalid_condition",
+      ],
       ["an invalid effect", "*/gmail.forward", { effect: "MAYBE" }, 400, undefined],
       ["an unknown body field", "*/gmail.forward", { effect: "ASK", custom: true }, 400, undefined],
     ])("refuses %s", async (_label, path, body, status, code) => {
       const response = await request(app).put(`/v1/dashboard/rules/${path}`).set(as(a.tokens.admin)).send(body);
       expect(response.status, JSON.stringify(response.body)).toBe(status);
       if (code) expect(response.body.error.code).toBe(code);
+    });
+  });
+
+  describe("PUT validation of condition rows", () => {
+    // Required negative case: a row the condition builder cannot produce is refused, and nothing
+    // about the cell or its policy changes.
+    it("rejects a condition the builder cannot make (a domain operator on the subject) and changes nothing", async () => {
+      const before = await gridPolicies(a.tenantId);
+      const cellBefore = await prisma.ruleGridCell.findUnique({
+        where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey: "*", actionId: "gmail.create_draft" } },
+      });
+
+      const response = await request(app)
+        .put("/v1/dashboard/rules/*/gmail.create_draft")
+        .set(as(a.tokens.admin))
+        .send({
+          effect: "ALLOW",
+          conditions: [{ field: "args.subject", operator: "any_domain_not_in", value: ["acme.com"], effect: "ASK" }],
+        });
+
+      expect(response.status, JSON.stringify(response.body)).toBe(400);
+      expect(response.body.error.code).toBe("invalid_condition");
+      expect(response.body.error.message).toMatch(/Subject/);
+      expect(await gridPolicies(a.tenantId)).toEqual(before);
+      const cellAfter = await prisma.ruleGridCell.findUnique({
+        where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey: "*", actionId: "gmail.create_draft" } },
+      });
+      expect(cellAfter).toEqual(cellBefore);
+    });
+
+    it("saves the demo rule: Allow, but Ask me when any recipient is outside acme.com", async () => {
+      const outside = {
+        field: "derived.recipient_domains",
+        operator: "any_domain_not_in",
+        value: ["acme.com"],
+        effect: "ASK",
+      };
+      const { randomUUID } = await import("crypto");
+      const inboxAgent = randomUUID();
+      await prisma.agent.create({ data: { id: inboxAgent, tenantId: a.tenantId, name: "inbox agent" } });
+      const saved = await request(app)
+        .put(`/v1/dashboard/rules/${inboxAgent}/gmail.forward`)
+        .set(as(a.tokens.admin))
+        .send({ effect: "ALLOW", conditions: [outside] });
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      expect(saved.body.cell.conditions).toEqual([outside]);
+
+      const grid = await request(app).get("/v1/dashboard/rules").set(as(a.tokens.viewer));
+      expect(cellOf(grid.body, inboxAgent, "gmail.forward")).toMatchObject({
+        effect: "ALLOW",
+        source: "cell",
+        conditions: [outside],
+      });
     });
   });
 

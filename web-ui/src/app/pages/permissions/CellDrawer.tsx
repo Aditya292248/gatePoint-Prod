@@ -1,23 +1,41 @@
-import React, { useState } from 'react';
-import { AlertTriangle, FlaskConical, Info, Lock, X } from 'lucide-react';
-import { ALL_AGENTS, type Decision, type PermissionsData, type RuleCondition, type VerbId } from '../../data/types';
-import { DECISION_META } from '../../ui/decisions';
-import { DecisionToggle, Switch, Tile } from '../../ui/primitives';
-import { button, cx, iconButton, toneText } from '../../ui/styles';
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, FlaskConical, Info, Lock, Plus, X } from 'lucide-react';
 import {
-  CONDITION_PRESETS,
+  ALL_AGENTS,
+  type ConditionField,
+  type Decision,
+  type PermissionsData,
+  type RuleCondition,
+  type VerbId,
+} from '../../data/types';
+import { DECISIONS, DECISION_META } from '../../ui/decisions';
+import { DecisionToggle, Switch, Tile } from '../../ui/primitives';
+import { button, cx, fieldControl, iconButton, toneText } from '../../ui/styles';
+import {
+  EFFECT_LEAD,
+  OPERATOR_WORDS,
+  ORGANIZATION_FIELD,
+  cellFields,
   cellPhrase,
   cellUpdates,
-  conditionText,
+  conditionPhrase,
+  conditionSentence,
   describeCondition,
   describeDecision,
+  draftFromCondition,
+  draftToCondition,
+  fieldOf,
+  fitsField,
   looserThan,
-  otherConditions,
-  presetOn,
-  presetsFor,
+  newDraftRow,
+  operatorsFor,
+  ownConditions,
   resolveCell,
   ruleOf,
+  sameAsSaved,
   sameCondition,
+  withField,
+  type DraftRow,
 } from './rules';
 
 export interface CellTarget {
@@ -32,26 +50,27 @@ export type CellSave =
   | { kind: 'clear'; actionIds: string[] }
   | { kind: 'remove'; policyIds: string[] };
 
-const condRow = (on: boolean, disabled: boolean) =>
-  cx(
-    'flex items-start gap-3 rounded-xl border px-4 py-3 transition-colors duration-150',
-    on ? 'border-gp-primary/60 bg-gp-primary/10' : 'border-gp-muted/60 bg-[#0e0e0e]',
-    disabled ? 'cursor-not-allowed opacity-70' : 'cursor-pointer hover:border-gp-primary/40',
-  );
+/** The gateway keeps at most this many condition rows per rule. */
+const MAX_ROWS = 25;
 
 const note = 'flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm/normal';
 
-/**
- * A condition row in words: the preset's wording when there is one, else field, operator and value.
- * `looser` marks a row whose result is looser than the rule's decision; `onRemove` offers to drop it.
- */
-const ConditionLine: React.FC<{ condition: RuleCondition; looser?: boolean; onRemove?: () => void }> = ({
-  condition,
-  looser,
-  onRemove,
-}) => {
-  const preset = CONDITION_PRESETS.find((p) => sameCondition(p.condition, condition));
-  const text = preset ? conditionText(preset.text) : describeCondition(condition);
+/** How each row's effect continues the rule's sentence: "..., but asks you first when ...". */
+const CLAUSE: Record<Decision, string> = {
+  ask: 'asks you first when',
+  block: 'is blocked when',
+  allow: 'goes ahead without asking when',
+};
+
+/** A condition row the builder does not edit (from All agents, or saved some other way), in words. */
+const ConditionLine: React.FC<{
+  condition: RuleCondition;
+  field: ConditionField | undefined;
+  looser?: boolean;
+  onRemove?: () => void;
+}> = ({ condition, field, looser, onRemove }) => {
+  const known = fitsField(condition, field);
+  const text = known ? conditionSentence(condition, field) : describeCondition(condition);
   return (
     <li
       className={cx(
@@ -59,7 +78,7 @@ const ConditionLine: React.FC<{ condition: RuleCondition; looser?: boolean; onRe
         looser ? 'border-gp-ask-tint/40' : 'border-gp-muted/60',
       )}
     >
-      <span className={cx('text-sm/normal', preset ? 'text-gray-200' : 'font-mono text-xs/normal text-gray-300')}>
+      <span className={cx('text-sm/normal', known ? 'text-gray-200' : 'font-mono text-xs/normal text-gray-300')}>
         {text}
         {looser ? (
           <span className="mt-0.5 block font-sans text-xs/normal text-gp-ask">Looser than this rule</span>
@@ -80,6 +99,151 @@ const ConditionLine: React.FC<{ condition: RuleCondition; looser?: boolean; onRe
           </button>
         ) : null}
       </span>
+    </li>
+  );
+};
+
+/** The value of a field's option in the "what to check" select; a boolean field has one per reading. */
+const fieldOption = (field: string, truth: boolean) => `${field}::${truth ? 'true' : 'false'}`;
+
+const placeholderFor = (field: ConditionField, operator: string) => {
+  if (field.kind === 'number') return '0';
+  if (field.kind === 'domains') return 'acme.com, partner.com';
+  return operator === 'contains_any' ? 'invoice, payment' : 'Text to look for';
+};
+
+/**
+ * One condition row in the builder: "[Ask me] when [Recipient domains] [include one outside]
+ * [acme.com]", with the row as a sentence underneath. Native selects and inputs, so it works with
+ * the keyboard and screen readers as they are.
+ */
+const ConditionRowEditor: React.FC<{
+  index: number;
+  row: DraftRow;
+  fields: ConditionField[];
+  organizationDomains: string[];
+  /** What the user has to fix, once they tried to save. */
+  error: string | null;
+  /** Shown under the sentence, e.g. that the row is looser than the rule. */
+  notes: string[];
+  readOnly: boolean;
+  onChange: (row: DraftRow) => void;
+  onRemove: () => void;
+}> = ({ index, row, fields, organizationDomains, error, notes, readOnly, onChange, onRemove }) => {
+  const field = fields.find((f) => f.field === row.field) ?? fields[0];
+  const n = index + 1;
+  const errorId = `condition-${row.key}-error`;
+  const draft = draftToCondition(row, fields);
+  const sentence =
+    'condition' in draft
+      ? conditionSentence(draft.condition, field)
+      : `${EFFECT_LEAD[row.decision]} ${field.label.charAt(0).toLowerCase()}${field.label.slice(1)} ${OPERATOR_WORDS[field.kind][row.operator] ?? ''}…`;
+
+  const chooseField = (value: string) => {
+    const [name, truth] = value.split('::');
+    const next = fields.find((f) => f.field === name);
+    if (next) onChange(withField(row, next, truth !== 'false', organizationDomains));
+  };
+
+  return (
+    <li
+      data-row-key={row.key}
+      aria-label={`Condition ${n}`}
+      className={cx(
+        'flex flex-col gap-2 rounded-xl border bg-[#070707] p-3',
+        error ? 'border-gp-block-tint/50' : 'border-gp-muted/60',
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label={`Condition ${n}: what happens`}
+          className={cx(fieldControl, 'font-semibold', toneText[row.decision])}
+          value={row.decision}
+          disabled={readOnly}
+          onChange={(e) => onChange({ ...row, decision: e.target.value as Decision })}
+        >
+          {DECISIONS.map((d) => (
+            <option key={d} value={d}>
+              {DECISION_META[d].label}
+            </option>
+          ))}
+        </select>
+        <span className="text-sm/normal text-gray-400">when</span>
+        <select
+          aria-label={`Condition ${n}: what to check`}
+          className={cx(fieldControl, 'min-w-0 max-w-full flex-1')}
+          value={fieldOption(field.field, field.kind === 'boolean' ? row.truth : true)}
+          disabled={readOnly}
+          onChange={(e) => chooseField(e.target.value)}
+        >
+          {fields.flatMap((f) =>
+            f.kind === 'boolean'
+              ? [
+                  <option key={fieldOption(f.field, true)} value={fieldOption(f.field, true)}>
+                    {f.label}
+                  </option>,
+                  <option key={fieldOption(f.field, false)} value={fieldOption(f.field, false)}>
+                    {f.falseLabel ?? `Not: ${f.label}`}
+                  </option>,
+                ]
+              : [
+                  <option key={f.field} value={fieldOption(f.field, true)}>
+                    {f.label}
+                  </option>,
+                ],
+          )}
+        </select>
+        {readOnly ? null : (
+          <button
+            type="button"
+            className={cx(iconButton, 'ml-auto !h-[30px] !w-[30px]')}
+            aria-label={`Remove condition ${n}`}
+            onClick={onRemove}
+          >
+            <X aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {field.kind !== 'boolean' ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label={`Condition ${n}: how to compare`}
+            className={fieldControl}
+            value={row.operator}
+            disabled={readOnly}
+            onChange={(e) => onChange({ ...row, operator: e.target.value })}
+          >
+            {operatorsFor(field).map((operator) => (
+              <option key={operator} value={operator}>
+                {OPERATOR_WORDS[field.kind][operator]}
+              </option>
+            ))}
+          </select>
+          <input
+            aria-label={`Condition ${n}: value`}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+            className={cx(fieldControl, 'min-w-[140px] flex-1')}
+            type="text"
+            inputMode={field.kind === 'number' ? 'decimal' : undefined}
+            value={row.input}
+            placeholder={placeholderFor(field, row.operator)}
+            disabled={readOnly}
+            onChange={(e) => onChange({ ...row, input: e.target.value })}
+          />
+        </div>
+      ) : null}
+      <p className="text-sm/normal text-gray-200">{sentence}</p>
+      {error ? (
+        <p id={errorId} className="text-xs/normal text-gp-block">
+          {error}
+        </p>
+      ) : null}
+      {notes.map((text) => (
+        <p key={text} className="text-xs/normal text-gray-400">
+          {text}
+        </p>
+      ))}
     </li>
   );
 };
@@ -113,7 +277,7 @@ const RemoveAction: React.FC<{
     </span>
   );
 
-/** The editor shown for one grid cell: its decision and the conditions the gateway supports today. */
+/** The editor shown for one grid cell: its decision and its condition rows. */
 const CellDrawerBody: React.FC<{
   data: PermissionsData;
   target: CellTarget;
@@ -127,8 +291,11 @@ const CellDrawerBody: React.FC<{
   const fallback = resolveCell(data, data.rules, ALL_AGENTS, target.toolId, target.verb);
   const phrase = cellPhrase(base.actions, verb.label);
   const isDefaultRow = target.agentId === ALL_AGENTS;
-  const presets = presetsFor(base.actions);
-  const extras = otherConditions(base.perAction);
+  const fields = cellFields(base.actions);
+  const fieldFor = (condition: RuleCondition) => fields.find((f) => f.field === condition.field);
+  const own = ownConditions(base.perAction);
+  // Rows saved some other way (an older API client) that the builder cannot show: kept unless removed.
+  const others = own.filter((condition) => !fitsField(condition, fieldFor(condition)));
   const inheritedConditions = isDefaultRow
     ? []
     : base.perAction
@@ -147,37 +314,46 @@ const CellDrawerBody: React.FC<{
 
   const [decision, setDecision] = useState<Decision>(base.decision ?? 'allow');
   const [inherit, setInherit] = useState(base.inherit);
-  const [presetIds, setPresetIds] = useState<string[]>(() =>
-    presets.filter((preset) => presetOn(preset, base.perAction)).map((preset) => preset.id),
+  // Row keys: the saved rows take 0..n-1, rows added here count on from own.length.
+  const nextKey = useRef(own.length);
+  const [rows, setRows] = useState<DraftRow[]>(() =>
+    own.flatMap((condition, i) => {
+      const field = fieldFor(condition);
+      return fitsField(condition, field) ? [draftFromCondition(i, condition, field)] : [];
+    }),
   );
-  // API-set condition rows the user chose to drop on save.
+  // Rows the builder cannot show that the user chose to drop on save.
   const [removed, setRemoved] = useState<RuleCondition[]>([]);
-  const keptExtras = extras.filter((condition) => !removed.some((r) => sameCondition(r, condition)));
+  const keptOthers = others.filter((condition) => !removed.some((r) => sameCondition(r, condition)));
+  // Errors show once the user tries to save, so a row being typed is not marked wrong.
+  const [showErrors, setShowErrors] = useState(false);
 
-  const visiblePresets = presets.filter((preset) => preset.when === decision);
-  const activePresets = visiblePresets.filter((preset) => presetIds.includes(preset.id)).map((p) => p.id);
-  const loadedPresets = presets
-    .filter((preset) => preset.when === base.decision && presetOn(preset, base.perAction))
-    .map((p) => p.id);
-  const unchanged =
-    inherit === base.inherit &&
-    decision === base.decision &&
-    !base.mixed &&
-    removed.length === 0 &&
-    activePresets.join() === loadedPresets.join();
+  // Keyboard focus after adding a row (its first control) or removing one (the Add button).
+  const list = useRef<HTMLUListElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  // Set by the handlers, applied once the change has rendered.
+  const pendingFocus = useRef<{ key: number } | 'add' | null>(null);
+  useEffect(() => {
+    const focusTarget = pendingFocus.current;
+    if (focusTarget === null) return;
+    pendingFocus.current = null;
+    if (focusTarget === 'add') addButton.current?.focus();
+    else list.current?.querySelector<HTMLElement>(`[data-row-key="${focusTarget.key}"] select`)?.focus();
+  });
+
+  const drafts = rows.map((row) => draftToCondition(row, fields));
+  const conditions = drafts.flatMap((draft) => ('condition' in draft ? [draft.condition] : []));
+  const hasErrors = drafts.some((draft) => 'error' in draft);
+  const updates = cellUpdates(base, decision, conditions, keptOthers);
+  const unchanged = inherit === base.inherit && !base.mixed && (inherit || (!hasErrors && sameAsSaved(base, updates)));
 
   // Rows that give matching requests a looser result than `decision`: a matched condition applies
   // before the rule's own decision. Inherited rows only count once the agent has its own rule (when
-  // it follows All agents, they are part of that rule). They cannot be removed here.
-  const looserExtras = looserThan(keptExtras, decision);
+  // it follows All agents, they are part of that rule). They cannot be changed here.
+  const looserRows = looserThan([...conditions, ...keptOthers], decision);
   const looserInherited = inherit ? [] : looserThan(inheritedConditions, decision);
   const isLooser = (condition: RuleCondition) =>
-    [...looserExtras, ...looserInherited].some((c) => sameCondition(c, condition));
-
-  const removeExtra = (condition: RuleCondition) => {
-    setRemoved((list) => [...list, condition]);
-    setInherit(false);
-  };
+    [...looserRows, ...looserInherited].some((c) => sameCondition(c, condition));
 
   // Any edit gives the agent its own rule, so Save keeps it.
   const chooseDecision = (next: Decision) => {
@@ -189,12 +365,31 @@ const CellDrawerBody: React.FC<{
     setInherit(next);
     if (next) {
       setDecision(fallback.decision ?? 'allow');
-      setPresetIds([]);
+      setRows([]);
+      setRemoved(others);
     }
   };
 
-  const togglePreset = (id: string, on: boolean) => {
-    setPresetIds((list) => (on ? [...list, id] : list.filter((p) => p !== id)));
+  const addRow = () => {
+    const row = newDraftRow(nextKey.current++, fields, decision, data.organizationDomains);
+    setRows((list) => [...list, row]);
+    setInherit(false);
+    pendingFocus.current = { key: row.key };
+  };
+
+  const changeRow = (next: DraftRow) => {
+    setRows((list) => list.map((row) => (row.key === next.key ? next : row)));
+    setInherit(false);
+  };
+
+  const removeRow = (key: number) => {
+    setRows((list) => list.filter((row) => row.key !== key));
+    setInherit(false);
+    pendingFocus.current = 'add';
+  };
+
+  const removeOther = (condition: RuleCondition) => {
+    setRemoved((list) => [...list, condition]);
     setInherit(false);
   };
 
@@ -204,19 +399,48 @@ const CellDrawerBody: React.FC<{
       return;
     }
     if (inherit && !isDefaultRow) {
-      const own = base.actions.filter((action) => ruleOf(data.rules, target.agentId, action.id).source === 'own');
-      onSave({ kind: 'clear', actionIds: own.map((action) => action.id) });
+      const ownActions = base.actions.filter(
+        (action) => ruleOf(data.rules, target.agentId, action.id).source === 'own',
+      );
+      onSave({ kind: 'clear', actionIds: ownActions.map((action) => action.id) });
       return;
     }
-    onSave({ kind: 'save', updates: cellUpdates(base, decision, activePresets, removed) });
+    if (hasErrors) {
+      setShowErrors(true);
+      const first = rows[drafts.findIndex((draft) => 'error' in draft)];
+      list.current?.querySelector<HTMLElement>(`[data-row-key="${first.key}"] input`)?.focus();
+      return;
+    }
+    onSave({ kind: 'save', updates });
   };
 
-  const sentence =
-    describeDecision(decision, phrase) +
-    visiblePresets
-      .filter((preset) => activePresets.includes(preset.id))
-      .map((preset) => preset.sentence)
-      .join('');
+  const clauses = conditions.map(
+    (condition) => `${CLAUSE[condition.decision]} ${conditionPhrase(condition, fieldFor(condition))}`,
+  );
+  const sentence = describeDecision(decision, phrase) + (clauses.length ? `, but ${clauses.join(', and ')}` : '');
+
+  const organization = data.organizationDomains.join(', ');
+  const rowNotes = (row: DraftRow, index: number): string[] => {
+    const notes: string[] = [];
+    const draft = drafts[index];
+    if ('condition' in draft && isLooser(draft.condition)) {
+      notes.push(`Looser than this rule: a matching request gets ${DECISION_META[row.decision].label}.`);
+    }
+    if (!isDefaultRow && row.decision === decision) {
+      notes.push(`This rule already gives ${DECISION_META[decision].label}, so this row changes nothing.`);
+    }
+    if (row.field === ORGANIZATION_FIELD) {
+      notes.push(
+        organization
+          ? `My organization means your verified domains: ${organization}.`
+          : 'Your workspace has no verified domains yet, so every recipient counts as outside and this always matches. To name your domains, choose Recipient domains instead.',
+      );
+    }
+    return notes;
+  };
+
+  const showConditions =
+    fields.length > 0 || rows.length > 0 || keptOthers.length > 0 || inheritedConditions.length > 0;
 
   return (
     <>
@@ -320,55 +544,71 @@ const CellDrawerBody: React.FC<{
             When {isDefaultRow ? 'an agent' : 'this agent'} tries to {phrase}
           </span>
           <DecisionToggle value={decision} onChange={chooseDecision} large disabled={readOnly} />
-          <p className="mt-1 text-sm/normal text-gray-400">{sentence}.</p>
-          {looserExtras.length || looserInherited.length ? (
+          <p className="mt-1 text-sm/normal text-gray-400" aria-live="polite">
+            {sentence}.
+          </p>
+          {looserRows.length || looserInherited.length ? (
             <p className={cx(note, 'mt-1 border-gp-ask-tint/30 bg-gp-ask-tint/5 text-gray-200')} role="note">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-gp-ask" aria-hidden="true" />
               <span>
                 Not every request gets {DECISION_META[decision].label}: a request that matches a condition marked looser
                 below gets that condition&apos;s result instead.
-                {looserExtras.length ? ' Remove those conditions to apply this rule to every request.' : ''}
+                {looserRows.length ? ' Change or remove those conditions to apply this rule to every request.' : ''}
                 {looserInherited.length ? ' Conditions from All agents can only be changed on the All agents row.' : ''}
               </span>
             </p>
           ) : null}
         </div>
 
-        {visiblePresets.length || keptExtras.length || inheritedConditions.length ? (
+        {showConditions ? (
           <div className="flex flex-col gap-2">
-            <span className="text-sm/normal text-gray-300">Conditions</span>
-            {visiblePresets.map((preset) => {
-              const on = presetIds.includes(preset.id);
-              return (
-                <label key={preset.id} className={condRow(on, readOnly)}>
-                  <input
-                    type="checkbox"
-                    checked={on}
-                    disabled={readOnly}
-                    onChange={(e) => togglePreset(preset.id, e.target.checked)}
-                    className="mt-[3px] h-4 w-4 shrink-0 accent-gp-primary"
+            <span id="conditions-heading" className="text-sm/normal text-gray-300">
+              Conditions
+            </span>
+            {rows.length ? (
+              <ul ref={list} className="flex flex-col gap-2" aria-labelledby="conditions-heading">
+                {rows.map((row, i) => (
+                  <ConditionRowEditor
+                    key={row.key}
+                    index={i}
+                    row={row}
+                    fields={fields}
+                    organizationDomains={data.organizationDomains}
+                    error={showErrors && 'error' in drafts[i] ? drafts[i].error : null}
+                    notes={rowNotes(row, i)}
+                    readOnly={readOnly}
+                    onChange={changeRow}
+                    onRemove={() => removeRow(row.key)}
                   />
-                  <span>
-                    <span className="text-sm/normal text-white">{conditionText(preset.text)}</span>
-                    {preset.help ? (
-                      <span className="mt-0.5 block text-xs/normal text-gray-400">{preset.help}</span>
-                    ) : null}
-                  </span>
-                </label>
-              );
-            })}
-            {keptExtras.length ? (
+                ))}
+              </ul>
+            ) : fields.length && !readOnly ? (
+              <p className="text-xs/normal text-gray-500">
+                Add a condition to give some requests a different result, such as asking you when a recipient is outside
+                your organization.
+              </p>
+            ) : null}
+            {fields.length && !readOnly && rows.length < MAX_ROWS ? (
+              <span>
+                <button ref={addButton} type="button" className={button('default', 'sm')} onClick={addRow}>
+                  <Plus aria-hidden="true" />
+                  Add condition
+                </button>
+              </span>
+            ) : null}
+            {keptOthers.length ? (
               <>
                 <span className="mt-1 text-xs/normal text-gray-500">
-                  Set through the API. Saving here keeps them unless you remove them.
+                  Set through the API in a form this page can&apos;t edit. Saving keeps them unless you remove them.
                 </span>
                 <ul className="flex flex-col gap-1.5" aria-label="Other conditions">
-                  {keptExtras.map((condition) => (
+                  {keptOthers.map((condition) => (
                     <ConditionLine
                       key={describeCondition(condition) + condition.decision}
                       condition={condition}
+                      field={fieldOf(base.actions, condition)}
                       looser={isLooser(condition)}
-                      onRemove={readOnly ? undefined : () => removeExtra(condition)}
+                      onRemove={readOnly ? undefined : () => removeOther(condition)}
                     />
                   ))}
                 </ul>
@@ -384,6 +624,7 @@ const CellDrawerBody: React.FC<{
                     <ConditionLine
                       key={describeCondition(condition) + condition.decision}
                       condition={condition}
+                      field={fieldOf(base.actions, condition)}
                       looser={isLooser(condition)}
                     />
                   ))}
