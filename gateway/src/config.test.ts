@@ -347,6 +347,37 @@ describe("loadConfig", () => {
     });
   });
 
+  describe("the CA signing key for decision-log checkpoints", () => {
+    const seed = Buffer.alloc(32, 7).toString("base64");
+
+    it("is null when GW_CA_ED25519_PRIVATE_B64 is unset or empty", () => {
+      expect(loadConfig(VALID_ENV).caSigningKey).toBeNull();
+      expect(loadConfig({ ...VALID_ENV, GW_CA_ED25519_PRIVATE_B64: " " }).caSigningKey).toBeNull();
+    });
+
+    it("derives the public key and a key id from the private key, and keeps the seed out of the config", () => {
+      const key = loadConfig({ ...VALID_ENV, GW_CA_ED25519_PRIVATE_B64: seed }).caSigningKey;
+      expect(key?.publicKey).toHaveLength(32);
+      expect(key?.keyId).toMatch(/^[0-9a-f]{64}$/);
+      expect(JSON.stringify(loadConfig({ ...VALID_ENV, GW_CA_ED25519_PRIVATE_B64: seed }))).not.toContain(seed);
+    });
+
+    it("rejects a bad length, a public key that does not match, and a public key alone, without echoing the key", () => {
+      const otherPublic = Buffer.alloc(32, 9).toString("base64");
+      for (const env of [
+        { GW_CA_ED25519_PRIVATE_B64: Buffer.alloc(16).toString("base64") },
+        { GW_CA_ED25519_PRIVATE_B64: "not base64!" },
+        { GW_CA_ED25519_PRIVATE_B64: seed, GW_CA_ED25519_PUBLIC_B64: otherPublic },
+        { GW_CA_ED25519_PUBLIC_B64: otherPublic },
+      ]) {
+        const { issues } = configError({ ...VALID_ENV, ...env });
+        expect(issues).toHaveLength(1);
+        expect(issues[0]).toMatch(/GW_CA_ED25519/);
+        expect(issues[0]).not.toContain(seed);
+      }
+    });
+  });
+
   describe("rate limits on MCP tool calls", () => {
     it("allows 30 calls a minute (burst 10) and 10 writes a minute (burst 3) by default", () => {
       expect(loadConfig(VALID_ENV).toolCallRateLimits).toEqual({

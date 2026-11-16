@@ -1,5 +1,6 @@
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
+import { parseEd25519SigningKey, type Ed25519SigningKey } from "./lib/ed25519";
 import { parseCorsOrigins, parsePositiveInt, parseTrustProxy } from "./utils/httpConfig";
 import { parseAllowedIps } from "./utils/rootScope";
 import { VAULT_KEY_BYTES, VaultKeyring } from "./vault/keyring";
@@ -15,8 +16,8 @@ import { VAULT_KEY_BYTES, VaultKeyring } from "./vault/keyring";
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   PORT: z.string().optional(),
-  GW_CA_ED25519_PRIVATE_B64: z.string().optional(),
-  GW_CA_ED25519_PUBLIC_B64: z.string().optional(),
+  // GW_CA_ED25519_PRIVATE_B64 and GW_CA_ED25519_PUBLIC_B64 are parsed by parseEd25519SigningKey
+  // below into `caSigningKey`, and deliberately not part of `env`, so the private key is not passed around.
   ROOT_ADMIN_TOKEN: z.string().min(1, "ROOT_ADMIN_TOKEN is required for tenant creation"),
   ROOT_ADMIN_ALLOWED_IPS: z.string().optional(),
   OPENAI_API_KEY: z.string().min(1, "OPENAI_API_KEY is required for dashboard summaries"),
@@ -295,6 +296,11 @@ export interface Config {
   /** The Slack app, or null when not configured (real mode without SLACK_* set). */
   readonly slack: SlackConfig | null;
   readonly approvals: ApprovalsConfig;
+  /**
+   * The gateway CA key (GW_CA_ED25519_PRIVATE_B64, and GW_CA_ED25519_PUBLIC_B64 when set, which
+   * must match), which signs decision-log checkpoints; null when unset (those routes answer 503).
+   */
+  readonly caSigningKey: Ed25519SigningKey | null;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -710,6 +716,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const approvals = parseApprovals(source, issues);
 
+  const caSigningKey = derive(
+    () => parseEd25519SigningKey(source.GW_CA_ED25519_PRIVATE_B64, source.GW_CA_ED25519_PUBLIC_B64),
+    null,
+  );
+
   const webAppUrl = (() => {
     const value = optional(raw.WEB_APP_URL);
     if (value) {
@@ -742,6 +753,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     oauth,
     slack,
     approvals,
+    caSigningKey,
   });
 }
 

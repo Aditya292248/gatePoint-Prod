@@ -13,6 +13,7 @@ import {
 import PageHead from '../../shell/PageHead';
 import { Badge, Button, Card, EmptyState, Skeleton, cx, useMotionPreset } from '../../../ui';
 import ChainBadge from './ChainBadge';
+import CheckpointControls from './CheckpointControls';
 import { groupEntries, mergeEntries, type AuditGroup } from './timeline';
 
 // `filters` is what the list was loaded for: while it differs from the current filters, the page
@@ -233,7 +234,12 @@ const ActivityPage: React.FC = () => {
       <PageHead
         title="Activity"
         lede="Every request an agent made, the rule that decided it, who approved or denied it, and what ran. Each entry is chained to the one before it, so a changed or missing entry shows up."
-        actions={<ChainBadge onResult={setChain} />}
+        actions={
+          <div className="flex flex-wrap items-start gap-3">
+            <ChainBadge onResult={setChain} />
+            <CheckpointControls />
+          </div>
+        }
       />
 
       {brokenSeq ? (
