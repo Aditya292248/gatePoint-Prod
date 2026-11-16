@@ -12,9 +12,12 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
  * - approval_pending: an Ask rule is holding it for a person to approve, and nothing has run yet;
  * - connection_required: the user has no usable Gmail connection;
  * - failed: the gateway ran it and the upstream call failed;
+ * - rate_limited: the agent called tools faster than the gateway allows, and nothing ran (wait
+ *   structured.retry_after_seconds before calling again);
  * - error: anything else the gateway refused (an unknown tool, invalid arguments).
  */
-export type Outcome = "executed" | "denied" | "approval_pending" | "connection_required" | "failed" | "error";
+export type Outcome =
+  "executed" | "denied" | "approval_pending" | "connection_required" | "failed" | "rate_limited" | "error";
 
 export interface ToolCallRecord {
   tool: string;
@@ -26,7 +29,13 @@ export interface ToolCallRecord {
   structured: Record<string, unknown> | undefined;
 }
 
-const GATEWAY_STATUSES: readonly Outcome[] = ["denied", "approval_pending", "connection_required", "failed"];
+const GATEWAY_STATUSES: readonly Outcome[] = [
+  "denied",
+  "approval_pending",
+  "connection_required",
+  "failed",
+  "rate_limited",
+];
 
 export function textOf(result: CallToolResult): string {
   return result.content

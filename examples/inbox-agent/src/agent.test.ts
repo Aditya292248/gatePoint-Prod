@@ -18,6 +18,13 @@ describe("outcomeOf", () => {
     expect(outcomeOf({ isError: true, content: text("x"), structuredContent: { status: "connection_required" } })).toBe(
       "connection_required",
     );
+    expect(
+      outcomeOf({
+        isError: true,
+        content: text("x"),
+        structuredContent: { status: "rate_limited", retry_after_seconds: 2 },
+      }),
+    ).toBe("rate_limited");
     expect(outcomeOf({ isError: true, content: text("no tool called x") })).toBe("error");
   });
 

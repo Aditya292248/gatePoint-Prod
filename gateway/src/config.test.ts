@@ -347,6 +347,46 @@ describe("loadConfig", () => {
     });
   });
 
+  describe("rate limits on MCP tool calls", () => {
+    it("allows 30 calls a minute (burst 10) and 10 writes a minute (burst 3) by default", () => {
+      expect(loadConfig(VALID_ENV).toolCallRateLimits).toEqual({
+        read: { perMinute: 30, burst: 10 },
+        write: { perMinute: 10, burst: 3 },
+      });
+    });
+
+    it("reads the overrides, with 0 turning a bucket off and empty meaning the default", () => {
+      const config = loadConfig({
+        ...VALID_ENV,
+        RATE_LIMIT_TOOL_CALLS_PER_MIN: " 120 ",
+        RATE_LIMIT_TOOL_CALLS_BURST: "",
+        RATE_LIMIT_WRITE_TOOL_CALLS_PER_MIN: "0",
+        RATE_LIMIT_WRITE_TOOL_CALLS_BURST: "1",
+      });
+      expect(config.toolCallRateLimits).toEqual({
+        read: { perMinute: 120, burst: 10 },
+        write: { perMinute: 0, burst: 1 },
+      });
+    });
+
+    it("rejects a burst of 0, negative, fractional and too large values", () => {
+      expect(
+        configError({
+          ...VALID_ENV,
+          RATE_LIMIT_TOOL_CALLS_PER_MIN: "-1",
+          RATE_LIMIT_TOOL_CALLS_BURST: "0",
+          RATE_LIMIT_WRITE_TOOL_CALLS_PER_MIN: "2.5",
+          RATE_LIMIT_WRITE_TOOL_CALLS_BURST: "10001",
+        }).issues,
+      ).toEqual([
+        "RATE_LIMIT_TOOL_CALLS_PER_MIN must be a whole number from 0 to 10000.",
+        "RATE_LIMIT_TOOL_CALLS_BURST must be a whole number from 1 to 10000.",
+        "RATE_LIMIT_WRITE_TOOL_CALLS_PER_MIN must be a whole number from 0 to 10000.",
+        "RATE_LIMIT_WRITE_TOOL_CALLS_BURST must be a whole number from 1 to 10000.",
+      ]);
+    });
+  });
+
   describe("connectors", () => {
     it("calls the real Gmail API by default, in production too", () => {
       expect(loadConfig(VALID_ENV).connectors).toEqual({ mode: "real", gmailApiUrl: "https://gmail.googleapis.com" });

@@ -236,6 +236,24 @@ model AuditLog {
   @@index([agentId, timestamp])
 }
 
+// Per-agent rate limits on MCP tool calls (src/limits/rateLimit.ts): one row per (tenant, agent,
+// bucket), shared by every gateway instance. fullAtMs is when the bucket is full again (GCRA's
+// "theoretical arrival time", epoch milliseconds): a row whose fullAtMs has passed means the same
+// as no row, so old rows are swept. bucket is "read" or "write" (a CHECK in the migration). No
+// relations: rows expire on their own, and fullAtMs is deliberately not indexed so the update on
+// every call can stay a HOT update.
+model ToolCallRateLimit {
+  tenantId           String
+  agentId            String
+  bucket             String
+  fullAtMs           BigInt
+  // Calls refused since the last rate_limit.exceeded audit row for this key.
+  refusedCalls       Int     @default(0)
+  refusalAuditedAtMs BigInt?
+
+  @@id([tenantId, agentId, bucket])
+}
+
 model PortalUser {
   id           String             @id @default(cuid())
   email        String             @unique

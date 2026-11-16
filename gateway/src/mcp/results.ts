@@ -3,6 +3,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ZodIssue } from "zod";
 
 import type { HoldResult } from "../approvals/hold";
+import type { RateLimitedCall } from "../limits/rateLimit";
 import type { ExecuteActionError, ExecuteActionResult } from "../pipeline/executeAction";
 
 export const AWAIT_APPROVAL_TOOL_NAME = "gatepoint_await_approval";
@@ -111,4 +112,19 @@ export function heldResult(
       message: "Approved and running in Gatepoint. It may already have happened.",
     },
   };
+}
+
+/** A call refused by the per-agent rate limit (limits/rateLimit.ts): it did not run. */
+export function rateLimitedResult(toolName: string, limited: RateLimitedCall): CallToolResult {
+  const seconds = limited.retryAfterSeconds;
+  const wait = `${seconds} second${seconds === 1 ? "" : "s"}`;
+  const which = limited.bucket === "write" ? "actions that send or change things" : "tool calls";
+  return errorResult(
+    `Rate limited by Gatepoint: try again in ${wait}. ${toolName} did not run: this agent is making ${which} faster than Gatepoint allows. Wait at least ${wait} before calling again, and do not call tools in a tight loop.`,
+    {
+      status: "rate_limited",
+      retry_after_seconds: seconds,
+      message: `Too many ${which}. Wait ${wait}, then try again.`,
+    },
+  );
 }
