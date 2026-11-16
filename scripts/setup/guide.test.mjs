@@ -113,12 +113,13 @@ describe("what the guide references", () => {
   });
 
   it("every GATEPOINT_ variable in the guide is one compose reads, and .env.example lists them all", () => {
-    const compose = read(path.join(ROOT, "docker-compose.yml"));
+    // The production override reads a few more (GATEPOINT_DOMAIN, the tunnel token, ...).
+    const compose = read(path.join(ROOT, "docker-compose.yml")) + read(path.join(ROOT, "docker-compose.prod.yml"));
     const composeVars = new Set([...compose.matchAll(/\$\{(GATEPOINT_[A-Z0-9_]+)/g)].map((m) => m[1]));
     const exampleVars = new Set(parseEnv(read(path.join(ROOT, ".env.example"))).keys());
-    assert.deepEqual([...composeVars].sort(), [...exampleVars].sort(), ".env.example and docker-compose.yml disagree");
+    assert.deepEqual([...composeVars].sort(), [...exampleVars].sort(), ".env.example and the compose files disagree");
     for (const [name] of guide.matchAll(/\bGATEPOINT_[A-Z0-9_]+/g)) {
-      assert.ok(composeVars.has(name), `${name} is not read by docker-compose.yml`);
+      assert.ok(composeVars.has(name), `${name} is not read by the compose files`);
     }
   });
 });
