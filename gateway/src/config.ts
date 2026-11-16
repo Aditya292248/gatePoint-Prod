@@ -300,7 +300,7 @@ export interface Config {
    * The gateway CA key (GW_CA_ED25519_PRIVATE_B64, and GW_CA_ED25519_PUBLIC_B64 when set, which
    * must match), which signs decision-log checkpoints; null when unset (those routes answer 503).
    */
-  readonly caSigningKey: Ed25519SigningKey | null;
+  readonly caSigningKey: Ed25519SigningKey | null; // gitleaks:allow (a type, not a secret)
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
