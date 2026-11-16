@@ -122,6 +122,10 @@ function describePolicy(payload: Payload, ctx: DescribeContext): DescribedEntry 
 function describeApproval(payload: Payload, ctx: DescribeContext): DescribedEntry {
   const decision = str(payload.decision);
   const via = str(payload.decidedVia);
+  // The sweeper (approvals/sweeper.ts) denies approvals nobody decided in time.
+  if (via === "system" && str(payload.reason) === "expired") {
+    return { line: "Expired: nobody approved it in time, so it did not run", tone: "block" };
+  }
   const verb = decision === "approved" ? "Approved" : decision === "denied" ? "Denied" : "Decided";
   const by =
     str(payload.actorKind) === "root"

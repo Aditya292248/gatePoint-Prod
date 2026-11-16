@@ -1,0 +1,97 @@
+// Every MCP tool result Gatepoint builds, one per branch of results.ts, checked against the status
+// list the tools' outputSchema declares (outputSchema.ts). The types already stop results.ts from
+// returning a status that is not listed; this test fails when the two drift the other way (a listed
+// status nothing returns any more), or when a status object stops matching the schema the SDK client
+// validates it with.
+//
+// Negative case: a status object with a status outside the list does not validate.
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { describe, expect, it } from "vitest";
+
+import type { HeldOutcome } from "../approvals/execute";
+import { ExecuteActionError } from "../pipeline/executeAction";
+import { GATEPOINT_OUTCOME_STATUSES, GATEPOINT_STATUS_SCHEMA } from "./outputSchema";
+import { errorResult, heldResult, outcomeResult, rateLimitedResult, rejectionResult } from "./results";
+
+const TOOL = "gmail_forward";
+const URL = "https://app.example.test/connections";
+const recorded = { toolCallId: "tc_1", actionId: "gmail.forward" };
+const pending = { status: "approval_pending", approvalId: "ap_1", reason: "Waiting.", ...recorded } as const;
+
+const outcomes: HeldOutcome[] = [
+  { status: "succeeded", result: { id: "m1", threadId: "t1" }, ...recorded },
+  { status: "denied", phase: "request", reason: "Blocked by a rule", ...recorded },
+  { status: "denied", phase: "response", reason: "Withheld", ...recorded },
+  { status: "denied", phase: "approval", reason: "The user denied this request.", ...recorded },
+  { status: "expired", reason: "Nobody approved this request in time.", ...recorded },
+  pending,
+  { status: "failed", code: "upstream_error", message: "Gmail said no.", ...recorded },
+  { status: "failed", code: "upstream_timeout", message: "Gmail did not answer.", ...recorded },
+  { status: "failed", code: "connection_required", message: "Reconnect Gmail.", ...recorded },
+  { status: "failed", code: "outcome_unknown", message: "Gatepoint stopped while running this call.", ...recorded },
+];
+
+/** Every result results.ts can build. */
+function everyResult(): CallToolResult[] {
+  return [
+    errorResult("Something failed inside Gatepoint."),
+    ...outcomes.map((outcome) => outcomeResult(TOOL, outcome, URL)),
+    ...outcomes.map((outcome) => heldResult(TOOL, { outcome }, pending, URL)),
+    heldResult(TOOL, { outcome: null, approved: false }, pending, URL),
+    heldResult(TOOL, { outcome: null, approved: true }, pending, URL),
+    rateLimitedResult(TOOL, { bucket: "write", retryAfterSeconds: 6 }),
+    rejectionResult(TOOL, new ExecuteActionError("invalid_args", "Invalid", []), URL),
+    rejectionResult(
+      TOOL,
+      new ExecuteActionError("connection_required", "Connect Gmail.", { connectorId: "gmail", reason: "missing" }),
+      URL,
+    ),
+    rejectionResult(TOOL, new ExecuteActionError("unknown_action", "Unknown"), URL),
+    rejectionResult(TOOL, new ExecuteActionError("unknown_agent", "Unknown"), URL),
+  ];
+}
+
+const validate = new AjvJsonSchemaValidator().getValidator(GATEPOINT_STATUS_SCHEMA);
+const statusOf = (result: CallToolResult) =>
+  typeof result.structuredContent?.status === "string" ? result.structuredContent.status : null;
+
+describe("MCP results and the outputSchema status list", () => {
+  it("return exactly the statuses the outputSchema lists, no more and no fewer", () => {
+    const returned = new Set(
+      everyResult()
+        .map(statusOf)
+        .filter((status) => status !== null),
+    );
+    expect([...returned].sort()).toEqual([...GATEPOINT_OUTCOME_STATUSES].sort());
+  });
+
+  it("every status object matches the schema clients validate it with", () => {
+    for (const result of everyResult()) {
+      if (statusOf(result) === null) continue;
+      expect(validate(result.structuredContent), statusOf(result)!).toMatchObject({ valid: true });
+    }
+  });
+
+  it("a status outside the list does not validate", () => {
+    expect(validate({ status: "maybe" })).toMatchObject({ valid: false });
+  });
+
+  it("an expired call reads as not run, and an outcome-unknown call as possibly done and not to repeat", () => {
+    const expired = outcomeResult(TOOL, outcomes[4], URL);
+    expect(expired.isError).toBe(true);
+    expect(expired.structuredContent).toEqual({
+      status: "expired",
+      code: "approval_expired",
+      reason: "Nobody approved this request in time.",
+      tool_call_id: "tc_1",
+    });
+    expect(JSON.stringify(expired.content)).toContain("did not run");
+
+    const unknown = outcomeResult(TOOL, outcomes[9], URL);
+    expect(unknown.isError).toBe(true);
+    expect(unknown.structuredContent).toMatchObject({ status: "outcome_unknown", code: "outcome_unknown" });
+    expect(JSON.stringify(unknown.content)).toContain("may or may not have happened");
+    expect(JSON.stringify(unknown.content)).toContain(`Do not call ${TOOL} again`);
+  });
+});
