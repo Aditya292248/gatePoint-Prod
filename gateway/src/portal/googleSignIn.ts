@@ -19,7 +19,11 @@
  *      (account_conflict), because signup does not verify email ownership, so whoever created
  *      it may not own the address and their password would keep working. Only an account with
  *      neither a password nor a Google link is linked;
- *   4. an unverified email never links to, creates, or signs in to anything.
+ *   4. an unverified email never links to, creates, or signs in to anything;
+ *   5. a new account is only created for an email SIGNUP_ALLOWED_EMAILS allows
+ *      (signup_not_allowed otherwise, with an ops audit entry). Steps 1 and 3 are existing
+ *      accounts and are not gated. Google has verified the visitor owns the address, so
+ *      answering account_conflict before this check tells them nothing about someone else.
  *
  * With GOOGLE_SIGNIN_FAKE=true and no Google client, Google is not called at all: /start
  * redirects straight to the callback and the callback signs in as FAKE_GOOGLE_IDENTITY, so
@@ -36,7 +40,9 @@ import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
 import { prisma } from "../prisma";
+import type { AuditLogContext } from "../services/auditLog";
 import { createPortalAccount } from "./accounts";
+import { SIGNUP_NOT_ALLOWED_MESSAGE, auditRefusedSignup, isSignupAllowed } from "./signupGate";
 
 export const GOOGLE_SIGNIN_SCOPES = ["openid", "email", "profile"] as const;
 
@@ -70,6 +76,7 @@ export type GoogleSignInErrorCode =
   | "email_not_verified"
   | "account_conflict"
   | "no_membership"
+  | "signup_not_allowed"
   | "server_error";
 
 /**
@@ -337,6 +344,8 @@ export async function completeGoogleSignIn(input: {
   query: GoogleSignInQuery;
   boundState: string | undefined;
   log?: Logger;
+  /** Where the request came from, for the audit entry of a refused sign-up. */
+  auditContext?: AuditLogContext;
 }): Promise<CompletedGoogleSignIn> {
   const mode = googleSignInMode();
   const log = (input.log ?? defaultLogger).child({ component: "google-signin" });
@@ -344,7 +353,10 @@ export async function completeGoogleSignIn(input: {
 
   try {
     const identity = await identify(mode, input.query, nonce, codeVerifier, log);
-    const account = await resolveAccount(identity, { allowEmailLink: mode === "google" });
+    const account = await resolveAccount(identity, {
+      allowEmailLink: mode === "google",
+      auditContext: input.auditContext ?? {},
+    });
     return { ...account, returnPath };
   } catch (error) {
     if (error instanceof GoogleSignInError) error.returnPath = returnPath;
@@ -402,7 +414,7 @@ const CREATE_ATTEMPTS = 3;
 
 async function resolveAccount(
   identity: GoogleIdentity,
-  options: { allowEmailLink: boolean },
+  options: { allowEmailLink: boolean; auditContext: AuditLogContext },
   attempt = 1,
 ): Promise<Omit<CompletedGoogleSignIn, "returnPath">> {
   const linked = await prisma.portalUser.findUnique({ where: { googleSub: identity.sub } });
@@ -437,6 +449,11 @@ async function resolveAccount(
     }
     const user = await prisma.portalUser.findUniqueOrThrow({ where: { id: byEmail.id } });
     return { user, ...(await firstMembership(user.id)), outcome: "linked" };
+  }
+
+  if (!isSignupAllowed(identity.email)) {
+    await auditRefusedSignup(identity.email, "google", options.auditContext);
+    throw new GoogleSignInError("signup_not_allowed", SIGNUP_NOT_ALLOWED_MESSAGE);
   }
 
   try {

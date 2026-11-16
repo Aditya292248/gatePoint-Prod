@@ -9,6 +9,7 @@ const MESSAGES: Record<string, string> = {
   account_conflict:
     'A Gatepoint account with this email already exists, so Google sign-in is not available for it. Sign in with your email and password instead.',
   no_membership: 'This account is not a member of any workspace.',
+  signup_not_allowed: 'This Gatepoint only accepts invited emails.',
   server_error: 'Something went wrong on our side while signing you in with Google. Try again.',
 };
 

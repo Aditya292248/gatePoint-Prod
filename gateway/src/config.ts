@@ -2,6 +2,7 @@ import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
 import { parseCorsOrigins, parsePositiveInt, parseTrustProxy } from "./utils/httpConfig";
 import { parseAllowedIps } from "./utils/rootScope";
+import { parseSignupAllowList, type SignupAllowList } from "./utils/signupAllowList";
 import { VAULT_KEY_BYTES, VaultKeyring } from "./vault/keyring";
 
 /**
@@ -36,6 +37,8 @@ const envSchema = z.object({
   // are parsed by parseGoogleOAuth below into `google`, and deliberately not part of `env`, so
   // the client secret is not passed around.
   WEB_APP_URL: z.string().optional(),
+  // Parsed by parseSignupAllowList into `signupAllowList`.
+  SIGNUP_ALLOWED_EMAILS: z.string().optional(),
   // CONNECTOR_MODE and GMAIL_API_URL are parsed by parseConnectors below into `connectors`.
   CONNECTOR_MODE: z.string().optional(),
   GMAIL_API_URL: z.string().optional(),
@@ -285,6 +288,12 @@ export interface Config {
    * configured Google client always wins.
    */
   readonly googleSignInFake: boolean;
+  /**
+   * SIGNUP_ALLOWED_EMAILS: the addresses and @domains that may create a new account (password
+   * sign-up, or Sign in with Google for a Google account seen for the first time), or null when
+   * unset or empty, so anyone may. Existing accounts sign in whether or not they are listed.
+   */
+  readonly signupAllowList: SignupAllowList | null;
   /**
    * The web UI's base URL (no trailing slash), where the OAuth callback sends the browser
    * back to. WEB_APP_URL, or the first CORS origin when unset.
@@ -702,6 +711,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     return false;
   })();
 
+  const signupAllowList = parseSignupAllowList(raw.SIGNUP_ALLOWED_EMAILS, issues);
+
   const connectors = parseConnectors(source, issues);
 
   const oauth = parseOAuthServer(source, port, issues);
@@ -737,6 +748,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     vault,
     google,
     googleSignInFake,
+    signupAllowList,
     webAppUrl,
     connectors,
     oauth,

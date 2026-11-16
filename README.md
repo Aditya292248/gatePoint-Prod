@@ -260,6 +260,19 @@ What the gateway needs behind the tunnel, all set in `docker-compose.yml`:
 - CORS needs no change: the browser only talks to the tunnel origin (the web bundle calls the API on its own origin, `VITE_API_URL=/`). If you serve the web UI from a different origin than the API, add it to `CORS_ORIGINS`.
 - Real Gmail: set `GATEPOINT_GOOGLE_CLIENT_ID`/`GATEPOINT_GOOGLE_CLIENT_SECRET`, set `GATEPOINT_GOOGLE_REDIRECT_URI=https://<name>.trycloudflare.com/v1/connections/google/callback`, and add that URI and `https://<name>.trycloudflare.com/v1/portal/google/callback` (Sign in with Google, on the same host) to the Google client (a new tunnel URL needs new entries). `GATEPOINT_CONNECTOR_MODE=fake` swaps Gmail's API for a demo mailbox, but **Connect Gmail** still signs in with Google, so it needs the Google client as well; without one the consent screen says Gmail can't be connected on this server.
 
+### Limit who can sign up
+
+Anyone who can open the web UI can create an account and a workspace, with email and password or with **Continue with Google** (including from the MCP consent screen). Before you expose the stack through a tunnel or a public deployment, list who may sign up:
+
+```bash
+export GATEPOINT_SIGNUP_ALLOWED_EMAILS="priya@acme.com, omar@example.org, @acme.com"
+docker compose up -d gateway
+```
+
+Each entry is an exact address or a whole domain (`@acme.com`, which does not include subdomains), matched case-insensitively; outside compose the gateway variable is `SIGNUP_ALLOWED_EMAILS`. Anyone else is refused with `signup_not_allowed` ("This Gatepoint only accepts invited emails"), the same answer whether or not an account with that email exists, and the attempt is recorded as `signup.refused` in the audit log. A malformed entry stops the gateway at startup. Empty or unset means open sign-up, the default for local development.
+
+The list only gates creating accounts. People who already have an account keep signing in after you take them off the list; removing someone is a separate admin action. The root-admin `POST /v1/tenants` route, which only an operator holding `ROOT_ADMIN_TOKEN` can call, is not affected.
+
 ## How it works
 
 ### Agents
