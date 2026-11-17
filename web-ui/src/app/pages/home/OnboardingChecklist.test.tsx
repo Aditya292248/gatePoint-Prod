@@ -78,12 +78,13 @@ function rules(changes: Record<string, { effect: Effect; by: string }> = {}): Ru
   });
   return {
     can_edit: true,
+    organization_domains: [],
     connectors: [{ id: 'gmail', name: 'Gmail' }],
     agents: [
       { key: '*', name: 'All agents', kind: null },
       { key: 'agent-1', name: 'Claude', kind: 'MCP_CLIENT' },
     ],
-    actions: actions.map((a) => ({ ...a, connector_id: 'gmail', title: a.id, args: [] })),
+    actions: actions.map((a) => ({ ...a, connector_id: 'gmail', title: a.id, args: [], condition_fields: [] })),
     cells: actions.flatMap((a) => [
       cell('*', a.id, changes[a.id]?.effect ?? a.default_effect, changes[a.id]?.by ?? 'system'),
       // An agent's own row never changes the "every agent" summary.
