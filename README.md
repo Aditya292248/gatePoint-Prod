@@ -260,6 +260,8 @@ What the gateway needs behind the tunnel, all set in `docker-compose.yml`:
 - CORS needs no change: the browser only talks to the tunnel origin (the web bundle calls the API on its own origin, `VITE_API_URL=/`). If you serve the web UI from a different origin than the API, add it to `CORS_ORIGINS`.
 - Real Gmail: set `GATEPOINT_GOOGLE_CLIENT_ID`/`GATEPOINT_GOOGLE_CLIENT_SECRET`, set `GATEPOINT_GOOGLE_REDIRECT_URI=https://<name>.trycloudflare.com/v1/connections/google/callback`, and add that URI and `https://<name>.trycloudflare.com/v1/portal/google/callback` (Sign in with Google, on the same host) to the Google client (a new tunnel URL needs new entries). `GATEPOINT_CONNECTOR_MODE=fake` swaps Gmail's API for a demo mailbox, but **Connect Gmail** still signs in with Google, so it needs the Google client as well; without one the consent screen says Gmail can't be connected on this server.
 
+For a permanent HTTPS URL on your own server (Caddy, automatic certificates, backups), see [`docs/deploy.md`](docs/deploy.md).
+
 ### Limit who can sign up
 
 Anyone who can open the web UI can create an account and a workspace, with email and password or with **Continue with Google** (including from the MCP consent screen). Before you expose the stack through a tunnel or a public deployment, list who may sign up:
@@ -286,6 +288,8 @@ Policies are deterministic JSON documents evaluated on both the request and the 
 ### Connector actions
 
 For connector actions (`gmail.search_messages`, `gmail.get_message`, `gmail.create_draft`, `gmail.forward`) the gateway runs the upstream call itself (`gateway/src/pipeline/executeAction.ts`, called by the MCP server's `tools/call`). It validates the agent's arguments with the action's schema, picks the user's active Gmail connection with the needed scopes, and computes policy facts such as `$.derived.external_recipients` from the arguments and the tenant's `verifiedDomains`: agents cannot supply facts. With no policy for the tenant, agent and action, the call is denied. A `deny` or `require_approval` decision records the call (`DENIED` or `APPROVAL_PENDING` with a pending approval) without running it. An allowed call runs, response rules redact or withhold the result, and the outcome is recorded on the `ToolCall` and in the audit log.
+
+Each gateway instance also runs an approval sweeper (`gateway/src/approvals/sweeper.ts`, every `APPROVAL_SWEEP_INTERVAL_MS`). An approval nobody decided within `APPROVAL_EXPIRY_MS` is denied as expired, its call never runs, and the agent gets `status: "expired"`. A call still running `TOOL_CALL_STUCK_AFTER_MS` after it started (its gateway most likely stopped mid-call) becomes `OUTCOME_UNKNOWN` and is never retried, because a sent email cannot be unsent; the agent gets `status: "outcome_unknown"`. Each change is a status-guarded update logged once, however many instances sweep.
 
 ### Credentials
 

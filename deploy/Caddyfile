@@ -1,0 +1,14 @@
+# Public HTTPS front door for docker-compose.prod.yml. Caddy obtains and renews the certificate for
+# GATEPOINT_DOMAIN by itself (Let's Encrypt, over ports 80 and 443) and forwards every request to the
+# web container, whose nginx serves the web UI and proxies the gateway (/v1, /mcp, OAuth) on one origin.
+#
+# Caddy sets X-Forwarded-For/-Proto/-Host and keeps the Host header, which is what the gateway's
+# TRUST_PROXY setting expects. Requests arrive as https, so session cookies are Secure.
+{$GATEPOINT_DOMAIN} {
+	# The gateway already sends Strict-Transport-Security; adding it here would send it twice.
+
+	# flush_interval -1: stream MCP responses (SSE) instead of buffering them.
+	reverse_proxy web:80 {
+		flush_interval -1
+	}
+}

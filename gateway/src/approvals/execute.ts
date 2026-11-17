@@ -13,14 +13,15 @@
  *   3. execute: runUpstream with those args, through the call's own connection.
  *   4. record:  SUCCEEDED / FAILED with the result, call.executed, and a NOTIFY for waiters.
  *
- * If the process dies between 1 and 4 the row stays EXECUTING. It is never retried: a sweeper
- * (a later change) marks it OUTCOME_UNKNOWN, because the email may or may not have been sent.
+ * If the process dies between 1 and 4 the row stays EXECUTING. It is never retried: the sweeper
+ * (sweeper.ts) marks it OUTCOME_UNKNOWN, because the email may or may not have been sent.
  */
 import type { AnyActionDefinition, DerivedFacts, GmailClient } from "@gatepoint/connectors";
 import type { LoadedPolicy } from "@gatepoint/policy";
 import { ApprovalKind, ApprovalStatus, ConnectionStatus, ToolCallStatus, type ToolCall } from "@prisma/client";
 
 import type { Logger } from "../lib/logger";
+import { APPROVAL_EXPIRED } from "./decide";
 import { loadActivePolicies } from "../policies/load";
 import { prisma } from "../prisma";
 import { defaultGmailClientFactory, type GmailClientFactory } from "../pipeline/clients";
@@ -33,6 +34,12 @@ import {
   type ExecutionFailureCode,
   type UpstreamOutcome,
 } from "../pipeline/executeAction";
+
+/** How a call left EXECUTING by a gateway that stopped mid-call is recorded (sweeper.ts). */
+export const OUTCOME_UNKNOWN = {
+  code: "outcome_unknown",
+  message: "Gatepoint stopped while running this call, so it may or may not have happened. It will not be retried.",
+} as const;
 
 export interface ExecuteApprovedDeps {
   gmailClient?: GmailClientFactory;
@@ -55,7 +62,7 @@ export async function executeApprovedCall(
 ): Promise<ExecuteActionResult | null> {
   const claim = await prisma.toolCall.updateMany({
     where: { id: target.toolCallId, tenantId: target.tenantId, status: ToolCallStatus.APPROVED },
-    data: { status: ToolCallStatus.EXECUTING },
+    data: { status: ToolCallStatus.EXECUTING, startedAt: new Date() },
   });
   if (claim.count === 0) return null;
 
@@ -224,12 +231,19 @@ async function prepare(target: { tenantId: string; toolCallId: string }): Promis
 }
 
 /**
+ * What a waiter (a held tools/call or gatepoint_await_approval) reports: an outcome of the call, or
+ * that nobody decided before its approval expired, so it never ran.
+ */
+export type HeldOutcome =
+  ExecuteActionResult | { status: "expired"; reason: string; toolCallId: string; actionId: string };
+
+/**
  * The result a waiter reports for a call that is finished, or null while it is not. Rebuilt
  * from the stored row, so whoever did not run the call reports the same outcome as whoever did.
  */
 export function storedOutcome(
   call: Pick<ToolCall, "id" | "toolId" | "actionId" | "status" | "response" | "errorCode" | "errorMessage">,
-): ExecuteActionResult | null {
+): HeldOutcome | null {
   const recorded = { toolCallId: call.id, actionId: call.actionId ?? call.toolId };
   const message = call.errorMessage ?? "The action did not complete.";
   switch (call.status) {
@@ -246,6 +260,10 @@ export function storedOutcome(
         ...recorded,
       };
     case ToolCallStatus.DENIED:
+      // The sweeper (sweeper.ts) denies calls whose approval expired with this code.
+      if (call.errorCode === APPROVAL_EXPIRED.code) {
+        return { status: "expired", reason: call.errorMessage ?? APPROVAL_EXPIRED.message, ...recorded };
+      }
       return {
         status: "denied",
         phase: call.errorCode === "policy_denied" ? "request" : "approval",
@@ -253,12 +271,7 @@ export function storedOutcome(
         ...recorded,
       };
     case ToolCallStatus.OUTCOME_UNKNOWN:
-      return {
-        status: "failed",
-        code: "outcome_unknown",
-        message: "Gatepoint stopped while running this call, so it may or may not have happened.",
-        ...recorded,
-      };
+      return { status: "failed", code: OUTCOME_UNKNOWN.code, message: OUTCOME_UNKNOWN.message, ...recorded };
     default:
       return null;
   }

@@ -102,6 +102,15 @@ function ruleLabel(ruleId: string, reason: string | null): string {
   return ruleId;
 }
 
+/** A call its rule set to Ask, denied because too many approvals were already waiting. */
+function describeApprovalCap(payload: Payload): DescribedEntry {
+  const cap = (payload.approvalCap ?? {}) as Payload;
+  const pending = typeof cap.pending === "number" ? cap.pending : null;
+  const waiting = pending === null ? "Too many approvals" : `${pending} approval${pending === 1 ? "" : "s"}`;
+  const where = cap.limit === "agent" ? " for this agent" : cap.limit === "tenant" ? " in the workspace" : "";
+  return { line: `Ask → Block: ${waiting} ${pending === 1 ? "was" : "were"} already waiting${where}`, tone: "block" };
+}
+
 function describePolicy(payload: Payload, ctx: DescribeContext): DescribedEntry {
   const effect = str(payload.effect) ?? "";
   const label = EFFECT_LABELS[effect] ?? effect;
@@ -109,6 +118,7 @@ function describePolicy(payload: Payload, ctx: DescribeContext): DescribedEntry 
   const ruleId = str(payload.ruleId);
   const policy = str(payload.policyIdentifier);
 
+  if (str(payload.reason) === "too_many_pending_approvals") return describeApprovalCap(payload);
   if (ruleId) return { line: `Rule ${quote(ruleLabel(ruleId, str(payload.reason)))} matched → ${label}`, tone };
   if (policy?.startsWith("grid:")) {
     const [, agentKey, actionId] = policy.split(":");
@@ -122,6 +132,10 @@ function describePolicy(payload: Payload, ctx: DescribeContext): DescribedEntry 
 function describeApproval(payload: Payload, ctx: DescribeContext): DescribedEntry {
   const decision = str(payload.decision);
   const via = str(payload.decidedVia);
+  // The sweeper (approvals/sweeper.ts) denies approvals nobody decided in time.
+  if (via === "system" && str(payload.reason) === "expired") {
+    return { line: "Expired: nobody approved it in time, so it did not run", tone: "block" };
+  }
   const verb = decision === "approved" ? "Approved" : decision === "denied" ? "Denied" : "Decided";
   const by =
     str(payload.actorKind) === "root"

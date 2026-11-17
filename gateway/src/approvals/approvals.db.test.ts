@@ -386,7 +386,7 @@ describe.skipIf(!databaseUrl)("approvals: hold, decide and execute once (real da
     Object.assign(approvals, { holdMs: 2_000 });
     const result = await awaitApproval(client, pending.approval_id);
     expect(result.isError).toBe(true);
-    expect(result.structuredContent).toMatchObject({ status: "denied" });
+    expect(result.structuredContent).toMatchObject({ status: "expired", code: "approval_expired" });
     expect(outbox()).toHaveLength(0);
     expect(executorCalls).toBe(0);
   });

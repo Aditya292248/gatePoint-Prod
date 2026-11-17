@@ -2,9 +2,11 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ZodIssue } from "zod";
 
+import type { HeldOutcome } from "../approvals/execute";
 import type { HoldResult } from "../approvals/hold";
 import type { RateLimitedCall } from "../limits/rateLimit";
 import type { ExecuteActionError, ExecuteActionResult } from "../pipeline/executeAction";
+import type { GatepointStatusContent } from "./outputSchema";
 
 export const AWAIT_APPROVAL_TOOL_NAME = "gatepoint_await_approval";
 
@@ -12,7 +14,8 @@ export function text(value: string): CallToolResult["content"] {
   return [{ type: "text", text: value }];
 }
 
-export function errorResult(message: string, structured?: Record<string, unknown>): CallToolResult {
+/** An error result; any structuredContent is a Gatepoint status object (outputSchema.ts). */
+export function errorResult(message: string, structured?: GatepointStatusContent): CallToolResult {
   return { isError: true, content: text(message), ...(structured ? { structuredContent: structured } : {}) };
 }
 
@@ -41,7 +44,7 @@ export function rejectionResult(toolName: string, error: ExecuteActionError, con
   }
 }
 
-export function outcomeResult(toolName: string, outcome: ExecuteActionResult, connectionsUrl: string): CallToolResult {
+export function outcomeResult(toolName: string, outcome: HeldOutcome, connectionsUrl: string): CallToolResult {
   switch (outcome.status) {
     case "succeeded": {
       const result = outcome.result as Record<string, unknown>;
@@ -58,8 +61,13 @@ export function outcomeResult(toolName: string, outcome: ExecuteActionResult, co
         `Gatepoint blocked ${toolName}: ${outcome.reason}. This is the user's rule, not a temporary error: do not retry; tell the user it was blocked.`,
         { status: "denied", reason: outcome.reason, tool_call_id: outcome.toolCallId },
       );
+    case "expired":
+      return errorResult(
+        `${toolName} did not run: ${outcome.reason} Tell the user it expired without their approval. Do not try another way around; call ${toolName} again only if the user asks you to, which asks for their approval again.`,
+        { status: "expired", code: "approval_expired", reason: outcome.reason, tool_call_id: outcome.toolCallId },
+      );
     case "approval_pending": {
-      const structured = {
+      const structured: GatepointStatusContent = {
         status: "approval_pending",
         approval_id: outcome.approvalId,
         tool_call_id: outcome.toolCallId,
@@ -73,10 +81,16 @@ export function outcomeResult(toolName: string, outcome: ExecuteActionResult, co
       };
     }
     case "failed": {
+      if (outcome.code === "outcome_unknown") {
+        return errorResult(
+          `${toolName} may or may not have happened: ${outcome.message} Do not call ${toolName} again. Tell the user, so they can check (for example, Gmail's Sent folder) before anyone tries it again.`,
+          { status: "outcome_unknown", code: outcome.code, message: outcome.message, tool_call_id: outcome.toolCallId },
+        );
+      }
       const hint =
         outcome.code === "connection_required"
           ? ` Ask the user to reconnect Gmail at ${connectionsUrl}.`
-          : outcome.code === "upstream_timeout" || outcome.code === "outcome_unknown"
+          : outcome.code === "upstream_timeout"
             ? " It may or may not have happened: check before trying again."
             : "";
       return errorResult(`${toolName} failed: ${outcome.message}${hint}`, {
@@ -101,16 +115,17 @@ export function heldResult(
 ): CallToolResult {
   if (held.outcome) return outcomeResult(toolName, held.outcome, connectionsUrl);
   if (!held.approved) return outcomeResult(toolName, pending, connectionsUrl);
+  const structured: GatepointStatusContent = {
+    status: "approved_running",
+    approval_id: pending.approvalId,
+    tool_call_id: pending.toolCallId,
+    message: "Approved and running in Gatepoint. It may already have happened.",
+  };
   return {
     content: text(
       `The user approved ${toolName} and Gatepoint is running it (approval ${pending.approvalId}); it may already have happened. Do not call ${toolName} again. Call ${AWAIT_APPROVAL_TOOL_NAME} with approval_id "${pending.approvalId}" to get the result.`,
     ),
-    structuredContent: {
-      status: "approved_running",
-      approval_id: pending.approvalId,
-      tool_call_id: pending.toolCallId,
-      message: "Approved and running in Gatepoint. It may already have happened.",
-    },
+    structuredContent: structured,
   };
 }
 

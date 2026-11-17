@@ -105,3 +105,36 @@ jobs:
           push: false
           cache-from: type=gha,scope=web-ui
           cache-to: type=gha,mode=max,scope=web-ui
+
+  # docker-compose.prod.yml is an override: a typo or an unsupported tag only shows up once the two
+  # files are merged. Dummy values stand in for the .env that scripts/setup/env.mjs --prod writes.
+  compose-prod:
+    name: production compose files
+    runs-on: ubuntu-latest
+    env:
+      GATEPOINT_DOMAIN: gatepoint.example.com
+      GATEPOINT_POSTGRES_PASSWORD: ci-dummy
+      GATEPOINT_ROOT_ADMIN_TOKEN: ci-dummy
+      GATEPOINT_VAULT_KEK_V1: ci-dummy
+    steps:
+      - uses: actions/checkout@v7
+      - name: merged files validate (also with the cloudflare-named profile)
+        run: |
+          docker compose version
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile cloudflare-named config --quiet
+      - name: only Caddy publishes ports (80 and 443)
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format json \
+            | jq -e '([.services | to_entries[] | select(.value.ports != null) | .key] == ["caddy"]) and ([.services.caddy.ports[].published] | sort == ["443","443","80"])'
+      - name: refuses to start without a domain
+        run: |
+          if env -u GATEPOINT_DOMAIN docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet; then
+            echo "::error::the production override must require GATEPOINT_DOMAIN"
+            exit 1
+          fi
+      - name: Caddyfile is valid
+        run: |
+          docker run --rm -e GATEPOINT_DOMAIN -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            "$(sed -n 's/^ *image: \(caddy:[^ ]*\)$/\1/p' docker-compose.prod.yml)" \
+            caddy validate --config /etc/caddy/Caddyfile

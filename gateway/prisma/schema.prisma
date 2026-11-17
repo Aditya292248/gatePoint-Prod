@@ -205,6 +205,9 @@ model ToolCall {
   errorMessage String?
   durationMs   Int?
   createdAt    DateTime       @default(now())
+  // When the call went EXECUTING (created so, or claimed after approval). The approval sweeper
+  // marks a call still EXECUTING long after this OUTCOME_UNKNOWN.
+  startedAt    DateTime?
   completedAt  DateTime?
   readAt       DateTime?
   approvals    Approval[]
@@ -213,6 +216,7 @@ model ToolCall {
   @@index([agentId])
   @@index([tenantId, toolId])
   @@index([tenantId, actionId, createdAt])
+  @@index([status, startedAt])
 }
 
 model AuditLog {

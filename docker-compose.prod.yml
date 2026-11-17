@@ -1,0 +1,91 @@
+# Production override: Gatepoint on one server behind Caddy, at a stable https://${GATEPOINT_DOMAIN}.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Needs Docker Compose 2.24.4 or newer (`!reset`). `node scripts/setup/env.mjs --prod --domain <domain>`
+# writes the .env this reads; docs/deploy.md is the full guide.
+#
+# What this changes on top of docker-compose.yml:
+#   - Caddy is the only thing published (80 and 443). The gateway and web ports are reset to none and
+#     Postgres has never had one. Caddy gets the certificate for GATEPOINT_DOMAIN and proxies to web:80.
+#   - Production values are forced here, so a stray .env line cannot turn them off: real connectors, no
+#     fake Google sign-in, Secure cookies, and every public URL derived from GATEPOINT_DOMAIN.
+#   - The dev placeholder secrets are gone: compose refuses to start without a root admin token, a vault
+#     key and a database password.
+#   - Every service restarts unless stopped.
+#
+# No open ports at all (a laptop, or a network you can't forward): use the `cloudflare-named` profile
+# instead of Caddy, see docs/deploy.md. These images are dev-grade; read the same guide before relying
+# on them.
+
+services:
+  postgres:
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${GATEPOINT_POSTGRES_PASSWORD:?run node scripts/setup/env.mjs --prod --domain <your domain>}
+
+  gateway:
+    restart: unless-stopped
+    # Not reachable from the host: Caddy reaches it through web. (`ports: []` would merge with the base
+    # file's list and keep the mapping; `!reset` drops it.)
+    ports: !reset []
+    environment:
+      DATABASE_URL: postgresql://gatepoint:${GATEPOINT_POSTGRES_PASSWORD:?set by scripts/setup/env.mjs --prod}@postgres:5432/gatepoint
+      DATABASE_LISTEN_URL: postgresql://gatepoint:${GATEPOINT_POSTGRES_PASSWORD:?set by scripts/setup/env.mjs --prod}@postgres:5432/gatepoint
+      ROOT_ADMIN_TOKEN: ${GATEPOINT_ROOT_ADMIN_TOKEN:?run node scripts/setup/env.mjs --prod --domain <your domain>}
+      VAULT_KEK_V1: ${GATEPOINT_VAULT_KEK_V1:?run node scripts/setup/env.mjs --prod --domain <your domain>}
+      CONNECTOR_MODE: real
+      GOOGLE_SIGNIN_FAKE: "false"
+      # The browser only ever talks to https://<domain>; Caddy says so with X-Forwarded-Proto and the
+      # base file's TRUST_PROXY (loopback, linklocal, uniquelocal) covers Caddy on the compose network.
+      COOKIE_SECURE: "true"
+      CORS_ORIGINS: https://${GATEPOINT_DOMAIN:?set GATEPOINT_DOMAIN, e.g. gatepoint.example.com}
+      PUBLIC_BASE_URL: https://${GATEPOINT_DOMAIN}
+      WEB_APP_URL: https://${GATEPOINT_DOMAIN}
+      # Register both at Google (docs/deploy.md).
+      GOOGLE_REDIRECT_URI: https://${GATEPOINT_DOMAIN}/v1/connections/google/callback
+      GOOGLE_SIGNIN_REDIRECT_URI: https://${GATEPOINT_DOMAIN}/v1/portal/google/callback
+      # Who may sign up: comma-separated emails and @domain entries. Empty lets anyone who reaches the
+      # URL create a workspace. (The base file may pass this too; both read the same variable.)
+      SIGNUP_ALLOWED_EMAILS: ${GATEPOINT_SIGNUP_ALLOWED_EMAILS:-}
+
+  web:
+    restart: unless-stopped
+    ports: !reset []
+
+  # Automatic HTTPS. The data volume holds the certificate and its account key: keep it, or Caddy
+  # asks Let's Encrypt for a new certificate on every recreate and can hit its rate limits.
+  caddy:
+    image: caddy:2.11.4-alpine
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      GATEPOINT_DOMAIN: ${GATEPOINT_DOMAIN:?set GATEPOINT_DOMAIN, e.g. gatepoint.example.com}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  # The no-open-ports alternative to Caddy: a Cloudflare named tunnel (a free account, a domain on
+  # Cloudflare DNS, a tunnel whose public hostname points at http://web:80). Start it instead of Caddy:
+  #   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile cloudflare-named \
+  #     up -d postgres gateway web cloudflared
+  # Cloudflare terminates TLS and sends X-Forwarded-Proto: https, so the gateway sees https.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.7
+    profiles: ["cloudflare-named"]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${GATEPOINT_TUNNEL_TOKEN:-}
+    depends_on:
+      - web
+
+volumes:
+  caddy-data:
+  caddy-config:
