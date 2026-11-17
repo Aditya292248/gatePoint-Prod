@@ -61,10 +61,18 @@ server.on("error", (error) => {
 });
 
 const { closeSharedApprovalWaker } = await import("./approvals/listener");
+const { startApprovalSweeper } = await import("./approvals/sweeper");
+
+// Expires undecided approvals and marks stuck calls OUTCOME_UNKNOWN; safe to run in every instance.
+const sweeper =
+  config.approvalSweeper.intervalMs > 0 ? startApprovalSweeper({ ...config.approvalSweeper, log: logger }) : null;
+if (!sweeper) logger.warn("APPROVAL_SWEEP_INTERVAL_MS=0: this instance does not sweep approvals or stuck calls");
 
 const shutdown = createShutdownHandler({
   server,
   disconnect: async () => {
+    // First, while the database is still connected: a sweep in progress finishes its transaction.
+    await sweeper?.stop();
     await closeSharedApprovalWaker();
     await prisma.$disconnect();
   },

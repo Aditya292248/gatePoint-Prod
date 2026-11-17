@@ -9,7 +9,8 @@
  *   4. derive policy facts server-side, from validated args only
  *   5. evaluate the tenant's policies (request phase)
  *        deny             -> ToolCall DENIED, nothing executed
- *        require_approval -> ToolCall APPROVAL_PENDING + Approval PENDING, nothing executed
+ *        require_approval -> ToolCall APPROVAL_PENDING + Approval PENDING, nothing executed;
+ *                            DENIED too_many_pending_approvals past the approval cap (approvalCap.ts)
  *        allow            -> ToolCall EXECUTING, then call the upstream API
  *   6. response phase: apply matched redactions, validate with the result schema
  *   7. ToolCall SUCCEEDED/FAILED with the (redacted) result, Connection.lastUsedAt, audit entry
@@ -54,6 +55,7 @@ import { canonicalize } from "json-canonicalize";
 
 import { APPROVAL_CHANNEL } from "../approvals/listener";
 import { appendDecision, appendDecisionBestEffort, CHAIN_TX_OPTIONS } from "../audit/chain";
+import { checkApprovalCap, TOO_MANY_PENDING_APPROVALS, type ApprovalCapBreach } from "./approvalCap";
 import { getConfig } from "../config";
 import { GoogleConnectionError } from "../connections/google";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
@@ -123,7 +125,10 @@ interface Recorded {
 
 export type ExecuteActionResult =
   | (Recorded & { status: "succeeded"; result: unknown })
-  /** phase "approval": a reviewer denied the call, or nobody decided before the approval expired. */
+  /**
+   * phase "approval": a reviewer denied the call, nobody decided before the approval expired, or
+   * too many approvals were already waiting for one to be created (too_many_pending_approvals).
+   */
   | (Recorded & { status: "denied"; phase: "request" | "response" | "approval"; reason: string })
   | (Recorded & { status: "approval_pending"; approvalId: string; reason: string })
   | (Recorded & { status: "failed"; code: ExecutionFailureCode; message: string });
@@ -326,7 +331,11 @@ export async function executeAction(
   const auditBase = { actionId: action.id, connectionId: connection.id, derived, decision };
 
   // The decision log gets ids, the args hash and derived facts, never the args themselves.
-  const recordRequest = async (tx: Prisma.TransactionClient, toolCallId: string) => {
+  const recordRequest = async (
+    tx: Prisma.TransactionClient,
+    toolCallId: string,
+    decided: Record<string, unknown> = decision,
+  ) => {
     await appendDecision(tx, {
       tenantId: input.tenantId,
       kind: "call.requested",
@@ -344,7 +353,7 @@ export async function executeAction(
     await appendDecision(tx, {
       tenantId: input.tenantId,
       kind: "policy.decided",
-      payload: { toolCallId, phase: "request", ...decision },
+      payload: { toolCallId, phase: "request", ...decided },
     });
   };
 
@@ -374,7 +383,32 @@ export async function executeAction(
   if (evaluation.decision.effect === "require_approval") {
     // The full args are kept: an approved call runs later from exactly these (see argsHash).
     // The MCP handler then holds the caller while a reviewer decides (approvals/hold.ts).
-    const toolCall = await prisma.$transaction(async (tx) => {
+    const held = await prisma.$transaction(async (tx) => {
+      // Locks the tenant's approvals until commit, so the count and the insert below cannot race.
+      const breach = await checkApprovalCap(tx, input, getConfig().approvalCap);
+      if (breach) {
+        const denied = await tx.toolCall.create({
+          data: {
+            ...base,
+            args: asJson(boundForStorage(args)),
+            meta: asJson({ decision, approvalCap: breach }),
+            status: ToolCallStatus.DENIED,
+            errorCode: TOO_MANY_PENDING_APPROVALS.code,
+            errorMessage: TOO_MANY_PENDING_APPROVALS.message,
+            completedAt: new Date(),
+          },
+        });
+        // The policy asked; the gateway denied because of the cap. Both go in the entry.
+        await recordRequest(tx, denied.id, {
+          ...decision,
+          effect: "deny",
+          reason: TOO_MANY_PENDING_APPROVALS.code,
+          policyEffect: decision.effect,
+          approvalCap: breach,
+        });
+        return { kind: "capped" as const, toolCall: denied, breach };
+      }
+
       const created = await tx.toolCall.create({
         data: {
           ...base,
@@ -408,8 +442,12 @@ export async function executeAction(
           argsHash: base.argsHash,
         },
       });
-      return created;
+      return { kind: "held" as const, toolCall: created };
     }, CHAIN_TX_OPTIONS);
+    if (held.kind === "capped") {
+      return deniedByApprovalCap(input, held.toolCall.id, action.id, held.breach, auditBase, log);
+    }
+    const { toolCall } = held;
     const approvalId = toolCall.approvals[0].id;
     await audit("connector.action.approval_requested", input, true, {
       toolCallId: toolCall.id,
@@ -425,7 +463,7 @@ export async function executeAction(
 
   const toolCall = await prisma.$transaction(async (tx) => {
     const created = await tx.toolCall.create({
-      data: { ...base, args: asJson(boundForStorage(args)), status: ToolCallStatus.EXECUTING },
+      data: { ...base, args: asJson(boundForStorage(args)), status: ToolCallStatus.EXECUTING, startedAt: new Date() },
     });
     await recordRequest(tx, created.id);
     return created;
@@ -451,6 +489,25 @@ export async function executeAction(
     log,
     decisionLogClient: deps.decisionLogClient,
   });
+}
+
+async function deniedByApprovalCap(
+  input: ExecuteActionInput,
+  toolCallId: string,
+  actionId: string,
+  breach: ApprovalCapBreach,
+  auditBase: Record<string, unknown>,
+  log: Logger,
+): Promise<ExecuteActionResult> {
+  await audit(
+    "connector.action.denied",
+    input,
+    true,
+    { toolCallId, ...auditBase, approvalCap: breach },
+    TOO_MANY_PENDING_APPROVALS.code,
+  );
+  log.warn({ toolCallId, ...breach }, "Connector action denied: too many approvals are pending");
+  return { status: "denied", phase: "approval", reason: TOO_MANY_PENDING_APPROVALS.message, toolCallId, actionId };
 }
 
 /**

@@ -59,6 +59,26 @@ describe("describeEntry", () => {
     );
   });
 
+  it("describes an Ask call denied by the approval cap, whatever rule asked", () => {
+    const payload = {
+      effect: "deny",
+      reason: "too_many_pending_approvals",
+      policyEffect: "require_approval",
+      ruleId: "external-recipients",
+      approvalCap: { limit: "agent", cap: 10, pending: 10 },
+    };
+    expect(describeEntry("policy.decided", payload, ctx())).toEqual({
+      line: "Ask → Block: 10 approvals were already waiting for this agent",
+      tone: "block",
+    });
+    expect(
+      describeEntry("policy.decided", { ...payload, approvalCap: { limit: "tenant", cap: 1, pending: 1 } }, ctx()).line,
+    ).toBe("Ask → Block: 1 approval was already waiting in the workspace");
+    expect(describeEntry("policy.decided", { effect: "deny", reason: "too_many_pending_approvals" }, ctx()).line).toBe(
+      "Ask → Block: Too many approvals were already waiting",
+    );
+  });
+
   it("describes approvals by channel and reviewer", () => {
     expect(
       describeEntry("approval.decided", { decision: "approved", decidedVia: "slack", decidedByUserId: "user2" }, ctx()),
@@ -70,6 +90,9 @@ describe("describeEntry", () => {
       describeEntry("approval.decided", { decision: "denied", decidedVia: "dashboard", decidedByUserId: "left" }, ctx())
         .line,
     ).toBe("Denied by a former member in the dashboard");
+    expect(
+      describeEntry("approval.decided", { decision: "denied", reason: "expired", decidedVia: "system" }, ctx()),
+    ).toEqual({ line: "Expired: nobody approved it in time, so it did not run", tone: "block" });
   });
 
   it("describes outcomes", () => {

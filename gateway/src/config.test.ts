@@ -418,6 +418,29 @@ describe("loadConfig", () => {
     });
   });
 
+  describe("approval sweeper", () => {
+    it("sweeps every 30 s and takes a call EXECUTING for 10 minutes to be stuck, by default", () => {
+      expect(loadConfig(VALID_ENV).approvalSweeper).toEqual({ intervalMs: 30_000, stuckAfterMs: 600_000 });
+    });
+
+    it("reads the overrides, with an interval of 0 turning the sweeper off", () => {
+      const config = loadConfig({ ...VALID_ENV, APPROVAL_SWEEP_INTERVAL_MS: "0", TOOL_CALL_STUCK_AFTER_MS: "300000" });
+      expect(config.approvalSweeper).toEqual({ intervalMs: 0, stuckAfterMs: 300_000 });
+    });
+
+    it("rejects a too-frequent interval and a stuck threshold close to a live call's duration", () => {
+      expect(
+        configError({ ...VALID_ENV, APPROVAL_SWEEP_INTERVAL_MS: "10", TOOL_CALL_STUCK_AFTER_MS: "60000" }).issues,
+      ).toEqual([
+        "APPROVAL_SWEEP_INTERVAL_MS must be 0 (off) or a whole number of milliseconds from 1000 to 3600000.",
+        "TOOL_CALL_STUCK_AFTER_MS must be a whole number of milliseconds from 120000 to 86400000.",
+      ]);
+      expect(configError({ ...VALID_ENV, TOOL_CALL_STUCK_AFTER_MS: "ten minutes" }).issues).toEqual([
+        "TOOL_CALL_STUCK_AFTER_MS must be a whole number of milliseconds from 120000 to 86400000.",
+      ]);
+    });
+  });
+
   describe("connectors", () => {
     it("calls the real Gmail API by default, in production too", () => {
       expect(loadConfig(VALID_ENV).connectors).toEqual({ mode: "real", gmailApiUrl: "https://gmail.googleapis.com" });
@@ -485,6 +508,35 @@ describe("loadConfig", () => {
         "APPROVAL_EXPIRY_MS must be a whole number of milliseconds from 1000 to 604800000.",
         "DATABASE_LISTEN_URL must be a postgresql:// URL.",
       ]);
+    });
+  });
+
+  describe("approval cap", () => {
+    it("allows 10 pending approvals per agent and 50 per tenant by default, and treats blank as unset", () => {
+      expect(loadConfig(VALID_ENV).approvalCap).toEqual({ perAgent: 10, perTenant: 50 });
+      expect(
+        loadConfig({ ...VALID_ENV, APPROVAL_CAP_PER_AGENT: " ", APPROVAL_CAP_PER_TENANT: "" }).approvalCap,
+      ).toEqual({ perAgent: 10, perTenant: 50 });
+    });
+
+    it("reads the overrides", () => {
+      const config = loadConfig({ ...VALID_ENV, APPROVAL_CAP_PER_AGENT: "3", APPROVAL_CAP_PER_TENANT: "200" });
+      expect(config.approvalCap).toEqual({ perAgent: 3, perTenant: 200 });
+    });
+
+    it("rejects zero (it would deny every Ask call), fractions, words and huge values", () => {
+      for (const [perAgent, perTenant] of [
+        ["0", "-1.5"],
+        ["2.5", "lots"],
+        ["10001", "1e9"],
+      ]) {
+        expect(
+          configError({ ...VALID_ENV, APPROVAL_CAP_PER_AGENT: perAgent, APPROVAL_CAP_PER_TENANT: perTenant }).issues,
+        ).toEqual([
+          "APPROVAL_CAP_PER_AGENT must be a whole number from 1 to 10000.",
+          "APPROVAL_CAP_PER_TENANT must be a whole number from 1 to 10000.",
+        ]);
+      }
     });
   });
 
