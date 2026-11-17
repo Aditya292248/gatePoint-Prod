@@ -43,7 +43,9 @@ describe('PermissionsPage', () => {
     expect(screen.getByRole('button', { name: /^All agents, Gmail Send \/ Share: Ask me$/ })).toBeInTheDocument();
     // ChatGPT's own forward rule, with its external-recipient condition.
     expect(
-      screen.getByRole('button', { name: /^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition$/ }),
+      screen.getByRole('button', {
+        name: /^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition: Ask me when any recipient is outside my organization$/,
+      }),
     ).toBeInTheDocument();
     // Agents without a rule of their own follow All agents.
     expect(
@@ -110,7 +112,7 @@ describe('PermissionsPage', () => {
           cells: { [`${CHATGPT} gmail.forward`]: { effect: 'ASK', source: 'inherited', conditions: [] } },
         }),
       );
-    await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition$/));
+    await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition:/));
     const second = await screen.findByRole('dialog');
     await userEvent.click(within(second).getByRole('switch', { name: 'Same as All agents' }));
     await userEvent.click(within(second).getByRole('button', { name: 'Save rule' }));
@@ -127,35 +129,260 @@ describe('PermissionsPage', () => {
     const { calls } = stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
     renderPage();
 
-    (await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition$/)).focus();
+    (await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition:/)).focus();
     await userEvent.keyboard(' ');
 
     expect(await screen.findByRole('dialog')).toHaveTextContent('Send / Share in Gmail');
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
   });
 
-  it('keeps conditions set through the API and drops a preset the new decision does not use', async () => {
-    const bulk = { field: 'derived.recipient_count', operator: 'greater_than', value: 10, effect: 'BLOCK' as const };
-    const { calls } = stubFetch({
-      'GET /v1/dashboard/rules': () =>
-        json(200, rulesResponse({ cells: { [`${CHATGPT} gmail.forward`]: { conditions: [EXTERNAL_ASK, bulk] } } })),
-      [`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]: ok,
+  describe('condition builder', () => {
+    const openAllAgentsSend = async () => {
+      await userEvent.click(await cell(/^All agents, Gmail Send \/ Share: Ask me$/));
+      const drawer = await screen.findByRole('dialog');
+      // The drawer puts focus on its first button once it opens; wait for it, as a person would.
+      await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus());
+      return drawer;
+    };
+    const putBody = (calls: Array<{ method: string; body?: unknown }>) =>
+      calls.find((call) => call.method === 'PUT')?.body;
+
+    it('builds the demo rule without typing: Allow, but Ask me when any recipient is outside my organization', async () => {
+      const { calls } = stubFetch({
+        'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
+        'PUT /v1/dashboard/rules/*/gmail.forward': ok,
+      });
+      renderPage();
+
+      const drawer = await openAllAgentsSend();
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Allow' }));
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Add condition' }));
+
+      // The new row has focus, starts on the first fact, and asks (one step stricter than Allow).
+      const effect = within(drawer).getByRole('combobox', { name: 'Condition 1: what happens' });
+      expect(effect).toHaveFocus();
+      expect(effect).toHaveValue('ask');
+      const row = within(drawer).getByRole('listitem', { name: 'Condition 1' });
+      expect(row).toHaveTextContent('Ask me when any recipient is outside my organization');
+      expect(row).toHaveTextContent('My organization means your verified domains: acme.com.');
+      expect(drawer).toHaveTextContent(
+        'Can forward an email without asking, but asks you first when any recipient is outside my organization.',
+      );
+
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+      await waitFor(() => expect(putBody(calls)).toBeDefined());
+      expect(putBody(calls)).toEqual({ effect: 'ALLOW', conditions: [EXTERNAL_ASK] });
     });
+
+    it('names the domains: Ask me when any recipient is outside acme.com and partner.com', async () => {
+      const { calls } = stubFetch({
+        'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
+        'PUT /v1/dashboard/rules/*/gmail.forward': ok,
+      });
+      renderPage();
+
+      const drawer = await openAllAgentsSend();
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Allow' }));
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Add condition' }));
+      await userEvent.selectOptions(
+        within(drawer).getByRole('combobox', { name: 'Condition 1: what to check' }),
+        'Recipient domains',
+      );
+      // Only the operators the gateway allows for a domain field, in words.
+      const compare = within(drawer).getByRole('combobox', { name: 'Condition 1: how to compare' });
+      expect(
+        within(compare)
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['include one outside', 'include one at']);
+      // Starts with the workspace's verified domains.
+      const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
+      expect(value).toHaveValue('acme.com');
+      await userEvent.type(value, ', Partner.com');
+      expect(within(drawer).getByRole('listitem', { name: 'Condition 1' })).toHaveTextContent(
+        'Ask me when any recipient is outside acme.com and partner.com',
+      );
+
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+      await waitFor(() => expect(putBody(calls)).toBeDefined());
+      expect(putBody(calls)).toEqual({
+        effect: 'ALLOW',
+        conditions: [
+          {
+            field: 'derived.recipient_domains',
+            operator: 'any_domain_not_in',
+            value: ['acme.com', 'partner.com'],
+            effect: 'ASK',
+          },
+        ],
+      });
+    });
+
+    it('edits a saved row: its effect and what it checks', async () => {
+      const { calls } = stubFetch({
+        'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
+        [`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]: ok,
+      });
+      renderPage();
+
+      await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition:/));
+      const drawer = await screen.findByRole('dialog');
+      const what = within(drawer).getByRole('combobox', { name: 'Condition 1: what to check' });
+      expect(what).toHaveDisplayValue('Any recipient is outside my organization');
+
+      await userEvent.selectOptions(
+        within(drawer).getByRole('combobox', { name: 'Condition 1: what happens' }),
+        'Block',
+      );
+      await userEvent.selectOptions(what, 'Number of recipients');
+      await userEvent.selectOptions(
+        within(drawer).getByRole('combobox', { name: 'Condition 1: how to compare' }),
+        'is more than',
+      );
+      await userEvent.type(within(drawer).getByRole('textbox', { name: 'Condition 1: value' }), '20');
+      expect(within(drawer).getByRole('listitem', { name: 'Condition 1' })).toHaveTextContent(
+        'Block when number of recipients is more than 20',
+      );
+
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+      await waitFor(() => expect(putBody(calls)).toBeDefined());
+      expect(putBody(calls)).toEqual({
+        effect: 'ALLOW',
+        conditions: [{ field: 'derived.recipient_count', operator: 'greater_than', value: 20, effect: 'BLOCK' }],
+      });
+    });
+
+    it('removes a row and returns focus to Add condition', async () => {
+      const { calls } = stubFetch({
+        'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
+        [`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]: ok,
+      });
+      renderPage();
+
+      await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition:/));
+      const drawer = await screen.findByRole('dialog');
+      // The drawer puts focus on its first button once it opens.
+      await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus());
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Remove condition 1' }));
+      expect(within(drawer).queryByRole('listitem', { name: 'Condition 1' })).toBeNull();
+      expect(within(drawer).getByRole('button', { name: 'Add condition' })).toHaveFocus();
+
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+      await waitFor(() => expect(putBody(calls)).toBeDefined());
+      expect(putBody(calls)).toEqual({ effect: 'ALLOW', conditions: [] });
+    });
+
+    it('sends nothing until a row is complete, and says what to fix (negative case)', async () => {
+      const { calls } = stubFetch({
+        'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
+        'PUT /v1/dashboard/rules/*/gmail.forward': ok,
+      });
+      renderPage();
+
+      const drawer = await openAllAgentsSend();
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Add condition' }));
+      await userEvent.selectOptions(
+        within(drawer).getByRole('combobox', { name: 'Condition 1: what to check' }),
+        'Recipient domains',
+      );
+      const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
+      await userEvent.clear(value);
+      await userEvent.type(value, 'not a domain');
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+
+      expect(value).toHaveAttribute('aria-invalid', 'true');
+      expect(value).toHaveAccessibleDescription(/is not a domain/);
+      expect(value).toHaveFocus();
+      expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+
+      await userEvent.clear(value);
+      await userEvent.type(value, 'acme.com');
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+      await waitFor(() => expect(putBody(calls)).toBeDefined());
+      expect(putBody(calls)).toEqual({
+        effect: 'ASK',
+        conditions: [
+          { field: 'derived.recipient_domains', operator: 'any_domain_not_in', value: ['acme.com'], effect: 'BLOCK' },
+        ],
+      });
+    });
+
+    it('offers only the fields every action of the cell has, and none on a cell without any', async () => {
+      stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
+      renderPage();
+
+      await userEvent.click(await cell(/^All agents, Gmail Create: Ask me$/));
+      let drawer = await screen.findByRole('dialog');
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Add condition' }));
+      const options = within(within(drawer).getByRole('combobox', { name: 'Condition 1: what to check' }))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+      expect(options).toEqual([
+        'Any recipient is outside my organization',
+        'Every recipient is in my organization',
+        'Recipient domains',
+        'Number of recipients',
+        'It has attachments',
+        'It has no attachments',
+        'Number of attachments',
+        'Subject',
+        'Body',
+      ]);
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+
+      // Read is search + read an email: read an email has no condition fields, so neither does the cell.
+      await userEvent.click(await cell(/^All agents, Gmail Read: Allow$/));
+      drawer = await screen.findByRole('dialog');
+      expect(within(drawer).queryByRole('button', { name: 'Add condition' })).toBeNull();
+    });
+
+    it('says every recipient counts as outside when the workspace has no verified domains', async () => {
+      stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse({ organizationDomains: [] })) });
+      renderPage();
+
+      const drawer = await openAllAgentsSend();
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Add condition' }));
+      expect(within(drawer).getByRole('listitem', { name: 'Condition 1' })).toHaveTextContent(
+        /no verified domains yet, so every recipient counts as outside/,
+      );
+    });
+
+    it('keeps a row saved through the API that the builder cannot show', async () => {
+      const presence = { field: 'args.note', operator: 'exists', effect: 'BLOCK' as const };
+      const { calls } = stubFetch({
+        'GET /v1/dashboard/rules': () =>
+          json(
+            200,
+            rulesResponse({ cells: { [`${CHATGPT} gmail.forward`]: { conditions: [EXTERNAL_ASK, presence] } } }),
+          ),
+        [`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]: ok,
+      });
+      renderPage();
+
+      await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 2 conditions:/));
+      const drawer = await screen.findByRole('dialog');
+      expect(within(drawer).getByRole('listitem', { name: 'Condition 1' })).toBeInTheDocument();
+      expect(within(drawer).getByRole('list', { name: 'Other conditions' })).toHaveTextContent('args.note exists');
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Ask me' }));
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+
+      await waitFor(() => expect(putBody(calls)).toBeDefined());
+      expect(putBody(calls)).toEqual({ effect: 'ASK', conditions: [EXTERNAL_ASK, presence] });
+    });
+  });
+
+  it('marks a cell with conditions with a badge, and says them in its name and tooltip', async () => {
+    stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
     renderPage();
 
-    await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 2 conditions$/));
-    const drawer = await screen.findByRole('dialog');
-    expect(within(drawer).getByRole('checkbox', { name: /recipient is outside your verified domains/i })).toBeChecked();
-    expect(within(drawer).getByRole('list', { name: 'Other conditions' })).toHaveTextContent(
-      'derived.recipient_count greater than 10',
+    const withConditions = await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition:/);
+    expect(within(withConditions).getByTestId('condition-badge')).toHaveTextContent('1 condition');
+    expect(withConditions).toHaveAttribute(
+      'title',
+      'Can forward an email without asking. Ask me when any recipient is outside my organization.',
     );
-    // The external-recipient preset refines Allow only, so Ask me hides it.
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Ask me' }));
-    expect(within(drawer).queryByRole('checkbox')).toBeNull();
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
-
-    await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
-    expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ effect: 'ASK', conditions: [bulk] });
+    const plain = screen.getByRole('button', { name: /^All agents, Gmail Send \/ Share: Ask me$/ });
+    expect(within(plain).queryByTestId('condition-badge')).toBeNull();
   });
 
   it('shows a custom (JSON-edited) cell read-only', async () => {
@@ -354,7 +581,7 @@ describe('PermissionsPage', () => {
       renderPage();
 
       await userEvent.click(
-        await cell(/^OpenClaw · Sam, Gmail Send \/ Share: Allow, 1 condition, same as All agents$/),
+        await cell(/^OpenClaw · Sam, Gmail Send \/ Share: Allow, 1 condition: .*, same as All agents$/),
       );
       const drawer = await screen.findByRole('dialog');
       // While it follows All agents, the condition is part of the rule it follows: no warning.
@@ -377,13 +604,15 @@ describe('PermissionsPage', () => {
       });
       renderPage();
 
-      await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Ask me, 1 condition$/));
+      await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Ask me, 1 condition:/));
       const drawer = await screen.findByRole('dialog');
       await userEvent.click(within(drawer).getByRole('button', { name: 'Block' }));
-      expect(within(drawer).getByRole('note')).toHaveTextContent(/remove those conditions/i);
-      expect(within(drawer).getByRole('list', { name: 'Other conditions' })).toHaveTextContent('Looser than this rule');
+      expect(within(drawer).getByRole('note')).toHaveTextContent(/change or remove those conditions/i);
+      expect(within(drawer).getByRole('listitem', { name: 'Condition 1' })).toHaveTextContent(
+        'Looser than this rule: a matching request gets Allow.',
+      );
 
-      await userEvent.click(within(drawer).getByRole('button', { name: /remove condition derived.recipient_count/i }));
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Remove condition 1' }));
       expect(within(drawer).queryByRole('note')).toBeNull();
       await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
 

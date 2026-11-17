@@ -9,6 +9,7 @@ import { MembershipRole, type Policy, type RuleGridCell } from "@prisma/client";
 import { z } from "zod";
 import {
   GRID_ANY_AGENT,
+  GRID_KIND_OPERATORS,
   gridConditionsSchema,
   gridEffectSchema,
   summarizeRequestPolicies,
@@ -17,7 +18,7 @@ import {
   type GridEffect,
   type LoadedPolicy,
 } from "@gatepoint/policy";
-import { actionInputSchema } from "@gatepoint/connectors";
+import { actionInputSchema, conditionFields } from "@gatepoint/connectors";
 
 import { CHAIN_TX_OPTIONS } from "../../audit/chain";
 import { HttpError } from "../../lib/errors";
@@ -133,7 +134,7 @@ router.get(
     const tenant = tenantOf(req);
     const tenantId = tenant.id;
 
-    const [agents, cells, policies] = await Promise.all([
+    const [agents, cells, policies, settings] = await Promise.all([
       prisma.agent.findMany({
         where: { tenantId },
         select: { id: true, name: true, kind: true },
@@ -142,6 +143,7 @@ router.get(
       prisma.ruleGridCell.findMany({ where: { tenantId } }),
       // Every enabled policy, not only grid ones: a hand-written policy can decide a cell too.
       prisma.policy.findMany({ where: { tenantId, isEnabled: true } }),
+      prisma.tenant.findUnique({ where: { id: tenantId }, select: { verifiedDomains: true } }),
     ]);
 
     const loaded = toLoadedPolicies(policies);
@@ -177,6 +179,9 @@ router.get(
       // Whether this caller may save and clear cells (PUT and DELETE need an ADMIN user, not the
       // root token); the web UI shows the grid read-only otherwise.
       can_edit: tenant.role === MembershipRole.ADMIN && tenant.actor.kind !== "root",
+      // The tenant's verified domains: what derived.external_recipients counts as "my organization".
+      // Empty means every recipient counts as outside.
+      organization_domains: settings?.verifiedDomains ?? [],
       connectors: CONNECTOR_MANIFESTS.map((manifest) => ({ id: manifest.id, name: manifest.name })),
       agents: [
         { key: GRID_ANY_AGENT, name: "All agents", kind: null },
@@ -190,6 +195,14 @@ router.get(
         risk_tier: action.riskTier,
         default_effect: RISK_TIER_DEFAULT_EFFECT[action.riskTier],
         args: Object.keys((actionInputSchema(action).properties as Record<string, unknown> | undefined) ?? {}),
+        // What a condition row may test on this action, with the operators PUT accepts for each.
+        condition_fields: conditionFields(action).map((field) => ({
+          field: field.field,
+          kind: field.kind,
+          label: field.label,
+          false_label: field.falseLabel ?? null,
+          operators: GRID_KIND_OPERATORS[field.kind],
+        })),
       })),
       cells: views,
     });

@@ -105,13 +105,14 @@ describe("gmail.create_draft derive", () => {
       recipient_domains: ["partner.example"],
       external_recipients: true,
       recipient_count: 1,
+      has_attachments: true,
       attachment_count: 2,
     });
   });
 
   it("reports zero attachments when there are none", () => {
     const args = createDraft.args.parse({ to: ["dan@acme.com"], subject: "Hi", body: "" });
-    expect(createDraft.derive(args, ctx).attachment_count).toBe(0);
+    expect(createDraft.derive(args, ctx)).toMatchObject({ has_attachments: false, attachment_count: 0 });
   });
 });
 

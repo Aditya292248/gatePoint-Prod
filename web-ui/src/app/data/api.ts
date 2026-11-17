@@ -18,6 +18,7 @@ import {
   type IconName,
   type PermissionAction,
   type PermissionsData,
+  type ConditionField,
   type RuleCondition,
   type RemovedPolicy,
   type RuleSet,
@@ -88,6 +89,7 @@ interface WireCondition {
 /** GET /v1/dashboard/rules, as the gateway sends it. */
 export interface RulesResponse {
   can_edit: boolean;
+  organization_domains: string[];
   connectors: Array<{ id: string; name: string }>;
   agents: Array<{ key: string; name: string; kind: 'SDK' | 'MCP_CLIENT' | null }>;
   actions: Array<{
@@ -98,6 +100,13 @@ export interface RulesResponse {
     risk_tier: string;
     default_effect: WireEffect;
     args: string[];
+    condition_fields: Array<{
+      field: string;
+      kind: ConditionField['kind'];
+      label: string;
+      false_label: string | null;
+      operators: string[];
+    }>;
   }>;
   cells: Array<{
     agent_key: string;
@@ -169,6 +178,13 @@ export function toPermissionsData(response: RulesResponse): PermissionsData {
       verb: action.verb as VerbId,
       title: action.title,
       args: action.args,
+      conditionFields: action.condition_fields.map((field) => ({
+        field: field.field,
+        kind: field.kind,
+        label: field.label,
+        falseLabel: field.false_label,
+        operators: field.operators,
+      })),
     }));
 
   const rules: RuleSet = {};
@@ -200,6 +216,7 @@ export function toPermissionsData(response: RulesResponse): PermissionsData {
     actions,
     rules,
     canEdit: response.can_edit,
+    organizationDomains: response.organization_domains,
   };
 }
 

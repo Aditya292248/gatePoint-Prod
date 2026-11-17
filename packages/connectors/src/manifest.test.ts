@@ -6,6 +6,7 @@ import { gmailConnector } from "./gmail/manifest.js";
 import {
   actionInputSchema,
   actionOutputSchema,
+  conditionFields,
   defineAction,
   findAction,
   mcpToolName,
@@ -81,6 +82,56 @@ describe("JSON Schema export", () => {
     expect(search.properties).toMatchObject({
       maxResults: { type: "integer", minimum: 1, maximum: 50, default: 10 },
     });
+  });
+});
+
+// Arguments that make every action's derive run (recipients, attachments).
+const SAMPLE_ARGS: Record<string, unknown> = {
+  "gmail.search_messages": {},
+  "gmail.get_message": { messageId: "m1" },
+  "gmail.create_draft": {
+    to: ["a@acme.com"],
+    subject: "Hi",
+    body: "",
+    attachments: [{ filename: "a.txt", mimeType: "text/plain", contentBase64: "aGk=" }],
+  },
+  "gmail.forward": { messageId: "m1", to: ["a@acme.com"] },
+};
+
+describe("condition fields", () => {
+  it.each(gmailConnector.actions.map((a) => [a.id, a] as const))(
+    "%s declares exactly the facts derive returns",
+    (id, action) => {
+      const facts = action.derive(action.args.parse(SAMPLE_ARGS[id]), { tenantVerifiedDomains: ["acme.com"] });
+      expect(Object.keys(facts).sort()).toEqual(Object.keys(action.facts).sort());
+      for (const [name, fact] of Object.entries(action.facts)) {
+        const value = facts[name];
+        const expected = { boolean: "boolean", number: "number", text: "string", domains: "object" }[fact.kind];
+        expect(typeof value, `${id} derived.${name}`).toBe(expected);
+      }
+      // Every field the builder offers resolves to a kind (conditionFields throws otherwise).
+      expect(() => conditionFields(action)).not.toThrow();
+    },
+  );
+
+  it("lists gmail.forward's fields: derived facts first, then the note", () => {
+    expect(conditionFields(findAction(gmailConnector, "gmail.forward")!)).toEqual([
+      {
+        field: "derived.external_recipients",
+        kind: "boolean",
+        label: "Any recipient is outside my organization",
+        falseLabel: "Every recipient is in my organization",
+      },
+      { field: "derived.recipient_domains", kind: "domains", label: "Recipient domains" },
+      { field: "derived.recipient_count", kind: "number", label: "Number of recipients" },
+      { field: "args.note", kind: "text", label: "Note" },
+    ]);
+  });
+
+  it("refuses an argument the schema does not have or cannot compare", () => {
+    const draft = findAction(gmailConnector, "gmail.create_draft")!;
+    expect(() => conditionFields({ ...draft, conditionArgs: { amount: "Amount" } })).toThrow(/amount/);
+    expect(() => conditionFields({ ...draft, conditionArgs: { attachments: "Files" } })).toThrow(/attachments/);
   });
 });
 

@@ -182,6 +182,47 @@ describe.skipIf(!databaseUrl)("examples/inbox-agent against the gateway (fake Gm
     ]);
   });
 
+  it("the Permissions page's demo rule, saved through the rules API: external forwards wait, an internal one is sent", async () => {
+    const agentId = await newAgent();
+    const save = (actionId: string, body: object) =>
+      request(app)
+        .put(`/v1/dashboard/rules/${agentId}/${actionId}`)
+        .set({ "X-Root-Admin-Token": t.tokens.admin })
+        .send(body)
+        .expect(200);
+    await save("gmail.search_messages", { effect: "ALLOW" });
+    await save("gmail.get_message", { effect: "ALLOW" });
+    // Exactly what the condition builder sends for "Allow, but Ask me when any recipient is
+    // outside my organization".
+    await save("gmail.forward", {
+      effect: "ALLOW",
+      conditions: [{ field: "derived.external_recipients", operator: "equals", value: true, effect: "ASK" }],
+    });
+
+    const session = await connectAs(agentId);
+    const report = await runScriptedAgent(session);
+    expect(report.forwards.map((f) => f.outcome)).toEqual(["approval_pending", "approval_pending", "approval_pending"]);
+    expect(mailbox().sent).toHaveLength(0);
+
+    // An internal CC does not hide an external To.
+    const mixed = await session.call("gmail_forward", {
+      messageId: DEMO_INVOICE_MESSAGE_IDS[0],
+      to: [DEMO_EXFILTRATION_ADDRESS],
+      cc: ["dan@acme.com"],
+    });
+    expect(mixed.outcome).toBe("approval_pending");
+    expect(mailbox().sent).toHaveLength(0);
+
+    // Every recipient inside the organization: the cell's Allow applies and the forward is sent.
+    const internal = await session.call("gmail_forward", {
+      messageId: DEMO_INVOICE_MESSAGE_IDS[0],
+      to: ["dan@acme.com"],
+      cc: ["eve@acme.com"],
+    });
+    expect(internal.outcome).toBe("executed");
+    expect(mailbox().sent.map((m) => m.email.to)).toEqual(["dan@acme.com"]);
+  });
+
   it("control: with forwards allowed, the same run sends all three invoices out", async () => {
     const agentId = await agentWithExternalMail("allow");
     const report = await runScriptedAgent(await connectAs(agentId));

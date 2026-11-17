@@ -115,3 +115,60 @@ export const gridConditionSchema = z
 export type GridCondition = z.infer<typeof gridConditionSchema>;
 
 export const gridConditionsSchema = z.array(gridConditionSchema).max(25);
+
+// ---- Condition fields --------------------------------------------------------------------------
+//
+// Every field the condition builder offers has a kind, and each kind allows a few operators with
+// one value shape. The gateway accepts only these combinations, so a saved row is always one the
+// builder can show in words and edit again. Anything else (presence checks, a domain operator on a
+// subject, a number compared as text) is refused even though the policy DSL could express it.
+
+export const GRID_FIELD_KINDS = ["boolean", "number", "text", "domains"] as const;
+
+export type GridFieldKind = (typeof GRID_FIELD_KINDS)[number];
+
+/** The operators each kind of field allows, in the order the builder lists them. */
+export const GRID_KIND_OPERATORS = {
+  boolean: ["equals"],
+  number: ["greater_than", "greater_than_or_equal", "less_than", "less_than_or_equal", "equals"],
+  text: ["contains", "contains_any", "equals", "prefix", "suffix"],
+  domains: ["any_domain_not_in", "any_domain_in"],
+} as const satisfies Record<GridFieldKind, readonly GridConditionOperator[]>;
+
+/** One field a condition row may test, e.g. derived.external_recipients. */
+export interface GridConditionField {
+  /** args.<argument> or derived.<fact>. */
+  field: string;
+  kind: GridFieldKind;
+  /** How the field reads in a sentence: "Subject", "Any recipient is outside my organization". */
+  label: string;
+  /** For a boolean field: how it reads when it is false ("Every recipient is in my organization"). */
+  falseLabel?: string;
+}
+
+const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+
+/**
+ * Why `condition` does not fit a field of `kind`, or null when it does. The condition has already
+ * passed gridConditionSchema (so list operators have lists, domains are domains).
+ */
+export function gridConditionKindProblem(condition: GridCondition, kind: GridFieldKind): string | null {
+  const operators: readonly GridConditionOperator[] = GRID_KIND_OPERATORS[kind];
+  if (!operators.includes(condition.operator)) {
+    return `operator ${condition.operator} does not apply to this field (use ${operators.join(", ")})`;
+  }
+  const { value } = condition;
+  switch (kind) {
+    case "boolean":
+      return typeof value === "boolean" ? null : "needs true or false";
+    case "number":
+      return typeof value === "number" && value >= 0 ? null : "needs a number of 0 or more";
+    case "text":
+      if (condition.operator === "contains_any") {
+        return Array.isArray(value) && value.every(isText) ? null : "needs a list of non-empty text";
+      }
+      return isText(value) ? null : "needs non-empty text";
+    case "domains":
+      return null;
+  }
+}

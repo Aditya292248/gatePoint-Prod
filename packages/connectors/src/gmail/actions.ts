@@ -2,7 +2,7 @@
 // arguments only, and calls Gmail through the GmailClient interface.
 import { z } from "zod";
 
-import { defineAction, type ActionDefinition, type DerivedFacts } from "../types.js";
+import { defineAction, type ActionDefinition, type DerivedFacts, type FactDeclaration } from "../types.js";
 import { decodeBase64Url, encodeBase64Url, GMAIL_SCOPES, type GmailClient } from "./client.js";
 import {
   buildEmail,
@@ -47,6 +47,16 @@ function toMailboxes(list: readonly string[]): Mailbox[] {
   });
 }
 
+const RECIPIENT_FACTS = {
+  external_recipients: {
+    kind: "boolean",
+    label: "Any recipient is outside my organization",
+    falseLabel: "Every recipient is in my organization",
+  },
+  recipient_domains: { kind: "domains", label: "Recipient domains" },
+  recipient_count: { kind: "number", label: "Number of recipients" },
+} as const satisfies Record<string, FactDeclaration>;
+
 // ---- gmail.search_messages ---------------------------------------------------------------------
 
 const messageSummarySchema = z.object({
@@ -83,6 +93,8 @@ export const searchMessages = defineGmailAction({
   }),
   scopes: [GMAIL_SCOPES.readonly],
   derive: (): DerivedFacts => ({}),
+  facts: {},
+  conditionArgs: { query: "Search text" },
   async execute(ctx, args) {
     const page = await ctx.client.listMessages({
       q: args.query,
@@ -139,6 +151,8 @@ export const getMessage = defineGmailAction({
   }),
   scopes: [GMAIL_SCOPES.readonly],
   derive: (): DerivedFacts => ({}),
+  facts: {},
+  conditionArgs: {},
   async execute(ctx, args) {
     const message = await ctx.client.getRawMessage(args.messageId);
     const email = parseEmail(decodeBase64Url(message.raw).toString("latin1"));
@@ -204,8 +218,15 @@ export const createDraft = defineGmailAction({
   scopes: [GMAIL_SCOPES.compose],
   derive: (args, ctx) => ({
     ...recipientFacts([args.to, args.cc, args.bcc], ctx.tenantVerifiedDomains),
+    has_attachments: args.attachments.length > 0,
     attachment_count: args.attachments.length,
   }),
+  facts: {
+    ...RECIPIENT_FACTS,
+    has_attachments: { kind: "boolean", label: "It has attachments", falseLabel: "It has no attachments" },
+    attachment_count: { kind: "number", label: "Number of attachments" },
+  },
+  conditionArgs: { subject: "Subject", body: "Body" },
   async execute(ctx, args) {
     const raw = buildEmail({
       to: toMailboxes(args.to),
@@ -261,6 +282,8 @@ export const forward = defineGmailAction({
   scopes: [GMAIL_SCOPES.send, GMAIL_SCOPES.readonly],
   // The original's attachments are not known from the arguments, so there is no attachment_count.
   derive: (args, ctx) => recipientFacts([args.to, args.cc, args.bcc], ctx.tenantVerifiedDomains),
+  facts: RECIPIENT_FACTS,
+  conditionArgs: { note: "Note" },
   // Gmail has no forward endpoint: fetch the raw original, build a new message around its text and
   // attachments, and send that.
   async execute(ctx, args) {
