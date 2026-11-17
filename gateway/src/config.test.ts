@@ -347,6 +347,37 @@ describe("loadConfig", () => {
     });
   });
 
+  describe("the CA signing key for decision-log checkpoints", () => {
+    const seed = Buffer.alloc(32, 7).toString("base64");
+
+    it("is null when GW_CA_ED25519_PRIVATE_B64 is unset or empty", () => {
+      expect(loadConfig(VALID_ENV).caSigningKey).toBeNull();
+      expect(loadConfig({ ...VALID_ENV, GW_CA_ED25519_PRIVATE_B64: " " }).caSigningKey).toBeNull();
+    });
+
+    it("derives the public key and a key id from the private key, and keeps the seed out of the config", () => {
+      const key = loadConfig({ ...VALID_ENV, GW_CA_ED25519_PRIVATE_B64: seed }).caSigningKey;
+      expect(key?.publicKey).toHaveLength(32);
+      expect(key?.keyId).toMatch(/^[0-9a-f]{64}$/);
+      expect(JSON.stringify(loadConfig({ ...VALID_ENV, GW_CA_ED25519_PRIVATE_B64: seed }))).not.toContain(seed);
+    });
+
+    it("rejects a bad length, a public key that does not match, and a public key alone, without echoing the key", () => {
+      const otherPublic = Buffer.alloc(32, 9).toString("base64");
+      for (const env of [
+        { GW_CA_ED25519_PRIVATE_B64: Buffer.alloc(16).toString("base64") },
+        { GW_CA_ED25519_PRIVATE_B64: "not base64!" },
+        { GW_CA_ED25519_PRIVATE_B64: seed, GW_CA_ED25519_PUBLIC_B64: otherPublic },
+        { GW_CA_ED25519_PUBLIC_B64: otherPublic },
+      ]) {
+        const { issues } = configError({ ...VALID_ENV, ...env });
+        expect(issues).toHaveLength(1);
+        expect(issues[0]).toMatch(/GW_CA_ED25519/);
+        expect(issues[0]).not.toContain(seed);
+      }
+    });
+  });
+
   describe("rate limits on MCP tool calls", () => {
     it("allows 30 calls a minute (burst 10) and 10 writes a minute (burst 3) by default", () => {
       expect(loadConfig(VALID_ENV).toolCallRateLimits).toEqual({
@@ -383,6 +414,59 @@ describe("loadConfig", () => {
         "RATE_LIMIT_TOOL_CALLS_BURST must be a whole number from 1 to 10000.",
         "RATE_LIMIT_WRITE_TOOL_CALLS_PER_MIN must be a whole number from 0 to 10000.",
         "RATE_LIMIT_WRITE_TOOL_CALLS_BURST must be a whole number from 1 to 10000.",
+      ]);
+    });
+  });
+
+  describe("sign-up allow-list", () => {
+    it("is off (open sign-up) when unset or blank", () => {
+      expect(loadConfig(VALID_ENV).signupAllowList).toBeNull();
+      expect(loadConfig({ ...VALID_ENV, SIGNUP_ALLOWED_EMAILS: "" }).signupAllowList).toBeNull();
+      expect(loadConfig({ ...VALID_ENV, SIGNUP_ALLOWED_EMAILS: "   " }).signupAllowList).toBeNull();
+    });
+
+    it("parses addresses and @domains, normalized", () => {
+      const list = loadConfig({
+        ...VALID_ENV,
+        SIGNUP_ALLOWED_EMAILS: " Priya@ACME.com , @Example.ORG,",
+      }).signupAllowList;
+      expect(list && [...list.emails]).toEqual(["priya@acme.com"]);
+      expect(list && [...list.domains]).toEqual(["example.org"]);
+    });
+
+    it("refuses to start with a malformed entry, naming each one", () => {
+      expect(configError({ ...VALID_ENV, SIGNUP_ALLOWED_EMAILS: "priya@acme.com, acme.com, *@x.org" }).issues).toEqual([
+        'SIGNUP_ALLOWED_EMAILS entry "acme.com" is neither an email address (priya@acme.com) nor a whole domain (@acme.com).',
+        'SIGNUP_ALLOWED_EMAILS entry "*@x.org" is neither an email address (priya@acme.com) nor a whole domain (@acme.com).',
+      ]);
+    });
+
+    it("refuses to start with only commas, rather than silently opening sign-up", () => {
+      expect(configError({ ...VALID_ENV, SIGNUP_ALLOWED_EMAILS: " , ," }).issues).toEqual([
+        "SIGNUP_ALLOWED_EMAILS has no entries; leave it empty to allow anyone to sign up, or list addresses or @domains.",
+      ]);
+    });
+  });
+
+  describe("approval sweeper", () => {
+    it("sweeps every 30 s and takes a call EXECUTING for 10 minutes to be stuck, by default", () => {
+      expect(loadConfig(VALID_ENV).approvalSweeper).toEqual({ intervalMs: 30_000, stuckAfterMs: 600_000 });
+    });
+
+    it("reads the overrides, with an interval of 0 turning the sweeper off", () => {
+      const config = loadConfig({ ...VALID_ENV, APPROVAL_SWEEP_INTERVAL_MS: "0", TOOL_CALL_STUCK_AFTER_MS: "300000" });
+      expect(config.approvalSweeper).toEqual({ intervalMs: 0, stuckAfterMs: 300_000 });
+    });
+
+    it("rejects a too-frequent interval and a stuck threshold close to a live call's duration", () => {
+      expect(
+        configError({ ...VALID_ENV, APPROVAL_SWEEP_INTERVAL_MS: "10", TOOL_CALL_STUCK_AFTER_MS: "60000" }).issues,
+      ).toEqual([
+        "APPROVAL_SWEEP_INTERVAL_MS must be 0 (off) or a whole number of milliseconds from 1000 to 3600000.",
+        "TOOL_CALL_STUCK_AFTER_MS must be a whole number of milliseconds from 120000 to 86400000.",
+      ]);
+      expect(configError({ ...VALID_ENV, TOOL_CALL_STUCK_AFTER_MS: "ten minutes" }).issues).toEqual([
+        "TOOL_CALL_STUCK_AFTER_MS must be a whole number of milliseconds from 120000 to 86400000.",
       ]);
     });
   });
@@ -454,6 +538,35 @@ describe("loadConfig", () => {
         "APPROVAL_EXPIRY_MS must be a whole number of milliseconds from 1000 to 604800000.",
         "DATABASE_LISTEN_URL must be a postgresql:// URL.",
       ]);
+    });
+  });
+
+  describe("approval cap", () => {
+    it("allows 10 pending approvals per agent and 50 per tenant by default, and treats blank as unset", () => {
+      expect(loadConfig(VALID_ENV).approvalCap).toEqual({ perAgent: 10, perTenant: 50 });
+      expect(
+        loadConfig({ ...VALID_ENV, APPROVAL_CAP_PER_AGENT: " ", APPROVAL_CAP_PER_TENANT: "" }).approvalCap,
+      ).toEqual({ perAgent: 10, perTenant: 50 });
+    });
+
+    it("reads the overrides", () => {
+      const config = loadConfig({ ...VALID_ENV, APPROVAL_CAP_PER_AGENT: "3", APPROVAL_CAP_PER_TENANT: "200" });
+      expect(config.approvalCap).toEqual({ perAgent: 3, perTenant: 200 });
+    });
+
+    it("rejects zero (it would deny every Ask call), fractions, words and huge values", () => {
+      for (const [perAgent, perTenant] of [
+        ["0", "-1.5"],
+        ["2.5", "lots"],
+        ["10001", "1e9"],
+      ]) {
+        expect(
+          configError({ ...VALID_ENV, APPROVAL_CAP_PER_AGENT: perAgent, APPROVAL_CAP_PER_TENANT: perTenant }).issues,
+        ).toEqual([
+          "APPROVAL_CAP_PER_AGENT must be a whole number from 1 to 10000.",
+          "APPROVAL_CAP_PER_TENANT must be a whole number from 1 to 10000.",
+        ]);
+      }
     });
   });
 

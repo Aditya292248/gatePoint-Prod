@@ -138,6 +138,12 @@ describe('Continue with Google', () => {
     expect(goTo).toHaveBeenCalledWith(`${googleStart}?return_to=${encodeURIComponent(consentPath)}`);
   });
 
+  it('says this Gatepoint only accepts invited emails when Google sign-up is not allowed', () => {
+    stubFetch({});
+    renderLogin('/dashboard?google_error=signup_not_allowed');
+    expect(screen.getByText('This Gatepoint only accepts invited emails.')).toBeInTheDocument();
+  });
+
   it('shows a generic message for an unknown error code', () => {
     stubFetch({});
     renderLogin('/dashboard?google_error=something_new');
@@ -206,5 +212,24 @@ describe('Continue with Google', () => {
       window.dispatchEvent(restored);
     });
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
+  });
+});
+
+describe('sign-up allow-list', () => {
+  it("shows the gateway's refusal when this Gatepoint only accepts invited emails", async () => {
+    stubFetch({
+      'POST /v1/portal/signup': () =>
+        json(403, { error: { code: 'signup_not_allowed', message: 'This Gatepoint only accepts invited emails.' } }),
+    });
+    renderLogin('/dashboard');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create tenant' }));
+    await userEvent.type(screen.getByLabelText('Tenant name'), 'Outsider Co');
+    await userEvent.type(screen.getByLabelText('Email'), 'someone@elsewhere.test');
+    await userEvent.type(screen.getByLabelText('Password'), 'correct-horse');
+    await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+
+    expect(await screen.findByText('This Gatepoint only accepts invited emails.')).toBeInTheDocument();
+    expect(screen.queryByTestId('landed')).not.toBeInTheDocument();
   });
 });

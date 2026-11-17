@@ -1,7 +1,9 @@
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
+import { parseEd25519SigningKey, type Ed25519SigningKey } from "./lib/ed25519";
 import { parseCorsOrigins, parsePositiveInt, parseTrustProxy } from "./utils/httpConfig";
 import { parseAllowedIps } from "./utils/rootScope";
+import { parseSignupAllowList, type SignupAllowList } from "./utils/signupAllowList";
 import { VAULT_KEY_BYTES, VaultKeyring } from "./vault/keyring";
 
 /**
@@ -15,8 +17,8 @@ import { VAULT_KEY_BYTES, VaultKeyring } from "./vault/keyring";
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   PORT: z.string().optional(),
-  GW_CA_ED25519_PRIVATE_B64: z.string().optional(),
-  GW_CA_ED25519_PUBLIC_B64: z.string().optional(),
+  // GW_CA_ED25519_PRIVATE_B64 and GW_CA_ED25519_PUBLIC_B64 are parsed by parseEd25519SigningKey
+  // below into `caSigningKey`, and deliberately not part of `env`, so the private key is not passed around.
   ROOT_ADMIN_TOKEN: z.string().min(1, "ROOT_ADMIN_TOKEN is required for tenant creation"),
   ROOT_ADMIN_ALLOWED_IPS: z.string().optional(),
   OPENAI_API_KEY: z.string().min(1, "OPENAI_API_KEY is required for dashboard summaries"),
@@ -36,6 +38,8 @@ const envSchema = z.object({
   // are parsed by parseGoogleOAuth below into `google`, and deliberately not part of `env`, so
   // the client secret is not passed around.
   WEB_APP_URL: z.string().optional(),
+  // Parsed by parseSignupAllowList into `signupAllowList`.
+  SIGNUP_ALLOWED_EMAILS: z.string().optional(),
   // CONNECTOR_MODE and GMAIL_API_URL are parsed by parseConnectors below into `connectors`.
   CONNECTOR_MODE: z.string().optional(),
   GMAIL_API_URL: z.string().optional(),
@@ -50,6 +54,7 @@ const envSchema = z.object({
   // part of `env`, so the secrets are not passed around.
   // APPROVAL_{HOLD,POLL,EXPIRY}_MS and DATABASE_LISTEN_URL are parsed by parseApprovals below
   // into `approvals`; DATABASE_LISTEN_URL is not part of `env` because it carries a password.
+  // APPROVAL_CAP_PER_{AGENT,TENANT} are parsed by parseApprovalCap below into `approvalCap`.
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -174,6 +179,58 @@ function parseToolCallRateLimits(source: NodeJS.ProcessEnv, issues: string[]): T
 
 // ---- End of rate limits on MCP tool calls --------------------------------------------------------
 
+// ---- Approval sweeper ----------------------------------------------------------------------------
+// A periodic job in every gateway instance (src/approvals/sweeper.ts).
+
+export const APPROVAL_SWEEPER_DEFAULTS = Object.freeze({ intervalMs: 30_000, stuckAfterMs: 10 * 60_000 });
+/**
+ * The shortest TOOL_CALL_STUCK_AFTER_MS. A live call can take a while: a Google token refresh plus
+ * a forward's two Gmail requests, each allowed 20 s (pipeline/gmailRestClient.ts). Marking a call
+ * that is still running as OUTCOME_UNKNOWN would hide its real outcome from the agent.
+ */
+export const MIN_TOOL_CALL_STUCK_AFTER_MS = 2 * 60_000;
+
+export interface ApprovalSweeperConfig {
+  /**
+   * APPROVAL_SWEEP_INTERVAL_MS: how often each instance expires approvals nobody decided in time
+   * and marks stuck calls OUTCOME_UNKNOWN. 0 turns the sweeper off in this instance.
+   */
+  readonly intervalMs: number;
+  /**
+   * TOOL_CALL_STUCK_AFTER_MS: a call still EXECUTING this long after it started is taken to have
+   * died with its gateway, and becomes OUTCOME_UNKNOWN. It is never retried.
+   */
+  readonly stuckAfterMs: number;
+}
+
+/** Reads APPROVAL_SWEEP_INTERVAL_MS and TOOL_CALL_STUCK_AFTER_MS. */
+function parseApprovalSweeper(source: NodeJS.ProcessEnv, issues: string[]): ApprovalSweeperConfig {
+  const read = (name: string, fallback: number, accepts: (value: number) => boolean, rule: string): number => {
+    const value = optional(source[name]);
+    if (value === undefined) return fallback;
+    if (!/^\d+$/.test(value) || !accepts(Number(value))) {
+      issues.push(`${name} must be ${rule}.`);
+      return fallback;
+    }
+    return Number(value);
+  };
+  const intervalMs = read(
+    "APPROVAL_SWEEP_INTERVAL_MS",
+    APPROVAL_SWEEPER_DEFAULTS.intervalMs,
+    (value) => value === 0 || (value >= 1_000 && value <= 60 * 60_000),
+    "0 (off) or a whole number of milliseconds from 1000 to 3600000",
+  );
+  const stuckAfterMs = read(
+    "TOOL_CALL_STUCK_AFTER_MS",
+    APPROVAL_SWEEPER_DEFAULTS.stuckAfterMs,
+    (value) => value >= MIN_TOOL_CALL_STUCK_AFTER_MS && value <= 24 * 60 * 60_000,
+    `a whole number of milliseconds from ${MIN_TOOL_CALL_STUCK_AFTER_MS} to 86400000`,
+  );
+  return Object.freeze({ intervalMs, stuckAfterMs });
+}
+
+// ---- End of approval sweeper ---------------------------------------------------------------------
+
 export const SLACK_CALLBACK_PATH = "/v1/dashboard/slack/callback";
 export const SLACK_ENDPOINT_DEFAULTS = Object.freeze({
   authorizeUrl: "https://slack.com/oauth/v2/authorize",
@@ -222,6 +279,52 @@ export interface ApprovalsConfig {
   readonly listenUrl: string | null;
 }
 
+// ---- Approval cap ----------------------------------------------------------------------
+
+export const APPROVAL_CAP_DEFAULTS = Object.freeze({ perAgent: 10, perTenant: 50 });
+export const MAX_APPROVAL_CAP = 10_000;
+
+/**
+ * How many approvals may wait for a reviewer at once (pipeline/approvalCap.ts). An "Ask me" call
+ * past either cap is denied (too_many_pending_approvals), never approved, so a looping or
+ * prompt-injected agent cannot bury the approvals inbox (and Slack) in requests.
+ */
+export interface ApprovalCapConfig {
+  /** APPROVAL_CAP_PER_AGENT: pending, unexpired approvals one agent may have in a tenant. */
+  readonly perAgent: number;
+  /** APPROVAL_CAP_PER_TENANT: pending, unexpired approvals across every agent of a tenant. */
+  readonly perTenant: number;
+}
+
+// Unset or blank means the default; anything else must be a whole number in range.
+const approvalCapValue = (fallback: number) =>
+  z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.coerce.number().int().min(1).max(MAX_APPROVAL_CAP).default(fallback),
+  );
+
+const approvalCapSchema = z.object({
+  APPROVAL_CAP_PER_AGENT: approvalCapValue(APPROVAL_CAP_DEFAULTS.perAgent),
+  APPROVAL_CAP_PER_TENANT: approvalCapValue(APPROVAL_CAP_DEFAULTS.perTenant),
+});
+
+function parseApprovalCap(source: NodeJS.ProcessEnv, issues: string[]): ApprovalCapConfig {
+  const parsed = approvalCapSchema.safeParse(source);
+  if (!parsed.success) {
+    // One message per variable, however many checks it failed ("-1.5" fails int and min).
+    for (const name of new Set(parsed.error.issues.map((issue) => String(issue.path[0])))) {
+      issues.push(`${name} must be a whole number from 1 to ${MAX_APPROVAL_CAP}.`);
+    }
+    return APPROVAL_CAP_DEFAULTS;
+  }
+  return Object.freeze({
+    perAgent: parsed.data.APPROVAL_CAP_PER_AGENT,
+    perTenant: parsed.data.APPROVAL_CAP_PER_TENANT,
+  });
+}
+
+// ---- End of approval cap ----------------------------------------------------------------
+
 /** The MCP OAuth 2.1 authorization server (src/oauth). */
 export interface OAuthServerConfig {
   /**
@@ -260,6 +363,8 @@ export interface Config {
   readonly rateLimits: Readonly<{ portalAuthPerMinute: number; oauthPerMinute: number }>;
   /** Per-agent limits on MCP tools/call (src/limits/rateLimit.ts), shared across instances. */
   readonly toolCallRateLimits: ToolCallRateLimitsConfig;
+  /** Expiring undecided approvals and stuck calls (src/approvals/sweeper.ts). */
+  readonly approvalSweeper: ApprovalSweeperConfig;
   /** How long graceful shutdown waits for in-flight requests before exiting 1. */
   readonly shutdownTimeoutMs: number;
   /**
@@ -286,6 +391,12 @@ export interface Config {
    */
   readonly googleSignInFake: boolean;
   /**
+   * SIGNUP_ALLOWED_EMAILS: the addresses and @domains that may create a new account (password
+   * sign-up, or Sign in with Google for a Google account seen for the first time), or null when
+   * unset or empty, so anyone may. Existing accounts sign in whether or not they are listed.
+   */
+  readonly signupAllowList: SignupAllowList | null;
+  /**
    * The web UI's base URL (no trailing slash), where the OAuth callback sends the browser
    * back to. WEB_APP_URL, or the first CORS origin when unset.
    */
@@ -295,6 +406,13 @@ export interface Config {
   /** The Slack app, or null when not configured (real mode without SLACK_* set). */
   readonly slack: SlackConfig | null;
   readonly approvals: ApprovalsConfig;
+  /**
+   * The gateway CA key (GW_CA_ED25519_PRIVATE_B64, and GW_CA_ED25519_PUBLIC_B64 when set, which
+   * must match), which signs decision-log checkpoints; null when unset (those routes answer 503).
+   */
+  readonly caSigningKey: Ed25519SigningKey | null; // gitleaks:allow (a type, not a secret)
+  /** Approval cap: how many approvals may be pending at once, per agent and per tenant. */
+  readonly approvalCap: ApprovalCapConfig;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -673,6 +791,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const toolCallRateLimits = parseToolCallRateLimits(source, issues);
 
+  const approvalSweeper = parseApprovalSweeper(source, issues);
+
   const shutdownTimeoutMs = derive(
     () => parsePositiveInt(raw.SHUTDOWN_TIMEOUT_MS, "SHUTDOWN_TIMEOUT_MS", DEFAULT_SHUTDOWN_TIMEOUT_MS),
     DEFAULT_SHUTDOWN_TIMEOUT_MS,
@@ -702,6 +822,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     return false;
   })();
 
+  const signupAllowList = parseSignupAllowList(raw.SIGNUP_ALLOWED_EMAILS, issues);
+
   const connectors = parseConnectors(source, issues);
 
   const oauth = parseOAuthServer(source, port, issues);
@@ -709,6 +831,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   const slack = parseSlack(source, connectors.mode, oauth.publicBaseUrl, issues);
 
   const approvals = parseApprovals(source, issues);
+
+  const caSigningKey = derive(
+    () => parseEd25519SigningKey(source.GW_CA_ED25519_PRIVATE_B64, source.GW_CA_ED25519_PUBLIC_B64),
+    null,
+  );
+  const approvalCap = parseApprovalCap(source, issues);
 
   const webAppUrl = (() => {
     const value = optional(raw.WEB_APP_URL);
@@ -732,16 +860,20 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     rootAdminAllowedIps: Object.freeze(parseAllowedIps(raw.ROOT_ADMIN_ALLOWED_IPS)),
     rateLimits: Object.freeze(rateLimits),
     toolCallRateLimits,
+    approvalSweeper,
     shutdownTimeoutMs,
     shutdownDrainDelayMs,
     vault,
     google,
     googleSignInFake,
+    signupAllowList,
     webAppUrl,
     connectors,
     oauth,
     slack,
     approvals,
+    caSigningKey,
+    approvalCap,
   });
 }
 

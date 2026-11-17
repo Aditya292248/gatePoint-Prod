@@ -84,6 +84,9 @@ services:
       # "true" (offline demos only, never on a reachable stack such as the tunnel): without a Google
       # client, "Continue with Google" signs every visitor in as one shared demo user.
       GOOGLE_SIGNIN_FAKE: ${GATEPOINT_GOOGLE_SIGNIN_FAKE:-false}
+      # Who may sign up: "priya@acme.com, @acme.com" (addresses and whole domains). Empty means
+      # anyone who can reach the stack; set it before exposing the stack (tunnel, public deploy).
+      SIGNUP_ALLOWED_EMAILS: ${GATEPOINT_SIGNUP_ALLOWED_EMAILS:-}
       # Slack approvals (optional): the Slack app's credentials. Left empty in real mode, Slack
       # shows as not configured. See "Connect Slack" in the README.
       SLACK_CLIENT_ID: ${GATEPOINT_SLACK_CLIENT_ID:-}

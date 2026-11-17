@@ -7,6 +7,7 @@
 // Afterwards tenant A's rows must be unchanged. New routes are picked up automatically:
 // one with an unknown path parameter, or whose probe gets a 400, fails until it is added
 // to PARAM_VALUES / PROBES below.
+import { randomBytes } from "crypto";
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
@@ -21,9 +22,16 @@ vi.mock("../../services/openai", () => {
   return { openai: { responses: { parse: disabled } } };
 });
 
+// The checkpoint routes answer 503 without a CA key.
+const caSeed = randomBytes(32).toString("base64");
+process.env.GW_CA_ED25519_PRIVATE_B64 = caSeed;
+process.env.GW_CA_ED25519_PUBLIC_B64 = "";
 const databaseUrl = useTestDatabase();
 
 const { createApp } = await import("../../app");
+const { signCheckpoint } = await import("../../audit/checkpoint");
+const { parseEd25519SigningKey } = await import("../../lib/ed25519");
+const caKey = parseEd25519SigningKey(caSeed, undefined)!;
 const app: Express = createApp();
 const dashboardRoutes = listRoutes(app).filter(isDashboardRoute);
 
@@ -57,6 +65,10 @@ const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
   "GET /v1/dashboard/audit": (a) => ({
     query: { agent_id: a.agentId, tool_call_id: a.toolCallIds[0], kind: "call.requested,approval.decided" },
   }),
+  // A genuine, signed checkpoint of tenant A's chain: B's verify must answer wrong_tenant.
+  "POST /v1/dashboard/audit/checkpoint/verify": (a) => ({
+    body: signCheckpoint(caKey, { tenantId: a.tenantId, seq: 0n, hash: "0".repeat(64) }),
+  }),
   "PUT /v1/dashboard/slack/channel": () => ({ body: { channel_id: SLACK_CHANNEL_A } }),
 };
 
@@ -87,6 +99,11 @@ const NO_TENANT_RESOURCE = new Set([
   "GET /v1/dashboard/audit",
   // Verifies tenant B's own chain; takes no resource ID.
   "GET /v1/dashboard/audit/verify",
+  // Checkpoint of tenant B's own chain, B's own verify (A's checkpoint is rejected as another
+  // workspace's), and the gateway's public key; none takes a resource ID.
+  "GET /v1/dashboard/audit/checkpoint",
+  "POST /v1/dashboard/audit/checkpoint/verify",
+  "GET /v1/dashboard/audit/checkpoint/key",
   // The caller's own onboarding state; takes no resource ID.
   "GET /v1/dashboard/onboarding",
 ]);

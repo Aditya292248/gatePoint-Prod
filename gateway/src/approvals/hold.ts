@@ -4,7 +4,8 @@
  *
  * The holder re-reads the approval and its call whenever it is woken (LISTEN, listener.ts) and
  * every APPROVAL_POLL_MS while LISTEN is unavailable, until the hold runs out:
- *   APPROVAL_PENDING  keep waiting; once expiresAt has passed, report it expired (denied)
+ *   APPROVAL_PENDING  keep waiting; once expiresAt has passed, report it expired, as the
+ *                     sweeper (sweeper.ts) will record it
  *   APPROVED          try to claim and run it (execute.ts); if someone else got the claim,
  *                     keep waiting for their outcome
  *   EXECUTING         keep waiting: someone else is running it
@@ -16,10 +17,9 @@ import { ApprovalStatus, ToolCallStatus } from "@prisma/client";
 
 import type { Logger } from "../lib/logger";
 import type { GmailClientFactory } from "../pipeline/clients";
-import type { ExecuteActionResult } from "../pipeline/executeAction";
 import { prisma } from "../prisma";
 import { APPROVAL_EXPIRED } from "./decide";
-import { executeApprovedCall, storedOutcome } from "./execute";
+import { executeApprovedCall, storedOutcome, type HeldOutcome } from "./execute";
 import type { ApprovalWaker } from "./listener";
 
 /** While LISTEN works, the holder still re-reads this often, in case a notification was lost. */
@@ -48,7 +48,7 @@ export interface HoldTarget {
  * The call's final outcome, or, when the hold ran out first, whether it had already been approved
  * (APPROVED or EXECUTING: it may be running right now, so it must not be reported as "not run").
  */
-export type HoldResult = { outcome: ExecuteActionResult } | { outcome: null; approved: boolean };
+export type HoldResult = { outcome: HeldOutcome } | { outcome: null; approved: boolean };
 
 export async function holdForOutcome(target: HoldTarget, options: HoldOptions): Promise<HoldResult> {
   const startedAt = Date.now();
@@ -96,7 +96,7 @@ async function check(
   target: HoldTarget,
   options: HoldOptions,
   seen: { approved: boolean },
-): Promise<ExecuteActionResult | null> {
+): Promise<HeldOutcome | null> {
   const approval = await prisma.approval.findFirst({
     where: { id: target.approvalId, tenantId: target.tenantId },
     select: {
@@ -128,8 +128,7 @@ async function check(
         approval.status === ApprovalStatus.PENDING && (!approval.expiresAt || approval.expiresAt <= new Date());
       if (!expired) return null;
       return {
-        status: "denied",
-        phase: "approval",
+        status: "expired",
         reason: APPROVAL_EXPIRED.message,
         toolCallId: call.id,
         actionId: call.actionId ?? call.toolId,

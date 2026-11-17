@@ -179,6 +179,8 @@ Success: `/readyz` answers `{"status":"ready"}` through the tunnel. The MCP URL 
 - **ChatGPT**: Settings, Apps & Connectors, Advanced settings, turn on **Developer mode**, then create a connector with the URL and OAuth.
 - **Claude Code**: `claude mcp add --transport http gatepoint https://<name>.trycloudflare.com/mcp`, then `/mcp` and **Authenticate**.
 
+A permanent URL on your own server, which survives restarts, is a different setup: see [docs/deploy.md](https://github.com/Aditya292248/gatePoint-Prod/blob/main/docs/deploy.md), and ask the user before starting it.
+
 Signing in through OAuth needs a Gmail connection, so it works after step 9. A quick tunnel gets a new URL each time the `tunnel` container restarts: repeat this step, and clients sign in again. See [Connect Claude or ChatGPT through a tunnel](https://github.com/Aditya292248/gatePoint-Prod/blob/main/README.md#connect-claude-or-chatgpt-through-a-tunnel) in the README.
 
 ## 9. Optional, HUMAN-ONLY: connect real Gmail

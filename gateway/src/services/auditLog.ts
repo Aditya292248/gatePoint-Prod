@@ -9,6 +9,7 @@ export type AuditEventType =
   | "agent.grant.created"
   | "agent.grant.revoked"
   | "rate_limit.exceeded"
+  | "signup.refused"
   | "tenant.create"
   | "tenant.auth.success"
   | "tenant.auth.failure"
@@ -33,7 +34,8 @@ export type AuditEventType =
   | "oauth.token_family.revoked"
   | "slack.installed"
   | "slack.channel_set"
-  | "slack.uninstalled";
+  | "slack.uninstalled"
+  | "decision_log.checkpoint_exported";
 
 export interface AuditEventData {
   tenantId: string;
@@ -159,6 +161,7 @@ export const AUDIT_EVENTS = {
   AGENT_GRANT_CREATED: "agent.grant.created" as const,
   AGENT_GRANT_REVOKED: "agent.grant.revoked" as const,
   RATE_LIMIT_EXCEEDED: "rate_limit.exceeded" as const,
+  SIGNUP_REFUSED: "signup.refused" as const,
   TENANT_CREATE: "tenant.create" as const,
   TENANT_AUTH_SUCCESS: "tenant.auth.success" as const,
   PORTAL_PAT_ISSUED: "portal.pat.issued" as const,
@@ -183,4 +186,5 @@ export const AUDIT_EVENTS = {
   SLACK_INSTALLED: "slack.installed" as const,
   SLACK_CHANNEL_SET: "slack.channel_set" as const,
   SLACK_UNINSTALLED: "slack.uninstalled" as const,
+  DECISION_LOG_CHECKPOINT_EXPORTED: "decision_log.checkpoint_exported" as const,
 } as const;

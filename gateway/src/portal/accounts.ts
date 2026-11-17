@@ -1,6 +1,7 @@
 // Creating a portal account: a new tenant, its first user, that user's ADMIN membership and the
 // tenant's risk-tier permission grid defaults, in one transaction. Used by /v1/portal/signup (email and password) and by "Sign in with
-// Google" for a Google account seen for the first time.
+// Google" for a Google account seen for the first time. Both check SIGNUP_ALLOWED_EMAILS first
+// (portal/signupGate.ts); this checks it again so no caller can create an unlisted account.
 //
 // A unique violation (tenant name, email, Google account) aborts the whole transaction in
 // Postgres, so it is not retried in here: it leaves as Prisma's P2002 and the caller decides
@@ -10,6 +11,7 @@ import { MembershipRole, Prisma, type PortalUser } from "@prisma/client";
 
 import { seedGridDefaults } from "../policies/gridCells";
 import { prisma } from "../prisma";
+import { SignupNotAllowedError, isSignupAllowed } from "./signupGate";
 
 export interface NewPortalAccount {
   tenantName: string;
@@ -26,6 +28,7 @@ export interface CreatedPortalAccount {
 }
 
 export async function createPortalAccount(input: NewPortalAccount): Promise<CreatedPortalAccount> {
+  if (!isSignupAllowed(input.email)) throw new SignupNotAllowedError();
   return prisma.$transaction(async (tx) => {
     const tenant = await tx.tenant.create({
       data: { id: randomUUID(), name: input.tenantName },

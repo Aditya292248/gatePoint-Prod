@@ -14,6 +14,8 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { tenantIdValidator, tenantNameValidator } from "../lib/schemas";
 import { safeReturnPath } from "../lib/returnPath";
 import { createPortalAccount, uniqueViolationOf } from "../portal/accounts";
+import { SignupNotAllowedError, auditRefusedSignup, isSignupAllowed } from "../portal/signupGate";
+import { extractAuditContext } from "../services/auditLog";
 
 // Where the web app goes after signing in (e.g. back to the MCP consent screen): only a
 // same-origin relative path. The response echoes it normalized and the web app navigates there.
@@ -82,6 +84,13 @@ router.post(
   asyncHandler(async (req, res) => {
     const payload = portalSignupSchema.parse(req.body ?? {});
     const email = normalizeEmail(payload.email);
+
+    // Before the existing-user check, so an unlisted address gets the same answer whether or
+    // not an account with it exists (and listed people who already have one still learn so).
+    if (!isSignupAllowed(email)) {
+      await auditRefusedSignup(email, "password", extractAuditContext(req));
+      throw new SignupNotAllowedError();
+    }
 
     const existingUser = await prisma.portalUser.findUnique({ where: { email } });
     if (existingUser) {
