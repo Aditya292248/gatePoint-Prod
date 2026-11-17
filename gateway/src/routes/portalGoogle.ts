@@ -24,6 +24,7 @@ import {
   googleSignInMode,
   startGoogleSignIn,
 } from "../portal/googleSignIn";
+import { extractAuditContext } from "../services/auditLog";
 import { createPortalSession } from "../utils/session";
 import { isSecureCookieRequest, readCookie, setPortalSessionCookies } from "../utils/sessionCookie";
 
@@ -108,6 +109,7 @@ router.get(
         },
         boundState,
         log: req.log,
+        auditContext: extractAuditContext(req),
       });
       const session = await createPortalSession({
         tenantId: result.tenantId,

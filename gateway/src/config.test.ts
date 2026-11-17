@@ -418,6 +418,36 @@ describe("loadConfig", () => {
     });
   });
 
+  describe("sign-up allow-list", () => {
+    it("is off (open sign-up) when unset or blank", () => {
+      expect(loadConfig(VALID_ENV).signupAllowList).toBeNull();
+      expect(loadConfig({ ...VALID_ENV, SIGNUP_ALLOWED_EMAILS: "" }).signupAllowList).toBeNull();
+      expect(loadConfig({ ...VALID_ENV, SIGNUP_ALLOWED_EMAILS: "   " }).signupAllowList).toBeNull();
+    });
+
+    it("parses addresses and @domains, normalized", () => {
+      const list = loadConfig({
+        ...VALID_ENV,
+        SIGNUP_ALLOWED_EMAILS: " Priya@ACME.com , @Example.ORG,",
+      }).signupAllowList;
+      expect(list && [...list.emails]).toEqual(["priya@acme.com"]);
+      expect(list && [...list.domains]).toEqual(["example.org"]);
+    });
+
+    it("refuses to start with a malformed entry, naming each one", () => {
+      expect(configError({ ...VALID_ENV, SIGNUP_ALLOWED_EMAILS: "priya@acme.com, acme.com, *@x.org" }).issues).toEqual([
+        'SIGNUP_ALLOWED_EMAILS entry "acme.com" is neither an email address (priya@acme.com) nor a whole domain (@acme.com).',
+        'SIGNUP_ALLOWED_EMAILS entry "*@x.org" is neither an email address (priya@acme.com) nor a whole domain (@acme.com).',
+      ]);
+    });
+
+    it("refuses to start with only commas, rather than silently opening sign-up", () => {
+      expect(configError({ ...VALID_ENV, SIGNUP_ALLOWED_EMAILS: " , ," }).issues).toEqual([
+        "SIGNUP_ALLOWED_EMAILS has no entries; leave it empty to allow anyone to sign up, or list addresses or @domains.",
+      ]);
+    });
+  });
+
   describe("approval sweeper", () => {
     it("sweeps every 30 s and takes a call EXECUTING for 10 minutes to be stuck, by default", () => {
       expect(loadConfig(VALID_ENV).approvalSweeper).toEqual({ intervalMs: 30_000, stuckAfterMs: 600_000 });
