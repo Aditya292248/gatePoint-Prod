@@ -130,6 +130,20 @@ of a cell:
   (`in`, `not_in`, `contains_any`, `any_domain_*`) take a non-empty array; `exists` / `not_exists`
   take no value; comparisons take a number.
 
+The rules API is stricter than the schema: a row must test one of the action's condition fields
+(`conditionFields` in `@gatepoint/connectors`: its declared facts and the arguments it offers), and
+fit that field's kind (`GRID_KIND_OPERATORS`, checked by `gridConditionKindProblem`):
+
+| Kind      | Operators                                                                            | Value                      |
+| --------- | ------------------------------------------------------------------------------------ | -------------------------- |
+| `boolean` | `equals`                                                                             | `true` or `false`          |
+| `number`  | `greater_than`, `greater_than_or_equal`, `less_than`, `less_than_or_equal`, `equals` | a number, 0 or more        |
+| `text`    | `contains`, `contains_any`, `equals`, `prefix`, `suffix`                             | non-empty text (or a list) |
+| `domains` | `any_domain_not_in`, `any_domain_in`                                                 | domains or addresses       |
+
+These are exactly the rows the Permissions page's condition builder makes, so every saved row can
+be shown in words and edited again. Text comparisons are case-sensitive, as in the engine.
+
 The gateway compiles each cell into one policy document (`gateway/src/policies/compileGrid.ts`):
 `grid:<agentKey>:<actionId>`, the cell's effect as `default_effect` and each condition as a
 request-phase rule. Evaluation (above) makes an agent's own cell override the `*` row's effect while

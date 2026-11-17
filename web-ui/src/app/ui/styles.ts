@@ -49,6 +49,10 @@ export const pillBase =
   'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs/normal font-semibold leading-4 [&_svg]:h-3.5 [&_svg]:w-3.5';
 export const pillNeutral = 'border-gp-muted/60 bg-[#0e0e0e] text-gray-300';
 
+/** A select or text input on a dark well. */
+export const fieldControl =
+  'h-9 rounded-lg border border-gp-muted/60 bg-[#070707] px-3 text-sm text-gray-200 transition-colors duration-gp-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gp-focus disabled:cursor-not-allowed disabled:opacity-60';
+
 export const kbd = 'rounded-md border border-gp-muted/60 bg-[#070707] px-1.5 py-px text-[11px] text-gray-400';
 
 export const popShadow = 'shadow-[0_30px_80px_-30px_rgba(0,0,0,0.85)]';

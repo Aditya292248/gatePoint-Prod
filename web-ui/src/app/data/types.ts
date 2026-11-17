@@ -112,8 +112,25 @@ export interface PermissionAction {
   verb: VerbId;
   /** e.g. "Forward an email" */
   title: string;
-  /** Top-level argument names, the `args.<name>` a condition may test. */
+  /** Top-level argument names. */
   args: string[];
+  /** What a condition row may test on this action, from the gateway (derived facts, then arguments). */
+  conditionFields: ConditionField[];
+}
+
+/** How a condition field compares: each kind has its own operators and value. */
+export type ConditionFieldKind = 'boolean' | 'number' | 'text' | 'domains';
+
+/** One field a condition row may test, e.g. "derived.external_recipients". */
+export interface ConditionField {
+  field: string;
+  kind: ConditionFieldKind;
+  /** How it reads in a sentence: "Subject", "Any recipient is outside my organization". */
+  label: string;
+  /** For a boolean field: how it reads when false. */
+  falseLabel: string | null;
+  /** The operators the gateway accepts for this field. */
+  operators: string[];
 }
 
 /** One condition row of a rule, as the gateway's grid conditions express it. */
@@ -153,9 +170,6 @@ export const ALL_AGENTS = '*';
 /** Rules by agent id, then action id. */
 export type RuleSet = Record<string, Record<string, ActionRule>>;
 
-/** Condition text: plain strings, plus values drawn as chips. */
-export type ConditionText = Array<string | { chip: string }>;
-
 export interface PermissionsData {
   tools: Tool[];
   verbs: Verb[];
@@ -164,6 +178,11 @@ export interface PermissionsData {
   rules: RuleSet;
   /** Whether the signed-in user may change rules (workspace admins). Everyone else sees the grid read-only. */
   canEdit: boolean;
+  /**
+   * The workspace's verified domains: what "outside my organization" means to the gateway. Empty
+   * means every recipient counts as outside.
+   */
+  organizationDomains: string[];
 }
 
 /** One hand-written policy the gateway removed (DELETE /v1/dashboard/policies/:policyId). */

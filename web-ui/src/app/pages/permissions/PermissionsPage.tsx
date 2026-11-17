@@ -5,6 +5,7 @@ import {
   ChevronsRightLeft,
   Eye,
   FilePlus,
+  ListFilter,
   Lock,
   Pencil,
   Send,
@@ -33,6 +34,7 @@ import CellDrawerBody, { type CellSave, type CellTarget } from './CellDrawer';
 import {
   applyRemoval,
   applyUpdates,
+  cellConditionSentences,
   cellPhrase,
   cycledUpdates,
   describeDecision,
@@ -207,13 +209,17 @@ const Cell: React.FC<{
   const Icon = meta.icon;
   const noteText = cellNote(cell);
   const extra = noteText.trim() && noteText !== 'default' ? `, ${noteText}` : '';
-  const label = `${agent.name}, ${tool.name} ${verb.label}: ${meta.label}${extra}${cell.inherit ? ', same as All agents' : ''}`;
+  // Condition rows in words, so the cell never reads as a plain Allow when some requests are asked about.
+  const conditions = cell.conditionCount && !cell.custom ? cellConditionSentences(cell) : [];
+  const conditionText = conditions.length ? `: ${conditions.join('; ')}` : '';
+  const label = `${agent.name}, ${tool.name} ${verb.label}: ${meta.label}${extra}${conditionText}${cell.inherit ? ', same as All agents' : ''}`;
+  const decisionText = describeDecision(cell.decision, cellPhrase(cell.actions, verb.label));
   return (
     <button
       type="button"
       {...position}
       aria-label={label}
-      title={describeDecision(cell.decision, cellPhrase(cell.actions, verb.label))}
+      title={conditions.length ? `${decisionText}. ${conditions.join('. ')}.` : decisionText}
       className={cx(
         'flex w-full min-w-[84px] cursor-pointer flex-col items-start gap-px rounded-[9px] border px-[9px] py-[7px] text-left transition-[background-color,border-color,transform] duration-150 hover:-translate-y-px',
         tone[cell.decision],
@@ -229,7 +235,17 @@ const Cell: React.FC<{
         {cell.custom ? <Lock strokeWidth={2.4} aria-hidden="true" /> : <Icon strokeWidth={2.4} aria-hidden="true" />}
         {meta.label}
       </span>
-      <span className="max-w-[120px] truncate text-[11px] leading-[1.3] text-gray-500">{noteText}</span>
+      {conditions.length ? (
+        <span
+          data-testid="condition-badge"
+          className="inline-flex max-w-[120px] items-center gap-1 text-[11px] leading-[1.3] text-gray-300 [&_svg]:h-[11px] [&_svg]:w-[11px] [&_svg]:shrink-0"
+        >
+          <ListFilter aria-hidden="true" />
+          <span className="truncate">{noteText}</span>
+        </span>
+      ) : (
+        <span className="max-w-[120px] truncate text-[11px] leading-[1.3] text-gray-500">{noteText}</span>
+      )}
     </button>
   );
 };
