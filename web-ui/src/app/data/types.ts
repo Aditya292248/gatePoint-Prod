@@ -224,6 +224,42 @@ export interface ActionRuleUpdate {
   conditions: RuleCondition[];
 }
 
+/** One kind of change a preview found: `count` requests to an action that went `from` one decision and would now get `to`. */
+export interface PreviewChange {
+  actionId: string;
+  from: Decision;
+  to: Decision;
+  count: number;
+}
+
+/** A recent request the edited rule would have decided differently. */
+export interface PreviewCall {
+  id: string;
+  actionId: string;
+  agentName: string;
+  /** ISO time the request was made. */
+  at: string;
+  /** One safe line from the request's derived facts: no message text, no addresses. */
+  summary: string;
+  then: Decision;
+  now: Decision;
+}
+
+/** How an edited cell would have decided its action's recent requests (POST /v1/dashboard/rules/:agentKey/:actionId/preview). */
+export interface RulePreview {
+  /** Requests re-decided, across the cell's actions. */
+  evaluated: number;
+  /** Requests left out because no copy of what the rules saw was stored. */
+  skipped: number;
+  /** Requests whose result would stay the same. */
+  unchanged: number;
+  changes: PreviewChange[];
+  /** The requests that would change, newest first. */
+  calls: PreviewCall[];
+  /** What a preview cannot tell, in the gateway's words. */
+  limits: string[];
+}
+
 // ---------- Approvals ----------
 
 /** expired: nobody answered before the approval ran out, so the call never ran. */

@@ -20,6 +20,13 @@ type Db = Prisma.TransactionClient;
 /** updatedByUserId of cells the gateway wrote itself (risk-tier defaults). */
 export const GRID_SYSTEM_USER = "system";
 
+/** A policy's default effect as the grid shows it. */
+export const POLICY_TO_GRID_EFFECT = {
+  allow: "ALLOW",
+  require_approval: "ASK",
+  deny: "BLOCK",
+} as const satisfies Record<"allow" | "require_approval" | "deny", GridEffect>;
+
 /** The "*" x action cell every tenant starts with. */
 export const RISK_TIER_DEFAULT_EFFECT: Record<RiskTier, GridEffect> = {
   READ: "ALLOW",

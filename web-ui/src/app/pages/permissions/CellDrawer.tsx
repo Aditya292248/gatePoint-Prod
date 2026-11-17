@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, FlaskConical, Info, Lock, Plus, X } from 'lucide-react';
+import { AlertTriangle, Info, Lock, Plus, X } from 'lucide-react';
 import {
   ALL_AGENTS,
   type ConditionField,
@@ -37,6 +37,7 @@ import {
   withField,
   type DraftRow,
 } from './rules';
+import RulePreviewSection from './RulePreviewSection';
 
 export interface CellTarget {
   agentId: string;
@@ -634,15 +635,21 @@ const CellDrawerBody: React.FC<{
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-1.5 rounded-xl border border-dashed border-gp-muted/70 p-4">
-          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.3em] text-gray-500">
-            <FlaskConical className="h-[15px] w-[15px]" aria-hidden="true" />
-            Preview · not available yet
-          </div>
-          <p className="text-sm/normal text-gray-500">
-            Seeing how recent requests would have gone under this rule is coming in a later release.
-          </p>
-        </div>
+        {readOnly ? null : (
+          <RulePreviewSection
+            agentId={target.agentId}
+            updates={updates}
+            actions={base.actions}
+            phrase={phrase}
+            unavailable={
+              inherit && !isDefaultRow
+                ? `${agent.name} follows All agents, so it has no rule of its own to preview. Change the rule above to try one out.`
+                : hasErrors
+                  ? 'Finish the condition rows above to preview this rule.'
+                  : null
+            }
+          />
+        )}
       </div>
 
       <div className="flex items-center gap-3 border-t border-gp-muted/60 px-6 pb-[max(16px,env(safe-area-inset-bottom,0px))] pt-4">

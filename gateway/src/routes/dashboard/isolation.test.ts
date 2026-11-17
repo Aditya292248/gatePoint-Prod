@@ -61,6 +61,7 @@ const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
   "POST /v1/dashboard/tool-calls/:callId/read-status": () => ({ body: { read: true } }),
   "GET /v1/dashboard/policies": (a) => ({ query: { agent_id: a.agentId } }),
   "PUT /v1/dashboard/rules/:agentKey/:actionId": () => ({ body: { effect: "ALLOW" } }),
+  "POST /v1/dashboard/rules/:agentKey/:actionId/preview": () => ({ body: { effect: "ALLOW" } }),
   "GET /v1/audit-logs": (a) => ({ query: { tenantId: a.tenantId } }),
   "GET /v1/dashboard/audit": (a) => ({
     query: { agent_id: a.agentId, tool_call_id: a.toolCallIds[0], kind: "call.requested,approval.decided" },
