@@ -4,16 +4,10 @@
 // content (approvals/summary.ts). Approving and denying go through
 // POST /v1/dashboard/tool-calls/:callId/approve | deny (toolCalls.ts), which call decide().
 import express from "express";
-import {
-  ApprovalDecidedVia,
-  ApprovalKind,
-  ApprovalStatus,
-  type Approval,
-  type Prisma,
-  type ToolCallStatus,
-} from "@prisma/client";
+import { ApprovalDecidedVia, ApprovalStatus, type Approval, type Prisma, type ToolCallStatus } from "@prisma/client";
 import { z } from "zod";
 
+import { inboxApprovalsWhere, pendingApprovalsWhere } from "../../approvals/pending";
 import {
   argsForReview,
   reviewReason,
@@ -41,22 +35,9 @@ const DECIDED_VIA: Record<ApprovalDecidedVia, "dashboard" | "slack" | "system"> 
   SYSTEM: "system",
 };
 
-// Only approvals that hold a connector call: the removed /v1/call path left rows without one.
-const inboxRows = (tenantId: string): Prisma.ApprovalWhereInput => ({
-  tenantId,
-  kind: ApprovalKind.PRE_EXECUTION,
-  toolCall: { is: { actionId: { not: null } } },
-});
-
-const pendingWhere = (tenantId: string, now: Date): Prisma.ApprovalWhereInput => ({
-  ...inboxRows(tenantId),
-  status: ApprovalStatus.PENDING,
-  expiresAt: { gt: now },
-});
-
 // Decided, or no longer decidable because it expired before anyone answered.
 const decidedWhere = (tenantId: string, now: Date): Prisma.ApprovalWhereInput => ({
-  ...inboxRows(tenantId),
+  ...inboxApprovalsWhere(tenantId),
   OR: [
     { status: { in: [ApprovalStatus.APPROVED, ApprovalStatus.DENIED] } },
     { status: ApprovalStatus.PENDING, OR: [{ expiresAt: null }, { expiresAt: { lte: now } }] },
@@ -218,12 +199,12 @@ router.get(
 
     const [rows, pendingCount] = await Promise.all([
       prisma.approval.findMany({
-        where: query.status === "pending" ? pendingWhere(tenant.id, now) : decidedWhere(tenant.id, now),
+        where: query.status === "pending" ? pendingApprovalsWhere(tenant.id, now) : decidedWhere(tenant.id, now),
         include: INCLUDE,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: query.limit,
       }),
-      prisma.approval.count({ where: pendingWhere(tenant.id, now) }),
+      prisma.approval.count({ where: pendingApprovalsWhere(tenant.id, now) }),
     ]);
     const [people, missingArgs] = await Promise.all([loadPeople(tenant.id, rows), loadMissingArgs(tenant.id, rows)]);
 
@@ -243,7 +224,7 @@ router.get(
     const tenant = tenantOf(req);
     const now = new Date();
     const row = await prisma.approval.findFirst({
-      where: { ...inboxRows(tenant.id), id: req.params.approvalId },
+      where: { ...inboxApprovalsWhere(tenant.id), id: req.params.approvalId },
       include: INCLUDE,
     });
     if (!row) {

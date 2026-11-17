@@ -110,6 +110,17 @@ type ChainWriter = Pick<Prisma.TransactionClient, "$executeRaw" | "decisionLog">
  */
 export const CHAIN_TX_OPTIONS = { maxWait: 5_000, timeout: 15_000 } as const;
 
+/**
+ * Takes the tenant's chain lock: a transaction-scoped advisory lock, released at commit or
+ * rollback. appendDecision takes it; code that must decide something atomically with the
+ * appends of its transaction (the approval cap) can take it first. A transaction that already
+ * holds it gets it again at once, so appendDecision taking it again does not wait.
+ */
+export async function lockTenantChain(tx: Pick<Prisma.TransactionClient, "$executeRaw">, tenantId: string) {
+  // hashtext() is int4; collisions between tenants only make them share a lock.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}))`;
+}
+
 async function insertEntry(
   tx: ChainWriter,
   tenantId: string,
@@ -144,8 +155,7 @@ export async function appendDecision(tx: ChainWriter, input: DecisionInput): Pro
   }
   const payload = normalizePayload(input.payload);
 
-  // hashtext() is int4; collisions between tenants only make them share a lock.
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.tenantId}))`;
+  await lockTenantChain(tx, input.tenantId);
 
   let last = await tx.decisionLog.findFirst({
     where: { tenantId: input.tenantId },

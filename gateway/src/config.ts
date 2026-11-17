@@ -50,6 +50,7 @@ const envSchema = z.object({
   // part of `env`, so the secrets are not passed around.
   // APPROVAL_{HOLD,POLL,EXPIRY}_MS and DATABASE_LISTEN_URL are parsed by parseApprovals below
   // into `approvals`; DATABASE_LISTEN_URL is not part of `env` because it carries a password.
+  // APPROVAL_CAP_PER_{AGENT,TENANT} are parsed by parseApprovalCap below into `approvalCap`.
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -222,6 +223,52 @@ export interface ApprovalsConfig {
   readonly listenUrl: string | null;
 }
 
+// ---- Approval cap ----------------------------------------------------------------------
+
+export const APPROVAL_CAP_DEFAULTS = Object.freeze({ perAgent: 10, perTenant: 50 });
+export const MAX_APPROVAL_CAP = 10_000;
+
+/**
+ * How many approvals may wait for a reviewer at once (pipeline/approvalCap.ts). An "Ask me" call
+ * past either cap is denied (too_many_pending_approvals), never approved, so a looping or
+ * prompt-injected agent cannot bury the approvals inbox (and Slack) in requests.
+ */
+export interface ApprovalCapConfig {
+  /** APPROVAL_CAP_PER_AGENT: pending, unexpired approvals one agent may have in a tenant. */
+  readonly perAgent: number;
+  /** APPROVAL_CAP_PER_TENANT: pending, unexpired approvals across every agent of a tenant. */
+  readonly perTenant: number;
+}
+
+// Unset or blank means the default; anything else must be a whole number in range.
+const approvalCapValue = (fallback: number) =>
+  z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.coerce.number().int().min(1).max(MAX_APPROVAL_CAP).default(fallback),
+  );
+
+const approvalCapSchema = z.object({
+  APPROVAL_CAP_PER_AGENT: approvalCapValue(APPROVAL_CAP_DEFAULTS.perAgent),
+  APPROVAL_CAP_PER_TENANT: approvalCapValue(APPROVAL_CAP_DEFAULTS.perTenant),
+});
+
+function parseApprovalCap(source: NodeJS.ProcessEnv, issues: string[]): ApprovalCapConfig {
+  const parsed = approvalCapSchema.safeParse(source);
+  if (!parsed.success) {
+    // One message per variable, however many checks it failed ("-1.5" fails int and min).
+    for (const name of new Set(parsed.error.issues.map((issue) => String(issue.path[0])))) {
+      issues.push(`${name} must be a whole number from 1 to ${MAX_APPROVAL_CAP}.`);
+    }
+    return APPROVAL_CAP_DEFAULTS;
+  }
+  return Object.freeze({
+    perAgent: parsed.data.APPROVAL_CAP_PER_AGENT,
+    perTenant: parsed.data.APPROVAL_CAP_PER_TENANT,
+  });
+}
+
+// ---- End of approval cap ----------------------------------------------------------------
+
 /** The MCP OAuth 2.1 authorization server (src/oauth). */
 export interface OAuthServerConfig {
   /**
@@ -295,6 +342,8 @@ export interface Config {
   /** The Slack app, or null when not configured (real mode without SLACK_* set). */
   readonly slack: SlackConfig | null;
   readonly approvals: ApprovalsConfig;
+  /** Approval cap: how many approvals may be pending at once, per agent and per tenant. */
+  readonly approvalCap: ApprovalCapConfig;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -710,6 +759,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const approvals = parseApprovals(source, issues);
 
+  const approvalCap = parseApprovalCap(source, issues);
+
   const webAppUrl = (() => {
     const value = optional(raw.WEB_APP_URL);
     if (value) {
@@ -742,6 +793,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     oauth,
     slack,
     approvals,
+    approvalCap,
   });
 }
 
