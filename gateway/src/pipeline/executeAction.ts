@@ -463,7 +463,7 @@ export async function executeAction(
 
   const toolCall = await prisma.$transaction(async (tx) => {
     const created = await tx.toolCall.create({
-      data: { ...base, args: asJson(boundForStorage(args)), status: ToolCallStatus.EXECUTING },
+      data: { ...base, args: asJson(boundForStorage(args)), status: ToolCallStatus.EXECUTING, startedAt: new Date() },
     });
     await recordRequest(tx, created.id);
     return created;

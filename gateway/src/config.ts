@@ -175,6 +175,58 @@ function parseToolCallRateLimits(source: NodeJS.ProcessEnv, issues: string[]): T
 
 // ---- End of rate limits on MCP tool calls --------------------------------------------------------
 
+// ---- Approval sweeper ----------------------------------------------------------------------------
+// A periodic job in every gateway instance (src/approvals/sweeper.ts).
+
+export const APPROVAL_SWEEPER_DEFAULTS = Object.freeze({ intervalMs: 30_000, stuckAfterMs: 10 * 60_000 });
+/**
+ * The shortest TOOL_CALL_STUCK_AFTER_MS. A live call can take a while: a Google token refresh plus
+ * a forward's two Gmail requests, each allowed 20 s (pipeline/gmailRestClient.ts). Marking a call
+ * that is still running as OUTCOME_UNKNOWN would hide its real outcome from the agent.
+ */
+export const MIN_TOOL_CALL_STUCK_AFTER_MS = 2 * 60_000;
+
+export interface ApprovalSweeperConfig {
+  /**
+   * APPROVAL_SWEEP_INTERVAL_MS: how often each instance expires approvals nobody decided in time
+   * and marks stuck calls OUTCOME_UNKNOWN. 0 turns the sweeper off in this instance.
+   */
+  readonly intervalMs: number;
+  /**
+   * TOOL_CALL_STUCK_AFTER_MS: a call still EXECUTING this long after it started is taken to have
+   * died with its gateway, and becomes OUTCOME_UNKNOWN. It is never retried.
+   */
+  readonly stuckAfterMs: number;
+}
+
+/** Reads APPROVAL_SWEEP_INTERVAL_MS and TOOL_CALL_STUCK_AFTER_MS. */
+function parseApprovalSweeper(source: NodeJS.ProcessEnv, issues: string[]): ApprovalSweeperConfig {
+  const read = (name: string, fallback: number, accepts: (value: number) => boolean, rule: string): number => {
+    const value = optional(source[name]);
+    if (value === undefined) return fallback;
+    if (!/^\d+$/.test(value) || !accepts(Number(value))) {
+      issues.push(`${name} must be ${rule}.`);
+      return fallback;
+    }
+    return Number(value);
+  };
+  const intervalMs = read(
+    "APPROVAL_SWEEP_INTERVAL_MS",
+    APPROVAL_SWEEPER_DEFAULTS.intervalMs,
+    (value) => value === 0 || (value >= 1_000 && value <= 60 * 60_000),
+    "0 (off) or a whole number of milliseconds from 1000 to 3600000",
+  );
+  const stuckAfterMs = read(
+    "TOOL_CALL_STUCK_AFTER_MS",
+    APPROVAL_SWEEPER_DEFAULTS.stuckAfterMs,
+    (value) => value >= MIN_TOOL_CALL_STUCK_AFTER_MS && value <= 24 * 60 * 60_000,
+    `a whole number of milliseconds from ${MIN_TOOL_CALL_STUCK_AFTER_MS} to 86400000`,
+  );
+  return Object.freeze({ intervalMs, stuckAfterMs });
+}
+
+// ---- End of approval sweeper ---------------------------------------------------------------------
+
 export const SLACK_CALLBACK_PATH = "/v1/dashboard/slack/callback";
 export const SLACK_ENDPOINT_DEFAULTS = Object.freeze({
   authorizeUrl: "https://slack.com/oauth/v2/authorize",
@@ -307,6 +359,8 @@ export interface Config {
   readonly rateLimits: Readonly<{ portalAuthPerMinute: number; oauthPerMinute: number }>;
   /** Per-agent limits on MCP tools/call (src/limits/rateLimit.ts), shared across instances. */
   readonly toolCallRateLimits: ToolCallRateLimitsConfig;
+  /** Expiring undecided approvals and stuck calls (src/approvals/sweeper.ts). */
+  readonly approvalSweeper: ApprovalSweeperConfig;
   /** How long graceful shutdown waits for in-flight requests before exiting 1. */
   readonly shutdownTimeoutMs: number;
   /**
@@ -722,6 +776,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const toolCallRateLimits = parseToolCallRateLimits(source, issues);
 
+  const approvalSweeper = parseApprovalSweeper(source, issues);
+
   const shutdownTimeoutMs = derive(
     () => parsePositiveInt(raw.SHUTDOWN_TIMEOUT_MS, "SHUTDOWN_TIMEOUT_MS", DEFAULT_SHUTDOWN_TIMEOUT_MS),
     DEFAULT_SHUTDOWN_TIMEOUT_MS,
@@ -783,6 +839,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     rootAdminAllowedIps: Object.freeze(parseAllowedIps(raw.ROOT_ADMIN_ALLOWED_IPS)),
     rateLimits: Object.freeze(rateLimits),
     toolCallRateLimits,
+    approvalSweeper,
     shutdownTimeoutMs,
     shutdownDrainDelayMs,
     vault,

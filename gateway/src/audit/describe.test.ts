@@ -90,6 +90,9 @@ describe("describeEntry", () => {
       describeEntry("approval.decided", { decision: "denied", decidedVia: "dashboard", decidedByUserId: "left" }, ctx())
         .line,
     ).toBe("Denied by a former member in the dashboard");
+    expect(
+      describeEntry("approval.decided", { decision: "denied", reason: "expired", decidedVia: "system" }, ctx()),
+    ).toEqual({ line: "Expired: nobody approved it in time, so it did not run", tone: "block" });
   });
 
   it("describes outcomes", () => {

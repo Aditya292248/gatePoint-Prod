@@ -6,7 +6,9 @@
  *   1. REVIEWER or higher, checked here as well as by the route, because Slack has no route guard.
  *   2. Approval PENDING -> APPROVED | DENIED, guarded on status = PENDING and expiresAt > now.
  *      Two reviewers racing both run this UPDATE; Postgres serializes them on the row lock and
- *      the second sees 0 rows, so exactly one decision wins and the other gets 409.
+ *      the second sees 0 rows, so exactly one decision wins and the other gets 409. The sweeper
+ *      (sweeper.ts) expires approvals with the same kind of guarded UPDATE, so a reviewer racing
+ *      it also gets exactly one winner.
  *   3. ToolCall APPROVAL_PENDING -> APPROVED | DENIED, guarded the same way.
  *   4. approval.decided appended to the decision log.
  *   5. pg_notify on the approval channel, which Postgres delivers when (and only if) the
@@ -98,7 +100,9 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
       // Re-read: the row may have been decided by the transaction this one waited for.
       const latest = await tx.approval.findFirst({ where: { id: current.id, tenantId: input.tenantId } });
       if (!latest) throw notFound();
-      if (latest.status !== ApprovalStatus.PENDING) {
+      // The sweeper denies expired approvals (decidedVia SYSTEM): still "expired" to the reviewer.
+      const expired = latest.status === ApprovalStatus.DENIED && latest.decidedVia === ApprovalDecidedVia.SYSTEM;
+      if (latest.status !== ApprovalStatus.PENDING && !expired) {
         throw new HttpError(409, "already_decided", "This request has already been decided.", {
           status: latest.status,
         });
