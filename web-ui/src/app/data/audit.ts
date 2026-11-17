@@ -64,6 +64,33 @@ export function verifyAuditChain(): Promise<ChainStatus> {
   return gatewayRequest<ChainStatus>('/v1/dashboard/audit/verify');
 }
 
+/** A signed checkpoint as the gateway exports it: kept as parsed JSON, so the file is saved and sent back unchanged. */
+export interface CheckpointFile {
+  statement: { seq: string; tenantId: string; hash: string; at: string; keyId: string; [key: string]: unknown };
+  signature: string;
+  publicKey?: string;
+}
+
+export type CheckpointFailure =
+  'unknown_key' | 'bad_signature' | 'wrong_tenant' | 'truncated' | 'chain_broken' | 'hash_mismatch';
+
+export type CheckpointResult =
+  | { ok: true; seq: string; checked: number; verifiedAt: string }
+  | { ok: false; reason: CheckpointFailure; seq?: string; firstBadSeq?: string; lastSeq?: string | null };
+
+/** GET /v1/dashboard/audit/checkpoint: the chain head, signed. Rejects with a GatewayError (503: no CA key set up). */
+export function fetchCheckpoint(): Promise<CheckpointFile> {
+  return gatewayRequest<CheckpointFile>('/v1/dashboard/audit/checkpoint');
+}
+
+/** POST /v1/dashboard/audit/checkpoint/verify: checks a kept checkpoint against the chain as it is now. */
+export function verifyCheckpointFile(checkpoint: unknown): Promise<CheckpointResult> {
+  return gatewayRequest<CheckpointResult>('/v1/dashboard/audit/checkpoint/verify', {
+    method: 'POST',
+    body: JSON.stringify(checkpoint),
+  });
+}
+
 /** The workspace's agents, for the agent filter. */
 export async function fetchAgentOptions(): Promise<Array<{ id: string; name: string }>> {
   const body = await gatewayRequest<{ agents: Array<{ id: string; name: string }> }>('/v1/dashboard/agents');

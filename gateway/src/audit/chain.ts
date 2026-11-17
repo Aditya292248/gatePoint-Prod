@@ -9,15 +9,24 @@
  * 8601 timestamp with milliseconds, and `||` is string concatenation. Entry 0 of every tenant
  * is a genesis entry whose prevHash is 64 zeros.
  *
- * What this does and does not protect against, as of this module alone:
+ * What this does and does not protect against:
  * - A database trigger rejects UPDATE, DELETE and TRUNCATE, so ordinary application code and
  *   accidental writes cannot change history.
  * - verifyChain detects an edited, reordered or removed entry, as long as the entries after it
  *   were not rewritten as well.
- * - It does NOT stop someone with the table owner's database role: they can disable the
- *   trigger, rewrite an entry and recompute every later hash (the hash is not keyed), or cut
- *   entries off the end. Exported signed checkpoints of (tenant, seq, hash) are what make
- *   that detectable; they come with the verify endpoint.
+ * - On its own the chain does NOT stop someone with the table owner's database role: they can
+ *   disable the trigger, rewrite an entry and recompute every later hash (the hash is not
+ *   keyed), or cut entries off the end.
+ * - Signed checkpoints (checkpoint.ts) close that for the history they cover: a checkpoint is
+ *   the gateway CA's Ed25519 signature over (tenant, seq, hash), exported from the dashboard
+ *   and kept outside the database. A rewrite of any entry at or before its seq, or a truncation
+ *   below it, no longer matches it, and whoever holds the table cannot forge a new one without
+ *   the CA key (which is not in the database).
+ * - Checkpoints do NOT cover what they were not taken of: history rewritten before the first
+ *   checkpoint was kept is undetectable, and entries after the newest kept checkpoint (or a
+ *   tail cut off beyond it) are covered only by a later one. They are only as good as how often
+ *   they are taken and as the copy being kept somewhere the database's owner cannot reach.
+ *   Whoever holds the CA key can sign a checkpoint for a rewritten chain.
  *
  * Payloads hold ids, derived facts (recipient domains, counts) and the args hash that binds
  * an approval to its call: never email bodies, arguments, addresses or tool results. The log
@@ -234,41 +243,74 @@ export type ChainVerification =
 
 const VERIFY_BATCH = 500;
 
-/**
- * Recomputes the tenant's chain from genesis. `checked` counts the entries that verified
- * before the first bad one. An empty chain is ok. Entries removed from the end, and a chain
- * rewritten from some entry onwards with recomputed hashes, still verify: only an exported
- * checkpoint (a later PR) catches those.
- */
-export async function verifyChain(tenantId: string, client: PrismaClient = defaultPrisma): Promise<ChainVerification> {
+/** The verification of a chain prefix, with the hash it recomputed for its last entry. */
+export type ChainPrefixVerification = ChainVerification & {
+  /** The last verified entry: the one at throughSeq when ok, or null for an empty chain. */
+  head: { seq: bigint; hash: string } | null;
+};
+
+async function walkChain(
+  tenantId: string,
+  throughSeq: bigint | null,
+  client: PrismaClient,
+): Promise<ChainPrefixVerification> {
   let expectedSeq = 0n;
   let prevHash = GENESIS_PREV_HASH;
   let checked = 0;
+  let head: ChainPrefixVerification["head"] = null;
 
   for (;;) {
     const rows = await client.decisionLog.findMany({
-      where: { tenantId, seq: { gte: expectedSeq } },
+      where: { tenantId, seq: throughSeq === null ? { gte: expectedSeq } : { gte: expectedSeq, lte: throughSeq } },
       orderBy: { seq: "asc" },
       take: VERIFY_BATCH,
       select: { seq: true, at: true, kind: true, payload: true, prevHash: true, hash: true },
     });
 
     for (const row of rows) {
+      const hash = hashEntry(row);
       const intact =
         row.seq === expectedSeq &&
         row.prevHash === prevHash &&
         (row.seq === 0n) === (row.kind === GENESIS_KIND) &&
-        hashEntry(row) === row.hash;
+        hash === row.hash;
       if (!intact) {
-        return { ok: false, checked, firstBadSeq: expectedSeq };
+        return { ok: false, checked, firstBadSeq: expectedSeq, head };
       }
-      prevHash = row.hash;
+      prevHash = hash;
+      head = { seq: row.seq, hash };
       expectedSeq += 1n;
       checked += 1;
     }
 
     if (rows.length < VERIFY_BATCH) {
-      return { ok: true, checked };
+      return { ok: true, checked, head };
     }
   }
+}
+
+/**
+ * Recomputes the tenant's chain from genesis. `checked` counts the entries that verified
+ * before the first bad one. An empty chain is ok. Entries removed from the end, and a chain
+ * rewritten from some entry onwards with recomputed hashes, still verify: only a signed
+ * checkpoint kept outside the database catches those (audit/checkpoint.ts).
+ */
+export async function verifyChain(tenantId: string, client: PrismaClient = defaultPrisma): Promise<ChainVerification> {
+  const result = await walkChain(tenantId, null, client);
+  return result.ok
+    ? { ok: true, checked: result.checked }
+    : { ok: false, checked: result.checked, firstBadSeq: result.firstBadSeq };
+}
+
+/**
+ * Recomputes the tenant's chain from genesis through `throughSeq`, ignoring later entries.
+ * When ok, `head` is the entry the walk ended on: compare its seq with throughSeq (a shorter
+ * chain ends early) and its recomputed hash with the one a checkpoint signed.
+ */
+export function verifyChainThrough(
+  tenantId: string,
+  throughSeq: bigint,
+  client: PrismaClient = defaultPrisma,
+): Promise<ChainPrefixVerification> {
+  return walkChain(tenantId, throughSeq, client);
 }

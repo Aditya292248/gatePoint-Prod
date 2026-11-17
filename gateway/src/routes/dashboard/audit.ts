@@ -9,18 +9,28 @@
 //   approval_id  entries naming the approval, and every entry of the call it belongs to.
 // Each entry carries its seq (a decimal string: it is a bigint), hash, prevHash and the stored
 // payload, so the page can show exactly what was hashed.
+//
+// Signed checkpoints (audit/checkpoint.ts), all VIEWER+ and 503 without GW_CA_ED25519_PRIVATE_B64:
+// GET  /v1/dashboard/audit/checkpoint         the chain head, signed, as a JSON file to keep elsewhere.
+// POST /v1/dashboard/audit/checkpoint/verify  checks a kept checkpoint against the chain as it is now.
+// GET  /v1/dashboard/audit/checkpoint/key     the public key, to check a checkpoint offline.
 import express from "express";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { DECISION_KINDS, GENESIS_KIND, verifyChain, type ChainVerification } from "../../audit/chain";
+import { checkpointSchema, exportCheckpoint, verifyCheckpoint } from "../../audit/checkpoint";
 import { callArgsSummary, describeEntry, type CallContext } from "../../audit/describe";
+import { getConfig } from "../../config";
 import { asyncHandler } from "../../lib/asyncHandler";
+import { ed25519PublicKeyPem, type Ed25519SigningKey } from "../../lib/ed25519";
+import { HttpError } from "../../lib/errors";
 import { logger } from "../../lib/logger";
 import { agentIdValidator } from "../../lib/schemas";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 import { prisma } from "../../prisma";
+import { AUDIT_EVENTS, extractAuditContext, logAuditEventAsync } from "../../services/auditLog";
 
 const KNOWN_KINDS = new Set<string>([GENESIS_KIND, ...DECISION_KINDS]);
 
@@ -234,6 +244,88 @@ router.get(
       checked: result.checked,
       ...(result.ok ? {} : { firstBadSeq: result.firstBadSeq.toString() }),
       verifiedAt: new Date().toISOString(),
+    });
+  }),
+);
+
+function signingKey(): Ed25519SigningKey {
+  const key = getConfig().caSigningKey;
+  if (!key) {
+    throw new HttpError(
+      503,
+      "checkpoints_not_configured",
+      "Signed checkpoints are not set up on this gateway: GW_CA_ED25519_PRIVATE_B64 is not set.",
+    );
+  }
+  return key;
+}
+
+router.get(
+  "/v1/dashboard/audit/checkpoint",
+  authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
+  asyncHandler(async (req, res) => {
+    const key = signingKey();
+    const tenant = tenantOf(req);
+    const result = await exportCheckpoint(tenant.id, key);
+    if (result.status === "empty") {
+      throw new HttpError(404, "chain_empty", "Nothing has been recorded yet, so there is nothing to checkpoint.");
+    }
+    if (result.status === "broken") {
+      throw new HttpError(
+        409,
+        "chain_broken",
+        `The chain is broken at entry #${result.firstBadSeq}, so it cannot be checkpointed.`,
+        { firstBadSeq: result.firstBadSeq.toString() },
+      );
+    }
+
+    const { statement } = result.checkpoint;
+    logAuditEventAsync(
+      AUDIT_EVENTS.DECISION_LOG_CHECKPOINT_EXPORTED,
+      {
+        tenantId: tenant.id,
+        userId: tenant.actor.kind === "root" ? undefined : tenant.actor.userId,
+        success: true,
+        metadata: { seq: statement.seq, keyId: statement.keyId },
+      },
+      extractAuditContext(req),
+    );
+    res.setHeader("Content-Disposition", `attachment; filename="gatepoint-checkpoint-${statement.seq}.json"`);
+    res.json(result.checkpoint);
+  }),
+);
+
+router.post(
+  "/v1/dashboard/audit/checkpoint/verify",
+  authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
+  asyncHandler(async (req, res) => {
+    const checkpoint = checkpointSchema.parse(req.body);
+    const key = signingKey();
+    const tenantId = tenantOf(req).id;
+    const result = await verifyCheckpoint(checkpoint, tenantId, key);
+    if (!result.ok && "seq" in result) {
+      logger.warn(
+        { component: "decision-log", tenantId, reason: result.reason, seq: result.seq },
+        "Decision log no longer matches a signed checkpoint",
+      );
+    }
+    res.json({ ...result, verifiedAt: new Date().toISOString() });
+  }),
+);
+
+router.get(
+  "/v1/dashboard/audit/checkpoint/key",
+  authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
+  asyncHandler(async (_req, res) => {
+    const key = signingKey();
+    res.json({
+      algorithm: "Ed25519",
+      keyId: key.keyId,
+      publicKey: Buffer.from(key.publicKey).toString("base64"),
+      publicKeyPem: ed25519PublicKeyPem(key.publicKey),
     });
   }),
 );
