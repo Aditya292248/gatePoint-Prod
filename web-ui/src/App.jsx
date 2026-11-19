@@ -22,6 +22,7 @@ import ApprovalsPage from './app/pages/approvals/ApprovalsPage';
 import ApprovalPage from './app/pages/approvals/ApprovalPage';
 import ActivityPage from './app/pages/activity/ActivityPage';
 import PlaceholderPage from './app/pages/PlaceholderPage';
+import ConnectPage from './app/pages/connect/ConnectPage';
 
 function LandingPage() {
   const visibleSections = useScrollAnimation(0.25);
@@ -80,6 +81,7 @@ function App() {
           }
         >
           <Route path="/home" element={<HomePage />} />
+          <Route path="/connect" element={<ConnectPage />} />
           <Route
             path="/connections"
             element={<PlaceholderPage title="Connections" lede="Connect the tools your agents work in, like Gmail." />}

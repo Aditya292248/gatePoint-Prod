@@ -30,26 +30,6 @@ export interface ShellData {
 
 // ---------- Home ----------
 
-export type SetupStepStatus = 'done' | 'current' | 'todo';
-
-export interface SetupStepAction {
-  label: string;
-  to: string;
-  variant: 'primary' | 'default' | 'ghost';
-  icon?: IconName | 'arrow-right';
-  iconPosition?: 'start' | 'end';
-}
-
-export interface SetupStep {
-  id: string;
-  status: SetupStepStatus;
-  title: string;
-  help: string;
-  /** Shown instead of an action once a step is done. */
-  doneNote?: string;
-  action?: SetupStepAction;
-}
-
 export interface ActivityItem {
   id: string;
   agentIcon: IconName;
@@ -80,11 +60,6 @@ export interface AgentSummary {
 
 export interface HomeData {
   requests24h: number;
-  setup: {
-    title: string;
-    help: string;
-    steps: SetupStep[];
-  };
   last24h: {
     allowed: number;
     asked: number;

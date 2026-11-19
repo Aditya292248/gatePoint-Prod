@@ -1,4 +1,4 @@
-import { Activity, Bot, Home, Inbox, Plug, Settings, ShieldCheck, Users, type LucideIcon } from 'lucide-react';
+import { Activity, Bot, Home, Inbox, Link2, Plug, Settings, ShieldCheck, Users, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
   to: string;
@@ -10,6 +10,7 @@ export interface NavItem {
 
 export const MAIN_NAV: NavItem[] = [
   { to: '/home', label: 'Home', icon: Home },
+  { to: '/connect', label: 'Connect AI', icon: Link2 },
   { to: '/connections', label: 'Connections', icon: Plug },
   { to: '/agents', label: 'Agents', icon: Bot },
   { to: '/permissions', label: 'Permissions', icon: ShieldCheck },

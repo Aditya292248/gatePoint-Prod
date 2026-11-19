@@ -75,7 +75,20 @@ export type IssuePersonalAccessTokenResponse = {
   expires_at: string;
 };
 
+/** GET /v1/dashboard/onboarding: the signed-in user's first-run state. */
+export type OnboardingState = {
+  /** The gateway's /mcp URL, as in its OAuth protected-resource metadata. */
+  mcp_url: string;
+  gmail: { connected: boolean; email: string | null; can_connect: boolean };
+  /** An MCP client (ChatGPT, Claude, Claude Code) has used a grant of this user's. */
+  client: { connected: boolean };
+};
+
 export const dashboardApi = {
+  getOnboarding: async (): Promise<OnboardingState> => {
+    return apiRequest<OnboardingState>('/v1/dashboard/onboarding');
+  },
+
   // Fetch all agents
   getAgents: async (): Promise<{ agents: DashboardAgent[] }> => {
     return apiRequest('/v1/dashboard/agents');

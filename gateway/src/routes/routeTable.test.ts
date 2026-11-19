@@ -107,6 +107,7 @@ describe("route table", () => {
         "GET /v1/dashboard/audit/checkpoint [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "POST /v1/dashboard/audit/checkpoint/verify [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "GET /v1/dashboard/audit/checkpoint/key [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
+        "GET /v1/dashboard/onboarding [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/connections/google/start [requireGoogleOAuth, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/connections/google/callback [requireGoogleOAuth, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/oauth/consent/:requestId [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
