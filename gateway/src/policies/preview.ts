@@ -190,15 +190,20 @@ export async function previewGridCell(
   // Calls without a stored copy that fall in the same stretch of time (all of them when fewer than
   // a full window have one).
   const oldest = snapshots.length === PREVIEW_CALL_LIMIT ? snapshots[snapshots.length - 1].createdAt : undefined;
-  const skippedWithoutRows = await db.toolCall.count({
-    where: { ...where, evaluatedPayload: { equals: Prisma.DbNull }, ...(oldest ? { createdAt: { gte: oldest } } : {}) },
-  });
-  const skipped = skippedWithoutRows + (snapshots.length - usable.length);
-
   const agentIds = [...new Set(usable.map((call) => call.agentId))];
-  const agents = agentIds.length
-    ? await db.agent.findMany({ where: { tenantId, id: { in: agentIds } }, select: { id: true, name: true } })
-    : [];
+  const [skippedWithoutRows, agents] = await Promise.all([
+    db.toolCall.count({
+      where: {
+        ...where,
+        evaluatedPayload: { equals: Prisma.DbNull },
+        ...(oldest ? { createdAt: { gte: oldest } } : {}),
+      },
+    }),
+    agentIds.length
+      ? db.agent.findMany({ where: { tenantId, id: { in: agentIds } }, select: { id: true, name: true } })
+      : [],
+  ]);
+  const skipped = skippedWithoutRows + (snapshots.length - usable.length);
   const agentName = new Map(agents.map((agent) => [agent.id, agent.name || "Unnamed agent"]));
 
   const calls: PreviewCall[] = usable.map((call) => {
