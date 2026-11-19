@@ -1,9 +1,7 @@
-// The one place the signed-in app gets its data. Every function returns what the page reads;
-// pages marked in SAMPLE_DATA still resolve sample data from ./mock.ts, the others call the gateway
-// with the portal session cookie (and the CSRF header on writes).
+// The one place the signed-in app gets its data. Every function returns what the page reads, from
+// the gateway, with the portal session cookie (and the CSRF header on writes).
 import { API_BASE_URL } from '../../config';
 import { csrfHeaders } from '../../utils/adminToken';
-import { mockHome, mockShell } from './mock';
 import {
   ALL_AGENTS,
   type ActionRule,
@@ -14,7 +12,7 @@ import {
   type ApprovalsList,
   type ApprovalStatus,
   type Decision,
-  type HomeData,
+  type HomeStats,
   type IconName,
   type PermissionAction,
   type PermissionsData,
@@ -25,18 +23,9 @@ import {
   type RuleCondition,
   type RemovedPolicy,
   type RuleSet,
-  type ShellData,
   type Verb,
   type VerbId,
 } from './types';
-
-/**
- * Pages whose data still comes from ./mock.ts. They show a "Sample data" tag.
- * Set a page to false once its fetcher calls the gateway.
- */
-export const SAMPLE_DATA = { home: true, permissions: false } as const;
-
-const clone = <T>(value: T): T => structuredClone(value);
 
 /** A gateway error, with its code (e.g. custom_policy, insufficient_role) and message. */
 export class GatewayError extends Error {
@@ -68,14 +57,41 @@ export async function gatewayRequest<T>(path: string, init: RequestInit = {}): P
   return body as T;
 }
 
-/** Workspace, signed-in user and the approvals badge. Future: GET /v1/app/shell */
-export async function fetchShell(): Promise<ShellData> {
-  return clone(mockShell);
+/** GET /v1/dashboard/tenant: the workspace and the signed-in user's role in it. */
+export interface TenantInfo {
+  workspaceName: string;
+  /** The membership role as the gateway names it. */
+  role: 'ADMIN' | 'REVIEWER' | 'VIEWER';
 }
 
-/** Signed-in home. Future: GET /v1/app/home */
-export async function fetchHome(): Promise<HomeData> {
-  return clone(mockHome);
+export async function fetchTenant(): Promise<TenantInfo> {
+  const response = await gatewayRequest<{ tenant: { id: string; name: string }; role: TenantInfo['role'] }>(
+    '/v1/dashboard/tenant',
+  );
+  return { workspaceName: response.tenant.name, role: response.role };
+}
+
+// ---------- Home: GET /v1/dashboard/home ----------
+
+interface HomeResponse {
+  last24h: { allowed: number; asked: number; blocked: number };
+  agent_count: number;
+  agents: Array<{ id: string; name: string; last_active_at: string | null; requests_24h: number }>;
+}
+
+/** The last 24 hours of decisions, and the workspace's most recently active agents. */
+export async function fetchHomeStats(): Promise<HomeStats> {
+  const response = await gatewayRequest<HomeResponse>('/v1/dashboard/home');
+  return {
+    last24h: response.last24h,
+    agentCount: response.agent_count,
+    agents: response.agents.map((agent) => ({
+      id: agent.id,
+      name: agent.name,
+      lastActiveAt: agent.last_active_at,
+      requests24h: agent.requests_24h,
+    })),
+  };
 }
 
 // ---------- Permissions: GET/PUT/DELETE /v1/dashboard/rules ----------

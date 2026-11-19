@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { ChevronsUpDown, LogOut, MoreHorizontal } from 'lucide-react';
+import { LogOut, MoreHorizontal } from 'lucide-react';
 import GatepointBrand from '../../components/ui/GatepointBrand';
 import { useAuth } from '../../context/AuthContext';
 import type { ShellData } from '../data/types';
@@ -130,21 +130,19 @@ const AppSidebar: React.FC<{ shell: ShellData; open: boolean; onNavigate: () => 
       <GatepointBrand compact subtitle="Agent workspace" />
     </Link>
 
-    <button
-      type="button"
-      aria-label="Switch workspace"
-      className="mx-4 mt-4 flex w-[calc(100%-32px)] items-center gap-2.5 rounded-lg border border-gp-neutral-border bg-[#0e0e0e] px-3 py-1.5 text-left text-white transition hover:border-gp-primary/40"
+    <div
+      aria-label="Workspace"
+      role="group"
+      className="mx-4 mt-4 flex w-[calc(100%-32px)] items-center gap-2.5 rounded-lg border border-gp-neutral-border bg-[#0e0e0e] px-3 py-2 text-left text-white"
     >
-      <span className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full border border-white/15 bg-[#0e0e0e] text-xs/normal font-semibold text-white">
-        {shell.workspace.name.charAt(0)}
+      <span
+        aria-hidden="true"
+        className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full border border-white/15 bg-[#0e0e0e] text-xs/normal font-semibold text-white"
+      >
+        {shell.workspace.name.charAt(0).toUpperCase()}
       </span>
-      <span>
-        <span className="text-sm/normal font-semibold leading-[1.2]">{shell.workspace.name}</span>
-        <br />
-        <span className="text-xs/normal text-white/50">{shell.workspace.plan}</span>
-      </span>
-      <ChevronsUpDown className="ml-auto h-4 w-4 shrink-0 text-white/40" aria-hidden="true" />
-    </button>
+      <span className="min-w-0 truncate text-sm/normal font-semibold leading-[1.2]">{shell.workspace.name}</span>
+    </div>
 
     <nav className="flex flex-1 flex-col gap-2 overflow-y-auto px-4 py-6">
       {MAIN_NAV.map((item) => (

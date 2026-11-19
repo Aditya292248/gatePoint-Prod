@@ -107,6 +107,8 @@ const NO_TENANT_RESOURCE = new Set([
   "GET /v1/dashboard/audit/checkpoint/key",
   // The caller's own onboarding state; takes no resource ID.
   "GET /v1/dashboard/onboarding",
+  // Tenant B's own 24-hour counts and agents; takes no resource ID.
+  "GET /v1/dashboard/home",
 ]);
 
 // Browser navigations that answer 302 into tenant B's own flow (Slack's install screen, or the

@@ -581,6 +581,7 @@ model DecisionLog {
   hash     String
 
   @@unique([tenantId, seq])
+  @@index([tenantId, kind, at])
 }
 
 // ---- Permission grid (M5-2) ----------------------------------------------------------------------

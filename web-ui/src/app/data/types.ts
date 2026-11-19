@@ -1,5 +1,4 @@
-// Shapes the signed-in app reads. They mirror what the gateway endpoints (M3-M7) will
-// return, so swapping the mock source in ./api.ts for real calls should not touch pages.
+// Shapes the signed-in app reads, as ./api.ts maps them from the gateway's responses.
 
 export type Decision = 'allow' | 'ask' | 'block';
 
@@ -11,12 +10,12 @@ export type IconName =
 
 export interface Workspace {
   name: string;
-  plan: string;
 }
 
 export interface CurrentUser {
   name: string;
   firstName: string;
+  /** The signed-in user's role in this workspace: Admin, Reviewer or Viewer. */
   role: string;
   initial: string;
 }
@@ -24,56 +23,32 @@ export interface CurrentUser {
 export interface ShellData {
   workspace: Workspace;
   user: CurrentUser;
-  /** Approval requests waiting for the signed-in user. */
+  /** Approval requests waiting for an answer in this workspace. */
   pendingApprovals: number;
 }
 
 // ---------- Home ----------
-
-export interface ActivityItem {
-  id: string;
-  agentIcon: IconName;
-  agentName: string;
-  text: string;
-  meta: string;
-  metaTone?: Decision;
-  when: string;
-}
-
-export interface WaitingItem {
-  id: string;
-  agentIcon: IconName;
-  title: string;
-  rest: string;
-  meta: string;
-  when: string;
-}
+// Home reads GET /v1/dashboard/home (decision counts and agents); its other cards read the approvals,
+// decision log and verify routes, so only what those do not return is typed here.
 
 export interface AgentSummary {
   id: string;
   name: string;
-  icon: IconName;
-  lastActive: string;
-  requestsToday: number;
-  on: boolean;
+  /** When the agent last made a request; null if it never has. */
+  lastActiveAt: string | null;
+  requests24h: number;
 }
 
-export interface HomeData {
-  requests24h: number;
+export interface HomeStats {
   last24h: {
     allowed: number;
     asked: number;
     blocked: number;
-    note: string;
   };
-  recentTool: string;
-  recent: ActivityItem[];
-  waiting: WaitingItem[];
+  /** Up to five agents, most recently active first. */
   agents: AgentSummary[];
-  audit: {
-    entries: number;
-    lastChecked: string;
-  };
+  /** How many agents the workspace has in all. */
+  agentCount: number;
 }
 
 // ---------- Permissions ----------
