@@ -232,6 +232,28 @@ describe('Disconnect', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('keeps the list on screen when the refresh after a disconnect fails', async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    renderPage({
+      routes: {
+        'GET /v1/dashboard/connections': () =>
+          ++reads === 1
+            ? json(200, { connections: [wire(), OTHERS] })
+            : apiError(500, 'internal_error', 'Server broke'),
+        'DELETE /v1/dashboard/connections/c1': () =>
+          json(200, { revoked: true, status: 'REVOKED', upstream_revoked: true }),
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Disconnect priya@acme.test' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disconnect' }));
+
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByText('sam.shared@acme.test')).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load the connections/)).not.toBeInTheDocument();
+  });
+
   it('sends nothing when the person cancels', async () => {
     const user = userEvent.setup();
     const api = renderPage();
@@ -292,11 +314,13 @@ describe('Disconnect', () => {
     expect(screen.getByRole('button', { name: 'Disconnect sam.shared@acme.test' })).toBeInTheDocument();
   });
 
-  it('shows no Disconnect when it cannot tell who the person is and they are not an admin', async () => {
+  it('offers Disconnect and Reconnect when it cannot tell who the person is (Google sign-in stores no email); the gateway decides', async () => {
     window.localStorage.removeItem('gatepoint.portalEmail');
-    renderPage({ admin: false });
+    renderPage({ admin: false, connections: [wire({ status: 'ERROR' })] });
 
     await row('priya@acme.test');
-    expect(screen.queryByRole('button', { name: /^Disconnect/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Disconnect priya@acme.test' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Reconnect priya@acme.test' })).toBeInTheDocument();
+    expect(screen.queryByText(/\(you\)/)).not.toBeInTheDocument();
   });
 });

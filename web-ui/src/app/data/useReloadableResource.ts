@@ -3,7 +3,7 @@ import type { Resource } from './useResource';
 
 /**
  * Like useResource, and `reload` fetches again without going back to "loading": the page keeps
- * showing what it has until the new answer arrives (or an error replaces it).
+ * showing what it has until the new answer arrives (a failed reload keeps it).
  */
 export function useReloadableResource<T>(load: () => Promise<T>): [Resource<T>, () => Promise<void>] {
   const [state, setState] = useState<Resource<T>>({ status: 'loading' });
@@ -18,7 +18,12 @@ export function useReloadableResource<T>(load: () => Promise<T>): [Resource<T>, 
       if (alive.current && mine === latest.current) setState({ status: 'ready', data });
     } catch (error) {
       if (alive.current && mine === latest.current) {
-        setState({ status: 'error', error: error instanceof Error ? error : new Error(String(error)) });
+        // A reload that fails keeps what the page already shows; only a first load becomes an error.
+        setState((current) =>
+          current.status === 'ready'
+            ? current
+            : { status: 'error', error: error instanceof Error ? error : new Error(String(error)) },
+        );
       }
     }
   }, [load]);

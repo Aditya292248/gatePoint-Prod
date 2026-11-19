@@ -53,9 +53,10 @@ const ConnectionRow: React.FC<{
   connection: Connection;
   isOwner: boolean;
   canDisconnect: boolean;
+  canReconnect: boolean;
   canConnect: boolean;
   onDisconnect: (connection: Connection) => void;
-}> = ({ connection, isOwner, canDisconnect, canConnect, onDisconnect }) => {
+}> = ({ connection, isOwner, canDisconnect, canReconnect, canConnect, onDisconnect }) => {
   const scopes = scopesInWords(connection.scopes);
   const broken = connection.status === 'ERROR';
   return (
@@ -85,12 +86,12 @@ const ConnectionRow: React.FC<{
         {broken ? (
           <p role="note" className="mt-2 text-sm/normal text-gp-block">
             Google stopped accepting this connection, so agents can&apos;t use it.
-            {isOwner ? ' Reconnect to fix it.' : ' Only the person who connected it can reconnect.'}
+            {canReconnect ? ' Reconnect to fix it.' : ' Only the person who connected it can reconnect.'}
           </p>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {broken && isOwner && canConnect ? (
+        {broken && canReconnect && canConnect ? (
           <Button asChild variant="primary" size="sm">
             <a href={consentApi.googleConnectUrl(RETURN_PATH)} aria-label={`Reconnect ${connection.accountEmail}`}>
               <RefreshCw aria-hidden="true" />
@@ -284,13 +285,18 @@ const ConnectionsPage: React.FC = () => {
           <Card>
             <ul aria-label="Connected accounts">
               {data.connections.map((connection) => {
-                const isOwner = sameEmail(user?.email, connection.ownerEmail);
+                // A Google sign-in stores no email in the browser, so ownership is unknown there:
+                // offer the buttons and let the gateway refuse anyone who is not the owner or an admin.
+                const identityKnown = !!user?.email;
+                const isOwner = identityKnown && sameEmail(user?.email, connection.ownerEmail);
+                const mayManage = isOwner || !identityKnown;
                 return (
                   <ConnectionRow
                     key={connection.id}
                     connection={connection}
                     isOwner={isOwner}
-                    canDisconnect={isOwner || data.isAdmin}
+                    canDisconnect={mayManage || data.isAdmin}
+                    canReconnect={mayManage}
                     canConnect={data.canConnect}
                     onDisconnect={setDisconnecting}
                   />
