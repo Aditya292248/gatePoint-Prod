@@ -6,16 +6,16 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiError, json, stubFetch } from '../../../test/fetchStub';
 import { CHATGPT, EXTERNAL_ASK, OPENCLAW, rulesResponse } from '../../../test/rulesFixture';
 import { ToastProvider } from '../../ui/Toast';
 import PermissionsPage from './PermissionsPage';
 
-const renderPage = () =>
+const renderPage = (path = '/permissions') =>
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <ToastProvider>
         <PermissionsPage />
       </ToastProvider>
@@ -30,7 +30,24 @@ beforeEach(() => {
   document.cookie = 'gp_csrf=csrf-token; path=/';
 });
 
+afterEach(() => {
+  // Only the scroll test stubs it; jsdom has none.
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+});
+
 describe('PermissionsPage', () => {
+  it("scrolls to an agent's row for a link from the Agents page (/permissions#agent-<id>)", async () => {
+    stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    renderPage(`/permissions#agent-${OPENCLAW}`);
+
+    await screen.findByText('OpenClaw · Sam');
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById(`agent-${OPENCLAW}`));
+    expect(document.getElementById(`agent-${OPENCLAW}`)).toHaveTextContent('OpenClaw · Sam');
+  });
+
   it('shows the gateway grid as tools x verbs, one row per agent', async () => {
     stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
     renderPage();
