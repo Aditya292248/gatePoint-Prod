@@ -29,6 +29,7 @@ import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole"
 import { CONNECTOR_MANIFESTS, findConnectorAction } from "../../pipeline/executeAction";
 import { gridPolicyIdentifier, isGridPolicyIdentifier } from "../../policies/compileGrid";
 import {
+  POLICY_TO_GRID_EFFECT,
   RISK_TIER_DEFAULT_EFFECT,
   assertConditionsFitAction,
   clearGridCell,
@@ -37,6 +38,7 @@ import {
   saveGridCell,
   storedConditions,
 } from "../../policies/gridCells";
+import { previewGridCell } from "../../policies/preview";
 import { isConcurrentPolicyWrite } from "../../utils/policyUpdate";
 
 const saveCellSchema = z
@@ -45,12 +47,6 @@ const saveCellSchema = z
     conditions: gridConditionsSchema.default([]),
   })
   .strict("Unknown fields are not allowed");
-
-const POLICY_TO_GRID_EFFECT = {
-  allow: "ALLOW",
-  require_approval: "ASK",
-  deny: "BLOCK",
-} as const satisfies Record<"allow" | "require_approval" | "deny", GridEffect>;
 
 // The "*" row is evaluated as an agent with no policies of its own: no agent id equals this.
 const NO_SPECIFIC_AGENT = "\u0000any-agent";
@@ -286,6 +282,47 @@ router.put(
       },
       previous_version: saved.previousVersion,
     });
+  }),
+);
+
+// How the last 50 calls of an action would have been decided if this cell were saved as sent.
+// Takes the PUT body and validates it the same way, but writes nothing, so any role that can read
+// the grid may use it. See policies/preview.ts.
+router.post(
+  "/v1/dashboard/rules/:agentKey/:actionId/preview",
+  authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
+  asyncHandler(async (req, res) => {
+    const tenant = tenantOf(req);
+    const { agentKey, actionId } = req.params;
+
+    const action = findConnectorAction(actionId);
+    if (!action) {
+      throw new HttpError(404, "unknown_action", `There is no action called ${actionId}.`);
+    }
+
+    if (agentKey !== GRID_ANY_AGENT) {
+      const agent = await prisma.agent.findFirst({
+        where: { id: agentKey, tenantId: tenant.id },
+        select: { id: true },
+      });
+      if (!agent) {
+        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
+      }
+    }
+
+    const payload = saveCellSchema.parse(req.body ?? {});
+    assertConditionsFitAction(action, payload.conditions);
+
+    res.json(
+      await previewGridCell(prisma, {
+        tenantId: tenant.id,
+        agentKey,
+        actionId,
+        effect: payload.effect,
+        conditions: payload.conditions,
+      }),
+    );
   }),
 );
 

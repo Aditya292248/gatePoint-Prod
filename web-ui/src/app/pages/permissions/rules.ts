@@ -11,6 +11,7 @@ import {
   type Decision,
   type PermissionAction,
   type PermissionsData,
+  type PreviewChange,
   type RemovedPolicy,
   type RuleCondition,
   type RuleSet,
@@ -466,4 +467,28 @@ export function applyUpdates(
     }
   }
   return next;
+}
+
+// ---------- Preview ----------
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** What a request got, as it reads after "that": "was allowed", "asked you first", "was blocked". */
+const WAS: Record<Decision, (many: boolean) => string> = {
+  allow: (many) => (many ? 'were allowed' : 'was allowed'),
+  ask: () => 'asked you first',
+  block: (many) => (many ? 'were blocked' : 'was blocked'),
+};
+
+/** What it would get now, as it reads after "would now": "ask you first". */
+const WOULD: Record<Decision, string> = { allow: 'go ahead without asking', ask: 'ask you first', block: 'be blocked' };
+
+/**
+ * One kind of change in words: "3 requests to forward an email that were allowed would now ask you
+ * first". The count is requests, not emails or people, because a preview re-decides stored requests.
+ */
+export function describePreviewChange(change: PreviewChange, actionTitle: string): string {
+  const many = change.count !== 1;
+  const noun = many ? 'requests' : 'request';
+  return `${change.count} ${noun} to ${lowerFirst(actionTitle)} that ${WAS[change.from](many)} would now ${WOULD[change.to]}`;
 }

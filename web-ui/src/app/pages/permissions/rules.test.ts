@@ -13,6 +13,7 @@ import {
   cellUpdates,
   conditionSentence,
   cycledUpdates,
+  describePreviewChange,
   draftToCondition,
   fitsField,
   newDraftRow,
@@ -154,5 +155,21 @@ describe('condition builder', () => {
     expect(operatorsFor({ ...field('derived.recipient_domains')!, operators: ['any_domain_in', 'regex'] })).toEqual([
       'any_domain_in',
     ]);
+  });
+
+  it('says a preview change in plain words, singular and plural', () => {
+    const change = { actionId: 'gmail.forward', from: 'allow', to: 'ask', count: 3 } as const;
+    expect(describePreviewChange(change, 'Forward an email')).toBe(
+      '3 requests to forward an email that were allowed would now ask you first',
+    );
+    expect(describePreviewChange({ ...change, count: 1 }, 'Forward an email')).toBe(
+      '1 request to forward an email that was allowed would now ask you first',
+    );
+    expect(describePreviewChange({ ...change, from: 'ask', to: 'block' }, 'Read an email')).toBe(
+      '3 requests to read an email that asked you first would now be blocked',
+    );
+    expect(describePreviewChange({ ...change, from: 'block', to: 'allow', count: 2 }, 'Create a draft')).toBe(
+      '2 requests to create a draft that were blocked would now go ahead without asking',
+    );
   });
 });

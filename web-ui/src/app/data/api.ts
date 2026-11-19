@@ -18,6 +18,9 @@ import {
   type IconName,
   type PermissionAction,
   type PermissionsData,
+  type PreviewCall,
+  type PreviewChange,
+  type RulePreview,
   type ConditionField,
   type RuleCondition,
   type RemovedPolicy,
@@ -246,6 +249,79 @@ export async function saveRules(
     });
     onSaved?.(index);
   }
+}
+
+/** POST /v1/dashboard/rules/:agentKey/:actionId/preview, as the gateway sends it. */
+interface WirePreview {
+  action_id: string;
+  evaluated: number;
+  skipped_without_snapshot: number;
+  counts: { changed: number; unchanged: number; changes: Array<{ from: WireEffect; to: WireEffect; count: number }> };
+  calls: Array<{
+    id: string;
+    agent: { id: string; name: string };
+    at: string;
+    summary: string;
+    then: WireEffect;
+    now: WireEffect;
+    changed: boolean;
+  }>;
+  limits: string[];
+}
+
+/**
+ * How the cell's recent requests would have been decided with these rules: one
+ * POST /v1/dashboard/rules/:agentKey/:actionId/preview per action, in parallel, combined into one
+ * answer. Nothing is saved. Fails if any of them does.
+ */
+export async function previewRules(
+  agentId: string,
+  updates: ActionRuleUpdate[],
+  signal?: AbortSignal,
+): Promise<RulePreview> {
+  const answers = await Promise.all(
+    updates.map(async (update) => ({
+      actionId: update.actionId,
+      wire: await gatewayRequest<WirePreview>(`${rulePath(agentId, update.actionId)}/preview`, {
+        method: 'POST',
+        signal,
+        body: JSON.stringify({ effect: TO_WIRE[update.decision], conditions: update.conditions.map(conditionToWire) }),
+      }),
+    })),
+  );
+
+  const changes: PreviewChange[] = answers.flatMap(({ actionId, wire }) =>
+    wire.counts.changes.map((change) => ({
+      actionId,
+      from: FROM_WIRE[change.from],
+      to: FROM_WIRE[change.to],
+      count: change.count,
+    })),
+  );
+  const calls: PreviewCall[] = answers
+    .flatMap(({ actionId, wire }) =>
+      wire.calls
+        .filter((call) => call.changed)
+        .map((call) => ({
+          id: call.id,
+          actionId,
+          agentName: call.agent.name,
+          at: call.at,
+          summary: call.summary,
+          then: FROM_WIRE[call.then],
+          now: FROM_WIRE[call.now],
+        })),
+    )
+    .sort((a, b) => b.at.localeCompare(a.at));
+
+  return {
+    evaluated: answers.reduce((n, { wire }) => n + wire.evaluated, 0),
+    skipped: answers.reduce((n, { wire }) => n + wire.skipped_without_snapshot, 0),
+    unchanged: answers.reduce((n, { wire }) => n + wire.counts.unchanged, 0),
+    changes,
+    calls,
+    limits: [...new Set(answers.flatMap(({ wire }) => wire.limits))],
+  };
 }
 
 /**
