@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   ChevronsLeftRight,
   ChevronsRightLeft,
@@ -262,6 +262,19 @@ const PermissionGrid: React.FC<{
   );
   const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
 
+  // A link like /permissions#agent-<id> (from the Agents page) brings that agent's row into view.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (!hash.startsWith('#agent-')) return;
+    let id = hash.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      // A malformed link: use it as it is.
+    }
+    document.getElementById(id)?.scrollIntoView?.({ block: 'center' });
+  }, [hash]);
+
   useEffect(() => {
     if (!flash) return;
     const el = table.current?.querySelector<HTMLButtonElement>(`[data-r="${flash.row}"][data-c="${flash.col}"]`);
@@ -362,7 +375,7 @@ const PermissionGrid: React.FC<{
             const rowBorder = row > 0 && 'border-t border-gp-muted/60';
             let col = 0;
             return (
-              <tr key={agent.id}>
+              <tr key={agent.id} id={`agent-${agent.id}`}>
                 <td
                   className={cx(
                     'sticky left-0 z-[2] min-w-[210px] border-r border-gp-muted/60 px-[18px] py-3.5 align-middle max-[640px]:min-w-[132px] max-[640px]:p-3',

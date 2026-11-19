@@ -23,6 +23,8 @@ import ApprovalPage from './app/pages/approvals/ApprovalPage';
 import ActivityPage from './app/pages/activity/ActivityPage';
 import PlaceholderPage from './app/pages/PlaceholderPage';
 import ConnectPage from './app/pages/connect/ConnectPage';
+import ConnectionsPage from './app/pages/connections/ConnectionsPage';
+import AgentsPage from './app/pages/agents/AgentsPage';
 
 function LandingPage() {
   const visibleSections = useScrollAnimation(0.25);
@@ -82,16 +84,8 @@ function App() {
         >
           <Route path="/home" element={<HomePage />} />
           <Route path="/connect" element={<ConnectPage />} />
-          <Route
-            path="/connections"
-            element={<PlaceholderPage title="Connections" lede="Connect the tools your agents work in, like Gmail." />}
-          />
-          <Route
-            path="/agents"
-            element={
-              <PlaceholderPage title="Agents" lede="Connect an agent with one MCP URL and see what it can do." />
-            }
-          />
+          <Route path="/connections" element={<ConnectionsPage />} />
+          <Route path="/agents" element={<AgentsPage />} />
           <Route path="/permissions" element={<PermissionsPage />} />
           <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/approvals/:approvalId" element={<ApprovalPage />} />
