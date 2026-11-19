@@ -59,7 +59,7 @@ function nextStep(onboarding: Resource<OnboardingState>): NextStep {
         ),
       };
     }
-    if (!client.connected) {
+    if (gmail.connected && !client.connected) {
       return {
         hint: 'Connect ChatGPT or Claude so an agent can start working in your Gmail.',
         action: (
