@@ -52,8 +52,12 @@ export const AUDIT_KINDS: Array<{ value: string; label: string }> = [
 
 export const AUDIT_PAGE_SIZE = 50;
 
-export function fetchAuditPage(filters: AuditFilters, before?: string | null): Promise<AuditPage> {
-  const query = new URLSearchParams({ limit: String(AUDIT_PAGE_SIZE) });
+export function fetchAuditPage(
+  filters: AuditFilters,
+  before?: string | null,
+  limit: number = AUDIT_PAGE_SIZE,
+): Promise<AuditPage> {
+  const query = new URLSearchParams({ limit: String(limit) });
   if (before) query.set('before', before);
   if (filters.kind) query.set('kind', filters.kind);
   if (filters.agentId) query.set('agent_id', filters.agentId);

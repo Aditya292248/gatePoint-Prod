@@ -47,12 +47,18 @@ describe.skipIf(!databaseUrl)("tenants without API keys (real database)", () => 
     }
   });
 
-  it("returns only the tenant's id and name from GET /v1/dashboard/tenant", async () => {
-    const response = await request(app).get("/v1/dashboard/tenant").set("X-Root-Admin-Token", seeded.tokens.viewer);
+  it.each(["admin", "reviewer", "viewer"] as const)(
+    "returns only the tenant's id and name and the caller's %s role from GET /v1/dashboard/tenant",
+    async (role) => {
+      const response = await request(app).get("/v1/dashboard/tenant").set("X-Root-Admin-Token", seeded.tokens[role]);
 
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({ tenant: { id: seeded.tenantId, name: seeded.tenantName } });
-  });
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        tenant: { id: seeded.tenantId, name: seeded.tenantName },
+        role: role.toUpperCase(),
+      });
+    },
+  );
 
   it("creates a tenant without issuing an API key", async () => {
     const response = await request(app)

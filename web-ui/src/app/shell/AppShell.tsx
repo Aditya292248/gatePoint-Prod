@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { ToastProvider as KitToastProvider } from '../../ui';
-import { fetchApprovals, fetchShell } from '../data/api';
+import { Skeleton, ToastProvider as KitToastProvider } from '../../ui';
+import { fetchApprovals, fetchTenant } from '../data/api';
 import { useResource } from '../data/useResource';
 import { ToastProvider } from '../ui/Toast';
 import AppSidebar from './AppSidebar';
 import TopBar from './TopBar';
 import { pageLabel } from './nav';
 import { PendingApprovalsContext, type PendingApprovals } from './pendingApprovals';
-import { withSignedInUser } from './signedInUser';
+import { buildShell } from './signedInUser';
 
 /** How often the shell refreshes the approvals badge. The Approvals page itself polls faster. */
 const PENDING_POLL_MS = 30_000;
@@ -42,13 +42,12 @@ const GridLayer = () => (
 
 /** Signed-in layout: sidebar, top bar with breadcrumb, and the page in the middle. */
 const AppShell: React.FC = () => {
-  const shell = useResource(fetchShell);
+  const tenant = useResource(fetchTenant);
   const { user } = useAuth();
   const pending = usePendingCount();
   const data = useMemo(
-    () =>
-      shell.status === 'ready' ? { ...withSignedInUser(shell.data, user), pendingApprovals: pending.count ?? 0 } : null,
-    [shell, user, pending.count],
+    () => (tenant.status === 'ready' ? buildShell(tenant.data, user, pending.count ?? 0) : null),
+    [tenant, user, pending.count],
   );
   const { pathname } = useLocation();
   const [navOpen, setNavOpen] = useState(false);
@@ -93,11 +92,20 @@ const AppShell: React.FC = () => {
                   </main>
                 </div>
               </div>
-            ) : shell.status === 'error' ? (
-              <p className="relative z-[1] p-8 text-sm/normal text-gp-block">
-                Could not load your workspace: {shell.error.message}
+            ) : tenant.status === 'error' ? (
+              <p role="alert" className="relative z-[1] p-8 text-sm/normal text-gp-block">
+                Could not load your workspace: {tenant.error.message}
               </p>
-            ) : null}
+            ) : (
+              <div
+                aria-busy="true"
+                aria-label="Loading your workspace"
+                className="relative z-[1] mx-auto flex max-w-[1152px] flex-col gap-4 px-6 pt-8 lg:ml-64"
+              >
+                <Skeleton className="h-8 w-64" />
+                <Skeleton className="h-40 w-full" />
+              </div>
+            )}
           </div>
         </ToastProvider>
       </KitToastProvider>
