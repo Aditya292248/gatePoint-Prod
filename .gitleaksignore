@@ -5,3 +5,6 @@
 # False positive (generic-api-key): the caSigningKey type declaration in config.ts, read as a key.
 # Reworded with an inline allow in the next commit; this fingerprint covers the commit that introduced it.
 c45176b4304b649db15716acc46696865287c70b:gateway/src/config.ts:generic-api-key:303
+# False positive (generic-api-key): a made-up token_prefix in the Agents page test fixture. Built in parts in the next commit;
+# this fingerprint covers the commit that introduced it.
+05dd5df24bb15bf0ffd91cef73533bbf7c5776ec:web-ui/src/app/pages/agents/AgentsPage.test.tsx:generic-api-key:204
