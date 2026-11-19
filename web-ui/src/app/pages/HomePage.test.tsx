@@ -147,6 +147,8 @@ describe('HomePage', () => {
     expect(screen.getByText('Your agents have not made any requests in the last 24 hours.')).toBeInTheDocument();
 
     expect(await within(card('Recent')).findByText('Nothing has happened yet')).toBeInTheDocument();
+    // One call to action, in the 24-hour card, not repeated in Recent.
+    expect(within(card('Recent')).queryByRole('link')).not.toBeInTheDocument();
     expect(await within(card('Waiting for you')).findByText('Nothing is waiting for you')).toBeInTheDocument();
     expect(within(card('Your agents')).getByText('No agents yet')).toBeInTheDocument();
     expect(await screen.findByText(/1 entry, each linked to the one before/)).toBeInTheDocument();

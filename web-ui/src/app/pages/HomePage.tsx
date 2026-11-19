@@ -154,7 +154,7 @@ const SummaryCard: React.FC<{ stats: Resource<HomeStats>; next: NextStep }> = ({
 
 // ---------- Recent ----------
 
-const RecentCard: React.FC<{ next: NextStep }> = ({ next }) => {
+const RecentCard: React.FC = () => {
   const recent = useResource(fetchRecentCalls);
   const now = useNow(30_000);
   return (
@@ -168,7 +168,11 @@ const RecentCard: React.FC<{ next: NextStep }> = ({ next }) => {
       {recent.status === 'error' ? <CardError what="recent activity" error={recent.error} /> : null}
       {recent.status === 'ready' && recent.data.length === 0 ? (
         <div className="p-4">
-          <EmptyState icon={History} title="Nothing has happened yet" description={next.hint} action={next.action} />
+          <EmptyState
+            icon={History}
+            title="Nothing has happened yet"
+            description="The requests your agents make are listed here as they happen."
+          />
         </div>
       ) : null}
       {recent.status === 'ready' && recent.data.length > 0 ? (
@@ -437,7 +441,7 @@ const HomePage: React.FC = () => {
         <div className="flex min-w-0 flex-col gap-6">
           <OnboardingChecklist scope={`${user?.tenantId ?? 'default'}.${user?.email ?? ''}`} />
           <SummaryCard stats={stats} next={next} />
-          <RecentCard next={next} />
+          <RecentCard />
         </div>
         <div className="flex min-w-0 flex-col gap-6">
           <WaitingCard waiting={waiting} />
