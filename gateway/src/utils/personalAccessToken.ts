@@ -1,5 +1,6 @@
 import { prisma } from "../prisma";
 import { verifyApiKey } from "./security";
+import { workspaceAccessEnded } from "./workspaceAccess";
 
 export async function findActivePersonalAccessToken(token: string) {
   if (!token || token.length < 8) {
@@ -12,6 +13,7 @@ export async function findActivePersonalAccessToken(token: string) {
       tokenPrefix: prefix,
       revokedAt: null,
     },
+    include: { tenant: { select: { accessEndsAt: true } } },
   });
 
   for (const candidate of candidates) {
@@ -20,7 +22,7 @@ export async function findActivePersonalAccessToken(token: string) {
       continue;
     }
 
-    if (candidate.expiresAt.getTime() <= Date.now()) {
+    if (candidate.expiresAt.getTime() <= Date.now() || workspaceAccessEnded(candidate.tenant)) {
       continue;
     }
 

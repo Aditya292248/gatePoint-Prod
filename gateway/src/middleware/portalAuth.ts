@@ -12,6 +12,7 @@ import { prisma } from "../prisma";
 import { validateRootAdminToken } from "../utils/security";
 import { findActivePortalSession, touchPortalSession } from "../utils/session";
 import { findActivePersonalAccessToken, touchPersonalAccessToken } from "../utils/personalAccessToken";
+import { workspaceAccessEnded } from "../utils/workspaceAccess";
 import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "../services/auditLog";
 import { resolveRootScope, ROOT_TENANT_HEADER } from "../utils/rootScope";
 
@@ -56,7 +57,12 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
     void (async () => {
       const session = await findActivePortalSession(cookieToken);
 
-      if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now()) {
+      if (
+        !session ||
+        session.revokedAt ||
+        session.expiresAt.getTime() <= Date.now() ||
+        workspaceAccessEnded(session.tenant)
+      ) {
         throw new HttpError(401, "unauthorized", "Invalid or expired admin session.");
       }
 
@@ -130,7 +136,12 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
   void (async () => {
     const session = await findActivePortalSession(adminToken);
 
-    if (session && !session.revokedAt && session.expiresAt.getTime() > Date.now()) {
+    if (
+      session &&
+      !session.revokedAt &&
+      session.expiresAt.getTime() > Date.now() &&
+      !workspaceAccessEnded(session.tenant)
+    ) {
       (req as PortalRequest).portalAuth = {
         kind: "session",
         via: "header",

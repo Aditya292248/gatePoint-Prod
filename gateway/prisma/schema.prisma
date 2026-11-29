@@ -80,6 +80,10 @@ model Tenant {
   // Email domains the tenant owns. Connector policies see a recipient outside them as
   // external ($.derived.external_recipients); empty means every recipient is external.
   verifiedDomains String[] @default([])
+  // After this nobody can use the workspace: portal sessions, personal access tokens and MCP
+  // credentials (grant tokens, OAuth tokens) are refused. Null means no end. Set for hosted demo
+  // workspaces (DemoInvitation), and to the retirement time when a demo is retired.
+  accessEndsAt DateTime?
   agents     Agent[]
   policies   Policy[]
   approvals  Approval[]
@@ -614,4 +618,34 @@ model RuleGridCell {
   updatedAt                DateTime   @updatedAt
 
   @@unique([tenantId, agentKey, actionId])
+}
+
+// ---- Hosted demo (DEMO_MODE) ---------------------------------------------------------------------
+
+// One invitation to the hosted demo: one link, one visitor, one private workspace. Issued by the
+// operator command (src/cli/demo.ts); the link carries the secret in its URL fragment, which
+// browsers never send to a server, and only sha256(secret) is stored here. Redeeming it (an
+// explicit POST after the visitor picks Claude or ChatGPT) claims the row and provisions the
+// workspace in one transaction, so a double click creates at most one. The redeeming browser's
+// random key is stored hashed: that browser can resume the demo, any other browser cannot.
+// tenantId and userId are plain ids, not relations, so the record outlives a deleted workspace.
+model DemoInvitation {
+  id              String    @id @default(cuid())
+  secretHash      String    @unique
+  // The operator's note (who it is for); shown by `demo list`, never to the visitor.
+  label           String?
+  createdAt       DateTime  @default(now())
+  // The invitation can be redeemed until then.
+  redeemBy        DateTime
+  // How long the demo workspace lasts once claimed (separate from redeemBy).
+  demoTtlSeconds  Int
+  claimedAt       DateTime?
+  claimantKeyHash String?
+  // "claude" or "chatgpt": what the visitor chose on the welcome screen.
+  client          String?
+  tenantId        String?   @unique
+  userId          String?
+  // When the claimed demo ends (Tenant.accessEndsAt is set to the same time).
+  expiresAt       DateTime?
+  retiredAt       DateTime?
 }

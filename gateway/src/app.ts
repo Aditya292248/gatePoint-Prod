@@ -85,6 +85,9 @@ export function createApp(options: AppOptions = {}): Express {
   app.use("/v1/portal/login", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
   app.use("/v1/portal/signup", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
   app.use("/v1/portal/google", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
+  // Invitation secrets are long and random, but redeeming signs a browser in: same limit as sign-in.
+  app.use("/v1/demo/redeem", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
+  app.use("/v1/demo/invitations", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
 
   // /mcp authenticates from the Authorization header, then parses its own (larger) body, so it
   // is mounted before the global JSON parser.

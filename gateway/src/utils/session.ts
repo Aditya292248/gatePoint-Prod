@@ -9,6 +9,8 @@ export interface CreatePortalSessionOptions {
   userId: string;
   role: MembershipRole;
   ttlMs?: number;
+  /** Ends the session no later than this (a hosted demo's end). */
+  notAfter?: Date;
 }
 
 export interface PortalSessionResult {
@@ -25,10 +27,12 @@ export const createPortalSession = async ({
   userId,
   role,
   ttlMs = DEFAULT_SESSION_TTL_MS,
+  notAfter,
 }: CreatePortalSessionOptions): Promise<PortalSessionResult> => {
   const token = generateSessionToken();
   const tokenHash = hashSessionToken(token);
-  const expiresAt = new Date(Date.now() + ttlMs);
+  const end = Date.now() + ttlMs;
+  const expiresAt = new Date(notAfter ? Math.min(end, notAfter.getTime()) : end);
 
   await prisma.portalSession.create({
     data: {
@@ -48,6 +52,8 @@ export const findActivePortalSession = async (token: string) => {
 
   return prisma.portalSession.findUnique({
     where: { tokenHash },
+    // accessEndsAt: a session in a workspace whose access has ended is refused (utils/workspaceAccess.ts).
+    include: { tenant: { select: { accessEndsAt: true } } },
   });
 };
 
