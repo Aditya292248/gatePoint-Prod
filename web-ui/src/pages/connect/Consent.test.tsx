@@ -1,8 +1,9 @@
 // The consent screen against a stubbed gateway: what it shows from the API's data, Allow and
-// Deny, and the signed-out, no-Gmail, expired, already-answered and network-error states.
-import { render, screen, waitFor, within } from '@testing-library/react';
+// Deny, and the signed-out, no-Gmail, expired, already-answered and network-error states. A second
+// request opened in the same tab never shows the first one's app, workspace or buttons while it loads.
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthProvider } from '../../context/AuthContext';
@@ -388,5 +389,51 @@ describe('Consent page', () => {
     renderConsent();
 
     expect(await screen.findByText(/This app runs on your own computer \(127\.0\.0\.1:33418\)/)).toBeInTheDocument();
+  });
+
+  describe('a second request in the same tab', () => {
+    it("shows nothing of the first request's app or buttons while the second one loads", async () => {
+      signedIn();
+      let answer: (response: Response) => void = () => undefined;
+      const second = new Promise<Response>((done) => {
+        answer = done;
+      });
+      stubFetch({
+        [`GET ${CONSENT_API}`]: () => json(200, details()),
+        'GET /v1/oauth/consent/req-2': () => second,
+        'GET /v1/dashboard/tenant': tenantMetadata,
+      });
+      render(
+        <AuthProvider>
+          <MemoryRouter initialEntries={[`/connect/consent?request=${REQUEST_ID}`]}>
+            <Routes>
+              <Route
+                path="/connect/consent"
+                element={
+                  <>
+                    <ConsentPage />
+                    <Link to="/connect/consent?request=req-2">Second request</Link>
+                  </>
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        </AuthProvider>,
+      );
+
+      expect(await screen.findByRole('heading', { name: 'Claude wants to use Gatepoint' })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('link', { name: 'Second request' }));
+
+      expect(screen.queryByRole('heading', { name: 'Claude wants to use Gatepoint' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /allow/i })).not.toBeInTheDocument();
+      expect(screen.getByText('Loading the request…')).toBeInTheDocument();
+
+      const other = details({
+        request: { id: 'req-2', expires_at: new Date(Date.now() + 600_000).toISOString() },
+        client: { ...details().client, client_id: 'client-xyz', name: 'ChatGPT' },
+      });
+      await act(async () => answer(json(200, other)));
+      expect(await screen.findByRole('heading', { name: 'ChatGPT wants to use Gatepoint' })).toBeInTheDocument();
+    });
   });
 });

@@ -14,7 +14,11 @@ const MAX_LISTED = 8;
 const when = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-/** The last answer, and the rule (as JSON) it is for; the preview is out of date while that differs from the rule being edited. */
+/**
+ * The last answer, and the agent and rule (as JSON) it is for; the preview is out of date while that
+ * differs from what is being edited. A failed run clears the answer, so an old preview never sits next
+ * to the error as if it were for the rule as edited now.
+ */
 type Run = { key: string | null; result: RulePreview | null; error: string | null };
 
 /**
@@ -37,7 +41,7 @@ const RulePreviewSection: React.FC<{
   // The first run (the button, or "Try again") starts at once; later ones wait for the typing to stop.
   const immediate = useRef(false);
   const [nonce, setNonce] = useState(0);
-  const key = JSON.stringify(updates);
+  const key = JSON.stringify({ agentId, updates });
 
   useEffect(() => {
     if (!asked || unavailable) return undefined;
@@ -45,15 +49,19 @@ const RulePreviewSection: React.FC<{
     const delay = immediate.current ? 0 : DEBOUNCE_MS;
     immediate.current = false;
     const timer = window.setTimeout(() => {
-      previewRules(agentId, JSON.parse(key) as ActionRuleUpdate[], controller.signal).then(
-        (result) => setRun({ key, result, error: null }),
+      const asked = (JSON.parse(key) as { updates: ActionRuleUpdate[] }).updates;
+      previewRules(agentId, asked, controller.signal).then(
+        (result) => {
+          // An answer for a rule that has since been edited (or a drawer since closed) is dropped.
+          if (!controller.signal.aborted) setRun({ key, result, error: null });
+        },
         (error: unknown) => {
           if (controller.signal.aborted) return;
-          setRun((current) => ({
-            ...current,
+          setRun({
             key,
+            result: null,
             error: error instanceof Error && error.message ? error.message : 'The preview could not be run.',
-          }));
+          });
         },
       );
     }, delay);

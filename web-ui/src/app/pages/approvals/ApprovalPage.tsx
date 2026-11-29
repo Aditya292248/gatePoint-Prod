@@ -1,7 +1,8 @@
 // One approval, phone first: it opens from the inbox, Home or a shared link. The gateway's one-line
 // summary comes first, then the warnings and why it is waiting, two big buttons, and the raw
 // request behind "Details". Reloads every POLL_MS while it waits; an answer shows at once and is
-// taken back, with a toast, if the gateway refuses it.
+// taken back, with a toast, if the gateway refuses it. Each approval gets its own state (keyed by
+// its id), so moving to another one never shows, or answers, the previous one.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check, ChevronDown, CheckCircle2, Code, Hand, MessageCircle, X, XCircle } from 'lucide-react';
@@ -61,8 +62,7 @@ function useApproval(approvalId: string) {
   return { detail, error, refresh };
 }
 
-const ApprovalPage: React.FC = () => {
-  const { approvalId = '' } = useParams();
+const ApprovalView: React.FC<{ approvalId: string }> = ({ approvalId }) => {
   // Opened from the hosted demo's guide: the back link returns there.
   const fromDemo = useSearchParams()[0].get('from') === 'demo';
   const { detail, error, refresh } = useApproval(approvalId);
@@ -129,6 +129,13 @@ const ApprovalPage: React.FC = () => {
         <ArrowLeft aria-hidden="true" className="h-4 w-4" />
         {fromDemo ? 'Back to the demo guide' : 'All approvals'}
       </Link>
+
+      {error ? (
+        <p role="alert" className="rounded-xl border border-gp-block-tint/30 bg-gp-block-tint/10 p-3 text-sm/normal">
+          Couldn&apos;t refresh this request: {error.message.replace(/\.$/, '')}. What you see may be out of date; it
+          tries again in a few seconds.
+        </p>
+      ) : null}
 
       <Card padded className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center gap-3">
@@ -250,6 +257,12 @@ const Outcome: React.FC<{ status: ApprovalStatus; line: string | null }> = ({ st
       </div>
     </div>
   );
+};
+
+/** /approvals/:approvalId */
+const ApprovalPage: React.FC = () => {
+  const { approvalId = '' } = useParams();
+  return <ApprovalView key={approvalId} approvalId={approvalId} />;
 };
 
 export default ApprovalPage;

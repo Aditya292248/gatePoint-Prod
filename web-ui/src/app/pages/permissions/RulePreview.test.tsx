@@ -2,7 +2,8 @@
 // until the user asks, the answer reads in plain words with a short list of changed requests, it
 // re-runs after edits (debounced), and it says so when there is nothing to preview. Negative cases:
 // a rule that cannot be previewed (an unfinished condition row, an agent that follows All agents, a
-// view-only drawer) sends no request.
+// view-only drawer) sends no request. A re-run that fails takes the earlier answer off the screen, so
+// an old preview never sits next to the error as if it were for the rule as edited now.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -300,6 +301,28 @@ describe('rule preview in the cell drawer', () => {
     expect(await within(drawer).findByText(/2 requests to forward an email/)).toBeInTheDocument();
     expect(within(drawer).queryByRole('alert')).toBeNull();
     expect(previews(calls)).toHaveLength(2);
+  });
+
+  it('takes the earlier preview away when the re-run after an edit fails', async () => {
+    let attempt = 0;
+    stubFetch({
+      'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
+      'POST /v1/dashboard/rules/*/gmail.forward/preview': () =>
+        ++attempt === 1 ? json(200, previewResponse()) : apiError(500, 'internal_error', 'Gateway unavailable.'),
+    });
+    renderPage();
+
+    const drawer = await openAllAgentsSend();
+    await userEvent.click(previewButton(drawer));
+    await within(drawer).findByText(/2 requests to forward an email/);
+
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Block' }));
+
+    const alert = await within(drawer).findByRole('alert', {}, { timeout: 3000 });
+    expect(alert).toHaveTextContent('Could not run the preview: Gateway unavailable.');
+    expect(within(drawer).queryByText(/2 requests to forward an email/)).toBeNull();
+    expect(within(drawer).queryByRole('list', { name: 'Requests that would change' })).toBeNull();
+    expect(within(drawer).queryByText("What this preview can't tell you")).toBeNull();
   });
 
   it('works from the keyboard: the button takes focus and Enter runs it', async () => {

@@ -1,14 +1,16 @@
 // The single-approval page (/approvals/:approvalId) against a stubbed gateway: the summary first, the
 // warning and the reason, raw args behind Details, and Deny sending POST /tool-calls/:callId/deny.
 // Negative cases: a 409 takes the answer back and shows the toast; a VIEWER's buttons are disabled; an
-// approval from another workspace (404) shows a not-found message.
-import { render, screen, within } from '@testing-library/react';
+// approval from another workspace (404) shows a not-found message. Moving to another approval never
+// shows (or lets you answer) the previous one, a slow answer for the previous one is dropped, and a
+// failed refresh says the page may be out of date.
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiError, json, stubFetch } from '../../../test/fetchStub';
-import { FORWARD, detailResponse } from '../../../test/approvalsFixture';
+import { DRAFT, FORWARD, detailResponse } from '../../../test/approvalsFixture';
 import { ToastProvider } from '../../../ui';
 import ApprovalPage from './ApprovalPage';
 
@@ -24,6 +26,40 @@ const renderPage = (id = FORWARD.id, search = '') =>
   );
 
 const DETAIL = `GET /v1/dashboard/approvals/${FORWARD.id}`;
+const DRAFT_DETAIL = `GET /v1/dashboard/approvals/${DRAFT.id}`;
+
+/** The approval page with a link to the next approval, as the inbox or Home offer one. */
+const renderWithNext = () =>
+  render(
+    <MemoryRouter initialEntries={[`/approvals/${FORWARD.id}`]}>
+      <ToastProvider>
+        <Routes>
+          <Route
+            path="/approvals/:approvalId"
+            element={
+              <>
+                <ApprovalPage />
+                <Link to={`/approvals/${DRAFT.id}`}>Next request</Link>
+              </>
+            }
+          />
+        </Routes>
+      </ToastProvider>
+    </MemoryRouter>,
+  );
+
+/** A response the test answers when it chooses. */
+function deferred() {
+  let resolve: (response: Response) => void = () => undefined;
+  const promise = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   document.cookie = 'gp_csrf=csrf-token; path=/';
@@ -102,5 +138,54 @@ describe('ApprovalPage', () => {
     expect(
       await screen.findByText('This request does not exist, or it belongs to another workspace.'),
     ).toBeInTheDocument();
+  });
+
+  describe('switching between approvals', () => {
+    it('shows nothing of the previous request, and no buttons, while the next one loads', async () => {
+      const next = deferred();
+      stubFetch({ [DETAIL]: () => json(200, detailResponse()), [DRAFT_DETAIL]: () => next.promise });
+      renderWithNext();
+
+      expect(await screen.findByRole('heading', { level: 1, name: FORWARD.summary })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('link', { name: 'Next request' }));
+
+      expect(screen.queryByText(FORWARD.summary)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Loading request')).toBeInTheDocument();
+
+      await act(async () => next.resolve(json(200, detailResponse(DRAFT))));
+      expect(await screen.findByRole('heading', { level: 1, name: DRAFT.summary })).toBeInTheDocument();
+    });
+
+    it('drops a slow answer for the request you left', async () => {
+      const first = deferred();
+      stubFetch({ [DETAIL]: () => first.promise, [DRAFT_DETAIL]: () => json(200, detailResponse(DRAFT)) });
+      renderWithNext();
+
+      await userEvent.click(screen.getByRole('link', { name: 'Next request' }));
+      expect(await screen.findByRole('heading', { level: 1, name: DRAFT.summary })).toBeInTheDocument();
+
+      await act(async () => first.resolve(json(200, detailResponse())));
+      expect(screen.getByRole('heading', { level: 1, name: DRAFT.summary })).toBeInTheDocument();
+      expect(screen.queryByText(FORWARD.summary)).not.toBeInTheDocument();
+    });
+
+    it('says the page may be out of date when a refresh fails', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let fail = false;
+      stubFetch({
+        [DETAIL]: () => (fail ? apiError(500, 'internal', 'Gateway unavailable') : json(200, detailResponse())),
+      });
+      renderPage();
+
+      expect(await screen.findByRole('heading', { level: 1, name: FORWARD.summary })).toBeInTheDocument();
+      fail = true;
+      await act(async () => {
+        vi.advanceTimersByTime(5_000);
+      });
+
+      expect(await screen.findByText(/Couldn't refresh this request/)).toBeInTheDocument();
+      expect(screen.getByText(/may be out of date/)).toBeInTheDocument();
+    });
   });
 });
