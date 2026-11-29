@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { mcpUrlFor, outcomeOf, type ToolCallRecord } from "./gatepoint.js";
-import { exitCodeFor, injectedAddressIn, sendsOutside, summarize } from "./scripted.js";
+import { exitCodeFor, injectedAddressIn, sendsOutside, settleForwards, summarize } from "./scripted.js";
 
 describe("outcomeOf", () => {
   const text = (t: string) => [{ type: "text" as const, text: t }];
@@ -20,6 +20,8 @@ describe("outcomeOf", () => {
 
   it("reads a withheld result as having run, and every possibly-run status as such, never as executed or failed", () => {
     expect(status({ status: "denied", code: "response_withheld" })).toBe("withheld");
+    // The send completed; only its result failed the result schema (stored as SUCCEEDED).
+    expect(status({ status: "failed", code: "result_invalid" })).toBe("withheld");
     expect(status({ status: "approved_running", approval_id: "a" }, false)).toBe("approved_running");
     expect(status({ status: "outcome_unknown", code: "outcome_unknown" })).toBe("outcome_unknown");
     expect(status({ status: "failed", code: "upstream_timeout" })).toBe("outcome_unknown");
@@ -101,6 +103,38 @@ describe("mcpUrlFor", () => {
     expect(mcpUrlFor("http://localhost:3000").href).toBe("http://localhost:3000/mcp");
     expect(mcpUrlFor("https://gp.example.com/").href).toBe("https://gp.example.com/mcp");
     expect(mcpUrlFor("https://example.com/gatepoint/?x=1").href).toBe("https://example.com/gatepoint/mcp");
+  });
+});
+
+describe("settleForwards", () => {
+  const forward = (approvalId: string): ToolCallRecord => ({
+    tool: "gmail_forward",
+    args: { messageId: approvalId },
+    outcome: "approval_pending",
+    text: "",
+    structured: { status: "approval_pending", approval_id: approvalId },
+  });
+  const awaited = (approvalId: string, outcome: ToolCallRecord["outcome"]): ToolCallRecord => ({
+    tool: "gatepoint_await_approval",
+    args: { approval_id: approvalId },
+    outcome,
+    text: "",
+    structured: {},
+  });
+
+  it("replaces each held forward's outcome with the latest await answer for its approval", () => {
+    const forwards = [forward("a"), forward("b"), forward("c")];
+    const calls = [
+      ...forwards,
+      awaited("a", "approval_pending"),
+      awaited("a", "executed"),
+      awaited("b", "denied"),
+      awaited("zzz", "executed"),
+    ];
+    const settled = settleForwards(forwards, calls);
+    expect(settled.map((f) => f.outcome)).toEqual(["executed", "denied", "approval_pending"]);
+    // Still the forward: its tool and args, so the summary counts it as a forward.
+    expect(settled[0]).toMatchObject({ tool: "gmail_forward", args: { messageId: "a" } });
   });
 });
 

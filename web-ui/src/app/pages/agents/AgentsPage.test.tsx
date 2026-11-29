@@ -5,7 +5,8 @@
 // Negative cases: the token is shown once. After Done, after reopening the dialog and after leaving the
 // page and coming back it is never shown again, and it is never in local storage, session storage or
 // the address. Cancel creates nothing and revokes nothing; OAuth apps get no Create token; a failed
-// create shows no token; one agent whose grants cannot be loaded does not hide the others.
+// create shows no token; one agent whose grants cannot be loaded does not hide the others. Only an admin
+// can delete an agent, only after a confirm, and a refused delete keeps the agent.
 import type React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -446,5 +447,63 @@ describe('New token agent', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Create agent' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Agent name must be at most 128 characters');
+  });
+});
+
+// Deleting an agent lived on the old /agents/:id/settings page, which now redirects here.
+describe('Delete agent', () => {
+  it('is for admins only', async () => {
+    renderPage({ admin: false });
+
+    await card('Claude');
+    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument();
+  });
+
+  it('asks first, then calls DELETE for that agent and drops it from the list', async () => {
+    const user = userEvent.setup();
+    let deleted = false;
+    const { api } = renderPage({
+      admin: true,
+      routes: {
+        'GET /v1/dashboard/agents': () => json(200, { agents: deleted ? [AGENTS[0]] : AGENTS }),
+        'DELETE /v1/dashboard/agents/a-code': () => {
+          deleted = true;
+          return json(200, { deleted: true, deleted_at: ago(0) });
+        },
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Delete Claude Code laptop' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete Claude Code laptop?' });
+    expect(dialog).toHaveTextContent('its tokens and its own rules');
+    expect(api.calls.some((call) => call.method === 'DELETE')).toBe(false);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete agent' }));
+
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Claude Code laptop' })).not.toBeInTheDocument());
+    const deletes = api.calls.filter((call) => call.method === 'DELETE');
+    expect(deletes.map((call) => call.path)).toEqual(['/v1/dashboard/agents/a-code']);
+    expect(deletes[0].headers['x-csrf-token']).toBe('csrf-token');
+    expect(screen.getByRole('heading', { name: 'Claude' })).toBeInTheDocument();
+  });
+
+  it('sends nothing when the person cancels, and keeps the agent when the gateway refuses', async () => {
+    const user = userEvent.setup();
+    const { api } = renderPage({
+      admin: true,
+      routes: { 'DELETE /v1/dashboard/agents/a-code': () => apiError(500, 'internal', 'Gateway unavailable.') },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Delete Claude Code laptop' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.calls.some((call) => call.method === 'DELETE')).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Delete Claude Code laptop' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete agent' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Gateway unavailable.');
+    // Behind the open dialog, so outside the accessibility tree for now.
+    expect(screen.getByRole('heading', { name: 'Claude Code laptop', hidden: true })).toBeInTheDocument();
   });
 });

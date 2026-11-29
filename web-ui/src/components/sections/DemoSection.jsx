@@ -15,14 +15,12 @@ const DemoSection = ({ isVisible }) => {
       <div className="mx-auto flex max-w-6xl flex-col justify-center">
         <div className="mb-16 text-center">
           <span className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/5 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.3em] text-white/70">
-            Realtime simulator
+            How it works
           </span>
-          <h2 className="mb-4 text-4xl md:text-5xl font-semibold text-white">
-            Watch Gatepoint govern every call in real time
-          </h2>
+          <h2 className="mb-4 text-4xl md:text-5xl font-semibold text-white">See what happens to each tool call</h2>
           <p className="mx-auto max-w-3xl text-base sm:text-lg text-white/70">
-            Toggle scenarios to see how Gatepoint authenticates the agent, evaluates policies, and routes approvals
-            before your tools execute.
+            Pick a rule to see how Gatepoint answers when your assistant calls a Gmail action. The gateway signs the
+            agent in, checks your rules, and only then runs the call with your credentials.
           </p>
         </div>
         <div className="mb-10 grid gap-3 md:grid-cols-3">

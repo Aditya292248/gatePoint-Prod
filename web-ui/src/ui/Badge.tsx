@@ -8,7 +8,7 @@ export type BadgeTone = Decision | 'info' | 'neutral';
 const TONE: Record<BadgeTone, string> = {
   ...DECISION_TONE,
   info: 'border-gp-highlight/30 bg-gp-highlight/10 text-gp-highlight',
-  neutral: 'border-gp-muted/60 bg-gp-card text-gray-300',
+  neutral: 'border-white/10 bg-white/[0.04] text-gray-300',
 };
 
 const DOT: Record<BadgeTone, string> = { ...DECISION_DOT, info: 'bg-gp-highlight', neutral: 'bg-gray-400' };
@@ -31,7 +31,7 @@ export const Badge: React.FC<BadgeProps> = ({
 }) => (
   <span
     className={cx(
-      'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs/4 font-semibold',
+      'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs/5 font-medium',
       '[&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0',
       TONE[tone],
       className,

@@ -566,7 +566,14 @@ export interface RequestPolicySummary {
    * such actions; evaluatePolicies still decides every call.
    */
   hardBlocked: boolean;
+  /**
+   * The effects request rules can lead to other than the default, from every applicable policy
+   * (rules combine across policies at evaluation), strictest first. Empty when nothing applies.
+   */
+  exceptions: Array<"allow" | "deny" | "require_approval">;
 }
+
+const EXCEPTION_ORDER = ["deny", "require_approval", "allow"] as const;
 
 // What evaluatePolicies would do for a tool before seeing any payload: the default effect and
 // whether any request can get past a deny default (a rule that allows or asks may match).
@@ -576,18 +583,29 @@ export function summarizeRequestPolicies(
 ): RequestPolicySummary {
   const applicable = policies.filter((policy) => appliesToCall(policy, { ...context, phase: "request", payload: {} }));
   if (applicable.some((policy) => policy.invalidReason !== undefined)) {
-    return { defaultEffect: "deny", hardBlocked: true };
+    return { defaultEffect: "deny", hardBlocked: true, exceptions: [] };
   }
   if (applicable.length === 0) {
-    return { defaultEffect: "deny", hardBlocked: true };
+    return { defaultEffect: "deny", hardBlocked: true, exceptions: [] };
   }
   const policy = mostSpecificPolicy(applicable);
+  const ruleEffects = new Set(
+    applicable.flatMap((candidate) =>
+      candidate.ruleSet.filter((rule) => rule.phase !== "response").map((rule) => rule.effect),
+    ),
+  );
+  const exceptions = EXCEPTION_ORDER.filter((effect) => effect !== policy.defaultEffect && ruleEffects.has(effect));
   const escapable = applicable.some((candidate) =>
     candidate.ruleSet.some(
       (rule) => rule.phase !== "response" && (rule.effect === "allow" || rule.effect === "require_approval"),
     ),
   );
-  return { defaultEffect: policy.defaultEffect, policy, hardBlocked: policy.defaultEffect === "deny" && !escapable };
+  return {
+    defaultEffect: policy.defaultEffect,
+    policy,
+    hardBlocked: policy.defaultEffect === "deny" && !escapable,
+    exceptions: policy.defaultEffect === "deny" && !escapable ? [] : exceptions,
+  };
 }
 
 export function applyRedactionsToPayload(target: Record<string, unknown>, redactions: AppliedRedaction[]): void {

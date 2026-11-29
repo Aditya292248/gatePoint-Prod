@@ -24,7 +24,7 @@ export const Pill: React.FC<PillProps> = ({ decision, className, children, ...re
   </span>
 );
 
-/** Square icon chip used for tools and agents: #070707 well, blue icon. */
+/** Square icon chip used for tools and agents: a faint raised square with the icon. */
 export const Tile: React.FC<{
   icon: IconName | LucideIcon;
   size?: 'sm' | 'md';
@@ -35,10 +35,8 @@ export const Tile: React.FC<{
     <span
       aria-hidden="true"
       className={cx(
-        'grid shrink-0 place-items-center border border-gp-muted/60 bg-[#070707] text-gp-primary',
-        size === 'sm'
-          ? 'h-9 w-9 rounded-lg [&_svg]:h-[18px] [&_svg]:w-[18px]'
-          : 'h-12 w-12 rounded-xl [&_svg]:h-6 [&_svg]:w-6',
+        'grid shrink-0 place-items-center border border-white/[0.06] bg-white/[0.04] text-gray-300',
+        size === 'sm' ? 'h-8 w-8 rounded-lg [&_svg]:h-4 [&_svg]:w-4' : 'h-10 w-10 rounded-lg [&_svg]:h-5 [&_svg]:w-5',
         className,
       )}
     >
@@ -58,7 +56,7 @@ export const Meter: React.FC<{
   const width = (n: number) => `${((n / total) * 100).toFixed(1)}%`;
   return (
     <div
-      className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-gp-muted"
+      className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-white/[0.06]"
       role={label ? 'img' : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
@@ -80,7 +78,7 @@ export const DecisionToggle: React.FC<{
   <div
     role="group"
     aria-label="Decision"
-    className="inline-flex gap-1 rounded-xl border border-gp-muted/60 bg-[#070707] p-1"
+    className="inline-flex gap-1 rounded-xl border border-gp-muted/60 bg-gp-well p-1"
   >
     {DECISIONS.map((d) => {
       const { label, icon: Icon } = DECISION_META[d];

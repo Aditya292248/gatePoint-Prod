@@ -2,6 +2,7 @@ const FeatureCard = ({
   icon: Icon,
   title,
   description,
+  items,
   iconColor,
   className = '',
   style,
@@ -26,6 +27,16 @@ const FeatureCard = ({
         </div>
         <h3 className="mb-3 text-2xl font-semibold text-white">{title}</h3>
         <p className="leading-relaxed text-white/70">{description}</p>
+        {items ? (
+          <ul aria-label={title} className="mt-4 space-y-2 text-white/70">
+            {items.map((item) => (
+              <li key={item} className="flex items-start gap-2">
+                <span aria-hidden="true" className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-white/60" />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
     </div>
   );

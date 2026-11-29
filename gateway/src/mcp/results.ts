@@ -58,7 +58,7 @@ export function outcomeResult(toolName: string, outcome: HeldOutcome, connection
         reason: outcome.reason,
         tool_call_id: outcome.toolCallId,
       };
-      if (outcome.phase === "approval") {
+      if (outcome.phase === "approval" || outcome.code === "refused") {
         return errorResult(
           `${toolName} did not run: ${outcome.reason} Do not retry it or try another way around; tell the user.`,
           structured,

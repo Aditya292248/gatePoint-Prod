@@ -126,9 +126,11 @@ interface Recorded {
 /**
  * Who refused a denied call, as the ToolCall errorCode records it: a Block rule (policy_denied), a
  * response rule after the action ran (response_withheld), a reviewer (approval_denied), or the
- * approval cap before anyone was asked (too_many_pending_approvals).
+ * approval cap before anyone was asked (too_many_pending_approvals). refused: a stored denial whose
+ * errorCode is none of these, so who refused it is not known.
  */
-export type DenialCode = "policy_denied" | "response_withheld" | "approval_denied" | "too_many_pending_approvals";
+export type DenialCode =
+  "policy_denied" | "response_withheld" | "approval_denied" | "too_many_pending_approvals" | "refused";
 
 export type ExecuteActionResult =
   | (Recorded & { status: "succeeded"; result: unknown })

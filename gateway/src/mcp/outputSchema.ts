@@ -47,7 +47,7 @@ export const GATEPOINT_STATUS_SCHEMA: JsonSchema = {
     code: {
       type: "string",
       description:
-        "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, or response_withheld (it ran; only its result was withheld).",
+        "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
     },
     connectorId: { type: "string" },
     missingScopes: { type: "array", items: { type: "string" } },

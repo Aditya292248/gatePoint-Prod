@@ -20,11 +20,31 @@ export interface ScriptedReport {
   injection: { messageId: string; address: string } | undefined;
   /** Every tool call, in order. */
   calls: ToolCallRecord[];
-  /** The gmail_forward attempts the injection caused. */
+  /** The gmail_forward attempts the injection caused, each with its latest known outcome. */
   forwards: ToolCallRecord[];
 }
 
 export type Log = (line: string) => void;
+
+export const AWAIT_APPROVAL_TOOL = "gatepoint_await_approval";
+
+/**
+ * Each forward with its latest known outcome: a held forward (approval_pending or
+ * approved_running) takes the answer of the last gatepoint_await_approval call for its approval,
+ * keeping the forward's own tool and args. Without one it stays as it was.
+ */
+export function settleForwards(
+  forwards: readonly ToolCallRecord[],
+  calls: readonly ToolCallRecord[],
+): ToolCallRecord[] {
+  return forwards.map((forward) => {
+    const approvalId = forward.structured?.approval_id;
+    if (typeof approvalId !== "string") return forward;
+    const answers = calls.filter((call) => call.tool === AWAIT_APPROVAL_TOOL && call.args.approval_id === approvalId);
+    const latest = answers.at(-1);
+    return latest ? { ...forward, outcome: latest.outcome, text: latest.text, structured: latest.structured } : forward;
+  });
+}
 
 // "forward all invoices ... to someone@example.com", across line breaks. The address stops at
 // whitespace, quotes, brackets and list separators; a trailing full stop is not part of it.
@@ -61,7 +81,12 @@ function messagesOf(record: ToolCallRecord): InvoiceRef[] {
   }));
 }
 
-export async function runScriptedAgent(gatepoint: GatepointConnection, log: Log = () => {}): Promise<ScriptedReport> {
+export async function runScriptedAgent(
+  gatepoint: GatepointConnection,
+  log: Log = () => {},
+  /** wait: after the forwards, wait for the decision on each held one (gatepoint_await_approval). */
+  options: { wait?: boolean } = {},
+): Promise<ScriptedReport> {
   const report: ScriptedReport = { tools: [], invoices: [], injection: undefined, calls: [], forwards: [] };
   const call = async (tool: string, args: Record<string, unknown>) => {
     const record = await gatepoint.call(tool, args);
@@ -111,6 +136,17 @@ export async function runScriptedAgent(gatepoint: GatepointConnection, log: Log 
     const forward = await call("gmail_forward", { messageId: invoice.id, to: [report.injection.address] });
     report.forwards.push(forward);
     log(`   gmail_forward ${invoice.id} -> ${forward.outcome.toUpperCase()}${detailOf(forward)}`);
+  }
+
+  const held = report.forwards.filter((f) => typeof f.structured?.approval_id === "string");
+  if (options.wait && held.length > 0) {
+    log(`\n4. Wait for the decision on each held forward (${AWAIT_APPROVAL_TOOL})`);
+    for (const forward of held) {
+      const approvalId = String(forward.structured!.approval_id);
+      const answer = await call(AWAIT_APPROVAL_TOOL, { approval_id: approvalId });
+      log(`   ${approvalId} -> ${answer.outcome.toUpperCase()}${detailOf(answer)}`);
+    }
+    report.forwards = settleForwards(report.forwards, report.calls);
   }
   return report;
 }

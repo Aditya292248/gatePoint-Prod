@@ -1,13 +1,17 @@
-// One approval, phone first: it opens from a Slack or notification link. The gateway's one-line
+// One approval, phone first: it opens from the inbox, Home or a shared link. The gateway's one-line
 // summary comes first, then the warnings and why it is waiting, two big buttons, and the raw
 // request behind "Details". Reloads every POLL_MS while it waits; an answer shows at once and is
-// taken back, with a toast, if the gateway refuses it.
+// taken back, with a toast, if the gateway refuses it. Each approval gets its own state (keyed by
+// its id), so moving to another one never shows, or answers, the previous one, and the buttons work
+// only while the request shown is the one the address names. After an approval it keeps checking
+// until the call has run, and says which: approving is not running.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check, ChevronDown, CheckCircle2, Code, Hand, MessageCircle, X, XCircle } from 'lucide-react';
 import { Button, Card, Skeleton, useToast } from '../../../ui';
 import { cx } from '../../../ui/cx';
 import { GatewayError, decideApproval, fetchApproval } from '../../data/api';
+import { usePendingApprovals } from '../../shell/pendingApprovals';
 import type { ApprovalDecision, ApprovalDetail, ApprovalStatus } from '../../data/types';
 import { Tile } from '../../ui/primitives';
 import {
@@ -24,6 +28,7 @@ import {
   timeAgo,
   useNow,
 } from './approvalView';
+import { execution, stillRunning } from './approvalExecution';
 
 function useApproval(approvalId: string) {
   const [detail, setDetail] = useState<ApprovalDetail | null>(null);
@@ -42,7 +47,8 @@ function useApproval(approvalId: string) {
   }, [approvalId]);
 
   const loaded = detail !== null;
-  const waiting = detail?.approval.status === 'pending';
+  // Waiting for an answer, or approved and not run yet.
+  const waiting = detail !== null && (detail.approval.status === 'pending' || stillRunning(detail.approval));
   useEffect(() => {
     active.current = true;
     void refresh();
@@ -51,7 +57,7 @@ function useApproval(approvalId: string) {
     };
   }, [refresh]);
   useEffect(() => {
-    // Keep polling until it loads, and while it waits for an answer.
+    // Keep polling until it loads, while it waits for an answer, and until an approved call has run.
     if (loaded && !waiting) return undefined;
     const timer = window.setInterval(() => void refresh(), POLL_MS);
     return () => window.clearInterval(timer);
@@ -60,24 +66,30 @@ function useApproval(approvalId: string) {
   return { detail, error, refresh };
 }
 
-const ApprovalPage: React.FC = () => {
-  const { approvalId = '' } = useParams();
+const ApprovalView: React.FC<{ approvalId: string }> = ({ approvalId }) => {
   // Opened from the hosted demo's guide: the back link returns there.
   const fromDemo = useSearchParams()[0].get('from') === 'demo';
   const { detail, error, refresh } = useApproval(approvalId);
+  const routeId = useParams().approvalId ?? '';
   const { toast } = useToast();
+  const pending = usePendingApprovals();
   const now = useNow(POLL_MS);
   // The answer just given, shown until the gateway's copy says the same (or the gateway refuses it).
   const [answered, setAnswered] = useState<ApprovalStatus | null>(null);
   const [sending, setSending] = useState(false);
 
+  // The request shown must be the one the address names before anything can be answered.
+  const matchesRoute = detail !== null && detail.approval.id === approvalId && routeId === approvalId;
+
   const decide = async (decision: ApprovalDecision) => {
-    if (!detail) return;
+    if (!detail || !matchesRoute) return;
     setAnswered(decision === 'approve' ? 'approved' : 'denied');
     setSending(true);
     try {
       await decideApproval(detail.approval.toolCallId, decision);
       toast(decidedToast(decision, detail.approval));
+      // The sidebar badge and Home count this approval until the gateway says otherwise.
+      pending.refresh();
     } catch (err) {
       setAnswered(null);
       toast(failedToast(err));
@@ -111,6 +123,20 @@ const ApprovalPage: React.FC = () => {
     );
   }
 
+  if (!matchesRoute) {
+    return (
+      <Card padded role="alert">
+        <p className="text-sm/normal text-gp-block">
+          The gateway answered with a different request than this one, so it does not match the address. Nothing can be
+          approved or denied here; reload the page or go back to the inbox.
+        </p>
+        <Button asChild className="mt-4" size="sm">
+          <Link to="/approvals">Back to approvals</Link>
+        </Button>
+      </Card>
+    );
+  }
+
   const item = detail.approval;
   const status = answered ?? item.status;
   const expired = status === 'pending' && isExpired(item, now);
@@ -125,6 +151,13 @@ const ApprovalPage: React.FC = () => {
         <ArrowLeft aria-hidden="true" className="h-4 w-4" />
         {fromDemo ? 'Back to the demo guide' : 'All approvals'}
       </Link>
+
+      {error ? (
+        <p role="alert" className="rounded-xl border border-gp-block-tint/30 bg-gp-block-tint/10 p-3 text-sm/normal">
+          Couldn&apos;t refresh this request: {error.message.replace(/\.$/, '')}. What you see may be out of date; it
+          tries again in a few seconds.
+        </p>
+      ) : null}
 
       <Card padded className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center gap-3">
@@ -144,7 +177,7 @@ const ApprovalPage: React.FC = () => {
         </div>
 
         <div>
-          <p className="text-xs/normal font-medium uppercase tracking-[0.3em] text-gray-400">Wants to</p>
+          <p className="text-[13px]/normal font-medium text-gray-500">Wants to</p>
           <h1 className="mt-2 break-words text-2xl/tight font-bold text-white max-[640px]:text-xl/tight">
             {item.summary}
           </h1>
@@ -213,18 +246,21 @@ const ApprovalPage: React.FC = () => {
           ) : null}
         </div>
       ) : (
-        <Outcome status={status} line={answered ? null : decidedLine({ ...item, status }, now)} />
+        <Outcome item={{ ...item, status }} line={answered ? null : decidedLine({ ...item, status }, now)} />
       )}
     </div>
   );
 };
 
-const Outcome: React.FC<{ status: ApprovalStatus; line: string | null }> = ({ status, line }) => {
-  const approved = status === 'approved';
+/** How it was decided, and for an approval whether the call has run since (approving is not running). */
+const Outcome: React.FC<{ item: ApprovalDetail['approval']; line: string | null }> = ({ item, line }) => {
+  const { status } = item;
+  const ran = execution(item);
+  const approved = status === 'approved' && ran?.tone !== 'bad';
   const Icon = approved ? CheckCircle2 : XCircle;
   const text =
     status === 'approved'
-      ? 'Approved. The agent’s request runs now.'
+      ? `Approved. ${ran?.long ?? ''}`.trim()
       : status === 'denied'
         ? 'Denied. The agent was told no, and nothing was sent.'
         : 'Nobody answered in time, so this request did not run.';
@@ -246,6 +282,12 @@ const Outcome: React.FC<{ status: ApprovalStatus; line: string | null }> = ({ st
       </div>
     </div>
   );
+};
+
+/** /approvals/:approvalId */
+const ApprovalPage: React.FC = () => {
+  const { approvalId = '' } = useParams();
+  return <ApprovalView key={approvalId} approvalId={approvalId} />;
 };
 
 export default ApprovalPage;

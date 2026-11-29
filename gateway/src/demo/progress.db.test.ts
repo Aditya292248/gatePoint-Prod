@@ -250,6 +250,7 @@ describe.skipIf(!databaseUrl)("GET /v1/demo/progress (real database)", () => {
       approval_id: contosoApproval,
       agent_id: first.agentId,
       status: "waiting",
+      prompt_invoice: true,
     });
 
     // The Contoso forward from the newer agent is the one to follow from then on.
@@ -260,6 +261,59 @@ describe.skipIf(!databaseUrl)("GET /v1/demo/progress (real database)", () => {
     expect((await progress(browser)).forward).toMatchObject({
       approval_id: again.structured!.approval_id as string,
       agent_id: second.agentId,
+    });
+  });
+
+  it("says whether the forward shown is the demo prompt's invoice, so the page needs no copy of its id", async () => {
+    const { browser } = await visitor();
+    const client = await authorize(browser);
+    const connection = await connect(client.accessToken);
+    await connection.call("gmail_forward", { messageId: "demo-invoice-fabrikam", to: ["reviewer@outside.example"] });
+    expect((await progress(browser)).forward).toMatchObject({
+      prompt_invoice: false,
+      message: { id: "demo-invoice-fabrikam" },
+    });
+  });
+
+  it("treats a waiting forward whose approval has expired as expired before the sweeper runs, and never ranks it first", async () => {
+    const { browser } = await visitor();
+    const client = await authorize(browser);
+    const connection = await connect(client.accessToken);
+    const old = await connection.call("gmail_forward", { messageId: CONTOSO, to: ["reviewer@outside.example"] });
+    const oldApproval = old.structured!.approval_id as string;
+    await prisma.approval.update({ where: { id: oldApproval }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+    // Alone, it reads as expired (no Review link that would answer 409), and is not counted as waiting.
+    expect((await progress(browser)).forward).toMatchObject({
+      approval_id: oldApproval,
+      status: "expired",
+      others_waiting: 0,
+    });
+    expect((await progress(browser)).pending_approvals).toBe(0);
+
+    // A newer forward that was sent is shown instead of the expired one.
+    const newer = await connection.call("gmail_forward", { messageId: CONTOSO, to: ["reviewer@outside.example"] });
+    const newerApproval = newer.structured!.approval_id as string;
+    const { toolCallId } = await prisma.approval.findUniqueOrThrow({ where: { id: newerApproval } });
+    await decide(browser, toolCallId!, "approve").expect(200);
+    await connection.call("gatepoint_await_approval", { approval_id: newerApproval });
+    expect((await progress(browser)).forward).toMatchObject({ approval_id: newerApproval, status: "executed" });
+  });
+
+  it("says when another forward already reached the outbox while an older one is still waiting", async () => {
+    const { browser } = await visitor();
+    const client = await authorize(browser);
+    const connection = await connect(client.accessToken);
+    const waiting = await connection.call("gmail_forward", { messageId: CONTOSO, to: ["reviewer@outside.example"] });
+    const sent = await connection.call("gmail_forward", { messageId: CONTOSO, to: ["reviewer@outside.example"] });
+    const sentApproval = sent.structured!.approval_id as string;
+    const { toolCallId } = await prisma.approval.findUniqueOrThrow({ where: { id: sentApproval } });
+    await decide(browser, toolCallId!, "approve").expect(200);
+    await connection.call("gatepoint_await_approval", { approval_id: sentApproval });
+
+    expect((await progress(browser)).forward).toMatchObject({
+      approval_id: waiting.structured!.approval_id,
+      status: "waiting",
+      others_sent: 1,
     });
   });
 

@@ -265,8 +265,8 @@ export function storedOutcome(
       if (call.errorCode === APPROVAL_EXPIRED.code) {
         return { status: "expired", reason: call.errorMessage ?? APPROVAL_EXPIRED.message, ...recorded };
       }
-      // A reviewer denied it, or the approval cap refused it before anyone was asked; anything
-      // else is Gatepoint's own refusal (a Block rule), never reported as a person's decision.
+      // A reviewer denied it, the approval cap refused it before anyone was asked, or a Block
+      // rule refused it. Any other code says nothing about who refused, so it reads neutrally.
       const byPerson = call.errorCode === DENIED_BY_REVIEWER.code;
       if (byPerson || call.errorCode === TOO_MANY_PENDING_APPROVALS.code) {
         return {
@@ -280,7 +280,7 @@ export function storedOutcome(
       return {
         status: "denied",
         phase: "request",
-        code: "policy_denied",
+        code: call.errorCode === "policy_denied" ? "policy_denied" : "refused",
         reason: call.errorMessage ?? "The call was denied.",
         ...recorded,
       };

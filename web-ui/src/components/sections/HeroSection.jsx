@@ -1,5 +1,6 @@
 import { ArrowRight, FileText, Lock } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { demoStates } from '../../constants/demoStates';
 
 const HeroSection = ({ isVisible }) => {
   return (
@@ -12,15 +13,16 @@ const HeroSection = ({ isVisible }) => {
           <div className="space-y-10">
             <div className="inline-flex items-center gap-2 rounded-full bg-white/5 px-4 py-2 text-xs font-semibold uppercase tracking-[0.3em] text-white/70">
               <Lock className="h-4 w-4 text-white/70" />
-              Hosted agent trust layer
+              Open-source MCP gateway
             </div>
             <div>
               <h1 className="text-4xl font-semibold leading-tight text-white sm:text-5xl md:text-6xl">
                 Protect every agent call with <span className="text-gp-primary">Gatepoint</span>
               </h1>
               <p className="mt-6 max-w-2xl text-base sm:text-lg text-gray-300">
-                Gatepoint is the hosted gateway your agents rely on to reach sensitive tools. Connect agents over MCP,
-                enforce policy decisions in real time, and route reviews to the right humans automatically.
+                Gatepoint sits between Claude or ChatGPT and your Gmail. It keeps your Google credentials away from the
+                agent, checks each tool call against your Allow, Ask me and Block rules, holds the ones you want to see
+                for your approval, and records every decision in a tamper-evident log.
               </p>
             </div>
             <div className="flex flex-col gap-4 sm:flex-row">
@@ -49,38 +51,13 @@ const HeroSection = ({ isVisible }) => {
                 </div>
               </div>
               <div className="mt-8 space-y-4">
-                {[
-                  {
-                    badge: 'ALLOW',
-                    message: 'Policy evaluated: ALLOW',
-                    detail: 'Agent authenticated, policy permits email to @company.com',
-                    color: 'text-emerald-400',
-                    border: 'border-emerald-400/40',
-                    bg: 'bg-emerald-500/10',
-                  },
-                  {
-                    badge: 'DENY',
-                    message: 'Policy evaluated: DENY',
-                    detail: 'External domain not in allowlist',
-                    color: 'text-rose-400',
-                    border: 'border-rose-500/40',
-                    bg: 'bg-rose-500/10',
-                  },
-                  {
-                    badge: 'REVIEW',
-                    message: 'Requires human approval',
-                    detail: 'High-risk operation flagged for review',
-                    color: 'text-amber-300',
-                    border: 'border-amber-400/40',
-                    bg: 'bg-amber-500/10',
-                  },
-                ].map(({ badge, message, detail, color, border, bg }) => (
-                  <div key={badge} className={`rounded-2xl border ${border} ${bg} p-5 transition-all duration-500`}>
+                {Object.entries(demoStates).map(([key, { label, message, detail, color, border, bgColor }]) => (
+                  <div key={key} className={`rounded-2xl border ${border} ${bgColor} p-5 transition-all duration-500`}>
                     <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-white/70">
                       <span
-                        className={`inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-1 text-[10px] tracking-[0.3em] ${color}`}
+                        className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-white/10 px-3 py-1 text-[10px] tracking-[0.3em] ${color}`}
                       >
-                        {badge}
+                        {label}
                       </span>
                       <span className={color}>{message}</span>
                     </div>

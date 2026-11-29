@@ -1,28 +1,23 @@
-// The first-run checklist on Home: Connect Gmail, connect ChatGPT or Claude, review your rules,
-// connect Slack for approvals. Steps come from GET /v1/dashboard/onboarding, GET /v1/dashboard/rules
-// and GET /v1/dashboard/slack. It can be hidden once every step is done, and comes back if one undoes.
+// The first-run checklist on Home: Connect Gmail, connect ChatGPT or Claude, review your rules, and
+// find the Approvals inbox. Steps come from GET /v1/dashboard/onboarding and GET /v1/dashboard/rules.
+// It can be hidden once every step is done, and comes back if one undoes.
 import React, { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Check, Hash, Mail, X } from 'lucide-react';
+import { ArrowRight, Check, Mail, X } from 'lucide-react';
 import { consentApi } from '../../../services/consentApi';
 import { dashboardApi } from '../../../services/dashboardApi';
-import { slackApi, slackInstallUrl } from '../../../services/slackApi';
 import { Button, Card, Skeleton, cx } from '../../../ui';
 import { gatewayRequest, type RulesResponse } from '../../data/api';
 import { useResource } from '../../data/useResource';
 import { onboardingSteps, type OnboardingStep } from './onboardingSteps';
 
-/**
- * The onboarding state, the workspace's rules and the Slack install. A failed rules read falls back to
- * general wording; a failed Slack read leaves the Slack step open rather than done.
- */
+/** The onboarding state and the workspace's rules. A failed rules read falls back to general wording. */
 const loadChecklist = async () => {
-  const [state, rules, slack] = await Promise.all([
+  const [state, rules] = await Promise.all([
     dashboardApi.getOnboarding(),
     gatewayRequest<RulesResponse>('/v1/dashboard/rules').catch(() => null),
-    slackApi.getStatus().catch(() => null),
   ]);
-  return { state, rules, slack };
+  return { state, rules };
 };
 
 const readFlag = (key: string) => {
@@ -47,18 +42,18 @@ function useStoredFlag(key: string): [boolean, () => void] {
   return [value, set];
 }
 
-const StepAction: React.FC<{ step: OnboardingStep; onReviewRules: () => void }> = ({ step, onReviewRules }) => {
+/** `onVisit` marks a step that is done by opening its page (the rules, the Approvals inbox). */
+const StepAction: React.FC<{ step: OnboardingStep; onVisit: (step: OnboardingStep) => void }> = ({ step, onVisit }) => {
   const { action } = step;
   if (!action) return null;
   const variant = step.status === 'current' ? 'primary' : 'secondary';
   const place = 'max-[560px]:col-start-2 max-[560px]:justify-self-start';
 
   if (action.kind === 'href') {
-    const Icon = step.id === 'slack' ? Hash : Mail;
     return (
       <Button asChild size="sm" variant={variant} className={place}>
         <a href={action.href}>
-          <Icon aria-hidden="true" />
+          <Mail aria-hidden="true" />
           {action.label}
         </a>
       </Button>
@@ -66,7 +61,7 @@ const StepAction: React.FC<{ step: OnboardingStep; onReviewRules: () => void }> 
   }
   return (
     <Button asChild size="sm" variant={variant} className={place}>
-      <Link to={action.to} onClick={step.id === 'rules' ? onReviewRules : undefined}>
+      <Link to={action.to} onClick={() => onVisit(step)}>
         {action.label}
         <ArrowRight aria-hidden="true" />
       </Link>
@@ -74,10 +69,10 @@ const StepAction: React.FC<{ step: OnboardingStep; onReviewRules: () => void }> 
   );
 };
 
-const StepRow: React.FC<{ step: OnboardingStep; index: number; onReviewRules: () => void }> = ({
+const StepRow: React.FC<{ step: OnboardingStep; index: number; onVisit: (step: OnboardingStep) => void }> = ({
   step,
   index,
-  onReviewRules,
+  onVisit,
 }) => {
   const done = step.status === 'done';
   const current = step.status === 'current';
@@ -106,7 +101,7 @@ const StepRow: React.FC<{ step: OnboardingStep; index: number; onReviewRules: ()
         </div>
         <div className="mt-0.5 text-sm/normal text-gray-500">{step.help}</div>
       </div>
-      <StepAction step={step} onReviewRules={onReviewRules} />
+      <StepAction step={step} onVisit={onVisit} />
     </li>
   );
 };
@@ -115,7 +110,12 @@ const StepRow: React.FC<{ step: OnboardingStep; index: number; onReviewRules: ()
 const OnboardingChecklist: React.FC<{ scope: string }> = ({ scope }) => {
   const onboarding = useResource(loadChecklist);
   const [rulesReviewed, markRulesReviewed] = useStoredFlag(`gatepoint.onboarding.${scope}.rulesReviewed`);
+  const [approvalsSeen, markApprovalsSeen] = useStoredFlag(`gatepoint.onboarding.${scope}.approvalsSeen`);
   const [dismissed, dismiss] = useStoredFlag(`gatepoint.onboarding.${scope}.dismissed`);
+  const onVisit = (step: OnboardingStep) => {
+    if (step.id === 'rules') markRulesReviewed();
+    if (step.id === 'approvals') markApprovalsSeen();
+  };
 
   if (onboarding.status !== 'ready') {
     // Hidden before: stay hidden while loading, instead of flashing a skeleton.
@@ -141,8 +141,7 @@ const OnboardingChecklist: React.FC<{ scope: string }> = ({ scope }) => {
     rulesReviewed,
     rules: onboarding.data.rules,
     gmailConnectUrl: consentApi.googleConnectUrl('/home'),
-    slack: onboarding.data.slack,
-    slackInstallUrl: slackInstallUrl(),
+    approvalsSeen,
   });
   const doneCount = steps.filter((s) => s.status === 'done').length;
   const total = steps.length;
@@ -154,15 +153,13 @@ const OnboardingChecklist: React.FC<{ scope: string }> = ({ scope }) => {
   return (
     <section aria-labelledby="setup-title">
       <Card glow className="relative overflow-hidden">
-        <div className="flex flex-wrap items-start justify-between gap-5 px-6 pb-2 pt-6">
+        <div className="flex flex-wrap items-start justify-between gap-5 px-5 pb-1 pt-5">
           <div>
-            <p className="mt-1.5 text-xs/normal font-medium uppercase tracking-[0.3em] text-gray-400">
-              Getting started
-            </p>
-            <h2 id="setup-title" className="mt-1.5 text-balance text-xl/normal font-semibold leading-tight text-white">
+            <p className="mt-1.5 text-[13px]/normal font-medium text-gray-500">Getting started</p>
+            <h2 id="setup-title" className="mt-0.5 text-balance text-lg/snug font-semibold text-white">
               {complete ? "You're all set" : 'Finish setting up Gatepoint'}
             </h2>
-            <p className="mt-1.5 max-w-[52ch] text-gray-400">
+            <p className="mt-1 max-w-[52ch] text-sm/6 text-gray-400">
               {complete
                 ? 'Your agents can work on their own now. Anything risky waits for you.'
                 : `${left} ${left === 1 ? 'step' : 'steps'} left. Then your agents can work safely on their own, and anything risky waits for you.`}
@@ -170,12 +167,12 @@ const OnboardingChecklist: React.FC<{ scope: string }> = ({ scope }) => {
           </div>
           <div className="flex items-center gap-3">
             <div
-              className="grid h-16 w-16 shrink-0 place-items-center rounded-full"
-              style={{ background: `conic-gradient(#3a8cff ${(doneCount / total) * 100}%, #1f1f1f 0)` }}
+              className="grid h-14 w-14 shrink-0 place-items-center rounded-full"
+              style={{ background: `conic-gradient(#3a8cff ${(doneCount / total) * 100}%, rgba(255,255,255,0.08) 0)` }}
               role="img"
               aria-label={`${doneCount} of ${total} steps done`}
             >
-              <span className="grid h-[52px] w-[52px] place-items-center rounded-full bg-[#0e0e0e] text-[13px] font-semibold tabular-nums">
+              <span className="grid h-[46px] w-[46px] place-items-center rounded-full bg-gp-card text-[12px] font-semibold tabular-nums">
                 {doneCount}/{total}
               </span>
             </div>
@@ -189,7 +186,7 @@ const OnboardingChecklist: React.FC<{ scope: string }> = ({ scope }) => {
         </div>
         <ol className="flex flex-col gap-1 px-3 pb-3.5 pt-3">
           {steps.map((step, i) => (
-            <StepRow key={step.id} step={step} index={i} onReviewRules={markRulesReviewed} />
+            <StepRow key={step.id} step={step} index={i} onVisit={onVisit} />
           ))}
         </ol>
       </Card>

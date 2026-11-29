@@ -17,13 +17,13 @@ const FeaturesSection = ({ isVisible }) => {
         <div className="mb-16 text-center">
           <div className="inline-flex items-center gap-2 rounded-full bg-white/5 px-4 py-2 text-sm font-medium text-white/70">
             <Shield className="h-4 w-4" />
-            Enterprise-grade trust controls
+            What ships today
           </div>
           <h2 className="mt-6 text-4xl md:text-5xl font-semibold text-white">
-            Everything you need to govern AI in production
+            One gateway between your assistant and your Gmail
           </h2>
           <p className="mt-4 text-lg text-white/70">
-            Gatepoint layers security, observability, and human oversight directly into your agent workflows.
+            You decide what each agent may do. Gatepoint enforces it on every call and keeps the record.
           </p>
         </div>
 
@@ -45,6 +45,7 @@ const FeaturesSection = ({ isVisible }) => {
                 icon={feature.icon}
                 title={feature.title}
                 description={feature.description}
+                items={feature.items}
                 iconColor={feature.iconColor}
                 className={className}
                 isVisible={isVisible}

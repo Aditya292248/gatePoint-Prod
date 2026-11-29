@@ -8,7 +8,8 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 /**
  * What happened to one tool call, as the gateway reports it:
  * - executed: the gateway ran it and returned the result;
- * - withheld: the gateway ran it, then a response rule withheld the result (it did happen);
+ * - withheld: the gateway ran it, but returned no result: a response rule withheld it, or it failed
+ *   the result schema (result_invalid). The action did happen;
  * - blocked: Gatepoint refused it before anyone was asked (a Block rule, or too many approvals
  *   already waiting), and nothing ran;
  * - denied: a person denied it in Gatepoint, and nothing ran;
@@ -18,7 +19,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
  * - outcome_unknown: the gateway stopped mid-call, or the upstream call timed out, so it may or may
  *   not have happened; it is never retried;
  * - connection_required: the user has no usable Gmail connection;
- * - failed: the upstream call failed without completing, so nothing happened;
+ * - failed: the call did not complete, so nothing happened (code says why);
  * - rate_limited: the agent called tools faster than the gateway allows, and nothing ran (wait
  *   structured.retry_after_seconds before calling again);
  * - error: anything else the gateway refused (an unknown tool, invalid arguments).
@@ -73,7 +74,12 @@ export function outcomeOf(result: CallToolResult): Outcome {
     if (code === "approval_denied") return "denied";
     return code === "response_withheld" ? "withheld" : "blocked";
   }
-  if (status === "failed") return code === "upstream_timeout" ? "outcome_unknown" : "failed";
+  if (status === "failed") {
+    // upstream_timeout: the send may have happened. result_invalid: it happened (the call is
+    // stored as SUCCEEDED); only its result did not match the schema.
+    if (code === "upstream_timeout") return "outcome_unknown";
+    return code === "result_invalid" ? "withheld" : "failed";
+  }
   if (typeof status === "string" && (GATEWAY_STATUSES as readonly string[]).includes(status)) {
     return status as Outcome;
   }

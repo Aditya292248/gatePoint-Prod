@@ -68,6 +68,10 @@ export interface DemoProgress {
     in_outbox: boolean | null;
     /** Other forwards of this visitor's that are waiting for a decision. */
     others_waiting: number;
+    /** Other forwards of this visitor's that were sent. */
+    others_sent: number;
+    /** Whether this is a forward of the invoice the demo prompt asks for. */
+    prompt_invoice: boolean;
   } | null;
 }
 

@@ -20,7 +20,7 @@ const setCount = vi.fn();
 const renderPage = () =>
   render(
     <MemoryRouter>
-      <PendingApprovalsContext.Provider value={{ count: null, setCount }}>
+      <PendingApprovalsContext.Provider value={{ count: null, setCount, refresh: () => undefined }}>
         <ToastProvider>
           <ApprovalsPage />
         </ToastProvider>
@@ -104,7 +104,7 @@ describe('ApprovalsPage', () => {
     expect(posts[0].headers['x-csrf-token']).toBe('csrf-token');
 
     await act(async () => answer(json(200, { success: true })));
-    expect(await screen.findByText(/Inbox agent can go ahead/)).toBeInTheDocument();
+    expect(await screen.findByText(/It runs when Inbox agent picks up your answer/)).toBeInTheDocument();
   });
 
   it('puts the request back and says so when someone already decided it (409)', async () => {
@@ -209,5 +209,64 @@ describe('ApprovalsPage', () => {
 
     await waitFor(async () => expect(within(await waitingList()).getAllByRole('listitem')).toHaveLength(2));
     expect(setCount).toHaveBeenLastCalledWith(2);
+  });
+
+  describe('refresh state (audit #15)', () => {
+    it('says when the list was last refreshed', async () => {
+      stubFetch(listRoutes());
+      renderPage();
+
+      await waitingList();
+      expect(screen.getByText(/^Updated just now/)).toBeInTheDocument();
+    });
+
+    it('keeps the list, says a refresh failed, and since when it is unchanged', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { routes } = stubFetch(listRoutes());
+      renderPage();
+      await waitingList();
+
+      Object.assign(routes, { 'GET /v1/dashboard/approvals': () => apiError(500, 'internal', 'Gateway unavailable') });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent("Couldn't refresh approvals: Gateway unavailable.");
+      expect(alert).toHaveTextContent(/Showing what was loaded at/);
+      expect(within(await waitingList()).getAllByRole('listitem')).toHaveLength(2);
+
+      Object.assign(routes, listRoutes());
+      await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    });
+
+    it('tells an approved request that has run apart from one still waiting for the agent', async () => {
+      const decided = (id: string, outcome: string, summary: string) => ({
+        ...DENIED,
+        id,
+        tool_call_id: `call-${id}`,
+        status: 'approved' as const,
+        summary,
+        outcome,
+      });
+      stubFetch(
+        listRoutes(
+          pendingResponse([]),
+          decidedResponse([
+            decided('a1', 'approved', 'Forward one'),
+            decided('a2', 'succeeded', 'Forward two'),
+            decided('a3', 'failed', 'Forward three'),
+          ]),
+        ),
+      );
+      renderPage();
+
+      const rows = await screen.findAllByRole('listitem');
+      const row = (summary: string) => rows.find((item) => item.textContent?.includes(summary))!;
+      expect(row('Forward one')).toHaveTextContent('Waiting for the agent to pick it up');
+      expect(row('Forward two')).toHaveTextContent('Ran once');
+      expect(row('Forward three')).toHaveTextContent('Failed when run');
+    });
   });
 });

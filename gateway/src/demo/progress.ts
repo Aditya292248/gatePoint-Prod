@@ -13,7 +13,10 @@
 //   else their forward of anything, made by any agent of theirs that has connected (a visitor who
 //   reconnects gets a second agent). Among those, one still waiting for the visitor comes first, so
 //   a newer forward that already finished never hides it; then the newest. others_waiting counts
-//   the rest that wait. Other actions, such as a draft, never stand in.
+//   the rest that wait. A forward whose approval has expired is not waiting, even before the sweeper
+//   records that. othersSent counts the visitor's other forwards that were sent, so an older waiting
+//   forward never hides that one already reached the outbox. Other actions, such as a draft, never
+//   stand in.
 // - The forward names the assistant that made it (its agent's grant), not the one that connected last.
 // - "executed" comes from the ToolCall record; in_outbox says whether the simulated mailbox still
 //   holds the message it sent (it lives in memory, so a gateway restart empties it).
@@ -25,16 +28,13 @@ import {
   type Approval,
   type ToolCall,
 } from "@prisma/client";
-import { demoMailbox } from "@gatepoint/connectors";
+import { DEMO_PROMPT_MESSAGE_ID, demoMailbox } from "@gatepoint/connectors";
 
 import { getConfig } from "../config";
 import { TOO_MANY_PENDING_APPROVALS } from "../pipeline/approvalCap";
 import { fakeSentMessageIds } from "../pipeline/clients";
 import { prisma } from "../prisma";
 import { DEMO_FORWARD_ACTION, type DemoClient } from "./invitations";
-
-/** The Contoso Cloud invoice in the simulated mailbox: the message the demo prompt forwards. */
-export const DEMO_PROMPT_MESSAGE_ID = "demo-invoice-contoso";
 
 export type ConnectionState = "not_started" | "consent_pending" | "authorized" | "connected";
 
@@ -94,8 +94,12 @@ export interface DemoProgress {
     client: SeenClient | null;
     /** For "executed" with the simulated mailbox: whether its outbox holds the sent message. */
     inOutbox: boolean | null;
-    /** Other forwards of the visitor's that are waiting for a decision. */
+    /** Other forwards of the visitor's that are waiting for a decision (approval not expired). */
     othersWaiting: number;
+    /** Other forwards of the visitor's that the connector sent. */
+    othersSent: number;
+    /** Whether this forward is of the message the demo prompt asks for (the Contoso invoice). */
+    promptInvoice: boolean;
   } | null;
 }
 
@@ -146,11 +150,14 @@ export function verifiedVendor(client: {
  */
 function forwardStatus(
   call: Pick<ToolCall, "status" | "errorCode">,
-  approval: Pick<Approval, "status" | "decidedVia"> | null,
+  approval: Pick<Approval, "status" | "decidedVia" | "expiresAt"> | null,
+  now: Date,
 ): ForwardStatus {
   switch (call.status) {
     case ToolCallStatus.APPROVAL_PENDING:
-      return "waiting";
+      // Past its expiry nobody can decide it any more, even before the sweeper records that
+      // (the same rule as pendingApprovalsWhere).
+      return !approval?.expiresAt || approval.expiresAt <= now ? "expired" : "waiting";
     case ToolCallStatus.DENIED:
       if (call.errorCode === "approval_expired") return "expired";
       if (
@@ -247,7 +254,11 @@ export async function demoProgress(tenantId: string, userId: string): Promise<De
       include: { approvals: { orderBy: { createdAt: "desc" as const }, take: 1 } },
     };
     const contoso = { ...forwards, args: { path: ["messageId"], equals: DEMO_PROMPT_MESSAGE_ID } };
-    const waiting = { status: ToolCallStatus.APPROVAL_PENDING };
+    const now = new Date();
+    const waiting = {
+      status: ToolCallStatus.APPROVAL_PENDING,
+      approvals: { some: { status: ApprovalStatus.PENDING, expiresAt: { gt: now } } },
+    };
     let call = null;
     for (const where of [{ ...contoso, ...waiting }, contoso, { ...forwards, ...waiting }, forwards]) {
       call = await prisma.toolCall.findFirst({ where, ...query });
@@ -258,8 +269,12 @@ export async function demoProgress(tenantId: string, userId: string): Promise<De
       const derived = ((call.evaluatedPayload as { derived?: Record<string, unknown> } | null)?.derived ??
         {}) as Record<string, unknown>;
       const approval = call.approvals[0] ?? null;
-      const status = forwardStatus(call, approval);
-      const othersWaiting = await prisma.toolCall.count({ where: { ...forwards, ...waiting, id: { not: call.id } } });
+      const status = forwardStatus(call, approval, now);
+      const others = { ...forwards, id: { not: call.id } };
+      const [othersWaiting, othersSent] = await Promise.all([
+        prisma.toolCall.count({ where: { ...others, ...waiting } }),
+        prisma.toolCall.count({ where: { ...others, status: ToolCallStatus.SUCCEEDED } }),
+      ]);
       const madeBy = used.find((g) => g.agentId === call.agentId) ?? null;
       forward = {
         toolCallId: call.id,
@@ -275,6 +290,8 @@ export async function demoProgress(tenantId: string, userId: string): Promise<De
         client: seenClient(madeBy?.oauthClient ?? null),
         inOutbox: status === "executed" ? inDemoOutbox(tenantId, call) : null,
         othersWaiting,
+        othersSent,
+        promptInvoice: args.messageId === DEMO_PROMPT_MESSAGE_ID,
       };
     }
   }

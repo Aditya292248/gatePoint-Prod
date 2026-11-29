@@ -57,6 +57,8 @@ const forward = (
   client: { kind: 'claude', name: 'Claude', verified: true },
   in_outbox: status === 'executed' ? true : null,
   others_waiting: 0,
+  others_sent: 0,
+  prompt_invoice: true,
   ...overrides,
 });
 
@@ -273,6 +275,7 @@ describe('DemoSetupPage', () => {
       progress({
         connection: connected(),
         forward: forward('waiting', {
+          prompt_invoice: false,
           message: {
             id: 'demo-invoice-fabrikam',
             subject: 'Fabrikam invoice',
@@ -288,6 +291,12 @@ describe('DemoSetupPage', () => {
       '/approvals/appr-2?from=demo',
     );
     expect(screen.queryByRole('link', { name: 'Review invoice forward' })).not.toBeInTheDocument();
+  });
+
+  it('says when another forward already reached the demo outbox while this one waits', async () => {
+    serve(progress({ connection: connected(), forward: forward('waiting', { others_sent: 1 }) }));
+    renderPage();
+    expect(await screen.findByText('Another forward already went to the demo outbox.')).toBeInTheDocument();
   });
 
   it('says when more forwards are waiting than the one shown', async () => {

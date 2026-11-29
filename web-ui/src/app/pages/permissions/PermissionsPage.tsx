@@ -321,7 +321,7 @@ const PermissionGrid: React.FC<{
   };
 
   return (
-    <div className="overflow-x-auto rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]">
+    <div className="overflow-x-auto rounded-2xl border border-gp-muted/60 bg-gp-card">
       <table
         ref={table}
         className="w-full min-w-[980px] border-separate border-spacing-0"
@@ -335,7 +335,7 @@ const PermissionGrid: React.FC<{
             <th
               rowSpan={2}
               scope="col"
-              className="sticky left-0 z-[2] border-b border-r border-gp-muted/60 bg-[#0e0e0e] px-[18px] py-3.5 text-left align-middle text-xs/normal font-medium text-gray-500 max-[640px]:p-3"
+              className="sticky left-0 z-[2] border-b border-r border-gp-muted/60 bg-gp-card px-[18px] py-3.5 text-left align-middle text-xs/normal font-medium text-gray-500 max-[640px]:p-3"
             >
               Agent
             </th>
@@ -379,7 +379,7 @@ const PermissionGrid: React.FC<{
                 <td
                   className={cx(
                     'sticky left-0 z-[2] min-w-[210px] border-r border-gp-muted/60 px-[18px] py-3.5 align-middle max-[640px]:min-w-[132px] max-[640px]:p-3',
-                    isDefault ? 'bg-[#0f1218]' : 'bg-[#0e0e0e]',
+                    isDefault ? 'bg-[#0f1218]' : 'bg-gp-card',
                     rowBorder,
                   )}
                 >

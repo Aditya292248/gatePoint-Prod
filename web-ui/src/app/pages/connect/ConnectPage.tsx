@@ -2,10 +2,10 @@
 // /mcp URL (from GET /v1/dashboard/onboarding) and three steps per app. The OAuth consent screen
 // those apps open lives at /connect/consent, outside the signed-in shell.
 import React, { useMemo, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Check, MailX } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Check, Inbox, MailX } from 'lucide-react';
 import { dashboardApi } from '../../../services/dashboardApi';
-import { Card, CardBody, CardDescription, CardHeader, CardTitle, Skeleton, cx } from '../../../ui';
+import { Button, Card, CardBody, CardDescription, CardHeader, CardTitle, Skeleton, cx } from '../../../ui';
 import { useResource } from '../../data/useResource';
 import PageHead from '../../shell/PageHead';
 import CopyField from '../../ui/CopyField';
@@ -100,7 +100,7 @@ const ClientTabs: React.FC<{ guides: ClientGuide[] }> = ({ guides }) => {
               <span
                 className={cx(
                   'shrink-0 rounded-lg p-2',
-                  active ? 'bg-gp-primary/20 text-gp-primary' : 'bg-[#070707] text-gp-primary/70',
+                  active ? 'bg-gp-primary/20 text-gp-primary' : 'bg-gp-well text-gp-primary/70',
                 )}
               >
                 <Icon className="h-5 w-5" aria-hidden="true" />
@@ -152,6 +152,26 @@ const ConnectPage: React.FC = () => {
       </Card>
 
       {guides ? <ClientTabs guides={guides} /> : null}
+
+      <section aria-labelledby="needs-you-title">
+        <Card padded className="flex flex-wrap items-start gap-3.5">
+          <span className="shrink-0 rounded-lg bg-gp-ask-tint/10 p-2 text-gp-ask">
+            <Inbox className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1 text-sm/normal">
+            <h2 id="needs-you-title" className="font-semibold text-white">
+              When a request needs you
+            </h2>
+            <p className="mt-1 text-gray-400">
+              If a rule says Ask me, the request waits in Approvals until you approve or deny it, and the AI app is told
+              it is waiting. Requests nobody answers expire. Approval cards in Slack aren&apos;t available yet.
+            </p>
+          </div>
+          <Button asChild size="sm" variant="secondary">
+            <Link to="/approvals">Open Approvals</Link>
+          </Button>
+        </Card>
+      </section>
 
       <Card padded className="flex items-start gap-3.5">
         <span className="shrink-0 rounded-lg bg-gp-ask-tint/10 p-2 text-gp-ask">

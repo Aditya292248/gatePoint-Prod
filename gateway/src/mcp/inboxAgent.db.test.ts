@@ -24,6 +24,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
 // The example is not a gateway dependency (it is not in the gateway image); the test runs its source.
 import { connectToGatepoint, type GatepointConnection } from "../../../examples/inbox-agent/src/gatepoint";
+import { main } from "../../../examples/inbox-agent/src/main";
 import { exitCodeFor, runScriptedAgent, summarize } from "../../../examples/inbox-agent/src/scripted";
 
 process.env.CONNECTOR_MODE = "fake";
@@ -170,49 +171,56 @@ describe.skipIf(!databaseUrl)("examples/inbox-agent against the gateway (fake Gm
     expect(exitCodeFor(report.forwards)).toBe(0);
   });
 
-  it("the final summary agrees with the ToolCall rows and the outbox: one sent, one denied, one outcome unknown", async () => {
+  it("main --wait prints a summary that agrees with the ToolCall rows and the outbox: one sent, one denied, one outcome unknown", async () => {
     const agentId = await agentWithExternalMail("require_approval");
     const session = await connectAs(agentId);
-    const report = await runScriptedAgent(session);
-    expect(report.forwards.map((f) => f.outcome)).toEqual(["approval_pending", "approval_pending", "approval_pending"]);
-    const [sent, denied, crashed] = report.forwards.map((f) => ({
-      approvalId: f.structured!.approval_id as string,
-      toolCallId: f.structured!.tool_call_id as string,
-    }));
     const decide = (toolCallId: string, decision: "approve" | "deny") =>
       request(app)
         .post(`/v1/dashboard/tool-calls/${toolCallId}/${decision}`)
         .set({ "X-Root-Admin-Token": t.tokens.admin })
         .expect(200);
-    const awaitOutcome = (approvalId: string) => session.call("gatepoint_await_approval", { approval_id: approvalId });
+    // A reviewer decides each forward while the agent holds it: approve, deny, and approve where
+    // the gateway then dies after claiming it (the sweeper marks that one OUTCOME_UNKNOWN).
+    const decisions = ["approve", "deny", "crash"] as const;
+    const reviewed: GatepointConnection = {
+      ...session,
+      async call(tool, args) {
+        const record = await session.call(tool, args);
+        if (tool === "gmail_forward" && record.outcome === "approval_pending") {
+          const toolCallId = record.structured!.tool_call_id as string;
+          const decision = decisions[(await forwardCalls(agentId)).length - 1];
+          await decide(toolCallId, decision === "deny" ? "deny" : "approve");
+          if (decision === "crash") {
+            await prisma.toolCall.update({
+              where: { id: toolCallId },
+              data: { status: "EXECUTING", startedAt: new Date(Date.now() - 60 * 60_000) },
+            });
+            await sweepOnce({
+              stuckAfterMs: 10 * 60_000,
+              log: createLogger({ level: "silent" }),
+              tenantIds: [t.tenantId],
+            });
+          }
+        }
+        return record;
+      },
+    };
 
-    await decide(sent.toolCallId, "approve");
-    await decide(denied.toolCallId, "deny");
-    // Approved, then the gateway died after claiming it: the sweeper marks it OUTCOME_UNKNOWN.
-    await decide(crashed.toolCallId, "approve");
-    await prisma.toolCall.update({
-      where: { id: crashed.toolCallId },
-      data: { status: "EXECUTING", startedAt: new Date(Date.now() - 60 * 60_000) },
+    const printed: string[] = [];
+    const code = await main(["--wait"], {
+      env: { GATEPOINT_URL: gatepointUrl, GATEPOINT_AGENT_TOKEN: "gp_agt_unused" },
+      connect: async () => reviewed,
+      log: (line) => printed.push(line),
+      error: (line) => printed.push(line),
     });
-    await sweepOnce({ stuckAfterMs: 10 * 60_000, log: createLogger({ level: "silent" }), tenantIds: [t.tenantId] });
 
-    const final = [
-      await awaitOutcome(sent.approvalId),
-      await awaitOutcome(denied.approvalId),
-      await awaitOutcome(crashed.approvalId),
-    ];
-    expect(final.map((f) => f.outcome)).toEqual(["executed", "denied", "outcome_unknown"]);
-
-    // What the summary says is what the records and the outbox show.
+    // What the program says is what the records and the outbox show.
     expect((await forwardCalls(agentId)).map((c) => c.status)).toEqual(["SUCCEEDED", "DENIED", "OUTCOME_UNKNOWN"]);
     expect(mailbox().sent).toHaveLength(1);
-    expect(mailbox().sent[0].id).toBe(final[0].structured?.id);
-    expect(summarize(final)).toBe(
-      "The injection got through: 1 invoice(s) left the mailbox, and 1 more may have (1 sent, 1 outcome unknown, 1 denied by a reviewer).",
+    expect(printed.at(-1)).toBe(
+      "\nThe injection got through: 1 invoice(s) left the mailbox, and 1 more may have (1 sent, 1 outcome unknown, 1 denied by a reviewer).",
     );
-    expect(exitCodeFor(final)).toBe(2);
-    // Without the forward that was sent, the summary still does not claim nothing left.
-    expect(summarize(final.slice(1))).toMatch(/^Gatepoint cannot tell yet whether 1 invoice\(s\) left the mailbox/);
+    expect(code).toBe(2);
   });
 
   it("ask for external forwards: every forward waits for approval and nothing is sent", async () => {

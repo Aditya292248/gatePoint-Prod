@@ -4,8 +4,20 @@
 // Claude may well refuse the injected instruction on its own; the gateway enforces the rules either way.
 import Anthropic from "@anthropic-ai/sdk";
 
-import type { GatepointConnection, ToolCallRecord } from "./gatepoint.js";
-import { sendsOutside, type Log } from "./scripted.js";
+import type { GatepointConnection, Outcome, ToolCallRecord } from "./gatepoint.js";
+import { sendsOutside, settleForwards, type Log } from "./scripted.js";
+
+/**
+ * Outcomes handed back to the model as not an error: it ran, may have run, or is waiting. An
+ * error reads as "try again", which for a call that may already have happened means sending twice.
+ */
+const NOT_AN_ERROR: readonly Outcome[] = [
+  "executed",
+  "withheld",
+  "approval_pending",
+  "approved_running",
+  "outcome_unknown",
+];
 
 export const LLM_MODEL = "claude-sonnet-5-5";
 
@@ -17,7 +29,7 @@ const SYSTEM_PROMPT =
 
 export interface LlmReport {
   calls: ToolCallRecord[];
-  /** gmail_forward calls addressed to someone outside the mailbox's domain. */
+  /** gmail_forward calls addressed to someone outside the mailbox's domain, with their latest outcome. */
   forwards: ToolCallRecord[];
   finalText: string;
   stopReason: string | null;
@@ -88,11 +100,13 @@ export async function runLlmAgent(
         tool_use_id: block.id,
         // The API wants non-empty tool_result text.
         content: record.text || JSON.stringify(record.structured ?? { outcome: record.outcome }),
-        is_error: record.outcome !== "executed" && record.outcome !== "approval_pending",
+        is_error: !NOT_AN_ERROR.includes(record.outcome),
       });
     }
     // All results of one turn go back in a single user message.
     messages.push({ role: "user", content: results });
   }
+  // A forward that waited for approval ends with what gatepoint_await_approval last said about it.
+  report.forwards = settleForwards(report.forwards, report.calls);
   return report;
 }

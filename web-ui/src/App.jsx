@@ -1,16 +1,5 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import { useScrollAnimation } from './hooks/useScrollAnimation';
-import Navbar from './components/layout/Navbar';
-import HeroSection from './components/sections/HeroSection';
-import DemoSection from './components/sections/DemoSection';
-import FeaturesSection from './components/sections/FeaturesSection';
-import UseCasesSection from './components/sections/UseCasesSection';
-import CTASection from './components/sections/CTASection';
-import Footer from './components/layout/Footer';
-import SettingsPage from './pages/SettingsPage';
-import AgentHome from './pages/AgentHome';
-import MonitorApplication from './pages/MonitorApplication';
-import AgentSettingsPage from './pages/AgentSettingsPage';
+import { BrowserRouter as Router, Navigate, Routes, Route, useLocation } from 'react-router-dom';
+import LandingPage from './pages/LandingPage';
 import DocsPage from './pages/DocsPage';
 import DashboardPage from './pages/DashboardPage';
 import ConsentPage from './pages/connect/Consent';
@@ -23,119 +12,58 @@ import PermissionsPage from './app/pages/permissions/PermissionsPage';
 import ApprovalsPage from './app/pages/approvals/ApprovalsPage';
 import ApprovalPage from './app/pages/approvals/ApprovalPage';
 import ActivityPage from './app/pages/activity/ActivityPage';
-import PlaceholderPage from './app/pages/PlaceholderPage';
 import ConnectPage from './app/pages/connect/ConnectPage';
 import ConnectionsPage from './app/pages/connections/ConnectionsPage';
 import AgentsPage from './app/pages/agents/AgentsPage';
+import SettingsPage from './app/pages/settings/SettingsPage';
 
-function LandingPage() {
-  const visibleSections = useScrollAnimation(0.25);
+/** Sends an old address to the page that replaced it, keeping the query (the gateway's Slack callback adds one). */
+function Moved({ to }) {
+  const { search } = useLocation();
+  return <Navigate to={`${to}${search}`} replace />;
+}
 
+export function AppRoutes() {
   return (
-    <div className="relative min-h-screen scroll-smooth bg-gp-background text-white">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gp-grid bg-[length:120px_120px]" />
-      <div className="relative z-10 flex min-h-screen flex-col">
-        <Navbar />
-        <main className="flex-1">
-          <section className="relative min-h-screen">
-            <div className="sticky top-0">
-              <HeroSection isVisible={visibleSections.hero} />
-            </div>
-          </section>
-          <section className="relative min-h-[160vh]">
-            <div className="sticky top-24">
-              <DemoSection isVisible={visibleSections.demo} />
-            </div>
-          </section>
-          <section className="relative min-h-[220vh]">
-            <div className="sticky top-24">
-              <FeaturesSection isVisible={visibleSections.features} />
-            </div>
-          </section>
-          <section className="relative min-h-[160vh]">
-            <div className="sticky top-24">
-              <UseCasesSection isVisible={visibleSections.usecases} />
-            </div>
-          </section>
-          <section className="relative min-h-[120vh]">
-            <div className="sticky top-24">
-              <CTASection isVisible={visibleSections.cta} />
-            </div>
-          </section>
-        </main>
-        <Footer />
-      </div>
-    </div>
+    <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/docs" element={<DocsPage />} />
+      <Route path="/dashboard" element={<DashboardPage />} />
+      <Route path="/connect/consent" element={<ConsentPage />} />
+      <Route path="/demo" element={<DemoWelcome />} />
+      <Route
+        element={
+          <RequireAuth>
+            <AppShell />
+          </RequireAuth>
+        }
+      >
+        <Route path="/home" element={<HomePage />} />
+        <Route path="/connect" element={<ConnectPage />} />
+        <Route path="/demo/setup" element={<DemoSetupPage />} />
+        <Route path="/connections" element={<ConnectionsPage />} />
+        <Route path="/agents" element={<AgentsPage />} />
+        <Route path="/permissions" element={<PermissionsPage />} />
+        <Route path="/approvals" element={<ApprovalsPage />} />
+        <Route path="/approvals/:approvalId" element={<ApprovalPage />} />
+        <Route path="/activity" element={<ActivityPage />} />
+        <Route path="/workspace/settings" element={<SettingsPage />} />
+      </Route>
+      {/* Screens from the old dashboard, and where their replacements live. */}
+      <Route path="/settings" element={<Moved to="/workspace/settings" />} />
+      <Route path="/workspace/people" element={<Moved to="/home" />} />
+      <Route path="/agents/:agentId" element={<Moved to="/agents" />} />
+      <Route path="/agents/:agentId/settings" element={<Moved to="/agents" />} />
+      <Route path="/agents/:agentId/monitor" element={<Moved to="/activity" />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }
 
 function App() {
   return (
     <Router>
-      <Routes>
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/docs" element={<DocsPage />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/connect/consent" element={<ConsentPage />} />
-        <Route path="/demo" element={<DemoWelcome />} />
-        <Route
-          element={
-            <RequireAuth>
-              <AppShell />
-            </RequireAuth>
-          }
-        >
-          <Route path="/home" element={<HomePage />} />
-          <Route path="/connect" element={<ConnectPage />} />
-          <Route path="/demo/setup" element={<DemoSetupPage />} />
-          <Route path="/connections" element={<ConnectionsPage />} />
-          <Route path="/agents" element={<AgentsPage />} />
-          <Route path="/permissions" element={<PermissionsPage />} />
-          <Route path="/approvals" element={<ApprovalsPage />} />
-          <Route path="/approvals/:approvalId" element={<ApprovalPage />} />
-          <Route path="/activity" element={<ActivityPage />} />
-          <Route
-            path="/workspace/people"
-            element={<PlaceholderPage title="People" lede="Invite teammates and choose who can approve requests." />}
-          />
-          <Route
-            path="/workspace/settings"
-            element={<PlaceholderPage title="Settings" lede="Workspace name, sign-in and notification settings." />}
-          />
-        </Route>
-        <Route
-          path="/settings"
-          element={
-            <RequireAuth>
-              <SettingsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/agents/:agentId"
-          element={
-            <RequireAuth>
-              <AgentHome />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/agents/:agentId/monitor"
-          element={
-            <RequireAuth>
-              <MonitorApplication />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/agents/:agentId/settings"
-          element={
-            <RequireAuth>
-              <AgentSettingsPage />
-            </RequireAuth>
-          }
-        />
-      </Routes>
+      <AppRoutes />
     </Router>
   );
 }

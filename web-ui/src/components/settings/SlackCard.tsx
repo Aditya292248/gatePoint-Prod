@@ -1,9 +1,10 @@
-// Settings > Slack: install the Slack app for this workspace, pick the approval channel, or
-// disconnect. Install is a full-page navigation through the gateway; it comes back to
-// /settings?slack=installed or ?slack_error=<code>, which this card reads once and clears.
+// Settings > Slack: install the Slack app for this workspace, pick a channel, or disconnect. Approval
+// cards in Slack are not shipped yet, so nothing is posted and the card says so, pointing to the
+// Approvals inbox. Install is a full-page navigation through the gateway; it comes back to
+// /settings?slack=installed or ?slack_error=<code> (redirected to this page), read once and cleared.
 import React, { useCallback, useEffect, useState } from 'react';
 import { Hash, Trash2 } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import {
   slackApi,
@@ -26,7 +27,9 @@ const SlackCard: React.FC = () => {
     return failed ? slackInstallErrorMessage(failed) : '';
   });
   const [notice, setNotice] = useState(() =>
-    searchParams.get('slack') === 'installed' ? 'Slack is connected. Pick the channel approvals go to.' : '',
+    searchParams.get('slack') === 'installed'
+      ? 'Slack is connected. Nothing is posted there yet: requests still wait in your Approvals inbox.'
+      : '',
   );
   const [channels, setChannels] = useState<SlackChannel[] | null>(null);
   const [selected, setSelected] = useState('');
@@ -71,7 +74,7 @@ const SlackCard: React.FC = () => {
     setNotice('');
     try {
       const { channel } = await slackApi.setChannel(selected);
-      setNotice(`Approvals will go to #${channel.name}.`);
+      setNotice(`Saved #${channel.name}. It is not used until approval cards in Slack are available.`);
       await load();
     } catch (err) {
       setError(messageOf(err, 'Unable to save the channel.'));
@@ -100,17 +103,14 @@ const SlackCard: React.FC = () => {
   const currentChannel = channels?.find((channel) => channel.id === installation?.channel_id);
 
   return (
-    <section
-      className="mt-10 rounded-2xl border border-gp-muted/60 bg-[#0e0e0e]/85 p-6"
-      aria-labelledby="slack-heading"
-    >
+    <section className="mt-10 rounded-xl border border-white/[0.06] bg-gp-card p-5" aria-labelledby="slack-heading">
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#070707] text-gray-200">
-            <Hash className="h-6 w-6" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/[0.06] bg-white/[0.04] text-gray-300">
+            <Hash className="h-5 w-5" />
           </div>
           <div>
-            <h2 id="slack-heading" className="text-lg font-semibold">
+            <h2 id="slack-heading" className="text-[15px]/6 font-semibold">
               Slack
               {status?.mode === 'fake' && (
                 <span className="ml-2 rounded-md border border-gp-muted/60 px-2 py-0.5 text-xs font-normal text-gray-400">
@@ -118,8 +118,12 @@ const SlackCard: React.FC = () => {
                 </span>
               )}
             </h2>
-            <p className="text-sm text-gray-400">
-              Connect a Slack workspace so approval requests can be answered from a channel.
+            <p className="text-[13px]/5 text-gray-400">
+              Approval cards in Slack aren&apos;t available yet. Requests that ask you first wait in your{' '}
+              <Link to="/approvals" className="text-gp-primary hover:text-gp-highlight">
+                Approvals inbox
+              </Link>
+              .
             </p>
           </div>
         </div>
@@ -129,7 +133,7 @@ const SlackCard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => goTo(slackInstallUrl())}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-black transition hover:bg-emerald-400"
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3.5 text-sm font-medium text-gray-200 transition-colors hover:bg-white/[0.08] hover:text-white"
               >
                 <Hash className="h-4 w-4" />
                 Connect Slack
@@ -139,8 +143,8 @@ const SlackCard: React.FC = () => {
                 type="button"
                 onClick={handleDisconnect}
                 disabled={disconnecting}
-                className={`inline-flex items-center gap-2 rounded-xl border border-red-500/40 px-4 py-2 text-sm font-semibold text-red-200 transition ${
-                  disconnecting ? 'cursor-not-allowed opacity-60' : 'hover:border-red-400 hover:text-red-100'
+                className={`inline-flex h-9 items-center gap-2 rounded-lg border border-gp-block-tint/35 bg-gp-block-tint/10 px-3.5 text-sm font-medium text-gp-block transition-colors ${
+                  disconnecting ? 'cursor-not-allowed opacity-60' : 'hover:bg-gp-block-tint/20'
                 }`}
               >
                 <Trash2 className="h-4 w-4" />
@@ -154,18 +158,18 @@ const SlackCard: React.FC = () => {
       {error && (
         <div
           role="alert"
-          className="mt-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+          className="mt-4 rounded-lg border border-gp-block-tint/30 bg-gp-block-tint/10 px-3.5 py-2.5 text-sm text-gp-block"
         >
           {error}
         </div>
       )}
       {notice && (
-        <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+        <div className="mt-4 rounded-lg border border-gp-allow-tint/30 bg-gp-allow-tint/10 px-3.5 py-2.5 text-sm text-gp-allow">
           {notice}
         </div>
       )}
 
-      <div className="mt-6 rounded-xl border border-gp-muted/60 bg-[#0e0e0e]/85 p-5 text-sm text-gray-300">
+      <div className="mt-4 rounded-lg border border-white/[0.06] bg-gp-well p-4 text-sm text-gray-300">
         {loading && !status ? (
           <div>Loading Slack connection…</div>
         ) : !status ? (
@@ -178,18 +182,18 @@ const SlackCard: React.FC = () => {
         ) : !installation ? (
           <div className="text-sm text-gray-400">
             {status.can_manage
-              ? 'Not connected. Gatepoint asks only to post messages and to list channels; it cannot read messages.'
+              ? 'Not connected. You can connect a workspace now; Gatepoint asks only to post messages and to list channels, and posts nothing until approval cards are available.'
               : 'Not connected. Ask a workspace admin to connect Slack.'}
           </div>
         ) : (
           <div className="space-y-5">
             <dl className="grid gap-4 sm:grid-cols-2">
               <div>
-                <dt className="text-xs uppercase tracking-wide text-gray-500">Workspace</dt>
+                <dt className="text-xs font-medium text-gray-500">Workspace</dt>
                 <dd className="text-sm text-white">{installation.team_name || installation.team_id}</dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-gray-500">Approval channel</dt>
+                <dt className="text-xs font-medium text-gray-500">Channel (not used yet)</dt>
                 <dd className="text-sm text-white">
                   {currentChannel
                     ? `#${currentChannel.name}`
@@ -203,11 +207,11 @@ const SlackCard: React.FC = () => {
             {status.can_manage && channels && (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                 <label className="flex flex-1 flex-col gap-1">
-                  <span className="text-xs uppercase tracking-wide text-gray-500">Send approvals to</span>
+                  <span className="text-xs font-medium text-gray-500">Channel for approval cards, later</span>
                   <select
                     value={selected}
                     onChange={(event) => setSelected(event.target.value)}
-                    className="rounded-lg border border-gp-muted/60 bg-[#070707] px-3 py-2 text-sm text-white"
+                    className="h-9 rounded-lg border border-white/10 bg-gp-well px-3 text-sm text-white"
                   >
                     <option value="">Choose a channel…</option>
                     {channels.map((channel) => (
@@ -221,10 +225,10 @@ const SlackCard: React.FC = () => {
                   type="button"
                   onClick={handleSaveChannel}
                   disabled={!selected || saving || selected === installation.channel_id}
-                  className={`inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-black transition ${
+                  className={`inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-gp-primary px-3.5 text-sm font-medium text-white transition-colors ${
                     !selected || saving || selected === installation.channel_id
                       ? 'cursor-not-allowed opacity-60'
-                      : 'hover:bg-emerald-400'
+                      : 'hover:bg-[#5a9dff]'
                   }`}
                 >
                   {saving ? 'Saving…' : 'Save channel'}
