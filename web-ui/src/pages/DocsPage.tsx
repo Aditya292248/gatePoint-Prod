@@ -13,7 +13,7 @@ const navigationItems = [
   {
     category: 'Core concepts',
     items: [
-      { id: 'policy-management', title: 'AI Policy Builder', icon: Shield },
+      { id: 'policy-management', title: 'Permissions', icon: Shield },
       { id: 'security', title: 'Security', icon: Shield },
       { id: 'examples', title: 'Examples', icon: FileText },
     ],
@@ -21,8 +21,8 @@ const navigationItems = [
   {
     category: 'Resources',
     items: [
-      { id: 'testing', title: 'Testing', icon: AlertTriangle },
-      { id: 'api-reference', title: 'API Reference', icon: FileText },
+      { id: 'testing', title: 'Rule preview', icon: AlertTriangle },
+      { id: 'api-reference', title: 'API reference', icon: FileText },
     ],
   },
 ];
@@ -131,16 +131,16 @@ const docsContent: Record<string, { title: string; description?: string; content
               copy: 'Agents reach your tools only through the gateway: they sign in with OAuth or a per-agent grant token, and the gateway runs each call itself.',
             },
             {
-              heading: 'Enforce real-time policy',
-              copy: 'Model risk thresholds, allowlists, and approval escalations without redeploying your agent runtime.',
+              heading: 'Set rules per agent and action',
+              copy: 'Allow, ask you first, or block each Gmail action, for all agents or one, with conditions such as recipient domains.',
             },
             {
-              heading: 'Audit across teams',
-              copy: 'Forward structured events into your SIEM and maintain reviewer decisions for compliance reviews.',
+              heading: 'Keep a tamper-evident record',
+              copy: 'Every decision is appended to a hash-chained audit log. Save signed checkpoints from the Activity page.',
             },
             {
               heading: 'Integrate quickly',
-              copy: 'Paste the gateway URL into ChatGPT, Claude or any MCP client, approve access, and invite reviewers.',
+              copy: 'Paste the gateway URL into ChatGPT, Claude or any MCP client that supports OAuth, and approve access.',
             },
           ].map((item) => (
             <article key={item.heading} className="rounded-2xl border border-gp-neutral-border bg-[#0f0f0f]/80 p-6">
@@ -211,7 +211,7 @@ const docsContent: Record<string, { title: string; description?: string; content
   },
   security: {
     title: 'Security posture',
-    description: 'Gatepoint is designed for regulated environments where every tool call must be tracked.',
+    description: 'How Gatepoint keeps agents away from your credentials and records what they do.',
     content: (
       <div className="grid gap-6 md:grid-cols-2">
         <SecurityCard
@@ -220,70 +220,71 @@ const docsContent: Record<string, { title: string; description?: string; content
         />
         <SecurityCard
           title="Approvals"
-          copy="Route risky calls to human approvers. Every decision is stamped with reviewer identity and timestamp."
+          copy="Calls set to Ask me wait in the approval inbox. Each decision records who made it and when; unanswered requests expire."
         />
         <SecurityCard
           title="Audit trail"
-          copy="Mirror events to your SIEM with canonical JSON payloads. Maintain a full trace for regulatory exams."
+          copy="Every decision is appended to a hash-chained log. Signed checkpoints let you show it was not edited later."
         />
         <SecurityCard
-          title="Isolation"
-          copy="Agents run in isolated workspaces. Revoke access or delete an agent without downtime."
+          title="Credentials"
+          copy="Google tokens are stored encrypted in the gateway and never sent to agents. Disconnecting Gmail revokes them at Google."
         />
       </div>
     ),
   },
   examples: {
-    title: 'Implementation examples',
-    description: 'Use these templates as a starting point for common governance scenarios.',
+    title: 'Examples',
+    description: 'Rules people set up with the Gmail actions Gatepoint runs today.',
     content: (
       <div className="space-y-6">
         <ExampleCard
-          title="Customer support agent"
-          description="Escalate high-risk conversations to humans and prevent file uploads to internal channels."
+          title="Inbox assistant"
+          description="Let an assistant read and summarize your mail without letting anything leave."
           highlights={[
-            'Allow replies in public Slack channels',
-            'Require approvals for refunds over $500',
-            'Deny attachment uploads',
+            'Allow Search messages and Read a message',
+            'Ask me before Create a draft',
+            'Block Forward a message',
           ]}
         />
         <ExampleCard
-          title="Finance automation"
-          description="Ensure spend controls and audit trails for procurement or payment workflows."
+          title="Forward with a second look"
+          description="Forwards inside your organization run; anything addressed outside waits for you."
           highlights={[
-            'Allow invoices for approved vendors only',
-            'Require finance approval for payouts above thresholds',
-            'Sync all actions to the ledger webhook',
+            'Allow Forward a message',
+            'Add a condition: Ask me when a recipient is outside my organization',
+            'Approve or deny the held call from the Approvals inbox',
           ]}
         />
         <ExampleCard
-          title="Security reviews"
-          description="Keep agents from modifying production infrastructure without human oversight."
+          title="Prompt-injection guard"
+          description="An email can instruct an assistant to forward your mail elsewhere. The rule applies to the call, not the prompt."
           highlights={[
-            'Check payloads for privileged cloud accounts',
-            'Route infrastructure changes to the security queue',
-            'Deny drift detection toggles during incidents',
+            'Block Forward a message for agents that read untrusted mail',
+            'Keep drafting on Ask me so you see every outgoing draft',
+            'Check the Activity page for blocked and held calls',
           ]}
         />
       </div>
     ),
   },
   testing: {
-    title: 'Testing guardrails',
-    description: 'Author synthetic scenarios to confirm that your guardrails behave before you ship.',
+    title: 'Rule preview',
+    description: 'See what a rule would have decided before you save it.',
     content: (
       <div className="space-y-6">
         <p className="text-sm text-gray-300">
-          Use <span className="font-semibold text-white">Create Test Scenarios</span> in the dashboard to generate
-          inputs that exercise both happy paths and failure paths. Each test records the decision, reviewer, and
-          latency.
+          In <span className="font-semibold text-white">Permissions</span>, open a cell and choose{' '}
+          <span className="font-semibold text-white">Preview against recent calls</span>. Gatepoint replays the
+          action&apos;s latest requests against the rule as you have edited it and shows which decisions would change.
+          Nothing is saved or run.
         </p>
         <InfoCard
-          title="Best practices"
+          title="Good habits"
           items={[
-            'Cover the default effect, each explicit rule, and at least one approval flow.',
-            'Re-run tests whenever you modify policies or rotate agent credentials.',
-            'Export CSV summaries to share with stakeholders during security reviews.',
+            'Preview before saving a rule that turns Ask me into Allow.',
+            'Check one case per condition you add, such as a recipient outside your domains.',
+            'After saving, watch the Activity page for the next few calls.',
           ]}
         />
       </div>
@@ -307,10 +308,6 @@ const docsContent: Record<string, { title: string; description?: string; content
   -H "Accept: application/json, text/event-stream" \\
   -d '{ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }'`}
         />
-        <p className="text-xs text-gray-500">
-          See <span className="font-semibold text-white">/docs/api</span> in the workspace for schema definitions and
-          full endpoint listings.
-        </p>
       </div>
     ),
   },

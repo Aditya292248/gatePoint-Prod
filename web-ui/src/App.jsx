@@ -1,12 +1,5 @@
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import { useScrollAnimation } from './hooks/useScrollAnimation';
-import Navbar from './components/layout/Navbar';
-import HeroSection from './components/sections/HeroSection';
-import DemoSection from './components/sections/DemoSection';
-import FeaturesSection from './components/sections/FeaturesSection';
-import UseCasesSection from './components/sections/UseCasesSection';
-import CTASection from './components/sections/CTASection';
-import Footer from './components/layout/Footer';
+import LandingPage from './pages/LandingPage';
 import SettingsPage from './pages/SettingsPage';
 import AgentHome from './pages/AgentHome';
 import MonitorApplication from './pages/MonitorApplication';
@@ -27,47 +20,6 @@ import PlaceholderPage from './app/pages/PlaceholderPage';
 import ConnectPage from './app/pages/connect/ConnectPage';
 import ConnectionsPage from './app/pages/connections/ConnectionsPage';
 import AgentsPage from './app/pages/agents/AgentsPage';
-
-function LandingPage() {
-  const visibleSections = useScrollAnimation(0.25);
-
-  return (
-    <div className="relative min-h-screen scroll-smooth bg-gp-background text-white">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gp-grid bg-[length:120px_120px]" />
-      <div className="relative z-10 flex min-h-screen flex-col">
-        <Navbar />
-        <main className="flex-1">
-          <section className="relative min-h-screen">
-            <div className="sticky top-0">
-              <HeroSection isVisible={visibleSections.hero} />
-            </div>
-          </section>
-          <section className="relative min-h-[160vh]">
-            <div className="sticky top-24">
-              <DemoSection isVisible={visibleSections.demo} />
-            </div>
-          </section>
-          <section className="relative min-h-[220vh]">
-            <div className="sticky top-24">
-              <FeaturesSection isVisible={visibleSections.features} />
-            </div>
-          </section>
-          <section className="relative min-h-[160vh]">
-            <div className="sticky top-24">
-              <UseCasesSection isVisible={visibleSections.usecases} />
-            </div>
-          </section>
-          <section className="relative min-h-[120vh]">
-            <div className="sticky top-24">
-              <CTASection isVisible={visibleSections.cta} />
-            </div>
-          </section>
-        </main>
-        <Footer />
-      </div>
-    </div>
-  );
-}
 
 function App() {
   return (
