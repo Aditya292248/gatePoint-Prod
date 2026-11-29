@@ -107,7 +107,11 @@ export const NOT_A_REVIEWER = 'Only reviewers and admins can approve or deny req
 
 export const decidedToast = (decision: ApprovalDecision, item: ApprovalItem): ToastOptions =>
   decision === 'approve'
-    ? { tone: 'success', title: 'Approved', description: `${item.agentName} can go ahead. Its request runs now.` }
+    ? {
+        tone: 'success',
+        title: 'Approved',
+        description: `It runs when ${item.agentName} picks up your answer.`,
+      }
     : { tone: 'success', title: 'Denied', description: `${item.agentName} was told no. Nothing was sent.` };
 
 /** The toast for a decision the gateway refused; the page has already put the request back. */

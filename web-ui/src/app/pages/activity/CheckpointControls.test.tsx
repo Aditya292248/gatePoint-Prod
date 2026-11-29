@@ -3,7 +3,8 @@
 // chosen file unchanged and says what happened in plain words. Negative cases: every failure reason
 // (a rewritten entry, missing entries, a broken chain, an edited file, another key, another
 // workspace) shows its own message and never the green "verified" state; text that is not JSON is
-// refused without calling the gateway; a 503 (no CA key) is shown for the download.
+// refused without calling the gateway; a 503 (no CA key) is shown for the download. An answer that
+// arrives after the text was changed, or after the dialog was closed, is dropped: it is about other text.
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionGlobalConfig } from 'framer-motion';
@@ -152,5 +153,50 @@ describe('Verify a checkpoint', () => {
     await paste(await openDialog(), '{"hello":1}');
     await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
     expect(await screen.findByText('That does not look like a Gatepoint checkpoint file.')).toBeInTheDocument();
+  });
+});
+
+describe('Verify a checkpoint: answers for other text', () => {
+  const verified = () =>
+    json(200, { ok: true, seq: '41', hash: 'a'.repeat(64), checked: 42, verifiedAt: new Date().toISOString() });
+
+  function heldVerify() {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    stubFetch({ 'POST /v1/dashboard/audit/checkpoint/verify': async () => (await gate, verified()) });
+    return { release };
+  }
+
+  it('drops an answer that arrives after the text was changed', async () => {
+    const { release } = heldVerify();
+    render(<CheckpointControls />);
+    const box = await openDialog();
+    await paste(box, JSON.stringify(checkpoint));
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+
+    await paste(box, ' ');
+    release();
+
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.queryByTestId('checkpoint-ok')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Checkpoint verified/)).not.toBeInTheDocument();
+  });
+
+  it('drops an answer that arrives after the dialog was closed and opened again', async () => {
+    const { release } = heldVerify();
+    render(<CheckpointControls />);
+    const box = await openDialog();
+    await paste(box, JSON.stringify(checkpoint));
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await openDialog();
+    release();
+
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.queryByTestId('checkpoint-ok')).not.toBeInTheDocument();
   });
 });

@@ -53,6 +53,8 @@ const errorMessage = (error: unknown, fallback: string) => (error instanceof Err
  * "Download checkpoint" saves a signed statement of the log's current end; "Verify a checkpoint"
  * (a dialog) takes a saved file, chosen or pasted, and checks it against the log as it is now.
  * The dialog's results sit in a status region that stays mounted, so each answer is announced once.
+ * An answer is shown only for the text it was asked about: editing the text, choosing another file or
+ * closing the dialog drops any answer still on its way.
  */
 const CheckpointControls: React.FC = () => {
   const [downloading, setDownloading] = useState(false);
@@ -60,6 +62,12 @@ const CheckpointControls: React.FC = () => {
   const [text, setText] = useState('');
   const [verification, setVerification] = useState<Verification>({ status: 'idle' });
   const fileInput = useRef<HTMLInputElement>(null);
+  // Bumped whenever the text or the dialog changes; a verification answers only if it is still current.
+  const attempt = useRef(0);
+  const reset = () => {
+    attempt.current += 1;
+    setVerification({ status: 'idle' });
+  };
 
   const download = async () => {
     setDownloading(true);
@@ -86,12 +94,15 @@ const CheckpointControls: React.FC = () => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    setVerification({ status: 'idle' });
+    reset();
+    const mine = attempt.current;
     if (file.size > 20_000) {
       setVerification({ status: 'error', message: 'That file is too large to be a checkpoint.' });
       return;
     }
-    setText(await readText(file));
+    const contents = await readText(file);
+    // Another file was chosen (or the text edited) while this one was read.
+    if (mine === attempt.current) setText(contents);
   };
 
   const verify = async () => {
@@ -102,10 +113,13 @@ const CheckpointControls: React.FC = () => {
       setVerification({ status: 'error', message: 'That is not a checkpoint file: it is not valid JSON.' });
       return;
     }
+    const mine = ++attempt.current;
     setVerification({ status: 'checking' });
     try {
-      setVerification({ status: 'done', result: await verifyCheckpointFile(checkpoint) });
+      const result = await verifyCheckpointFile(checkpoint);
+      if (mine === attempt.current) setVerification({ status: 'done', result });
     } catch (error) {
+      if (mine !== attempt.current) return;
       const invalid = error instanceof GatewayError && error.code === 'invalid_request';
       setVerification({
         status: 'error',
@@ -132,7 +146,7 @@ const CheckpointControls: React.FC = () => {
           onOpenChange={(open) => {
             if (!open) {
               setText('');
-              setVerification({ status: 'idle' });
+              reset();
             }
           }}
           trigger={
@@ -166,7 +180,7 @@ const CheckpointControls: React.FC = () => {
                 value={text}
                 onChange={(event) => {
                   setText(event.target.value);
-                  setVerification({ status: 'idle' });
+                  reset();
                 }}
                 rows={6}
                 spellCheck={false}
