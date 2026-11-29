@@ -1,10 +1,9 @@
-// The Home checklist's steps, worked out from GET /v1/dashboard/onboarding, GET /v1/dashboard/slack,
-// GET /v1/dashboard/rules and one flag kept in this browser (whether you've opened the rules page).
+// The Home checklist's steps, worked out from GET /v1/dashboard/onboarding, GET /v1/dashboard/rules and
+// two flags kept in this browser (whether you've opened the rules page and the Approvals inbox from here).
 import type { OnboardingState } from '../../../services/dashboardApi';
-import type { SlackStatus } from '../../../services/slackApi';
 import type { RulesResponse } from '../../data/api';
 
-export type StepId = 'gmail' | 'client' | 'rules' | 'slack';
+export type StepId = 'gmail' | 'client' | 'rules' | 'approvals';
 export type StepStatus = 'done' | 'current' | 'todo';
 
 export type StepAction = { kind: 'href'; label: string; href: string } | { kind: 'link'; label: string; to: string };
@@ -25,10 +24,8 @@ export interface StepInputs {
   rules: RulesResponse | null;
   /** "Connect Gmail" on the gateway, coming back to Home. */
   gmailConnectUrl: string;
-  /** The tenant's Slack install; null when it couldn't be read. */
-  slack: SlackStatus | null;
-  /** The gateway's Slack install navigation (it lands on /settings to pick a channel). */
-  slackInstallUrl: string;
+  /** You've opened the Approvals inbox from the checklist in this browser. */
+  approvalsSeen: boolean;
 }
 
 type DraftStep = Omit<OnboardingStep, 'status'> & { done: boolean };
@@ -39,7 +36,7 @@ type GridEffect = RulesResponse['cells'][number]['effect'];
 const TIER_ORDER: RiskTier[] = ['READ', 'WRITE', 'DESTRUCTIVE'];
 const TIER_NOUN: Record<RiskTier, string> = {
   READ: 'reading',
-  WRITE: 'drafting or sending',
+  WRITE: 'drafting or forwarding',
   DESTRUCTIVE: 'deleting',
 };
 const EFFECT_PHRASE: Record<GridEffect | 'MIXED', string> = {
@@ -106,45 +103,19 @@ function rulesStep(rules: RulesResponse | null, reviewed: boolean): DraftStep {
 }
 
 /**
- * "Connect Slack for approvals": done once the workspace has a Slack install with a channel picked.
- * Left out when the gateway has no Slack app configured (nobody here can do it); left open when the
- * status couldn't be read, so a failed read never counts as done.
+ * "Answer requests in Approvals": where a request waits when a rule says Ask me. Done once you've
+ * opened the inbox from here in this browser. Slack approval cards are not shipped, so the inbox is
+ * the only place to answer.
  */
-function slackStep(slack: SlackStatus | null, installUrl: string): DraftStep | null {
-  const title = 'Connect Slack for approvals';
-  if (!slack) {
-    return {
-      id: 'slack',
-      done: false,
-      title,
-      help: "Couldn't check Slack just now. Open Settings to see whether it's connected.",
-      action: { kind: 'link', label: 'Settings', to: '/settings' },
-    };
-  }
-  if (!slack.configured) return null;
-  if (slack.installed) {
-    const where = slack.installation?.team_name ? `Installed in ${slack.installation.team_name}.` : 'Installed.';
-    if (slack.installation?.channel_id) {
-      return { id: 'slack', done: true, title, help: `${where} Approval requests go there.` };
-    }
-    return {
-      id: 'slack',
-      done: false,
-      title,
-      help: slack.can_manage
-        ? `${where} Pick the channel approval requests go to.`
-        : `${where} Ask a workspace admin to pick the channel approval requests go to.`,
-      action: slack.can_manage ? { kind: 'link', label: 'Pick a channel', to: '/settings' } : undefined,
-    };
-  }
+function approvalsStep(seen: boolean): DraftStep {
   return {
-    id: 'slack',
-    done: false,
-    title,
-    help: slack.can_manage
-      ? "Approve or deny requests from Slack, so you don't have to keep this tab open."
-      : 'Approve or deny requests from Slack. Ask a workspace admin to connect it.',
-    action: slack.can_manage ? { kind: 'href', label: 'Connect Slack', href: installUrl } : undefined,
+    id: 'approvals',
+    done: seen,
+    title: 'Answer requests in Approvals',
+    help: seen
+      ? 'Requests that ask you first wait in Approvals until you answer them.'
+      : "When a rule says Ask me, the request waits in Approvals until you approve or deny it. Approval cards in Slack aren't available yet.",
+    action: seen ? undefined : { kind: 'link', label: 'Open Approvals', to: '/approvals' },
   };
 }
 
@@ -153,8 +124,7 @@ export function onboardingSteps({
   rulesReviewed,
   rules,
   gmailConnectUrl,
-  slack,
-  slackInstallUrl,
+  approvalsSeen,
 }: StepInputs): OnboardingStep[] {
   const steps: DraftStep[] = [
     state.gmail.connected
@@ -183,9 +153,8 @@ export function onboardingSteps({
       action: state.client.connected ? undefined : { kind: 'link', label: 'Connect', to: '/connect' },
     },
     rulesStep(rules, rulesReviewed),
+    approvalsStep(approvalsSeen),
   ];
-  const slackDraft = slackStep(slack, slackInstallUrl);
-  if (slackDraft) steps.push(slackDraft);
 
   const current = steps.findIndex((step) => !step.done);
   return steps.map(({ done, ...step }, i) => ({

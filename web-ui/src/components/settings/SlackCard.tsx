@@ -1,9 +1,10 @@
-// Settings > Slack: install the Slack app for this workspace, pick the approval channel, or
-// disconnect. Install is a full-page navigation through the gateway; it comes back to
-// /settings?slack=installed or ?slack_error=<code>, which this card reads once and clears.
+// Settings > Slack: install the Slack app for this workspace, pick a channel, or disconnect. Approval
+// cards in Slack are not shipped yet, so nothing is posted and the card says so, pointing to the
+// Approvals inbox. Install is a full-page navigation through the gateway; it comes back to
+// /settings?slack=installed or ?slack_error=<code> (redirected to this page), read once and cleared.
 import React, { useCallback, useEffect, useState } from 'react';
 import { Hash, Trash2 } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import {
   slackApi,
@@ -26,7 +27,9 @@ const SlackCard: React.FC = () => {
     return failed ? slackInstallErrorMessage(failed) : '';
   });
   const [notice, setNotice] = useState(() =>
-    searchParams.get('slack') === 'installed' ? 'Slack is connected. Pick the channel approvals go to.' : '',
+    searchParams.get('slack') === 'installed'
+      ? 'Slack is connected. Nothing is posted there yet: requests still wait in your Approvals inbox.'
+      : '',
   );
   const [channels, setChannels] = useState<SlackChannel[] | null>(null);
   const [selected, setSelected] = useState('');
@@ -71,7 +74,7 @@ const SlackCard: React.FC = () => {
     setNotice('');
     try {
       const { channel } = await slackApi.setChannel(selected);
-      setNotice(`Approvals will go to #${channel.name}.`);
+      setNotice(`Saved #${channel.name}. It is not used until approval cards in Slack are available.`);
       await load();
     } catch (err) {
       setError(messageOf(err, 'Unable to save the channel.'));
@@ -119,7 +122,11 @@ const SlackCard: React.FC = () => {
               )}
             </h2>
             <p className="text-sm text-gray-400">
-              Connect a Slack workspace so approval requests can be answered from a channel.
+              Approval cards in Slack aren&apos;t available yet. Requests that ask you first wait in your{' '}
+              <Link to="/approvals" className="text-gp-primary hover:text-gp-highlight">
+                Approvals inbox
+              </Link>
+              .
             </p>
           </div>
         </div>
@@ -178,7 +185,7 @@ const SlackCard: React.FC = () => {
         ) : !installation ? (
           <div className="text-sm text-gray-400">
             {status.can_manage
-              ? 'Not connected. Gatepoint asks only to post messages and to list channels; it cannot read messages.'
+              ? 'Not connected. You can connect a workspace now; Gatepoint asks only to post messages and to list channels, and posts nothing until approval cards are available.'
               : 'Not connected. Ask a workspace admin to connect Slack.'}
           </div>
         ) : (
@@ -189,7 +196,7 @@ const SlackCard: React.FC = () => {
                 <dd className="text-sm text-white">{installation.team_name || installation.team_id}</dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-gray-500">Approval channel</dt>
+                <dt className="text-xs uppercase tracking-wide text-gray-500">Channel (not used yet)</dt>
                 <dd className="text-sm text-white">
                   {currentChannel
                     ? `#${currentChannel.name}`
@@ -203,7 +210,9 @@ const SlackCard: React.FC = () => {
             {status.can_manage && channels && (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                 <label className="flex flex-1 flex-col gap-1">
-                  <span className="text-xs uppercase tracking-wide text-gray-500">Send approvals to</span>
+                  <span className="text-xs uppercase tracking-wide text-gray-500">
+                    Channel for approval cards, later
+                  </span>
                   <select
                     value={selected}
                     onChange={(event) => setSelected(event.target.value)}

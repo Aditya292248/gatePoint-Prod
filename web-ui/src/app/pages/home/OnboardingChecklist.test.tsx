@@ -1,17 +1,15 @@
-// The Home checklist against stubbed GET /v1/dashboard/onboarding, /rules and /slack: each step's
-// check and action follow the API state. Negative cases: with no Gmail connection step 1 is not
-// checked and its action is Connect Gmail on the gateway; a gateway without Google sign-in offers no
-// Gmail action; the rules step stays open until it's visited or a rule is changed; without a Slack
-// install, or without a channel, the Slack step is open and a non-admin gets no button; a failed Slack
-// read leaves the step open, never done; the checklist can't be hidden until every step is done, and
-// comes back when a step undoes.
+// The Home checklist against stubbed GET /v1/dashboard/onboarding and /rules: each step's check and
+// action follow the API state. Negative cases: with no Gmail connection step 1 is not checked and its
+// action is Connect Gmail on the gateway; a gateway without Google sign-in offers no Gmail action; the
+// rules and approvals steps stay open until they're visited (or a rule is changed); the checklist never
+// offers a Slack install or promises Slack approvals (approval cards are not shipped) and never asks the
+// gateway about Slack; it can't be hidden until every step is done, and comes back when a step undoes.
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OnboardingState } from '../../../services/dashboardApi';
-import type { SlackStatus } from '../../../services/slackApi';
 import { apiError, json, stubFetch } from '../../../test/fetchStub';
 import type { RulesResponse } from '../../data/api';
 import OnboardingChecklist from './OnboardingChecklist';
@@ -26,29 +24,6 @@ function state(overrides: Partial<OnboardingState> = {}): OnboardingState {
     ...overrides,
   };
 }
-
-const SLACK_INSTALL_URL = 'http://gateway.test/v1/dashboard/slack/install';
-
-function slackStatus(overrides: Partial<SlackStatus> = {}): SlackStatus {
-  return {
-    configured: true,
-    mode: 'real',
-    scopes: ['chat:write', 'channels:read'],
-    can_manage: true,
-    installed: false,
-    installation: null,
-    ...overrides,
-  };
-}
-
-const installation = (channelId: string | null): SlackStatus['installation'] => ({
-  team_id: 'T01',
-  team_name: 'Acme',
-  channel_id: channelId,
-  installed_by_user_id: 'u-1',
-  created_at: '2026-11-01T00:00:00.000Z',
-  updated_at: '2026-11-01T00:00:00.000Z',
-});
 
 type Effect = 'ALLOW' | 'ASK' | 'BLOCK';
 
@@ -96,8 +71,6 @@ function rules(changes: Record<string, { effect: Effect; by: string }> = {}): Ru
 /** Someone in the workspace blocked forwarding. */
 const changedRules = () => rules({ 'gmail.forward': { effect: 'BLOCK', by: 'u-1' } });
 
-const noSlack = () => slackStatus({ configured: false, mode: null });
-
 const allDone = () =>
   state({ gmail: { connected: true, email: 'priya@acme.test', can_connect: true }, client: { connected: true } });
 
@@ -105,15 +78,10 @@ beforeEach(() => {
   document.cookie = 'gp_csrf=test-csrf; path=/';
 });
 
-/** By default the gateway has no Slack app (the step is left out) and the rules are the defaults. */
-function renderChecklist(
-  body: OnboardingState,
-  slack: SlackStatus | 'error' = noSlack(),
-  grid: RulesResponse | 'error' = rules(),
-) {
+/** By default the rules are the defaults. */
+function renderChecklist(body: OnboardingState, grid: RulesResponse | 'error' = rules()) {
   const api = stubFetch({
     'GET /v1/dashboard/onboarding': () => json(200, body),
-    'GET /v1/dashboard/slack': () => (slack === 'error' ? apiError(500, 'internal') : json(200, slack)),
     'GET /v1/dashboard/rules': () => (grid === 'error' ? apiError(500, 'internal') : json(200, grid)),
   });
   const result = render(
@@ -121,6 +89,7 @@ function renderChecklist(
       <Routes>
         <Route path="/home" element={<OnboardingChecklist scope="t-1.priya@acme.test" />} />
         <Route path="/permissions" element={<Link to="/home">Back home</Link>} />
+        <Route path="/approvals" element={<Link to="/home">Back from approvals</Link>} />
         <Route path="/connect" element={<p>Connect page</p>} />
       </Routes>
     </MemoryRouter>,
@@ -130,8 +99,8 @@ function renderChecklist(
 
 async function steps() {
   const list = await screen.findByRole('list');
-  const [gmail, client, rules, slack] = within(list).getAllByRole('listitem');
-  return { gmail, client, rules, slack, all: within(list).getAllByRole('listitem') };
+  const [gmail, client, rules, approvals] = within(list).getAllByRole('listitem');
+  return { gmail, client, rules, approvals, all: within(list).getAllByRole('listitem') };
 }
 
 describe('OnboardingChecklist', () => {
@@ -139,10 +108,10 @@ describe('OnboardingChecklist', () => {
     renderChecklist(state());
 
     const { gmail, all } = await steps();
-    expect(all).toHaveLength(3);
+    expect(all).toHaveLength(4);
     expect(gmail).toHaveTextContent('Connect Gmail (not done yet)');
     expect(within(gmail).getByRole('link', { name: 'Connect Gmail' })).toHaveAttribute('href', GMAIL_CONNECT_URL);
-    expect(screen.getByRole('img', { name: '0 of 3 steps done' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '0 of 4 steps done' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Finish setting up Gatepoint' })).toBeInTheDocument();
   });
 
@@ -159,7 +128,7 @@ describe('OnboardingChecklist', () => {
     expect(within(client).queryByRole('link')).not.toBeInTheDocument();
     expect(rules).toHaveTextContent('Review your rules (not done yet)');
     expect(within(rules).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/permissions');
-    expect(screen.getByRole('img', { name: '2 of 3 steps done' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '2 of 4 steps done' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hide' })).not.toBeInTheDocument();
   });
 
@@ -194,27 +163,34 @@ describe('OnboardingChecklist', () => {
     await user.click(screen.getByRole('link', { name: 'Back home' }));
 
     expect((await steps()).rules).toHaveTextContent('Review your rules (done)');
+    expect(screen.getByRole('img', { name: '3 of 4 steps done' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hide' })).not.toBeInTheDocument();
+
+    await user.click(within((await steps()).approvals).getByRole('link', { name: 'Open Approvals' }));
+    await user.click(screen.getByRole('link', { name: 'Back from approvals' }));
+
     expect(screen.getByRole('heading', { name: "You're all set" })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: '3 of 3 steps done' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '4 of 4 steps done' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Hide' }));
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
 
     unmount();
     const { api } = renderChecklist(done);
-    await vi.waitFor(() => expect(api.calls).toHaveLength(3));
+    await vi.waitFor(() => expect(api.calls).toHaveLength(2));
     expect(screen.queryByText('Getting started')).not.toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 
   it('comes back after Hide when a step is no longer done', async () => {
     const user = userEvent.setup();
-    const { unmount } = renderChecklist(allDone(), noSlack(), changedRules());
+    window.localStorage.setItem('gatepoint.onboarding.t-1.priya@acme.test.approvalsSeen', '1');
+    const { unmount } = renderChecklist(allDone(), changedRules());
     await user.click(await screen.findByRole('button', { name: 'Hide' }));
     unmount();
 
     // Gmail was disconnected since.
-    renderChecklist(state({ client: { connected: true } }), noSlack(), changedRules());
+    renderChecklist(state({ client: { connected: true } }), changedRules());
 
     const { gmail } = await steps();
     expect(gmail).toHaveTextContent('Connect Gmail (not done yet)');
@@ -227,15 +203,15 @@ describe('OnboardingChecklist', () => {
 
       const { rules: step } = await steps();
       expect(step).toHaveTextContent('Review your rules (not done yet)');
-      expect(step).toHaveTextContent('By default, reading is allowed and drafting or sending asks you first.');
+      expect(step).toHaveTextContent('By default, reading is allowed and drafting or forwarding asks you first.');
     });
 
     it('reflects changed rules and counts as done once someone has saved one', async () => {
-      renderChecklist(allDone(), noSlack(), changedRules());
+      renderChecklist(allDone(), changedRules());
 
       const { rules: step } = await steps();
       expect(step).toHaveTextContent('Review your rules (done)');
-      expect(step).toHaveTextContent('Right now, reading is allowed and drafting or sending depends on the action.');
+      expect(step).toHaveTextContent('Right now, reading is allowed and drafting or forwarding depends on the action.');
       expect(within(step).queryByRole('link')).not.toBeInTheDocument();
     });
 
@@ -243,15 +219,15 @@ describe('OnboardingChecklist', () => {
       const grid = rules();
       const agentCell = grid.cells.find((c) => c.agent_key === 'agent-1' && c.action_id === 'gmail.forward');
       if (agentCell) agentCell.updated_by_user_id = 'u-1';
-      renderChecklist(allDone(), noSlack(), grid);
+      renderChecklist(allDone(), grid);
 
       const { rules: step } = await steps();
       expect(step).toHaveTextContent('Review your rules (done)');
-      expect(step).toHaveTextContent('By default, reading is allowed and drafting or sending asks you first.');
+      expect(step).toHaveTextContent('By default, reading is allowed and drafting or forwarding asks you first.');
     });
 
     it('falls back to general wording when the rules cannot be read', async () => {
-      renderChecklist(allDone(), noSlack(), 'error');
+      renderChecklist(allDone(), 'error');
 
       const { rules: step } = await steps();
       expect(step).toHaveTextContent('Review your rules (not done yet)');
@@ -259,69 +235,38 @@ describe('OnboardingChecklist', () => {
     });
   });
 
-  describe('Slack step', () => {
-    it('is open with a one-click install for an admin when Slack is not installed', async () => {
-      renderChecklist(allDone(), slackStatus());
+  describe('Approvals step', () => {
+    it('sends you to the Approvals inbox and says Slack approval cards are not available', async () => {
+      renderChecklist(allDone());
 
-      const { slack, all } = await steps();
+      const { approvals, all } = await steps();
       expect(all).toHaveLength(4);
-      expect(slack).toHaveTextContent('Connect Slack for approvals (not done yet)');
-      expect(within(slack).getByRole('link', { name: 'Connect Slack' })).toHaveAttribute('href', SLACK_INSTALL_URL);
-      expect(screen.getByRole('img', { name: '2 of 4 steps done' })).toBeInTheDocument();
+      expect(approvals).toHaveTextContent('Answer requests in Approvals (not done yet)');
+      expect(approvals).toHaveTextContent('waits in Approvals until you approve or deny it');
+      expect(approvals).toHaveTextContent("Approval cards in Slack aren't available yet");
+      expect(within(approvals).getByRole('link', { name: 'Open Approvals' })).toHaveAttribute('href', '/approvals');
     });
 
-    it('gives a non-admin no install button', async () => {
-      renderChecklist(allDone(), slackStatus({ can_manage: false }));
+    it('never offers a Slack install or a Slack step', async () => {
+      const { api } = renderChecklist(allDone());
 
-      const { slack } = await steps();
-      expect(slack).toHaveTextContent('Connect Slack for approvals (not done yet)');
-      expect(slack).toHaveTextContent('Ask a workspace admin to connect it.');
-      expect(within(slack).queryByRole('link')).not.toBeInTheDocument();
-    });
-
-    it('is done once the workspace has a Slack install', async () => {
-      renderChecklist(allDone(), slackStatus({ installed: true, installation: installation('C01') }));
-
-      const { slack } = await steps();
-      expect(slack).toHaveTextContent('Connect Slack for approvals (done)');
-      expect(slack).toHaveTextContent('Installed in Acme. Approval requests go there.');
-      expect(within(slack).queryByRole('link')).not.toBeInTheDocument();
-    });
-
-    it('stays open and asks for a channel when none is picked yet', async () => {
-      renderChecklist(allDone(), slackStatus({ installed: true, installation: installation(null) }));
-
-      const { slack } = await steps();
-      expect(slack).toHaveTextContent('Connect Slack for approvals (not done yet)');
-      expect(within(slack).getByRole('link', { name: 'Pick a channel' })).toHaveAttribute('href', '/settings');
-    });
-
-    it('tells a non-admin to ask for a channel, with no button', async () => {
-      renderChecklist(allDone(), slackStatus({ can_manage: false, installed: true, installation: installation(null) }));
-
-      const { slack } = await steps();
-      expect(slack).toHaveTextContent('Connect Slack for approvals (not done yet)');
-      expect(slack).toHaveTextContent('Ask a workspace admin to pick the channel');
-      expect(within(slack).queryByRole('link')).not.toBeInTheDocument();
-    });
-
-    it('is left out when the gateway has no Slack app configured', async () => {
-      renderChecklist(allDone(), slackStatus({ configured: false, mode: null }));
-
-      const { all } = await steps();
-      expect(all).toHaveLength(3);
+      await steps();
       expect(screen.queryByText(/Connect Slack/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/from Slack/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /slack/i })).not.toBeInTheDocument();
+      expect(api.calls.map((call) => call.path)).not.toContain('/v1/dashboard/slack');
     });
 
-    it('stays open when the Slack status cannot be read, so the checklist is never all set by mistake', async () => {
-      renderChecklist(allDone(), 'error', changedRules());
+    it('is done once you have opened Approvals from it', async () => {
+      const user = userEvent.setup();
+      renderChecklist(allDone(), changedRules());
 
-      const { slack, all } = await steps();
-      expect(all).toHaveLength(4);
-      expect(slack).toHaveTextContent('Connect Slack for approvals (not done yet)');
-      expect(within(slack).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
-      expect(screen.getByRole('img', { name: '3 of 4 steps done' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Hide' })).not.toBeInTheDocument();
+      await user.click(within((await steps()).approvals).getByRole('link', { name: 'Open Approvals' }));
+      await user.click(screen.getByRole('link', { name: 'Back from approvals' }));
+
+      const { approvals } = await steps();
+      expect(approvals).toHaveTextContent('Answer requests in Approvals (done)');
+      expect(within(approvals).queryByRole('link')).not.toBeInTheDocument();
     });
   });
 });

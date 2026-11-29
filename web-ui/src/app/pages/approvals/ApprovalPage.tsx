@@ -1,4 +1,4 @@
-// One approval, phone first: it opens from a Slack or notification link. The gateway's one-line
+// One approval, phone first: it opens from the inbox, Home or a shared link. The gateway's one-line
 // summary comes first, then the warnings and why it is waiting, two big buttons, and the raw
 // request behind "Details". Reloads every POLL_MS while it waits; an answer shows at once and is
 // taken back, with a toast, if the gateway refuses it.
