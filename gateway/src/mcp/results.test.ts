@@ -21,9 +21,22 @@ const pending = { status: "approval_pending", approvalId: "ap_1", reason: "Waiti
 
 const outcomes: HeldOutcome[] = [
   { status: "succeeded", result: { id: "m1", threadId: "t1" }, ...recorded },
-  { status: "denied", phase: "request", reason: "Blocked by a rule", ...recorded },
-  { status: "denied", phase: "response", reason: "Withheld", ...recorded },
-  { status: "denied", phase: "approval", reason: "The user denied this request.", ...recorded },
+  { status: "denied", phase: "request", code: "policy_denied", reason: "Blocked by a rule", ...recorded },
+  { status: "denied", phase: "response", code: "response_withheld", reason: "Withheld", ...recorded },
+  {
+    status: "denied",
+    phase: "approval",
+    code: "approval_denied",
+    reason: "The user denied this request.",
+    ...recorded,
+  },
+  {
+    status: "denied",
+    phase: "approval",
+    code: "too_many_pending_approvals",
+    reason: "Too many requests are already waiting for approval.",
+    ...recorded,
+  },
   { status: "expired", reason: "Nobody approved this request in time.", ...recorded },
   pending,
   { status: "failed", code: "upstream_error", message: "Gmail said no.", ...recorded },
@@ -78,7 +91,7 @@ describe("MCP results and the outputSchema status list", () => {
   });
 
   it("an expired call reads as not run, and an outcome-unknown call as possibly done and not to repeat", () => {
-    const expired = outcomeResult(TOOL, outcomes[4], URL);
+    const expired = outcomeResult(TOOL, outcomes[5], URL);
     expect(expired.isError).toBe(true);
     expect(expired.structuredContent).toEqual({
       status: "expired",
@@ -88,10 +101,17 @@ describe("MCP results and the outputSchema status list", () => {
     });
     expect(JSON.stringify(expired.content)).toContain("did not run");
 
-    const unknown = outcomeResult(TOOL, outcomes[9], URL);
+    const unknown = outcomeResult(TOOL, outcomes[10], URL);
     expect(unknown.isError).toBe(true);
     expect(unknown.structuredContent).toMatchObject({ status: "outcome_unknown", code: "outcome_unknown" });
     expect(JSON.stringify(unknown.content)).toContain("may or may not have happened");
     expect(JSON.stringify(unknown.content)).toContain(`Do not call ${TOOL} again`);
+  });
+
+  it("says who refused a denied call, so an agent never reports a rule's block as the user's denial", () => {
+    const codes = outcomes
+      .filter((outcome) => outcome.status === "denied")
+      .map((outcome) => outcomeResult(TOOL, outcome, URL).structuredContent?.code);
+    expect(codes).toEqual(["policy_denied", "response_withheld", "approval_denied", "too_many_pending_approvals"]);
   });
 });

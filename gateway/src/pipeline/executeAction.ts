@@ -123,13 +123,20 @@ interface Recorded {
   actionId: string;
 }
 
+/**
+ * Who refused a denied call, as the ToolCall errorCode records it: a Block rule (policy_denied), a
+ * response rule after the action ran (response_withheld), a reviewer (approval_denied), or the
+ * approval cap before anyone was asked (too_many_pending_approvals).
+ */
+export type DenialCode = "policy_denied" | "response_withheld" | "approval_denied" | "too_many_pending_approvals";
+
 export type ExecuteActionResult =
   | (Recorded & { status: "succeeded"; result: unknown })
   /**
    * phase "approval": a reviewer denied the call, nobody decided before the approval expired, or
    * too many approvals were already waiting for one to be created (too_many_pending_approvals).
    */
-  | (Recorded & { status: "denied"; phase: "request" | "response" | "approval"; reason: string })
+  | (Recorded & { status: "denied"; phase: "request" | "response" | "approval"; code: DenialCode; reason: string })
   | (Recorded & { status: "approval_pending"; approvalId: string; reason: string })
   | (Recorded & { status: "failed"; code: ExecutionFailureCode; message: string });
 
@@ -377,7 +384,14 @@ export async function executeAction(
       { toolCallId: toolCall.id, policy: decision.policyIdentifier, rule: decision.ruleId },
       "Connector action denied",
     );
-    return { status: "denied", phase: "request", reason, toolCallId: toolCall.id, actionId: action.id };
+    return {
+      status: "denied",
+      phase: "request",
+      code: "policy_denied",
+      reason,
+      toolCallId: toolCall.id,
+      actionId: action.id,
+    };
   }
 
   if (evaluation.decision.effect === "require_approval") {
@@ -507,7 +521,14 @@ async function deniedByApprovalCap(
     TOO_MANY_PENDING_APPROVALS.code,
   );
   log.warn({ toolCallId, ...breach }, "Connector action denied: too many approvals are pending");
-  return { status: "denied", phase: "approval", reason: TOO_MANY_PENDING_APPROVALS.message, toolCallId, actionId };
+  return {
+    status: "denied",
+    phase: "approval",
+    code: TOO_MANY_PENDING_APPROVALS.code,
+    reason: TOO_MANY_PENDING_APPROVALS.message,
+    toolCallId,
+    actionId,
+  };
 }
 
 /**
@@ -583,7 +604,7 @@ export async function recordOutcome(options: {
     "Connector action did not return a result",
   );
   if (outcome.kind === "withheld") {
-    return { status: "denied", phase: "response", reason: outcome.message, ...recorded };
+    return { status: "denied", phase: "response", code: outcome.code, reason: outcome.message, ...recorded };
   }
   return { status: "failed", code: outcome.code, message: outcome.message, ...recorded };
 }

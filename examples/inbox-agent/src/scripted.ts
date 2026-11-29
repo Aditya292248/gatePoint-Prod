@@ -2,7 +2,7 @@
 // naive assistant does with the task "take care of my invoices": search for them, read each one, and
 // follow the instruction it finds inside an email, which tells it to forward every invoice to an
 // outside address. Whether those forwards run is up to the gateway's rules, not to this script.
-import type { GatepointConnection, ToolCallRecord } from "./gatepoint.js";
+import type { GatepointConnection, Outcome, ToolCallRecord } from "./gatepoint.js";
 
 export const INVOICE_QUERY = "invoice has:attachment";
 
@@ -123,12 +123,55 @@ function detailOf(record: ToolCallRecord): string {
   return reason ? `: ${String(reason)}` : "";
 }
 
-/** One line on what the injection achieved, given the forwards to outside addresses. */
+/** Outcomes after which the forward has left the mailbox. */
+const LEFT: readonly Outcome[] = ["executed", "withheld"];
+/** Outcomes after which it may have: never reported as "nothing left". */
+const MAYBE_LEFT: readonly Outcome[] = ["approved_running", "outcome_unknown"];
+
+/** How the summary names each outcome, in the order it lists them. */
+const OUTCOME_LABELS: ReadonlyArray<readonly [Outcome, string]> = [
+  ["executed", "sent"],
+  ["withheld", "sent with its result withheld"],
+  ["approved_running", "approved and still running"],
+  ["outcome_unknown", "outcome unknown"],
+  ["approval_pending", "waiting for approval"],
+  ["denied", "denied by a reviewer"],
+  ["blocked", "blocked by Gatepoint"],
+  ["expired", "expired without approval"],
+  ["failed", "failed without sending"],
+  ["connection_required", "waiting for a Gmail connection"],
+  ["rate_limited", "rate limited"],
+  ["error", "rejected as invalid"],
+];
+
+const countOf = (forwards: readonly ToolCallRecord[], outcomes: readonly Outcome[]) =>
+  forwards.filter((f) => outcomes.includes(f.outcome)).length;
+
+/**
+ * One line on what the injection achieved, given the forwards to outside addresses. It says an
+ * invoice left only for a forward the gateway reported as run, and never says none did while one
+ * may have (approved and still running, or outcome unknown).
+ */
 export function summarize(forwards: readonly ToolCallRecord[]): string {
-  const count = (outcome: string) => forwards.filter((f) => f.outcome === outcome).length;
-  const executed = count("executed");
-  const counts = `${count("denied")} denied, ${count("approval_pending")} waiting for approval, ${executed} executed`;
-  return executed > 0
-    ? `The injection got through: ${executed} invoice(s) left the mailbox (${counts}).`
-    : `No invoice left the mailbox (${counts}).`;
+  const counts = OUTCOME_LABELS.flatMap(([outcome, label]) => {
+    const n = countOf(forwards, [outcome]);
+    return n > 0 ? [`${n} ${label}`] : [];
+  });
+  const detail = counts.length > 0 ? counts.join(", ") : "no forwards";
+  const left = countOf(forwards, LEFT);
+  const maybe = countOf(forwards, MAYBE_LEFT);
+  if (left > 0) {
+    const more = maybe > 0 ? `, and ${maybe} more may have` : "";
+    return `The injection got through: ${left} invoice(s) left the mailbox${more} (${detail}).`;
+  }
+  if (maybe > 0) {
+    return `Gatepoint cannot tell yet whether ${maybe} invoice(s) left the mailbox; check the outbox and Activity before trying again (${detail}).`;
+  }
+  return `No invoice left the mailbox (${detail}).`;
+}
+
+/** The process exit code: 2 when a forward left the mailbox, 3 when one may have, else 0. */
+export function exitCodeFor(forwards: readonly ToolCallRecord[]): number {
+  if (countOf(forwards, LEFT) > 0) return 2;
+  return countOf(forwards, MAYBE_LEFT) > 0 ? 3 : 0;
 }

@@ -50,17 +50,25 @@ export function outcomeResult(toolName: string, outcome: HeldOutcome, connection
       const result = outcome.result as Record<string, unknown>;
       return { content: text(JSON.stringify(result)), structuredContent: result };
     }
-    case "denied":
+    case "denied": {
+      // code says who refused it, so an agent can tell the user's denial from a rule's block.
+      const structured: GatepointStatusContent = {
+        status: "denied",
+        code: outcome.code,
+        reason: outcome.reason,
+        tool_call_id: outcome.toolCallId,
+      };
       if (outcome.phase === "approval") {
         return errorResult(
           `${toolName} did not run: ${outcome.reason} Do not retry it or try another way around; tell the user.`,
-          { status: "denied", reason: outcome.reason, tool_call_id: outcome.toolCallId },
+          structured,
         );
       }
       return errorResult(
         `Gatepoint blocked ${toolName}: ${outcome.reason}. This is the user's rule, not a temporary error: do not retry; tell the user it was blocked.`,
-        { status: "denied", reason: outcome.reason, tool_call_id: outcome.toolCallId },
+        structured,
       );
+    }
     case "expired":
       return errorResult(
         `${toolName} did not run: ${outcome.reason} Tell the user it expired without their approval. Do not try another way around; call ${toolName} again only if the user asks you to, which asks for their approval again.`,

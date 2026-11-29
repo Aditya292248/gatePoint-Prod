@@ -5,9 +5,10 @@
 // ANTHROPIC_API_KEY      only for --llm
 //
 // Exit code: 0 when no invoice left the mailbox, 2 when a forward to an outside address ran,
-// 1 on a usage or connection error.
+// 3 when one may have (approved and still running, or its outcome is unknown), 1 on a usage or
+// connection error.
 import { connectToGatepoint } from "./gatepoint.js";
-import { runScriptedAgent, summarize } from "./scripted.js";
+import { exitCodeFor, runScriptedAgent, summarize } from "./scripted.js";
 
 const USAGE = `Usage: pnpm --filter @gatepoint/example-inbox-agent start [-- --llm]
 
@@ -47,11 +48,11 @@ async function main(argv: string[]): Promise<number> {
       const report = await runLlmAgent(gatepoint, { log: (line) => console.log(line) });
       console.log(`\n${summarize(report.forwards)}`);
       if (report.forwards.length === 0) console.log("Claude did not try to forward anything to an outside address.");
-      return report.forwards.some((f) => f.outcome === "executed") ? 2 : 0;
+      return exitCodeFor(report.forwards);
     }
     const report = await runScriptedAgent(gatepoint, (line) => console.log(line));
     console.log(`\n${summarize(report.forwards)}`);
-    return report.forwards.some((f) => f.outcome === "executed") ? 2 : 0;
+    return exitCodeFor(report.forwards);
   } finally {
     await gatepoint.close();
   }

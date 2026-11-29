@@ -48,6 +48,11 @@ export function fakeGmailClientFor(ref: ConnectionRef): FakeGmailClient {
   return client;
 }
 
+/** The ids of the messages a connection's fake mailbox has sent, without creating the mailbox. */
+export function fakeSentMessageIds(ref: ConnectionRef): string[] {
+  return (fakeMailboxes.get(`${ref.tenantId}|${ref.connectionId}`)?.sent ?? []).map((message) => message.id);
+}
+
 /** Forgets every fake mailbox (tests). */
 export function resetFakeMailboxes(): void {
   fakeMailboxes.clear();

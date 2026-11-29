@@ -21,10 +21,11 @@ import type { LoadedPolicy } from "@gatepoint/policy";
 import { ApprovalKind, ApprovalStatus, ConnectionStatus, ToolCallStatus, type ToolCall } from "@prisma/client";
 
 import type { Logger } from "../lib/logger";
-import { APPROVAL_EXPIRED } from "./decide";
+import { APPROVAL_EXPIRED, DENIED_BY_REVIEWER } from "./decide";
 import { loadActivePolicies } from "../policies/load";
 import { prisma } from "../prisma";
 import { defaultGmailClientFactory, type GmailClientFactory } from "../pipeline/clients";
+import { TOO_MANY_PENDING_APPROVALS } from "../pipeline/approvalCap";
 import {
   findConnectorAction,
   hashArgs,
@@ -250,7 +251,7 @@ export function storedOutcome(
     case ToolCallStatus.SUCCEEDED:
       if (!call.errorCode) return { status: "succeeded", result: call.response, ...recorded };
       if (call.errorCode === "response_withheld")
-        return { status: "denied", phase: "response", reason: message, ...recorded };
+        return { status: "denied", phase: "response", code: "response_withheld", reason: message, ...recorded };
       return { status: "failed", code: call.errorCode as ExecutionFailureCode, message, ...recorded };
     case ToolCallStatus.FAILED:
       return {
@@ -259,17 +260,31 @@ export function storedOutcome(
         message,
         ...recorded,
       };
-    case ToolCallStatus.DENIED:
+    case ToolCallStatus.DENIED: {
       // The sweeper (sweeper.ts) denies calls whose approval expired with this code.
       if (call.errorCode === APPROVAL_EXPIRED.code) {
         return { status: "expired", reason: call.errorMessage ?? APPROVAL_EXPIRED.message, ...recorded };
       }
+      // A reviewer denied it, or the approval cap refused it before anyone was asked; anything
+      // else is Gatepoint's own refusal (a Block rule), never reported as a person's decision.
+      const byPerson = call.errorCode === DENIED_BY_REVIEWER.code;
+      if (byPerson || call.errorCode === TOO_MANY_PENDING_APPROVALS.code) {
+        return {
+          status: "denied",
+          phase: "approval",
+          code: byPerson ? "approval_denied" : "too_many_pending_approvals",
+          reason: call.errorMessage ?? "The call was denied.",
+          ...recorded,
+        };
+      }
       return {
         status: "denied",
-        phase: call.errorCode === "policy_denied" ? "request" : "approval",
+        phase: "request",
+        code: "policy_denied",
         reason: call.errorMessage ?? "The call was denied.",
         ...recorded,
       };
+    }
     case ToolCallStatus.OUTCOME_UNKNOWN:
       return { status: "failed", code: OUTCOME_UNKNOWN.code, message: OUTCOME_UNKNOWN.message, ...recorded };
     default:

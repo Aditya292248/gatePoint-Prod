@@ -32,7 +32,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             "type": "string",
           },
           "code": {
-            "description": "The failure code (failed, expired, outcome_unknown).",
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, or response_withheld (it ran; only its result was withheld).",
             "type": "string",
           },
           "connectorId": {
@@ -117,7 +117,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             "type": "string",
           },
           "code": {
-            "description": "The failure code (failed, expired, outcome_unknown).",
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, or response_withheld (it ran; only its result was withheld).",
             "type": "string",
           },
           "connectorId": {
@@ -253,7 +253,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             "type": "string",
           },
           "code": {
-            "description": "The failure code (failed, expired, outcome_unknown).",
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, or response_withheld (it ran; only its result was withheld).",
             "type": "string",
           },
           "connectorId": {
@@ -372,7 +372,7 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             "type": "string",
           },
           "code": {
-            "description": "The failure code (failed, expired, outcome_unknown).",
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, or response_withheld (it ran; only its result was withheld).",
             "type": "string",
           },
           "connectorId": {

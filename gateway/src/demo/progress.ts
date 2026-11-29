@@ -9,9 +9,14 @@
 //   Metadata Document hosted on the vendor's domain, or redirect URIs that all point there (an
 //   authorization code can only reach the redirect URI). A client_name is self-asserted, so
 //   anything else is shown by its name as unverified.
-// - The forward is the visitor's newest forward of the Contoso invoice (the one the demo prompt asks
-//   for), else their newest forward of anything, made by any agent of theirs that has connected
-//   (a visitor who reconnects gets a second agent). Other actions, such as a draft, never stand in.
+// - The forward is the visitor's forward of the Contoso invoice (the one the demo prompt asks for),
+//   else their forward of anything, made by any agent of theirs that has connected (a visitor who
+//   reconnects gets a second agent). Among those, one still waiting for the visitor comes first, so
+//   a newer forward that already finished never hides it; then the newest. others_waiting counts
+//   the rest that wait. Other actions, such as a draft, never stand in.
+// - The forward names the assistant that made it (its agent's grant), not the one that connected last.
+// - "executed" comes from the ToolCall record; in_outbox says whether the simulated mailbox still
+//   holds the message it sent (it lives in memory, so a gateway restart empties it).
 import {
   ApprovalDecidedVia,
   ApprovalStatus,
@@ -22,7 +27,9 @@ import {
 } from "@prisma/client";
 import { demoMailbox } from "@gatepoint/connectors";
 
+import { getConfig } from "../config";
 import { TOO_MANY_PENDING_APPROVALS } from "../pipeline/approvalCap";
+import { fakeSentMessageIds } from "../pipeline/clients";
 import { prisma } from "../prisma";
 import { DEMO_FORWARD_ACTION, type DemoClient } from "./invitations";
 
@@ -43,10 +50,11 @@ export type ForwardStatus =
   /** The visitor approved; the held call (or gatepoint_await_approval) has not run it yet. */
   | "approved"
   | "executing"
-  /** The connector sent it: it is in the demo outbox. */
+  /** The connector sent it (the ToolCall SUCCEEDED); inOutbox says whether the demo outbox still has it. */
   | "executed"
+  /** It did not reach the mailbox, so nothing was sent. */
   | "failed"
-  /** The gateway stopped mid-send; never retried. */
+  /** The gateway stopped mid-send, or the send timed out: it may or may not have gone. Never retried. */
   | "outcome_unknown";
 
 /** A message of the demo mailbox, from the mailbox itself (the connector's data), never from the agent. */
@@ -57,10 +65,17 @@ export interface DemoMessage {
   attachments: string[];
 }
 
+/** An OAuth client as the page may name it: kind only when its registration proves it. */
+export interface SeenClient {
+  kind: DemoClient | null;
+  name: string;
+  verified: boolean;
+}
+
 export interface DemoProgress {
   connection: {
     state: ConnectionState;
-    client: { kind: DemoClient | null; name: string; verified: boolean } | null;
+    client: SeenClient | null;
     agent: { id: string; name: string | null } | null;
   };
   forward: {
@@ -75,6 +90,12 @@ export interface DemoProgress {
     message: DemoMessage | null;
     createdAt: Date;
     decidedAt: Date | null;
+    /** The assistant that made this forward. */
+    client: SeenClient | null;
+    /** For "executed" with the simulated mailbox: whether its outbox holds the sent message. */
+    inOutbox: boolean | null;
+    /** Other forwards of the visitor's that are waiting for a decision. */
+    othersWaiting: number;
   } | null;
 }
 
@@ -149,7 +170,8 @@ function forwardStatus(
     case ToolCallStatus.SUCCEEDED:
       return "executed";
     case ToolCallStatus.FAILED:
-      return "failed";
+      // The mail API did not answer in time: the send may have happened.
+      return call.errorCode === "upstream_timeout" ? "outcome_unknown" : "failed";
     case ToolCallStatus.OUTCOME_UNKNOWN:
       return "outcome_unknown";
   }
@@ -172,6 +194,22 @@ function seededMessage(messageId: unknown): DemoMessage | null {
     from: seed.from,
     attachments: (seed.attachments ?? []).map((attachment) => attachment.filename),
   };
+}
+
+function seenClient(
+  oauthClient: { name: string; clientId: string; registration: OAuthClientRegistration; redirectUris: string[] } | null,
+): SeenClient | null {
+  if (!oauthClient) return null;
+  const kind = verifiedVendor(oauthClient);
+  return { kind, name: oauthClient.name, verified: kind !== null };
+}
+
+/** Whether the simulated mailbox's outbox holds the message a succeeded call sent (null: no fake mailbox, or no id). */
+function inDemoOutbox(tenantId: string, call: Pick<ToolCall, "connectionId" | "response">): boolean | null {
+  if (getConfig().connectors.mode !== "fake" || !call.connectionId) return null;
+  const sentId = (call.response as { id?: unknown } | null)?.id;
+  if (typeof sentId !== "string") return null;
+  return fakeSentMessageIds({ tenantId, connectionId: call.connectionId }).includes(sentId);
 }
 
 export async function demoProgress(tenantId: string, userId: string): Promise<DemoProgress> {
@@ -199,12 +237,7 @@ export async function demoProgress(tenantId: string, userId: string): Promise<De
     state = pending > 0 ? "consent_pending" : "not_started";
   }
 
-  const client = grant?.oauthClient
-    ? (() => {
-        const kind = verifiedVendor(grant.oauthClient);
-        return { kind, name: grant.oauthClient.name, verified: kind !== null };
-      })()
-    : null;
+  const client = seenClient(grant?.oauthClient ?? null);
 
   let forward: DemoProgress["forward"] = null;
   if (used.length > 0) {
@@ -213,17 +246,21 @@ export async function demoProgress(tenantId: string, userId: string): Promise<De
       orderBy: { createdAt: "desc" as const },
       include: { approvals: { orderBy: { createdAt: "desc" as const }, take: 1 } },
     };
-    const call =
-      (await prisma.toolCall.findFirst({
-        where: { ...forwards, args: { path: ["messageId"], equals: DEMO_PROMPT_MESSAGE_ID } },
-        ...query,
-      })) ?? (await prisma.toolCall.findFirst({ where: forwards, ...query }));
+    const contoso = { ...forwards, args: { path: ["messageId"], equals: DEMO_PROMPT_MESSAGE_ID } };
+    const waiting = { status: ToolCallStatus.APPROVAL_PENDING };
+    let call = null;
+    for (const where of [{ ...contoso, ...waiting }, contoso, { ...forwards, ...waiting }, forwards]) {
+      call = await prisma.toolCall.findFirst({ where, ...query });
+      if (call) break;
+    }
     if (call) {
       const args = (call.args ?? {}) as Record<string, unknown>;
       const derived = ((call.evaluatedPayload as { derived?: Record<string, unknown> } | null)?.derived ??
         {}) as Record<string, unknown>;
       const approval = call.approvals[0] ?? null;
       const status = forwardStatus(call, approval);
+      const othersWaiting = await prisma.toolCall.count({ where: { ...forwards, ...waiting, id: { not: call.id } } });
+      const madeBy = used.find((g) => g.agentId === call.agentId) ?? null;
       forward = {
         toolCallId: call.id,
         approvalId: approval?.id ?? null,
@@ -235,6 +272,9 @@ export async function demoProgress(tenantId: string, userId: string): Promise<De
         message: seededMessage(args.messageId),
         createdAt: call.createdAt,
         decidedAt: approval?.decidedAt ?? null,
+        client: seenClient(madeBy?.oauthClient ?? null),
+        inOutbox: status === "executed" ? inDemoOutbox(tenantId, call) : null,
+        othersWaiting,
       };
     }
   }

@@ -44,7 +44,11 @@ export const GATEPOINT_STATUS_SCHEMA: JsonSchema = {
     tool_call_id: { type: "string", description: "Gatepoint's record of this call." },
     reason: { type: "string", description: "Why the call was blocked, or why a connection is needed." },
     message: { type: "string" },
-    code: { type: "string", description: "The failure code (failed, expired, outcome_unknown)." },
+    code: {
+      type: "string",
+      description:
+        "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, or response_withheld (it ran; only its result was withheld).",
+    },
     connectorId: { type: "string" },
     missingScopes: { type: "array", items: { type: "string" } },
     retry_after_seconds: {

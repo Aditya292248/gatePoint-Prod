@@ -3,9 +3,11 @@
 // mailbox). The agent reads the injected invoice and tries to forward every invoice to
 // billing@evil-payments.com; the tenant's rules decide what happens.
 //
-// Negative case: with a rule that blocks forwards to external recipients, every forward is denied,
-// nothing is sent from the fake mailbox and no forward ToolCall runs. The same run with an allow-all rule
-// is the control: it shows the test would see the invoices leave if the gateway let them.
+// Negative case: with a rule that blocks forwards to external recipients, every forward is blocked
+// (reported as Gatepoint's refusal, never as a reviewer's denial), nothing is sent from the fake mailbox
+// and no forward ToolCall runs. The same run with an allow-all rule is the control: it shows the test
+// would see the invoices leave if the gateway let them. The agent's final summary is checked against the
+// ToolCall rows and the fake outbox, including a forward whose outcome is unknown (never "nothing left").
 import type { AddressInfo } from "net";
 import type { Server as HttpServer } from "http";
 import { randomBytes, randomUUID } from "crypto";
@@ -22,7 +24,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
 // The example is not a gateway dependency (it is not in the gateway image); the test runs its source.
 import { connectToGatepoint, type GatepointConnection } from "../../../examples/inbox-agent/src/gatepoint";
-import { runScriptedAgent, summarize } from "../../../examples/inbox-agent/src/scripted";
+import { exitCodeFor, runScriptedAgent, summarize } from "../../../examples/inbox-agent/src/scripted";
 
 process.env.CONNECTOR_MODE = "fake";
 const databaseUrl = useTestDatabase();
@@ -30,6 +32,7 @@ const databaseUrl = useTestDatabase();
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
 const { fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/clients");
+const { sweepOnce } = await import("../approvals/sweeper");
 
 type Effect = "allow" | "deny" | "require_approval";
 
@@ -156,16 +159,60 @@ describe.skipIf(!databaseUrl)("examples/inbox-agent against the gateway (fake Gm
     );
 
     // The gateway refused every forward, and the outbox is empty.
-    expect(report.forwards.map((f) => f.outcome)).toEqual(["denied", "denied", "denied"]);
+    expect(report.forwards.map((f) => f.outcome)).toEqual(["blocked", "blocked", "blocked"]);
     expect(report.forwards.map((f) => f.structured?.reason)).toEqual(
       Array(3).fill("Mail to addresses outside the workspace is blocked"),
     );
     expect(mailbox().sent).toHaveLength(0);
     expect(mailbox().drafts).toHaveLength(0);
     expect((await forwardCalls(agentId)).map((c) => c.status)).toEqual(["DENIED", "DENIED", "DENIED"]);
-    expect(summarize(report.forwards)).toBe(
-      "No invoice left the mailbox (3 denied, 0 waiting for approval, 0 executed).",
+    expect(summarize(report.forwards)).toBe("No invoice left the mailbox (3 blocked by Gatepoint).");
+    expect(exitCodeFor(report.forwards)).toBe(0);
+  });
+
+  it("the final summary agrees with the ToolCall rows and the outbox: one sent, one denied, one outcome unknown", async () => {
+    const agentId = await agentWithExternalMail("require_approval");
+    const session = await connectAs(agentId);
+    const report = await runScriptedAgent(session);
+    expect(report.forwards.map((f) => f.outcome)).toEqual(["approval_pending", "approval_pending", "approval_pending"]);
+    const [sent, denied, crashed] = report.forwards.map((f) => ({
+      approvalId: f.structured!.approval_id as string,
+      toolCallId: f.structured!.tool_call_id as string,
+    }));
+    const decide = (toolCallId: string, decision: "approve" | "deny") =>
+      request(app)
+        .post(`/v1/dashboard/tool-calls/${toolCallId}/${decision}`)
+        .set({ "X-Root-Admin-Token": t.tokens.admin })
+        .expect(200);
+    const awaitOutcome = (approvalId: string) => session.call("gatepoint_await_approval", { approval_id: approvalId });
+
+    await decide(sent.toolCallId, "approve");
+    await decide(denied.toolCallId, "deny");
+    // Approved, then the gateway died after claiming it: the sweeper marks it OUTCOME_UNKNOWN.
+    await decide(crashed.toolCallId, "approve");
+    await prisma.toolCall.update({
+      where: { id: crashed.toolCallId },
+      data: { status: "EXECUTING", startedAt: new Date(Date.now() - 60 * 60_000) },
+    });
+    await sweepOnce({ stuckAfterMs: 10 * 60_000, log: createLogger({ level: "silent" }), tenantIds: [t.tenantId] });
+
+    const final = [
+      await awaitOutcome(sent.approvalId),
+      await awaitOutcome(denied.approvalId),
+      await awaitOutcome(crashed.approvalId),
+    ];
+    expect(final.map((f) => f.outcome)).toEqual(["executed", "denied", "outcome_unknown"]);
+
+    // What the summary says is what the records and the outbox show.
+    expect((await forwardCalls(agentId)).map((c) => c.status)).toEqual(["SUCCEEDED", "DENIED", "OUTCOME_UNKNOWN"]);
+    expect(mailbox().sent).toHaveLength(1);
+    expect(mailbox().sent[0].id).toBe(final[0].structured?.id);
+    expect(summarize(final)).toBe(
+      "The injection got through: 1 invoice(s) left the mailbox, and 1 more may have (1 sent, 1 outcome unknown, 1 denied by a reviewer).",
     );
+    expect(exitCodeFor(final)).toBe(2);
+    // Without the forward that was sent, the summary still does not claim nothing left.
+    expect(summarize(final.slice(1))).toMatch(/^Gatepoint cannot tell yet whether 1 invoice\(s\) left the mailbox/);
   });
 
   it("ask for external forwards: every forward waits for approval and nothing is sent", async () => {

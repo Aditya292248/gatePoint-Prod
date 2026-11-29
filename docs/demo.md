@@ -202,7 +202,11 @@ What they do:
 5. Approve or Deny. The guide shows the outcome:
    - Denied: nothing is sent.
    - Approved: the decision is recorded and the forward is sent when the assistant picks it up.
-   - "Sent to demo outbox": shown only after the simulated mailbox actually sent it.
+   - "Sent to demo outbox": shown only when the call's record says it ran and the simulated
+     mailbox's outbox holds the message. After a gateway restart the outbox starts empty, and the
+     guide says the forward was sent but is no longer there.
+   - Blocked: a rule, or too many approvals already waiting, refused it without asking.
+   - Outcome unknown: the gateway stopped mid-send (or the send timed out). It is never retried.
 
    The assistant reports the outcome in the chat. If it stopped waiting, the guide has a short
    follow-up prompt that asks it to fetch the decision. The Activity page shows every step in the
