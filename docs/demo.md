@@ -167,9 +167,16 @@ What their account must allow (checked against the providers' help pages in Nove
 
 What they do:
 
-1. Open the link and click "Try with Claude" or "Try with ChatGPT".
+1. Open the link **in the browser they use for Claude or ChatGPT** (copy it into that browser's
+   address bar rather than clicking it inside another app), and click "Try with Claude" or "Try
+   with ChatGPT".
 
    ![The invitation's welcome screen](images/demo-invitation.jpg)
+
+   The link works in one browser only, and Gatepoint's consent screen opens wherever the AI app
+   runs. If the two differ, the consent screen says so and explains what to do:
+
+   ![The consent screen in a browser without the demo](images/demo-consent-other-browser.jpg)
 
 2. On the guide page, copy the server URL, press "Open Claude" (or "Open ChatGPT") and follow the
    three steps shown there. Their app sends them to Gatepoint's consent screen; they press Allow.
