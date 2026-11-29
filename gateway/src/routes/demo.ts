@@ -172,6 +172,7 @@ router.get(
         approval_id: forward.approvalId,
         agent_id: forward.agentId,
         status: forward.status,
+        blocked_reason: forward.blockedReason,
         recipients: forward.recipients,
         external: forward.external,
         message: forward.message,

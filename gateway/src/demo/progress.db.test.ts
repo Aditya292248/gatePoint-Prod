@@ -227,6 +227,26 @@ describe.skipIf(!databaseUrl)("GET /v1/demo/progress (real database)", () => {
     expect(sent[0].attachments.map((attachment) => attachment.filename)).toEqual(["INV-0088.pdf"]);
   });
 
+  it("reports a forward a rule refused as blocked, not as the visitor's denial", async () => {
+    const { browser } = await visitor();
+    const client = await authorize(browser);
+    const connection = await connect(client.accessToken);
+    const blocked = await request(app)
+      .put(`/v1/dashboard/rules/${encodeURIComponent("*")}/gmail.forward`)
+      .set("Cookie", browser.cookie)
+      .set(CSRF_HEADER, browser.csrf)
+      .send({ effect: "BLOCK", conditions: [] });
+    expect(blocked.status).toBe(200);
+
+    const forward = await connection.call("gmail_forward", { messageId: CONTOSO, to: ["reviewer@outside.example"] });
+    expect(forward.outcome).toBe("denied");
+    expect((await progress(browser)).forward).toMatchObject({
+      status: "blocked",
+      blocked_reason: "rule",
+      approval_id: null,
+    });
+  });
+
   it("answers 404 for a workspace that is not a demo", async () => {
     // A demo visitor's session whose workspace is detached from its invitation stands in for an
     // ordinary workspace's session.

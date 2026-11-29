@@ -11,9 +11,17 @@
 //   anything else is shown by its name as unverified.
 // - The forward is the newest gmail.forward call this visitor's connected agent made in this
 //   workspace, so an older run or another pending request (a draft) never stands in for it.
-import { OAuthClientRegistration, ToolCallStatus, type ToolCall } from "@prisma/client";
+import {
+  ApprovalDecidedVia,
+  ApprovalStatus,
+  OAuthClientRegistration,
+  ToolCallStatus,
+  type Approval,
+  type ToolCall,
+} from "@prisma/client";
 import { demoMailbox } from "@gatepoint/connectors";
 
+import { TOO_MANY_PENDING_APPROVALS } from "../pipeline/approvalCap";
 import { prisma } from "../prisma";
 import type { DemoClient } from "./invitations";
 
@@ -22,7 +30,10 @@ export type ConnectionState = "not_started" | "consent_pending" | "authorized" |
 export type ForwardStatus =
   /** Held for the visitor's decision. */
   | "waiting"
+  /** The visitor denied the approval. */
   | "denied"
+  /** A rule or the pending-approval limit refused it before anyone was asked; blockedReason says which. */
+  | "blocked"
   /** Nobody decided in time. */
   | "expired"
   /** The visitor approved; the held call (or gatepoint_await_approval) has not run it yet. */
@@ -53,6 +64,8 @@ export interface DemoProgress {
     approvalId: string | null;
     agentId: string;
     status: ForwardStatus;
+    /** For "blocked": "rule" (a Block rule) or "approval_limit" (too many approvals already pending). */
+    blockedReason: "rule" | "approval_limit" | null;
     recipients: string[];
     external: boolean;
     message: DemoMessage | null;
@@ -101,23 +114,45 @@ export function verifiedVendor(client: {
   return first && vendors.every((vendor) => vendor === first) ? first : null;
 }
 
-function forwardStatus(call: Pick<ToolCall, "status" | "errorCode">): ForwardStatus {
+/**
+ * The forward's status for the page. DENIED means three different things: the visitor denied it
+ * (a reviewer-decided approval), nobody decided in time (approval_expired), or Gatepoint refused it
+ * before asking anyone (a Block rule, or the pending-approval limit, with no approval at all).
+ */
+function forwardStatus(
+  call: Pick<ToolCall, "status" | "errorCode">,
+  approval: Pick<Approval, "status" | "decidedVia"> | null,
+): ForwardStatus {
   switch (call.status) {
     case ToolCallStatus.APPROVAL_PENDING:
       return "waiting";
     case ToolCallStatus.DENIED:
-      return call.errorCode === "approval_expired" ? "expired" : "denied";
+      if (call.errorCode === "approval_expired") return "expired";
+      if (
+        approval?.status === ApprovalStatus.DENIED &&
+        approval.decidedVia !== null &&
+        approval.decidedVia !== ApprovalDecidedVia.SYSTEM
+      ) {
+        return "denied";
+      }
+      return "blocked";
     case ToolCallStatus.APPROVED:
       return "approved";
+    // PENDING is only written by the removed /v1/call path; treat it as in flight, never as final.
+    case ToolCallStatus.PENDING:
     case ToolCallStatus.EXECUTING:
       return "executing";
     case ToolCallStatus.SUCCEEDED:
       return "executed";
+    case ToolCallStatus.FAILED:
+      return "failed";
     case ToolCallStatus.OUTCOME_UNKNOWN:
       return "outcome_unknown";
-    default:
-      return "failed";
   }
+}
+
+function blockedReason(call: Pick<ToolCall, "errorCode">): "rule" | "approval_limit" {
+  return call.errorCode === TOO_MANY_PENDING_APPROVALS.code ? "approval_limit" : "rule";
 }
 
 const stringList = (value: unknown): string[] =>
@@ -183,7 +218,8 @@ export async function demoProgress(tenantId: string, userId: string): Promise<De
         toolCallId: call.id,
         approvalId: approval?.id ?? null,
         agentId: call.agentId,
-        status: forwardStatus(call),
+        status: forwardStatus(call, approval),
+        blockedReason: forwardStatus(call, approval) === "blocked" ? blockedReason(call) : null,
         recipients: [...stringList(args.to), ...stringList(args.cc), ...stringList(args.bcc)],
         external: derived.external_recipients === true,
         message: seededMessage(args.messageId),

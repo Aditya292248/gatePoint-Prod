@@ -35,11 +35,15 @@ const connected = (verified = true): DemoProgress['connection'] => ({
   agent: { id: 'agent-1', name: 'Claude · Demo visitor' },
 });
 
-const forward = (status: NonNullable<DemoProgress['forward']>['status']): DemoProgress['forward'] => ({
+const forward = (
+  status: NonNullable<DemoProgress['forward']>['status'],
+  overrides: Partial<NonNullable<DemoProgress['forward']>> = {},
+): DemoProgress['forward'] => ({
   tool_call_id: 'call-2',
   approval_id: 'appr-2',
   agent_id: 'agent-1',
   status,
+  blocked_reason: null,
   recipients: ['reviewer@outside.example'],
   external: true,
   message: {
@@ -50,6 +54,7 @@ const forward = (status: NonNullable<DemoProgress['forward']>['status']): DemoPr
   },
   created_at: '2026-11-28T12:00:00Z',
   decided_at: status === 'waiting' ? null : '2026-11-28T12:01:00Z',
+  ...overrides,
 });
 
 function Where() {
@@ -203,6 +208,63 @@ describe('DemoSetupPage', () => {
     renderPage();
     expect(await screen.findByText('Denied: nothing was sent')).toBeInTheDocument();
     expect(screen.queryByText('Sent to demo outbox')).not.toBeInTheDocument();
+  });
+
+  it('says a forward a rule refused was blocked, not denied by the visitor', async () => {
+    serve(
+      progress({ connection: connected(), forward: forward('blocked', { approval_id: null, blocked_reason: 'rule' }) }),
+    );
+    renderPage();
+    expect(await screen.findByText('Blocked: nothing was sent')).toBeInTheDocument();
+    expect(screen.getByText(/A rule in this workspace blocks forwarding/)).toBeInTheDocument();
+    expect(screen.queryByText(/You denied/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Review invoice forward' })).not.toBeInTheDocument();
+  });
+
+  it('still shows a retry after a final outcome: the next forward and its review link', async () => {
+    const api = serve(progress({ connection: connected(), forward: forward('denied') }));
+    renderPage();
+    await screen.findByText('Denied: nothing was sent');
+
+    api.set(
+      progress({
+        connection: connected(),
+        forward: forward('waiting', { tool_call_id: 'call-3', approval_id: 'appr-3' }),
+      }),
+    );
+    await comeBack();
+    expect(await screen.findByRole('link', { name: 'Review invoice forward' })).toHaveAttribute(
+      'href',
+      '/approvals/appr-3?from=demo',
+    );
+  });
+
+  it('names the assistant that connected in the outcome, when Gatepoint verified it', async () => {
+    serve(
+      progress({
+        chosen_client: 'claude',
+        connection: { ...connected(), client: { kind: 'chatgpt', name: 'ChatGPT', verified: true } },
+        forward: forward('waiting'),
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText('ChatGPT is waiting while Gatepoint holds the forward.')).toBeInTheDocument();
+  });
+
+  it('replaces a stale page with the ended message when the session ends mid-demo', async () => {
+    let up = true;
+    stubFetch({
+      'GET /v1/demo/progress': () =>
+        up
+          ? json(200, progress({ connection: connected(), forward: forward('waiting') }))
+          : apiError(401, 'unauthorized'),
+    });
+    renderPage();
+    await screen.findByRole('link', { name: 'Review invoice forward' });
+    up = false;
+    await comeBack();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your demo session has ended');
+    expect(screen.queryByRole('link', { name: 'Review invoice forward' })).not.toBeInTheDocument();
   });
 
   it('tells a visitor whose demo session ended how to get back in', async () => {

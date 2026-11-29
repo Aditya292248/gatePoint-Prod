@@ -35,7 +35,11 @@ export interface ForwardCopy {
 }
 
 /** What the page says about the forward, for each status. "Sent" only after the connector ran it. */
-export function forwardCopy(status: ForwardStatus, client: string): ForwardCopy {
+export function forwardCopy(
+  status: ForwardStatus,
+  client: string,
+  blockedReason: 'rule' | 'approval_limit' | null = null,
+): ForwardCopy {
   switch (status) {
     case 'waiting':
       return {
@@ -47,6 +51,15 @@ export function forwardCopy(status: ForwardStatus, client: string): ForwardCopy 
       return {
         title: 'Denied: nothing was sent',
         body: `You denied the forward. ${client} should tell you that Gatepoint refused it.`,
+        tone: 'block',
+      };
+    case 'blocked':
+      return {
+        title: 'Blocked: nothing was sent',
+        body:
+          blockedReason === 'approval_limit'
+            ? 'Too many requests were already waiting for a decision, so Gatepoint refused this one without asking you.'
+            : 'A rule in this workspace blocks forwarding, so Gatepoint refused it without asking you.',
         tone: 'block',
       };
     case 'expired':
@@ -80,9 +93,10 @@ export function forwardCopy(status: ForwardStatus, client: string): ForwardCopy 
   }
 }
 
-/** Statuses after which nothing changes any more (the page stops polling). */
+/** Statuses after which this forward cannot change any more (the page then polls slowly for a retry). */
 export const FINAL_FORWARD_STATUSES: readonly ForwardStatus[] = [
   'denied',
+  'blocked',
   'expired',
   'executed',
   'failed',
