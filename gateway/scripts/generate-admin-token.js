@@ -25,6 +25,22 @@ if (!existsSync(envPath)) {
   }
 }
 
+// The gateway does not start without VAULT_KEK_V1, the key that encrypts stored credentials. Fill it
+// when it is empty or missing, never replace it: a new key would make every credential sealed with the
+// old one unreadable. Like any secret, it is not printed.
+const content = readFileSync(envPath, "utf8");
+const current = /^VAULT_KEK_V1=(.*)$/m.exec(content);
+if (!current || current[1].trim() === "") {
+  const key = randomBytes(32).toString("base64");
+  writeFileSync(
+    envPath,
+    current
+      ? content.replace(/^VAULT_KEK_V1=.*$/m, `VAULT_KEK_V1=${key}`)
+      : `${content}${content.endsWith("\n") ? "" : "\n"}VAULT_KEK_V1=${key}\n`,
+  );
+  console.log("Generated VAULT_KEK_V1 into .env (not shown). Keep a copy outside the database and its backups.");
+}
+
 console.log("");
 console.log(line);
 console.log("");
