@@ -255,7 +255,8 @@ const DemoWelcome: React.FC = () => {
           ))}
         </div>
         <p className="mt-4 text-xs text-gray-500">
-          This link is for you only and works in the first browser that starts it.
+          Open it in the browser you use for Claude or ChatGPT: the link is for you only and works in the first browser
+          that starts it.
           {hours ? ` Your demo workspace lasts ${hours} hours.` : ''}
         </p>
       </section>

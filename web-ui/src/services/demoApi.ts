@@ -112,6 +112,15 @@ export const demoApi = {
     }),
   current: () => demoRequest<CurrentDemo>('/v1/demo/current'),
   progress: () => demoRequest<DemoProgress>('/v1/demo/progress'),
+  /** True when this gateway runs the hosted demo (GET /v1/demo/mode answers 200); false otherwise or on failure. */
+  isDemoGateway: async (): Promise<boolean> => {
+    try {
+      await demoRequest<{ demo: boolean }>('/v1/demo/mode');
+      return true;
+    } catch {
+      return false;
+    }
+  },
 };
 
 const BROWSER_KEY_STORAGE = 'gatepoint.demo.browserKey';
