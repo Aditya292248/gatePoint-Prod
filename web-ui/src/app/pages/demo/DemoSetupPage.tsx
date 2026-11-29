@@ -31,6 +31,8 @@ import {
 } from './demoCopy';
 
 export const PROGRESS_POLL_MS = 3000;
+/** Once the forward has a final outcome: enough to notice a retry without hammering the gateway. */
+export const SLOW_POLL_MS = 15_000;
 
 const startedKey = (client: DemoClient) => `gatepoint.demo.setupStarted.${client}`;
 
@@ -58,7 +60,10 @@ function useProgress() {
     }
   }, []);
 
+  // After a final outcome the visitor may ask their assistant to try again, so keep looking, more
+  // slowly. Stop only when the demo is over (the session or the workspace is gone).
   const finished = progress?.forward ? FINAL_FORWARD_STATUSES.includes(progress.forward.status) : false;
+  const ended = error !== null && (error.status === 401 || error.status === 404);
   useEffect(() => {
     active.current = true;
     const first = window.setTimeout(() => void refresh(), 0);
@@ -68,8 +73,8 @@ function useProgress() {
     };
   }, [refresh]);
   useEffect(() => {
-    if (finished) return undefined;
-    const timer = window.setInterval(() => void refresh(), PROGRESS_POLL_MS);
+    if (ended) return undefined;
+    const timer = window.setInterval(() => void refresh(), finished ? SLOW_POLL_MS : PROGRESS_POLL_MS);
     // Coming back from the chat app's tab: show what changed at once.
     const onVisible = () => {
       if (document.visibilityState === 'visible') void refresh();
@@ -81,9 +86,9 @@ function useProgress() {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
     };
-  }, [finished, refresh]);
+  }, [ended, finished, refresh]);
 
-  return { progress, error };
+  return { progress, error, ended };
 }
 
 const StepNumber: React.FC<{ n: number; done: boolean }> = ({ n, done }) => (
@@ -150,7 +155,7 @@ const ForwardCard: React.FC<{ forward: NonNullable<DemoProgress['forward']>; cli
   forward,
   client,
 }) => {
-  const copy = forwardCopy(forward.status, client);
+  const copy = forwardCopy(forward.status, client, forward.blocked_reason);
   const Icon = copy.tone === 'block' ? XCircle : copy.tone === 'ask' ? Hand : CheckCircle2;
   return (
     <div className="flex flex-col gap-4">
@@ -206,7 +211,7 @@ const ForwardCard: React.FC<{ forward: NonNullable<DemoProgress['forward']>; cli
 
 const DemoSetupPage: React.FC = () => {
   const [params, setParams] = useSearchParams();
-  const { progress, error } = useProgress();
+  const { progress, error, ended } = useProgress();
   // Keep the shell's "waiting for you" badge in step with what this page shows.
   const { setCount } = usePendingApprovals();
   const pendingCount = progress?.pending_approvals;
@@ -229,7 +234,9 @@ const DemoSetupPage: React.FC = () => {
     setStartedFor((prev) => ({ ...prev, [client]: true }));
   };
 
-  if (!progress) {
+  // Nothing to show yet, or the demo is over (its session or workspace is gone): never keep a
+  // stale "waiting" state with a review link that no longer works.
+  if (!progress || ended) {
     return (
       <>
         <PageHead title="Your Gatepoint demo" />
@@ -254,6 +261,9 @@ const DemoSetupPage: React.FC = () => {
   // The "Open <app>" button below replaces each step's settings link.
   const steps = guide.steps.map((step) => ({ ...step, link: undefined }));
   const connected = progress.connection.state === 'connected';
+  // The outcome names the assistant that actually connected when Gatepoint verified it.
+  const seen = progress.connection.client;
+  const assistant = seen?.verified && seen.kind ? CLIENT_LABEL[seen.kind] : label;
   const forward = progress.forward;
   const ends = new Date(progress.demo_expires_at);
 
@@ -343,7 +353,7 @@ const DemoSetupPage: React.FC = () => {
         </CardHeader>
         {forward ? (
           <CardBody>
-            <ForwardCard forward={forward} client={label} />
+            <ForwardCard forward={forward} client={assistant} />
           </CardBody>
         ) : null}
       </Card>

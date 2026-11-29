@@ -348,12 +348,19 @@ export interface RetiredDemo {
  */
 export async function retireInvitation(invitationId: string): Promise<RetiredDemo> {
   return prisma.$transaction(async (tx) => {
-    const invitation = await tx.demoInvitation.findUnique({ where: { id: invitationId } });
-    if (!invitation) throw new HttpError(404, "invitation_not_found", `No invitation ${invitationId}.`);
-    if (invitation.retiredAt) return { invitation, changed: false };
+    const found = await tx.demoInvitation.findUnique({ where: { id: invitationId } });
+    if (!found) throw new HttpError(404, "invitation_not_found", `No invitation ${invitationId}.`);
 
     const now = new Date();
-    const retired = await tx.demoInvitation.update({ where: { id: invitationId }, data: { retiredAt: now } });
+    // The UPDATE takes the row lock first: if a redemption is committing, it waits for it and then
+    // returns the claimed row, workspace id included. (A row read before the lock could still say
+    // "unclaimed" and the workspace would be left open.)
+    const invitation = await tx.demoInvitation.update({
+      where: { id: invitationId },
+      data: { retiredAt: found.retiredAt ?? now },
+    });
+    const changed = found.retiredAt === null;
+    // Revoking is repeated on every retire, so running it again repairs a workspace left open.
     const tenantId = invitation.tenantId;
     if (tenantId) {
       await tx.tenant.updateMany({
@@ -369,7 +376,7 @@ export async function retireInvitation(invitationId: string): Promise<RetiredDem
         data: { status: ConnectionStatus.REVOKED },
       });
     }
-    return { invitation: retired, changed: true };
+    return { invitation, changed };
   });
 }
 

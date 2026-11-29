@@ -34,7 +34,7 @@ export interface CurrentDemo {
 
 export type ConnectionState = 'not_started' | 'consent_pending' | 'authorized' | 'connected';
 export type ForwardStatus =
-  'waiting' | 'denied' | 'expired' | 'approved' | 'executing' | 'executed' | 'failed' | 'outcome_unknown';
+  'waiting' | 'denied' | 'blocked' | 'expired' | 'approved' | 'executing' | 'executed' | 'failed' | 'outcome_unknown';
 
 /** GET /v1/demo/progress: what the guided setup page shows. */
 export interface DemoProgress {
@@ -54,6 +54,8 @@ export interface DemoProgress {
     approval_id: string | null;
     agent_id: string;
     status: ForwardStatus;
+    /** For "blocked": a Block rule, or too many approvals already waiting. */
+    blocked_reason: 'rule' | 'approval_limit' | null;
     recipients: string[];
     external: boolean;
     /** From the demo mailbox itself, never from the assistant. */
