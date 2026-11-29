@@ -20,7 +20,7 @@ const setCount = vi.fn();
 const renderPage = () =>
   render(
     <MemoryRouter>
-      <PendingApprovalsContext.Provider value={{ count: null, setCount }}>
+      <PendingApprovalsContext.Provider value={{ count: null, setCount, refresh: () => undefined }}>
         <ToastProvider>
           <ApprovalsPage />
         </ToastProvider>

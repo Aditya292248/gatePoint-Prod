@@ -26,7 +26,7 @@ export const button = (variant: ButtonVariant = 'default', size: ButtonSize = 'm
 export const iconButton =
   'inline-grid h-9 w-9 shrink-0 place-items-center rounded-full border border-gp-muted/60 bg-transparent text-gray-300 transition-all duration-200 hover:border-gp-primary/50 hover:text-white [&_svg]:h-4 [&_svg]:w-4';
 
-/** Text, tint and border for each decision, as in AgentHome statusStyles(). */
+/** Text, tint and border for each decision. */
 export const tone: Record<Decision, string> = {
   allow: 'border-gp-allow-tint/30 bg-gp-allow-tint/10 text-gp-allow',
   ask: 'border-gp-ask-tint/30 bg-gp-ask-tint/10 text-gp-ask',

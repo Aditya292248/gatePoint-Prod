@@ -1,4 +1,4 @@
-import { Activity, Bot, Home, Inbox, Link2, Plug, Settings, ShieldCheck, Users, type LucideIcon } from 'lucide-react';
+import { Activity, Bot, Home, Inbox, Link2, Plug, Settings, ShieldCheck, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
   to: string;
@@ -18,10 +18,7 @@ export const MAIN_NAV: NavItem[] = [
   { to: '/activity', label: 'Activity', icon: Activity },
 ];
 
-export const WORKSPACE_NAV: NavItem[] = [
-  { to: '/workspace/people', label: 'People', icon: Users },
-  { to: '/workspace/settings', label: 'Settings', icon: Settings },
-];
+export const WORKSPACE_NAV: NavItem[] = [{ to: '/workspace/settings', label: 'Settings', icon: Settings }];
 
 export const pageLabel = (pathname: string) =>
   [...MAIN_NAV, ...WORKSPACE_NAV].find((item) => pathname === item.to || pathname.startsWith(`${item.to}/`))?.label ??
