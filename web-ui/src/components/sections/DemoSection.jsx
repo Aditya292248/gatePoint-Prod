@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { demoStates } from '../../constants/demoStates';
 import DemoStateButton from '../ui/DemoStateButton';
 import FlowDiagram from '../demo/FlowDiagram';
@@ -34,9 +35,12 @@ const DemoSection = ({ isVisible }) => {
 
         <div className="mt-14 flex flex-col items-center gap-3">
           <p className="text-sm uppercase tracking-[0.25em] text-white/60">get started</p>
-          <code className="rounded-full border border-gp-primary/60 bg-gp-primary/10 px-5 py-2 text-sm font-mono text-white">
-            npx gatepoint create-agent
-          </code>
+          <Link
+            to="/connect"
+            className="rounded-full border border-gp-primary/60 bg-gp-primary/10 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-gp-primary/20"
+          >
+            Add your Gatepoint link to Claude or ChatGPT
+          </Link>
         </div>
       </div>
     </section>

@@ -55,6 +55,15 @@ export async function redeemOk(
   return { browser, body: response.body };
 }
 
+/** Dynamic Client Registration of a public client; returns its client_id. */
+async function registerClient(app: Express, clientName: string, redirectUri: string): Promise<string> {
+  const registered = await request(app)
+    .post("/register")
+    .send({ client_name: clientName, redirect_uris: [redirectUri], token_endpoint_auth_method: "none" });
+  if (registered.status !== 201) throw new Error(`register answered ${registered.status}`);
+  return registered.body.client_id as string;
+}
+
 function pkce() {
   const verifier = randomBytes(32).toString("base64url");
   return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
@@ -70,23 +79,22 @@ export interface AuthorizedClient {
 
 /**
  * What Claude or ChatGPT does when the visitor adds Gatepoint as a connector, with the visitor's
- * browser answering the consent screen: register (DCR), /authorize, approve on the consent API,
- * exchange the code with PKCE. The tokens are the client's own, not a grant token.
+ * browser answering the consent screen: register (DCR), or identify by a Client ID Metadata Document
+ * URL (metadataDocumentUrl, whose document must list redirectUri), then /authorize, approve on the
+ * consent API, exchange the code with PKCE. The tokens are the client's own, not a grant token.
  */
 export async function authorizeClient(
   app: Express,
-  options: { browser: BrowserSession; resource: string; clientName?: string },
+  options: {
+    browser: BrowserSession;
+    resource: string;
+    clientName?: string;
+    redirectUri?: string;
+    metadataDocumentUrl?: string;
+  },
 ): Promise<AuthorizedClient> {
-  const redirect = "https://client.example.test/oauth/callback";
-  const registered = await request(app)
-    .post("/register")
-    .send({
-      client_name: options.clientName ?? "Claude",
-      redirect_uris: [redirect],
-      token_endpoint_auth_method: "none",
-    });
-  if (registered.status !== 201) throw new Error(`register answered ${registered.status}`);
-  const clientId = registered.body.client_id as string;
+  const redirect = options.redirectUri ?? "https://client.example.test/oauth/callback";
+  const clientId = options.metadataDocumentUrl ?? (await registerClient(app, options.clientName ?? "Claude", redirect));
 
   const { verifier, challenge } = pkce();
   const authorized = await request(app).get("/authorize").query({

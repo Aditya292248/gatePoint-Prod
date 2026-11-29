@@ -1,0 +1,29 @@
+# Hosted demo override: the invitation-only demo (docs/demo.md) on one server behind Caddy, at a stable
+# https://${GATEPOINT_DOMAIN}, on top of the production override:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.demo.yml up -d --build
+#
+# `node scripts/setup/env.mjs --demo --domain <domain>` writes the .env this reads. Everything the
+# production override does still applies (Caddy is the only published service, one origin for the UI,
+# /mcp and OAuth callbacks, Secure cookies, required secrets, restarts). On top of it, this forces the
+# demo's values, so a stray .env line cannot turn them off:
+#   - its own compose project (gatepoint-demo), so its own Postgres volume and database;
+#   - the simulated mailbox (CONNECTOR_MODE=fake) and DEMO_MODE=true: invitation links are the only way in,
+#     public sign-up is closed, and the gateway refuses to start if either is missing;
+#   - no Google client at all, so nobody can sign in with Google or connect a real Gmail account.
+# The normal OAuth server for Claude and ChatGPT is unchanged. docker-compose.prod.yml alone still forces
+# real connectors and DEMO_MODE=false.
+#
+# Run one gateway: the simulated mailboxes live in its memory.
+
+name: gatepoint-demo
+
+services:
+  gateway:
+    environment:
+      CONNECTOR_MODE: fake
+      DEMO_MODE: "true"
+      GOOGLE_SIGNIN_FAKE: "false"
+      GOOGLE_CLIENT_ID: ""
+      GOOGLE_CLIENT_SECRET: ""
+      SIGNUP_ALLOWED_EMAILS: ""

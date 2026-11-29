@@ -12,9 +12,9 @@ import { FORWARD, detailResponse } from '../../../test/approvalsFixture';
 import { ToastProvider } from '../../../ui';
 import ApprovalPage from './ApprovalPage';
 
-const renderPage = (id = FORWARD.id) =>
+const renderPage = (id = FORWARD.id, search = '') =>
   render(
-    <MemoryRouter initialEntries={[`/approvals/${id}`]}>
+    <MemoryRouter initialEntries={[`/approvals/${id}${search}`]}>
       <ToastProvider>
         <Routes>
           <Route path="/approvals/:approvalId" element={<ApprovalPage />} />
@@ -74,6 +74,15 @@ describe('ApprovalPage', () => {
     expect(await screen.findByText('Someone already decided this')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
     expect(screen.queryByText('Approved. The agent’s request runs now.')).toBeNull();
+  });
+
+  it('links back to the demo guide when opened from it, and to the inbox otherwise', async () => {
+    stubFetch({ [DETAIL]: () => json(200, detailResponse()) });
+    const fromDemo = renderPage(FORWARD.id, '?from=demo');
+    expect(await screen.findByRole('link', { name: 'Back to the demo guide' })).toHaveAttribute('href', '/demo/setup');
+    fromDemo.unmount();
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'All approvals' })).toHaveAttribute('href', '/approvals');
   });
 
   it('disables both buttons for a VIEWER', async () => {

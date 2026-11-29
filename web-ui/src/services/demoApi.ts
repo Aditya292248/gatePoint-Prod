@@ -32,6 +32,39 @@ export interface CurrentDemo {
   mcp_url: string;
 }
 
+export type ConnectionState = 'not_started' | 'consent_pending' | 'authorized' | 'connected';
+export type ForwardStatus =
+  'waiting' | 'denied' | 'blocked' | 'expired' | 'approved' | 'executing' | 'executed' | 'failed' | 'outcome_unknown';
+
+/** GET /v1/demo/progress: what the guided setup page shows. */
+export interface DemoProgress {
+  chosen_client: DemoClient | null;
+  demo_expires_at: string;
+  mcp_url: string;
+  /** Approvals waiting in this workspace, for the shell's badge. */
+  pending_approvals: number;
+  connection: {
+    state: ConnectionState;
+    /** kind is set only when the client's OAuth registration proves it is Claude or ChatGPT. */
+    client: { kind: DemoClient | null; name: string; verified: boolean } | null;
+    agent: { id: string; name: string | null } | null;
+  };
+  forward: {
+    tool_call_id: string;
+    approval_id: string | null;
+    agent_id: string;
+    status: ForwardStatus;
+    /** For "blocked": a Block rule, or too many approvals already waiting. */
+    blocked_reason: 'rule' | 'approval_limit' | null;
+    recipients: string[];
+    external: boolean;
+    /** From the demo mailbox itself, never from the assistant. */
+    message: { id: string; subject: string; from: string; attachments: string[] } | null;
+    created_at: string;
+    decided_at: string | null;
+  } | null;
+}
+
 export class DemoApiError extends Error {
   constructor(
     readonly status: number,
@@ -78,6 +111,16 @@ export const demoApi = {
       body: JSON.stringify({ invitation, browser_key: browserKey, client }),
     }),
   current: () => demoRequest<CurrentDemo>('/v1/demo/current'),
+  progress: () => demoRequest<DemoProgress>('/v1/demo/progress'),
+  /** True when this gateway runs the hosted demo (GET /v1/demo/mode answers 200); false otherwise or on failure. */
+  isDemoGateway: async (): Promise<boolean> => {
+    try {
+      await demoRequest<{ demo: boolean }>('/v1/demo/mode');
+      return true;
+    } catch {
+      return false;
+    }
+  },
 };
 
 const BROWSER_KEY_STORAGE = 'gatepoint.demo.browserKey';

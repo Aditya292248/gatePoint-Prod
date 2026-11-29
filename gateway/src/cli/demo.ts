@@ -5,6 +5,7 @@
 //   demo invite [--label "Dana at Acme"] [--redeem-days 7] [--demo-hours 72]
 //   demo list
 //   demo retire <invitation id>
+//   demo check [--offline]
 //
 // `invite` prints the link once; the secret in it is not stored (only its hash) and is not logged.
 import { pathToFileURL } from "url";
@@ -21,6 +22,7 @@ import {
   retireInvitation,
   stateOf,
 } from "../demo/invitations";
+import { oauthUrlsFrom } from "../oauth/urls";
 import { prisma } from "../prisma";
 import { AUDIT_EVENTS, logAuditEvent } from "../services/auditLog";
 
@@ -32,7 +34,10 @@ const USAGE = `Usage:
   demo list
       Every invitation, newest first, with its state.
   demo retire <invitation id>
-      End a demo now (or void an unused invitation): its sessions, MCP tokens and mailbox stop working.`;
+      End a demo now (or void an unused invitation): its sessions, MCP tokens and mailbox stop working.
+  demo check [--offline]
+      Check this deployment is ready for visitors: its settings, its database, and (unless --offline)
+      that its public URL answers with the right OAuth metadata.`;
 
 export class CliError extends Error {}
 
@@ -54,10 +59,86 @@ function positiveNumber(argv: string[], name: string, fallback: number, max: num
   return value;
 }
 
+/** Hostnames of this machine: an http URL is acceptable only on these (local development). */
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
 /** True for a link a visitor elsewhere can open: https, or http on this machine (local development). */
 function isUsableLinkOrigin(webAppUrl: string): boolean {
   const url = new URL(webAppUrl);
-  return url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  return url.protocol === "https:" || LOCAL_HOSTS.includes(url.hostname);
+}
+
+interface Check {
+  ok: boolean;
+  label: string;
+  fix?: string;
+}
+
+/** The readiness checks behind `demo check`. Never prints a secret. */
+export async function readinessChecks(
+  config: Config,
+  options: { offline?: boolean; fetchImpl?: typeof fetch } = {},
+): Promise<Check[]> {
+  const checks: Check[] = [];
+  const add = (ok: boolean, label: string, fix?: string) => checks.push({ ok, label, ...(ok ? {} : { fix }) });
+  const publicUrl = new URL(config.oauth.publicBaseUrl);
+  const webUrl = new URL(config.webAppUrl);
+  const local = LOCAL_HOSTS.includes(publicUrl.hostname);
+
+  add(config.demo.enabled, "DEMO_MODE=true", "set DEMO_MODE=true");
+  add(config.connectors.mode === "fake", "simulated mailbox (CONNECTOR_MODE=fake)", "set CONNECTOR_MODE=fake");
+  add(
+    !config.google && !config.googleSignInFake,
+    "no Google sign-in or Gmail client configured",
+    "unset GOOGLE_CLIENT_ID/SECRET and GOOGLE_SIGNIN_FAKE",
+  );
+  add(
+    publicUrl.protocol === "https:" || local,
+    `public URL is https (${publicUrl.origin})`,
+    "set PUBLIC_BASE_URL to the demo's https origin",
+  );
+  add(
+    publicUrl.origin === webUrl.origin,
+    "one origin for the web UI, /mcp and OAuth (WEB_APP_URL = PUBLIC_BASE_URL)",
+    `WEB_APP_URL is ${webUrl.origin}; set it to ${publicUrl.origin}`,
+  );
+  add(config.cookieSecure || local, "Secure session cookies (COOKIE_SECURE=true)", "set COOKIE_SECURE=true");
+
+  try {
+    await prisma.demoInvitation.count();
+    add(true, "database reachable and migrated");
+  } catch (error) {
+    add(
+      false,
+      "database reachable and migrated",
+      error instanceof Error ? error.message.split("\n")[0] : String(error),
+    );
+  }
+
+  if (!options.offline) {
+    const fetchImpl = options.fetchImpl ?? fetch;
+    const expected = oauthUrlsFrom(config).resource.href;
+    try {
+      const ready = await fetchImpl(new URL("/readyz", publicUrl), { signal: AbortSignal.timeout(10_000) });
+      add(
+        ready.ok,
+        `${publicUrl.origin}/readyz answers ${ready.status}`,
+        "start the stack, and check DNS and the certificate",
+      );
+      const metadata = await fetchImpl(oauthUrlsFrom(config).protectedResourceMetadata, {
+        signal: AbortSignal.timeout(10_000),
+      });
+      const body = (await metadata.json().catch(() => null)) as { resource?: string } | null;
+      add(
+        metadata.ok && body?.resource === expected,
+        `OAuth metadata names ${expected}`,
+        "the proxy must forward /.well-known/oauth-protected-resource to the gateway",
+      );
+    } catch (error) {
+      add(false, `${publicUrl.origin} is reachable`, error instanceof Error ? error.message : String(error));
+    }
+  }
+  return checks;
 }
 
 const iso = (date: Date | null) => (date ? date.toISOString().replace(/\.\d{3}Z$/, "Z") : "-");
@@ -136,6 +217,16 @@ export async function run(
             .join("  "),
         );
       }
+      return;
+    }
+    case "check": {
+      const checks = await readinessChecks(config, { offline: rest.includes("--offline") });
+      for (const check of checks) {
+        log(`${check.ok ? "ok  " : "FAIL"}  ${check.label}${check.fix ? ` -> ${check.fix}` : ""}`);
+      }
+      const failed = checks.filter((check) => !check.ok).length;
+      if (failed > 0) throw new CliError(`${failed} check${failed === 1 ? "" : "s"} failed.`);
+      log("Ready for visitors. Issue a link with: demo invite --label <who it is for>");
       return;
     }
     case "retire": {
