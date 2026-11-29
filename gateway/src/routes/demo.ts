@@ -8,7 +8,7 @@
 // - GET /v1/demo/current: the signed-in visitor's demo (which client they picked, when it ends).
 // - GET /v1/demo/progress: the guided setup page's state: whether the visitor's chat app has
 //   connected (observed MCP use, verified client identity) and their invoice forward's outcome.
-import express from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 
 import { getConfig } from "../config";
@@ -46,19 +46,20 @@ const redeemSchema = z
   .object({ invitation: invitationField, browser_key: browserKeyField, client: z.enum(DEMO_CLIENTS) })
   .strict("Unknown fields are not allowed");
 
-/** 404 unless this gateway runs the hosted demo, so ordinary deployments expose nothing here. */
-function requireDemoMode(): void {
-  if (!getConfig().demo.enabled) {
-    throw new HttpError(404, "not_found", "Not found.");
-  }
+/**
+ * 404 unless this gateway runs the hosted demo, so ordinary deployments expose nothing here. The
+ * first middleware of every route, ahead of authentication, so a signed-out request gets 404 too.
+ */
+function requireDemoMode(_req: Request, _res: Response, next: NextFunction): void {
+  next(getConfig().demo.enabled ? undefined : new HttpError(404, "not_found", "Not found."));
 }
 
 const router = express.Router();
 
 router.post(
   "/v1/demo/invitations/status",
+  requireDemoMode,
   asyncHandler(async (req, res) => {
-    requireDemoMode();
     const payload = statusSchema.parse(req.body ?? {});
     const row = await findInvitation(payload.invitation);
     if (!row) throw invitationNotFound();
@@ -75,8 +76,8 @@ router.post(
 
 router.post(
   "/v1/demo/redeem",
+  requireDemoMode,
   asyncHandler(async (req, res) => {
-    requireDemoMode();
     const payload = redeemSchema.parse(req.body ?? {});
     const demo = await redeemInvitation({
       secret: payload.invitation,
@@ -120,10 +121,10 @@ router.post(
 
 router.get(
   "/v1/demo/current",
+  requireDemoMode,
   authenticateRootAdmin,
   requireTenantRole("VIEWER", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
-    requireDemoMode();
     const tenant = tenantOf(req);
     const demo = await demoForTenant(tenant.id);
     if (!demo || !demo.expiresAt) {
@@ -140,10 +141,10 @@ router.get(
 
 router.get(
   "/v1/demo/progress",
+  requireDemoMode,
   authenticateRootAdmin,
   requireTenantRole("VIEWER", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
-    requireDemoMode();
     const tenant = tenantOf(req);
     if (tenant.actor.kind !== "session") throw new HttpError(403, "insufficient_role", "Sign in to the demo.");
     const demo = await demoForTenant(tenant.id);

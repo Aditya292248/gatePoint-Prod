@@ -8,7 +8,8 @@
 // Negative cases: another browser opening a used link (409, no cookies, no second workspace);
 // concurrent redemptions from two browsers (exactly one wins); an expired, unknown or malformed
 // invitation; the status check never claiming; an expired or retired demo refusing its portal
-// session, its OAuth access and refresh tokens and a header grant token; one visitor's session
+// session, its OAuth access and refresh tokens, a header grant token and a personal access token; a
+// retire repeated on an invitation left half-retired closing the workspace after all; one visitor's session
 // reading the other's approval; a link printed for a non-https WEB_APP_URL; and the secret never
 // reaching the database or the logs.
 import type { AddressInfo } from "net";
@@ -352,6 +353,17 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
       },
     });
     expect(await mcpStatus(grantToken.token)).toBe(200);
+    // A personal access token the visitor made for themselves.
+    const pat = await request(app)
+      .post("/v1/dashboard/personal-access-tokens")
+      .set("Cookie", browser.cookie)
+      .set("X-CSRF-Token", browser.csrf)
+      .send({ label: "visitor CLI" });
+    expect(pat.status).toBe(201);
+    const patToken = pat.body.personal_access_token as string;
+    secrets.push(patToken);
+    const withPat = () => request(app).get("/v1/dashboard/rules").set("X-Root-Admin-Token", patToken);
+    expect((await withPat()).status).toBe(200);
 
     const past = new Date(Date.now() - 1000);
     await prisma.tenant.update({ where: { id: tenantId }, data: { accessEndsAt: past } });
@@ -360,6 +372,7 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
     expect((await request(app).get("/v1/demo/current").set("Cookie", browser.cookie)).status).toBe(401);
     expect(await mcpStatus(oauthClient.accessToken)).toBe(401);
     expect(await mcpStatus(grantToken.token)).toBe(401);
+    expect((await withPat()).status).toBe(401);
     const refreshed = await request(app).post("/token").type("form").send({
       grant_type: "refresh_token",
       client_id: oauthClient.clientId,
@@ -395,6 +408,22 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
 
     // Idempotent.
     expect((await retireInvitation(invitation.id)).changed).toBe(false);
+  });
+
+  it("closes the workspace when retire runs again on an invitation marked retired but left open", async () => {
+    // What a retire that read the row before a concurrent redemption committed used to leave behind.
+    const { invitation, secret } = await invite();
+    const { browser, body } = await redeemOk(app, { invitation: secret, browser_key: newBrowserKey() });
+    const oauthClient = await authorize(browser);
+    await prisma.demoInvitation.update({ where: { id: invitation.id }, data: { retiredAt: new Date() } });
+    expect(await mcpStatus(oauthClient.accessToken)).toBe(200);
+
+    const again = await retireInvitation(invitation.id);
+    expect(again.changed).toBe(false);
+    expect(again.invitation.tenantId).toBe(body.tenant_id);
+    expect(await mcpStatus(oauthClient.accessToken)).toBe(401);
+    expect((await request(app).get("/v1/demo/current").set("Cookie", browser.cookie)).status).toBe(401);
+    expect((await prisma.connection.findFirstOrThrow({ where: { tenantId: body.tenant_id } })).status).toBe("REVOKED");
   });
 
   it("retires an unused invitation so the link no longer works", async () => {
