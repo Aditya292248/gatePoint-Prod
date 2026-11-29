@@ -22,7 +22,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 }) => (
   <div
     className={cx(
-      'flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-gp-muted/60 px-6 py-12 text-center',
+      'flex flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-white/10 px-6 py-10 text-center',
       className,
     )}
     {...rest}
@@ -30,13 +30,13 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     {Icon ? (
       <span
         aria-hidden="true"
-        className="grid h-12 w-12 place-items-center rounded-xl border border-gp-muted/60 bg-gp-background text-gp-primary [&_svg]:h-6 [&_svg]:w-6"
+        className="mb-1 grid h-10 w-10 place-items-center rounded-lg border border-white/[0.06] bg-white/[0.04] text-gray-300 [&_svg]:h-5 [&_svg]:w-5"
       >
         <Icon />
       </span>
     ) : null}
-    <Heading className="text-base/normal font-semibold text-white">{title}</Heading>
-    {description ? <p className="max-w-sm text-sm/normal text-gray-400">{description}</p> : null}
+    <Heading className="text-[15px]/6 font-semibold text-white">{title}</Heading>
+    {description ? <p className="max-w-sm text-[13px]/5 text-gray-400">{description}</p> : null}
     {action ? <div className="mt-2">{action}</div> : null}
   </div>
 );

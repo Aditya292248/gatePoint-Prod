@@ -6,8 +6,10 @@ import { DURATION, MAX_DURATION, motionPreset, type MotionPresetName } from './m
 
 type Rgb = [number, number, number];
 
-const token = (name: string): Rgb => {
-  const match = new RegExp(`--${name}:\\s*(\\d+) (\\d+) (\\d+);`).exec(tokensCss);
+/** A token from :root, or from the dashboard's `.gp-app` block when `block` is 'app'. */
+const token = (name: string, block: 'root' | 'app' = 'root'): Rgb => {
+  const source = block === 'app' ? (/\.gp-app\s*\{([^}]*)\}/.exec(tokensCss)?.[1] ?? '') : tokensCss;
+  const match = new RegExp(`--${name}:\\s*(\\d+) (\\d+) (\\d+);`).exec(source);
   if (!match) throw new Error(`token --${name} not found`);
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 };
@@ -49,6 +51,26 @@ describe('status tokens', () => {
       expect(contrast(WHITE, token(`gp-${status}-solid`))).toBeGreaterThanOrEqual(AA);
     });
   }
+
+  for (const status of ['allow', 'ask', 'block']) {
+    it(`${status} text is AA on the dashboard's page, cards, wells and its tinted pill`, () => {
+      const fg = token(`gp-${status}-fg`);
+      const appCard = token('gp-card', 'app');
+      for (const surface of [
+        token('gp-background', 'app'),
+        appCard,
+        token('gp-well', 'app'),
+        token('gp-raised', 'app'),
+      ]) {
+        expect(contrast(fg, surface)).toBeGreaterThanOrEqual(AA);
+      }
+      expect(contrast(fg, over(token(`gp-${status}-tint`), 0.12, appCard))).toBeGreaterThanOrEqual(AA);
+    });
+  }
+
+  it('the dashboard palette is actually read (not the :root values)', () => {
+    expect(token('gp-card', 'app')).not.toEqual(token('gp-card'));
+  });
 
   it('the contrast check rejects a pair that fails AA', () => {
     // green-600, the old Approve fill, is only about 3.3:1 with white text.

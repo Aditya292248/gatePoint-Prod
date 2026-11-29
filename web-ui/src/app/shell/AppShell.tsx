@@ -37,9 +37,12 @@ function usePendingCount(): PendingApprovals {
   return useMemo(() => ({ count, setCount, refresh }), [count, refresh]);
 }
 
-/** The 120px grid lines from the landing page, fixed behind every signed-in page. */
+/** A soft blue light at the top of the page, fixed behind every signed-in page. */
 const GridLayer = () => (
-  <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 bg-gp-grid bg-[length:120px_120px]" />
+  <div
+    aria-hidden="true"
+    className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(1200px_420px_at_70%_-120px,rgba(58,140,255,0.10),transparent_70%)]"
+  />
 );
 
 /** Signed-in layout: sidebar, top bar with breadcrumb, and the page in the middle. */
@@ -87,9 +90,9 @@ const AppShell: React.FC = () => {
                 {navOpen ? (
                   <div className="fixed inset-0 z-[25] bg-black/70 lg:hidden" onClick={() => setNavOpen(false)} />
                 ) : null}
-                <div className="min-w-0 lg:ml-64">
+                <div className="min-w-0 lg:ml-60">
                   <TopBar shell={data} onMenu={() => setNavOpen((v) => !v)} />
-                  <main className="mx-auto flex max-w-[1152px] flex-col gap-8 px-6 pb-24 pt-8 max-[640px]:gap-6 max-[640px]:px-4 max-[640px]:pt-6">
+                  <main className="mx-auto flex max-w-[1120px] flex-col gap-6 px-8 pb-24 pt-8 max-[640px]:gap-5 max-[640px]:px-4 max-[640px]:pt-5">
                     <Outlet context={data} />
                   </main>
                 </div>
@@ -102,7 +105,7 @@ const AppShell: React.FC = () => {
               <div
                 aria-busy="true"
                 aria-label="Loading your workspace"
-                className="relative z-[1] mx-auto flex max-w-[1152px] flex-col gap-4 px-6 pt-8 lg:ml-64"
+                className="relative z-[1] mx-auto flex max-w-[1120px] flex-col gap-4 px-8 pt-8 lg:ml-60"
               >
                 <Skeleton className="h-8 w-64" />
                 <Skeleton className="h-40 w-full" />

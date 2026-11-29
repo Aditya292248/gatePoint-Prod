@@ -153,15 +153,13 @@ const OnboardingChecklist: React.FC<{ scope: string }> = ({ scope }) => {
   return (
     <section aria-labelledby="setup-title">
       <Card glow className="relative overflow-hidden">
-        <div className="flex flex-wrap items-start justify-between gap-5 px-6 pb-2 pt-6">
+        <div className="flex flex-wrap items-start justify-between gap-5 px-5 pb-1 pt-5">
           <div>
-            <p className="mt-1.5 text-xs/normal font-medium uppercase tracking-[0.3em] text-gray-400">
-              Getting started
-            </p>
-            <h2 id="setup-title" className="mt-1.5 text-balance text-xl/normal font-semibold leading-tight text-white">
+            <p className="mt-1.5 text-[13px]/normal font-medium text-gray-500">Getting started</p>
+            <h2 id="setup-title" className="mt-0.5 text-balance text-lg/snug font-semibold text-white">
               {complete ? "You're all set" : 'Finish setting up Gatepoint'}
             </h2>
-            <p className="mt-1.5 max-w-[52ch] text-gray-400">
+            <p className="mt-1 max-w-[52ch] text-sm/6 text-gray-400">
               {complete
                 ? 'Your agents can work on their own now. Anything risky waits for you.'
                 : `${left} ${left === 1 ? 'step' : 'steps'} left. Then your agents can work safely on their own, and anything risky waits for you.`}
@@ -169,12 +167,12 @@ const OnboardingChecklist: React.FC<{ scope: string }> = ({ scope }) => {
           </div>
           <div className="flex items-center gap-3">
             <div
-              className="grid h-16 w-16 shrink-0 place-items-center rounded-full"
-              style={{ background: `conic-gradient(#3a8cff ${(doneCount / total) * 100}%, #1f1f1f 0)` }}
+              className="grid h-14 w-14 shrink-0 place-items-center rounded-full"
+              style={{ background: `conic-gradient(#3a8cff ${(doneCount / total) * 100}%, rgba(255,255,255,0.08) 0)` }}
               role="img"
               aria-label={`${doneCount} of ${total} steps done`}
             >
-              <span className="grid h-[52px] w-[52px] place-items-center rounded-full bg-[#0e0e0e] text-[13px] font-semibold tabular-nums">
+              <span className="grid h-[46px] w-[46px] place-items-center rounded-full bg-gp-card text-[12px] font-semibold tabular-nums">
                 {doneCount}/{total}
               </span>
             </div>

@@ -42,7 +42,7 @@ const kindLabel = (kind: string) =>
   kind === 'chain.genesis' ? 'Log started' : (AUDIT_KINDS.find((option) => option.value === kind)?.label ?? kind);
 
 const selectClass =
-  'h-9 rounded-lg border border-gp-muted/60 bg-[#070707] px-3 text-sm text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gp-focus';
+  'h-9 rounded-lg border border-gp-muted/60 bg-gp-well px-3 text-sm text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gp-focus';
 
 /** One step of a group: the line, and on expand its seq, hash prefix and the raw payload. */
 const EntryRow: React.FC<{ entry: AuditEntry; broken: boolean }> = ({ entry, broken }) => {
@@ -86,7 +86,7 @@ const EntryRow: React.FC<{ entry: AuditEntry; broken: boolean }> = ({ entry, bro
       {open ? (
         <dl
           id={detailsId}
-          className="mx-2 mb-2 mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-xl border border-gp-muted/60 bg-[#070707] p-3.5 text-xs"
+          className="mx-2 mb-2 mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-xl border border-gp-muted/60 bg-gp-well p-3.5 text-xs"
         >
           <dt className="text-gray-500">Entry</dt>
           <dd className="font-mono tabular-nums text-gray-300">#{entry.seq}</dd>
@@ -123,7 +123,7 @@ const GroupCard: React.FC<{ group: AuditGroup; brokenSeq: string | null; index: 
       <Card className="p-5 max-[640px]:p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">
+            <p className="text-xs font-medium text-gray-500">
               {group.toolCallId ? 'Tool call' : 'Workspace change'} · {dateOf(group.startedAt)}
             </p>
             {group.toolCallId ? <h2 className="mt-1 text-base/snug font-semibold text-white">{group.title}</h2> : null}

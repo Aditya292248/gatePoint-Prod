@@ -103,7 +103,7 @@ const AccessTokensCard: React.FC = () => {
           <EmptyState icon={KeyRound} title="No tokens" description="Create one when a script needs API access." />
         ) : null}
         {list.status === 'ready' && list.data.length > 0 ? (
-          <ul className="flex flex-col divide-y divide-gp-muted/60 rounded-xl border border-gp-muted/60 bg-[#070707]">
+          <ul className="flex flex-col divide-y divide-gp-muted/60 rounded-xl border border-gp-muted/60 bg-gp-well">
             {list.data.map((token) => (
               <li key={token.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <span className="min-w-0 flex-1 text-sm/normal">

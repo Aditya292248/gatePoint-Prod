@@ -7,5 +7,5 @@ import { cx } from './cx';
  * The pulse is off under prefers-reduced-motion.
  */
 export const Skeleton: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ className, ...rest }) => (
-  <div aria-hidden="true" className={cx('rounded-md bg-gp-muted/70 motion-safe:animate-pulse', className)} {...rest} />
+  <div aria-hidden="true" className={cx('rounded-md bg-white/[0.06] motion-safe:animate-pulse', className)} {...rest} />
 );

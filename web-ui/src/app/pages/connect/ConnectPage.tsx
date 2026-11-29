@@ -100,7 +100,7 @@ const ClientTabs: React.FC<{ guides: ClientGuide[] }> = ({ guides }) => {
               <span
                 className={cx(
                   'shrink-0 rounded-lg p-2',
-                  active ? 'bg-gp-primary/20 text-gp-primary' : 'bg-[#070707] text-gp-primary/70',
+                  active ? 'bg-gp-primary/20 text-gp-primary' : 'bg-gp-well text-gp-primary/70',
                 )}
               >
                 <Icon className="h-5 w-5" aria-hidden="true" />

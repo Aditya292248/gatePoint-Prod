@@ -15,27 +15,27 @@ const NavEntry: React.FC<{ item: NavItem; count?: number; onNavigate: () => void
       onClick={onNavigate}
       className={({ isActive }) =>
         cx(
-          'flex items-center gap-3 rounded-xl border px-4 py-3 text-sm/normal font-medium transition-all duration-150',
-          isActive
-            ? 'border-gp-primary/60 bg-gp-primary/10 text-white shadow-[0_18px_40px_-30px_rgba(0,0,0,0.75)]'
-            : 'border-transparent text-gray-400 hover:border-gp-primary/40 hover:bg-[#0e0e0e] hover:text-white',
+          'group relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px]/normal font-medium transition-colors duration-150',
+          isActive ? 'bg-white/[0.07] text-white' : 'text-gray-400 hover:bg-white/[0.04] hover:text-gray-100',
         )
       }
     >
       {({ isActive }) => (
         <>
-          <span
+          {isActive ? (
+            <span aria-hidden="true" className="absolute inset-y-2 -left-3 w-[3px] rounded-r-full bg-gp-primary" />
+          ) : null}
+          <Icon
             className={cx(
-              'shrink-0 rounded-lg p-2',
-              isActive ? 'bg-gp-primary/20 text-gp-primary' : 'bg-[#070707] text-gp-primary/70',
+              'h-4 w-4 shrink-0 transition-colors',
+              isActive ? 'text-gp-primary' : 'text-gray-500 group-hover:text-gray-300',
             )}
-          >
-            <Icon className="h-5 w-5" aria-hidden="true" />
-          </span>
+            aria-hidden="true"
+          />
           <span>{item.label}</span>
           {count ? (
             <span
-              className="ml-auto rounded-full border border-gp-ask-tint/30 bg-gp-ask-tint/10 px-2.5 py-0.5 text-xs/normal font-semibold tabular-nums text-gp-ask"
+              className="ml-auto min-w-[20px] rounded-full bg-gp-ask-tint/[0.18] px-1.5 text-center text-[11px]/5 font-semibold tabular-nums text-gp-ask"
               aria-label={`${count} waiting`}
             >
               {count}
@@ -85,14 +85,14 @@ const AccountMenu: React.FC = () => {
         <div
           role="menu"
           className={cx(
-            'absolute bottom-11 right-0 w-44 overflow-hidden rounded-xl border border-gp-muted/60 bg-gp-background p-1',
+            'absolute bottom-11 right-0 w-44 overflow-hidden rounded-lg border border-white/10 bg-gp-raised p-1',
             popShadow,
           )}
         >
           <button
             type="button"
             role="menuitem"
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm/normal text-gray-300 transition hover:bg-[#0e0e0e] hover:text-white"
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px]/normal text-gray-300 transition hover:bg-white/[0.06] hover:text-white"
             onClick={async () => {
               setOpen(false);
               await signOut();
@@ -116,15 +116,15 @@ const AppSidebar: React.FC<{ shell: ShellData; open: boolean; onNavigate: () => 
   <aside
     aria-label="Main"
     className={cx(
-      'fixed inset-y-0 left-0 z-30 flex w-64 flex-col border-r border-gp-muted/60 transition-transform duration-200',
-      'bg-gp-background shadow-[0_30px_80px_-30px_rgba(0,0,0,0.85)] lg:translate-x-0 lg:bg-gp-background/[0.92] lg:shadow-none',
+      'fixed inset-y-0 left-0 z-30 flex w-60 flex-col border-r border-white/[0.06] transition-transform duration-200',
+      'bg-gp-surface shadow-gp-pop lg:translate-x-0 lg:shadow-none',
       open ? 'translate-x-0' : '-translate-x-full',
     )}
   >
     <Link
       to="/home"
       onClick={onNavigate}
-      className="flex items-center border-b border-gp-muted/60 px-6 py-5 [&_.text-xl]:leading-[1.2] [&_.uppercase]:leading-normal"
+      className="flex h-14 items-center px-4 [&_.text-xl]:text-[17px] [&_.text-xl]:leading-[1.2] [&_.uppercase]:hidden"
       aria-label="Gatepoint home"
     >
       <GatepointBrand compact subtitle="Agent workspace" />
@@ -133,18 +133,18 @@ const AppSidebar: React.FC<{ shell: ShellData; open: boolean; onNavigate: () => 
     <div
       aria-label="Workspace"
       role="group"
-      className="mx-4 mt-4 flex w-[calc(100%-32px)] items-center gap-2.5 rounded-lg border border-gp-neutral-border bg-[#0e0e0e] px-3 py-2 text-left text-white"
+      className="mx-3 mt-1 flex w-[calc(100%-24px)] items-center gap-2.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 py-2 text-left text-white"
     >
       <span
         aria-hidden="true"
-        className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full border border-white/15 bg-[#0e0e0e] text-xs/normal font-semibold text-white"
+        className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-gradient-to-br from-gp-primary to-[#2563eb] text-[11px]/normal font-semibold text-white"
       >
         {shell.workspace.name.charAt(0).toUpperCase()}
       </span>
-      <span className="min-w-0 truncate text-sm/normal font-semibold leading-[1.2]">{shell.workspace.name}</span>
+      <span className="min-w-0 truncate text-[13px]/normal font-semibold leading-[1.2]">{shell.workspace.name}</span>
     </div>
 
-    <nav className="flex flex-1 flex-col gap-2 overflow-y-auto px-4 py-6">
+    <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-4">
       {MAIN_NAV.map((item) => (
         <NavEntry
           key={item.to}
@@ -153,22 +153,22 @@ const AppSidebar: React.FC<{ shell: ShellData; open: boolean; onNavigate: () => 
           onNavigate={onNavigate}
         />
       ))}
-      <div className="px-4 pt-3 text-[11px] uppercase tracking-[0.3em] text-gray-500">Workspace</div>
+      <div className="px-2.5 pb-1 pt-5 text-[11px]/normal font-medium text-gray-500">Workspace</div>
       {WORKSPACE_NAV.map((item) => (
         <NavEntry key={item.to} item={item} onNavigate={onNavigate} />
       ))}
     </nav>
 
-    <div className="flex items-center gap-3 border-t border-gp-muted/60 px-6 py-4">
+    <div className="flex items-center gap-2.5 border-t border-white/[0.06] px-4 py-3">
       <span
         aria-hidden="true"
-        className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/15 bg-[#0e0e0e] text-sm/normal font-semibold text-white"
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/[0.08] text-[13px]/normal font-semibold text-white"
       >
         {shell.user.initial}
       </span>
-      <span className="text-sm/normal font-semibold leading-tight">
+      <span className="min-w-0 truncate text-[13px]/normal font-medium leading-tight">
         {shell.user.name}
-        <span className="block text-xs/tight font-normal text-white/50">{shell.user.role}</span>
+        <span className="block text-xs/tight font-normal text-gray-500">{shell.user.role}</span>
       </span>
       <AccountMenu />
     </div>

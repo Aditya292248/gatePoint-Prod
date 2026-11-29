@@ -9,13 +9,13 @@ const PageHead: React.FC<{
 }> = ({ eyebrow, title, lede, actions }) => (
   <div className="flex flex-wrap items-end justify-between gap-4">
     <div>
-      {eyebrow ? (
-        <p className="mt-2 max-w-2xl text-sm/normal font-medium uppercase tracking-[0.3em] text-gray-400">{eyebrow}</p>
-      ) : null}
-      <h1 className="text-3xl/normal font-bold leading-tight text-white max-[640px]:text-2xl/tight">{title}</h1>
-      {lede ? <p className="mt-2 max-w-2xl text-sm/normal text-gray-400">{lede}</p> : null}
+      {eyebrow ? <p className="mb-1 text-[13px]/normal font-medium text-gray-500">{eyebrow}</p> : null}
+      <h1 className="text-[26px]/tight font-semibold tracking-[-0.01em] text-white max-[640px]:text-[22px]/tight">
+        {title}
+      </h1>
+      {lede ? <p className="mt-1.5 max-w-2xl text-sm/6 text-gray-400">{lede}</p> : null}
     </div>
-    {actions ? <div className="flex flex-wrap gap-3">{actions}</div> : null}
+    {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
   </div>
 );
 
