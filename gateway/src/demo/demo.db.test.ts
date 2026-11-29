@@ -371,6 +371,7 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
     expect((await invitationRow(invitation.id)).claimedAt).toBeNull();
   });
 
+  // A full visitor flow (redeem, OAuth, MCP, tokens): about 1s alone, but over 5s with every CI file in parallel.
   it("ends a claimed demo at its own expiry, separate from the redemption deadline, including its MCP credentials", async () => {
     // A long redemption window and a demo that has already run out.
     const { invitation, secret } = await invite({ redeemWithinMs: 30 * 86_400_000 });
@@ -424,7 +425,7 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
     const resumed = await redeem(app, { invitation: secret, browser_key: browserKey });
     expect(resumed.status).toBe(410);
     expect(resumed.body.error.code).toBe("demo_ended");
-  });
+  }, 20_000);
 
   // ---- retirement ----------------------------------------------------------------------------------
 
@@ -475,6 +476,7 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
 
   // ---- isolation and the inherited policy ------------------------------------------------------------
 
+  // A full visitor flow (redeem, OAuth, MCP, tokens): about 1s alone, but over 5s with every CI file in parallel.
   it("gives two visitors separate workspaces: each authorized client inherits the demo rules and sees only its own approval", async () => {
     const visitors = await Promise.all(
       (["claude", "chatgpt"] as const).map(async (client) => {
@@ -544,7 +546,7 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
       expect(JSON.stringify(list.body)).toContain(approvalIds[index]);
       expect(JSON.stringify(list.body)).not.toContain(approvalIds[1 - index]);
     }
-  });
+  }, 20_000);
 
   // ---- secrets -------------------------------------------------------------------------------------
 
