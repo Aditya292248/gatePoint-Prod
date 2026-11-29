@@ -158,6 +158,19 @@ export function prodUrls(domain) {
   };
 }
 
+/** Problems with the secrets a deployed server generates (setup with `flag` fills them in). */
+function generatedSecretProblems(get, flag) {
+  const problems = [];
+  for (const name of ["GATEPOINT_ROOT_ADMIN_TOKEN", "GATEPOINT_POSTGRES_PASSWORD", "GATEPOINT_VAULT_KEK_V1"]) {
+    if (!get(name)) problems.push(`${name} is empty: run this script with ${flag} to generate it.`);
+  }
+  const kek = get("GATEPOINT_VAULT_KEK_V1");
+  if (kek && Buffer.from(kek, "base64").length !== 32) {
+    problems.push("GATEPOINT_VAULT_KEK_V1 must be 32 random bytes, base64 (openssl rand -base64 32).");
+  }
+  return problems;
+}
+
 /**
  * Checks `.env` values (a Map) for a production server. Problems stop the setup; warnings are printed.
  * Messages name variables, never their values.
@@ -211,15 +224,7 @@ export function checkProd(values) {
     problems.push("GATEPOINT_WEB_API_URL must be empty, / or an https URL in production.");
   }
 
-  if (!get("GATEPOINT_ROOT_ADMIN_TOKEN"))
-    problems.push("GATEPOINT_ROOT_ADMIN_TOKEN is empty: run this script with --prod to generate it.");
-  if (!get("GATEPOINT_POSTGRES_PASSWORD"))
-    problems.push("GATEPOINT_POSTGRES_PASSWORD is empty: run this script with --prod to generate it.");
-  const kek = get("GATEPOINT_VAULT_KEK_V1");
-  if (!kek) problems.push("GATEPOINT_VAULT_KEK_V1 is empty: run this script with --prod to generate it.");
-  else if (Buffer.from(kek, "base64").length !== 32) {
-    problems.push("GATEPOINT_VAULT_KEK_V1 must be 32 random bytes, base64 (openssl rand -base64 32).");
-  }
+  problems.push(...generatedSecretProblems(get, "--prod"));
 
   if (!get("GATEPOINT_SIGNUP_ALLOWED_EMAILS")) {
     warnings.push(
@@ -290,15 +295,7 @@ export function checkDemo(values) {
     problems.push("GATEPOINT_WEB_API_URL must be empty or / for the hosted demo (one origin).");
   }
 
-  if (!get("GATEPOINT_ROOT_ADMIN_TOKEN"))
-    problems.push("GATEPOINT_ROOT_ADMIN_TOKEN is empty: run this script with --demo to generate it.");
-  if (!get("GATEPOINT_POSTGRES_PASSWORD"))
-    problems.push("GATEPOINT_POSTGRES_PASSWORD is empty: run this script with --demo to generate it.");
-  const kek = get("GATEPOINT_VAULT_KEK_V1");
-  if (!kek) problems.push("GATEPOINT_VAULT_KEK_V1 is empty: run this script with --demo to generate it.");
-  else if (Buffer.from(kek, "base64").length !== 32) {
-    problems.push("GATEPOINT_VAULT_KEK_V1 must be 32 random bytes, base64 (openssl rand -base64 32).");
-  }
+  problems.push(...generatedSecretProblems(get, "--demo"));
 
   if (get("GATEPOINT_SIGNUP_ALLOWED_EMAILS")) {
     warnings.push(
@@ -328,6 +325,26 @@ function logWarnings(log, warnings) {
   }
 }
 
+/** What differs between the two public deployments. */
+const DEPLOY_TARGETS = {
+  prod: {
+    flag: "--prod",
+    name: "production",
+    passed: "Production check passed.",
+    check: checkProd,
+    modes: PROD_MODES,
+    urls: prodUrls,
+  },
+  demo: {
+    flag: "--demo",
+    name: "the hosted demo",
+    passed: "Hosted demo check passed.",
+    check: checkDemo,
+    modes: DEMO_MODES,
+    urls: demoUrls,
+  },
+};
+
 /**
  * Creates or updates `<root>/.env`. Logs variable names only, never values.
  * @param {{ root?: string, argv?: string[], log?: (line: string) => void }} [options]
@@ -339,9 +356,8 @@ export function run({ root = ROOT, argv = process.argv.slice(2), log = console.l
   const demo = argv.includes("--demo");
   if (prod && demo) throw new Error("--prod and --demo are separate deployments, each on its own server: pick one.");
   // Production or the hosted demo: a public server with generated secrets and URLs from the domain.
-  const deployed = prod || demo;
-  const target = prod ? "production" : "the hosted demo";
-  const check = prod ? checkProd : checkDemo;
+  const target = prod ? DEPLOY_TARGETS.prod : demo ? DEPLOY_TARGETS.demo : null;
+  const deployed = target !== null;
   if (!deployed && flagValue(argv, "--domain") !== undefined)
     throw new Error("--domain is only for production: add --prod (or --demo for the hosted demo).");
 
@@ -352,13 +368,13 @@ export function run({ root = ROOT, argv = process.argv.slice(2), log = console.l
       log(`${name}: ${value ? "set" : "empty (compose default)"}`);
     }
     if (deployed) {
-      const { problems, warnings } = check(values);
+      const { problems, warnings } = target.check(values);
       logWarnings(log, warnings);
       if (problems.length > 0) {
-        throw new Error(`Not ready for ${target}:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
+        throw new Error(`Not ready for ${target.name}:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
       }
       log("");
-      log(prod ? "Production check passed." : "Hosted demo check passed.");
+      log(target.passed);
     }
     return;
   }
@@ -375,16 +391,16 @@ export function run({ root = ROOT, argv = process.argv.slice(2), log = console.l
 
   let domain = "";
   if (deployed) {
-    const flag = prod ? "--prod" : "--demo";
+    const { flag } = target;
     const wanted = flagValue(argv, "--domain") ?? sets.GATEPOINT_DOMAIN ?? current.get("GATEPOINT_DOMAIN");
     if (!wanted) throw new Error(`${flag} needs the public hostname: ${flag} --domain gatepoint.example.com`);
     domain = parseDomain(wanted);
-    for (const [name, value] of Object.entries(prod ? PROD_MODES : DEMO_MODES)) {
+    for (const [name, value] of Object.entries(target.modes)) {
       if (!current.get(name)) updates[name] = value;
     }
     // Derived URLs replace what the file had (a dev .env points at localhost); a --set value that
     // disagrees is kept so that the check below refuses it.
-    Object.assign(updates, prod ? prodUrls(domain) : demoUrls(domain));
+    Object.assign(updates, target.urls(domain));
   } else {
     for (const [name, value] of Object.entries(FIRST_RUN_DEFAULTS)) {
       if (!current.get(name)) updates[name] = value;
@@ -395,10 +411,10 @@ export function run({ root = ROOT, argv = process.argv.slice(2), log = console.l
 
   let warnings = [];
   if (deployed) {
-    const result = check(new Map([...current, ...Object.entries(updates)]));
+    const result = target.check(new Map([...current, ...Object.entries(updates)]));
     if (result.problems.length > 0) {
       throw new Error(
-        `Refusing the ${prod ? "production" : "hosted demo"} setup; nothing was written:\n${result.problems.map((problem) => `  - ${problem}`).join("\n")}`,
+        `Refusing the setup for ${target.name}; nothing was written:\n${result.problems.map((problem) => `  - ${problem}`).join("\n")}`,
       );
     }
     warnings = result.warnings;

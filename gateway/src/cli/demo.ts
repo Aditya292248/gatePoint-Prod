@@ -59,13 +59,14 @@ function positiveNumber(argv: string[], name: string, fallback: number, max: num
   return value;
 }
 
+/** Hostnames of this machine: an http URL is acceptable only on these (local development). */
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
 /** True for a link a visitor elsewhere can open: https, or http on this machine (local development). */
 function isUsableLinkOrigin(webAppUrl: string): boolean {
   const url = new URL(webAppUrl);
-  return url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  return url.protocol === "https:" || LOCAL_HOSTS.includes(url.hostname);
 }
-
-const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
 interface Check {
   ok: boolean;

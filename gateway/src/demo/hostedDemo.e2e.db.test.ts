@@ -1,8 +1,10 @@
 // The hosted demo's definition of done, end to end over HTTP and MCP against createApp() on a real
 // port, a real Postgres and CONNECTOR_MODE=fake, with DEMO_MODE=true: two people get separate
 // invitations; each redeems theirs in their own browser, authorizes their own chat client through the
-// real OAuth flow (Dynamic Client Registration, /authorize, the consent API, PKCE token exchange: the
-// client's own tokens, never a grant token), reads the $1,240 Contoso invoice with that client's token
+// real OAuth flow (/authorize, the consent API, PKCE token exchange: the client's own tokens, never a
+// grant token). Visitor one's client identifies itself the way Claude does by default, with a Client
+// ID Metadata Document that also lists a grant Gatepoint does not offer (jwt-bearer); visitor two's
+// registers through Dynamic Client Registration. Each reads the $1,240 Contoso invoice with that client's token
 // and asks to forward it. Each sees only their own approval. The first denies it from the dashboard
 // API and the second approves it; their clients get the outcomes over MCP; the first demo outbox stays
 // empty and the second gets the invoice exactly once, although two callers wait on the approval at the
@@ -34,7 +36,28 @@ function listen(server: HttpServer): Promise<number> {
 
 const databaseUrl = useTestDatabase();
 const gatewayServer = http.createServer();
-const gatewayPort = databaseUrl ? await listen(gatewayServer) : 0;
+// Serves visitor one's Client ID Metadata Document, shaped like Claude's published one
+// (https://claude.ai/oauth/mcp-oauth-client-metadata). Its host is allowed below as a dev CIMD host.
+const CLAUDE_REDIRECT = "https://claude.ai/api/mcp/auth_callback";
+const CIMD_PATH = "/oauth/mcp-oauth-client-metadata";
+const cimdServer = http.createServer((req, res) => {
+  if (req.url !== CIMD_PATH) {
+    res.writeHead(404).end();
+    return;
+  }
+  res.writeHead(200, { "Content-Type": "application/json" }).end(
+    JSON.stringify({
+      client_id: CIMD_URL,
+      client_name: "Claude",
+      redirect_uris: [CLAUDE_REDIRECT],
+      grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    }),
+  );
+});
+const [gatewayPort, cimdPort] = databaseUrl ? await Promise.all([listen(gatewayServer), listen(cimdServer)]) : [0, 0];
+const CIMD_URL = `http://127.0.0.1:${cimdPort}${CIMD_PATH}`;
 const BASE = `http://127.0.0.1:${gatewayPort}`;
 const RESOURCE = `${BASE}/mcp`;
 const CONTOSO = "demo-invoice-contoso";
@@ -49,6 +72,7 @@ process.env.PUBLIC_BASE_URL = BASE;
 process.env.WEB_APP_URL = "https://demo.example.test";
 process.env.RATE_LIMIT_OAUTH_PER_MIN = "10000";
 process.env.RATE_LIMIT_PORTAL_AUTH_PER_MIN = "10000";
+process.env.OAUTH_CIMD_DEV_ALLOW_HOSTS = `127.0.0.1:${cimdPort}`;
 
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
@@ -85,11 +109,12 @@ describe.skipIf(!databaseUrl)("hosted demo end to end: two visitors, one denies,
   async function arrive(label: string, client: "claude" | "chatgpt"): Promise<Visitor> {
     const { id, secret } = await inviteFromCli(label);
     const { browser, body } = await redeemOk(app, { invitation: secret, browser_key: newBrowserKey(), client });
-    const authorized = await authorizeClient(app, {
-      browser,
-      resource: RESOURCE,
-      clientName: client === "claude" ? "Claude" : "ChatGPT",
-    });
+    const authorized = await authorizeClient(
+      app,
+      client === "claude"
+        ? { browser, resource: RESOURCE, metadataDocumentUrl: CIMD_URL, redirectUri: CLAUDE_REDIRECT }
+        : { browser, resource: RESOURCE, clientName: "ChatGPT" },
+    );
     const mcp = await connectToGatepoint({ gatepointUrl: BASE, token: authorized.accessToken });
     connections.push(mcp);
     const connectionId = (await prisma.connection.findFirstOrThrow({ where: { tenantId: body.tenant_id } })).id;
@@ -123,7 +148,10 @@ describe.skipIf(!databaseUrl)("hosted demo end to end: two visitors, one denies,
 
   afterAll(async () => {
     await Promise.all(connections.splice(0).map((connection) => connection.close()));
-    await new Promise((resolve) => gatewayServer.close(resolve));
+    await Promise.all([
+      new Promise((resolve) => gatewayServer.close(resolve)),
+      new Promise((resolve) => cimdServer.close(resolve)),
+    ]);
     if (!prisma) return;
     await cleanupTenants(
       prisma,
@@ -139,6 +167,13 @@ describe.skipIf(!databaseUrl)("hosted demo end to end: two visitors, one denies,
     const [one, two] = visitors;
     expect(one.tenantId).not.toBe(two.tenantId);
     expect(one.agentId).not.toBe(two.agentId);
+    // Visitor one's client came in through its metadata document, despite the extra jwt-bearer grant.
+    const registrations = await prisma.oAuthClient.findMany({
+      where: { clientId: { in: [one.clientId, two.clientId] } },
+      select: { clientId: true, registration: true },
+    });
+    expect(registrations.find((row) => row.clientId === one.clientId)?.registration).toBe("METADATA_DOCUMENT");
+    expect(registrations.find((row) => row.clientId === two.clientId)?.registration).toBe("DYNAMIC");
     // connectToGatepoint made an authenticated /mcp request with the client's own token.
     for (const visitor of visitors) {
       const progress = await dashboard(visitor).get("/v1/demo/progress");
