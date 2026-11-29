@@ -28,27 +28,52 @@ The agent follows [`docs/setup/AGENT_SETUP.md`](docs/setup/AGENT_SETUP.md): it c
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | [`gateway/`](gateway/)                           | Express + Prisma (PostgreSQL) service: agent auth, policy evaluation, approvals, audit logs and the dashboard API. |
 | [`packages/policy/`](packages/policy/)           | Policy engine (`@gatepoint/policy`, private): the policy DSL, its validation and evaluation. No database code.     |
+| [`packages/connectors/`](packages/connectors/)   | Connector actions (`@gatepoint/connectors`): Gmail's actions, their schemas, and the fake demo mailbox.            |
 | [`web-ui/`](web-ui/)                             | React + Vite dashboard for managing agents, policies, approvals and tokens.                                        |
 | [`examples/inbox-agent/`](examples/inbox-agent/) | Demo MCP agent that falls for a prompt injection in a seeded fake mailbox; the gateway blocks the forwards.        |
+| [`scripts/setup/`](scripts/setup/)               | The setup helpers the Quickstart runs: preflight checks, `.env` with generated secrets, a demo workspace.          |
 | [`WEBHOOK_SETUP.md`](WEBHOOK_SETUP.md)           | Webhook notifications for approval decisions.                                                                      |
 
 The project was originally called Conduit. Code, headers, environment variables and npm package names now use Gatepoint. See [Migrating from Conduit](#migrating-from-conduit).
 
 ## Quickstart
 
-You need Node.js 24+, pnpm (`corepack enable`) and PostgreSQL. To run Postgres locally with Docker:
+You need Node.js 24+, pnpm (`corepack enable`) and Docker with Compose v2, running. Every command below works as written in bash, zsh and Windows PowerShell. Run them from a fresh clone, in this order:
+
+```bash
+git clone https://github.com/Aditya292248/gatePoint-Prod.git gatepoint
+cd gatepoint
+pnpm install                        # the workspace; running from source and the tests need it
+node scripts/setup/preflight.mjs    # Node, git, Docker and free ports 3000 and 5173
+node scripts/setup/env.mjs          # writes .env with generated secrets (never printed)
+docker compose up -d --build        # Postgres, the gateway and the web UI; the first build takes minutes
+node scripts/setup/demo.mjs         # a demo workspace with a fake mailbox and an agent token
+```
+
+Then open `http://localhost:5173/dashboard` and sign in with the account in `.gatepoint/demo-account.txt`. `docker compose down` stops the stack and keeps the data.
+
+- **A port is taken** (preflight fails on 3000 or 5173): `node scripts/setup/env.mjs --set GATEPOINT_GATEWAY_PORT=3100 --set GATEPOINT_WEB_PORT=5273`, then continue with `docker compose up -d --build`. The URLs follow the ports.
+- **`Cannot find module ...scripts/setup/...` (`MODULE_NOT_FOUND`)**: the checkout is older than these scripts, or you are not in the repository root. Run `git pull` (or clone again), then `pnpm install`, and start over from the top.
+- **`demo.mjs` cannot reach the gateway**: wait until `docker compose ps` shows the gateway `healthy`, then run it again.
+
+To let a coding agent do all of this, see [Set up with a coding agent](#set-up-with-a-coding-agent).
+
+### Run from source
+
+To work on the gateway or the web UI, run them outside Docker. You need PostgreSQL; to run it with Docker:
 
 ```bash
 docker run -d --name gatepoint-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16
 ```
 
-### 1. Configure the gateway
+#### 1. Configure the gateway
+
+From the repository root, after `pnpm install`:
 
 ```bash
-pnpm install    # at the repository root; installs every package
 cd gateway
 cp .env.example .env
-node scripts/generate-admin-token.js   # writes ROOT_ADMIN_TOKEN into .env
+node scripts/generate-admin-token.js   # writes ROOT_ADMIN_TOKEN, and VAULT_KEK_V1 if empty, into .env
 ```
 
 Then edit `gateway/.env`:
@@ -57,8 +82,8 @@ Then edit `gateway/.env`:
 | ------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`                                               | Yes           | e.g. `postgresql://postgres:postgres@localhost:5432/postgres`                                                                                               |
 | `ROOT_ADMIN_TOKEN`                                           | Yes           | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret.                                                    |
-| `OPENAI_API_KEY`                                             | Yes           | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it.                                             |
-| `VAULT_KEK_V1`                                               | In production | Key that encrypts stored OAuth credentials: 32 random bytes, base64 (`openssl rand -base64 32`).                                                            |
+| `OPENAI_API_KEY`                                             | Yes           | Used for dashboard summaries. The gateway will not start without a value; `.env.example` has a placeholder that starts it, summaries need a real key.       |
+| `VAULT_KEK_V1`                                               | Yes           | Key that encrypts stored OAuth credentials: 32 random bytes, base64. `generate-admin-token.js` fills it when empty and never replaces it.                   |
 | `PORT`                                                       | No            | Defaults to `3000`.                                                                                                                                         |
 | `CORS_ORIGINS`                                               | No            | Defaults to `http://localhost:5173` (the web UI dev server).                                                                                                |
 | `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64`     | No            | Ed25519 key (32-byte seed, Base64) that signs decision-log checkpoints; the public key is optional and must match. Unset: the checkpoint routes answer 503. |
@@ -77,17 +102,19 @@ Then edit `gateway/.env`:
 | `APPROVAL_HOLD_MS` / `APPROVAL_EXPIRY_MS`                    | No            | How long an "Ask me" call is held open (default 45 s) and how long a reviewer has to decide (default 15 min).                                               |
 | Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)          | No            | See the comments in `.env.example`.                                                                                                                         |
 
-### 2. Create the database schema and run the gateway
+#### 2. Create the database schema and run the gateway
 
 ```bash
 pnpm exec prisma generate
 pnpm exec prisma migrate deploy   # creates the schema, or applies new migrations
-pnpm dev                          # http://localhost:3000
+pnpm dev                          # builds packages/policy and packages/connectors, then http://localhost:3000
 ```
+
+`pnpm dev` builds the workspace packages the gateway imports first, because they resolve to their `dist/` folders, which a fresh clone does not have. To run the compiled gateway instead, run `pnpm build` from the repository root, then `pnpm start` here (it runs `dist/server.js` with `tsx`, like the Docker image).
 
 `prisma migrate deploy` applies the migrations in `prisma/migrations/`, starting with the `0_init` baseline on an empty database. Run it again after you pull changes that add migrations. Do not use `prisma db push`: it skips the hand-written SQL in the migrations (such as the partial unique index on enabled policy versions) and records no migration history.
 
-#### Databases created before the baseline migration
+##### Databases created before the baseline migration
 
 `0_init` was added after databases already existed, so on those databases it must be marked as applied rather than run. Otherwise `migrate deploy` fails with `type "ApprovalStatus" already exists` (P3018) or `The database schema is not empty` (P3005). Run these commands once from `gateway/`, with `DATABASE_URL` pointing at that database. Then use `migrate deploy` as usual.
 
@@ -112,13 +139,15 @@ pnpm dev                          # http://localhost:3000
 
   If the database is behind `schema.prisma`, run `pnpm exec prisma db push` once first to bring it up to date.
 
-Check that it is up:
+Check that it is up (in Windows PowerShell 5.1, type `curl.exe`: plain `curl` there is another command):
 
 ```bash
 curl http://localhost:3000/health
 ```
 
-### 3. Run the web UI
+#### 3. Run the web UI
+
+In a second terminal, from the repository root:
 
 ```bash
 cd web-ui
@@ -129,15 +158,9 @@ Open `http://localhost:5173/dashboard`, sign up, and create an agent. The web UI
 
 ### Run with Docker
 
-To run Postgres, the gateway and the web UI together instead:
+The [Quickstart](#quickstart) runs the Docker stack. In it, the gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. The web UI's nginx also proxies the gateway on its own origin (`/v1`, `/mcp` and the OAuth endpoints), and the web bundle calls the API there (`VITE_API_URL=/`), so one origin serves everything; that is what the [tunnel](#connect-claude-or-chatgpt-through-a-tunnel) exposes. Without the demo workspace, open `http://localhost:5173/dashboard` and sign up to create your first tenant. Root admin calls use `GATEPOINT_ROOT_ADMIN_TOKEN` from `.env`. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, `node scripts/setup/env.mjs --set GATEPOINT_OPENAI_API_KEY=<key>` and `docker compose up -d gateway`.
 
-```bash
-docker compose up --build
-```
-
-The gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. The web UI's nginx also proxies the gateway on its own origin (`/v1`, `/mcp` and the OAuth endpoints), and the web bundle calls the API there (`VITE_API_URL=/`), so one origin serves everything; that is what the [tunnel](#connect-claude-or-chatgpt-through-a-tunnel) exposes. Open `http://localhost:5173/dashboard` and sign up to create your first tenant. Root admin calls use the `ROOT_ADMIN_TOKEN` set in `docker-compose.yml`. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, set `GATEPOINT_OPENAI_API_KEY` in your shell before `docker compose up`.
-
-All credentials in `docker-compose.yml` are dev-only placeholders. Change them if the stack is reachable by anyone else, and never use them in production. On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
+Compose reads the root `.env` that `env.mjs` writes; `node scripts/setup/env.mjs --check` lists which settings are set without showing them. Without a `.env`, `docker-compose.yml` falls back to dev-only placeholder credentials. Never use those if the stack is reachable by anyone else, or in production. On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
 
 ### Sign in with Google
 
@@ -222,10 +245,10 @@ A new workspace starts with a default rule per risk tier for every agent: readin
 
 `docker-compose.yml` has an optional [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) under the `tunnel` profile: a random `https://<name>.trycloudflare.com` URL, no Cloudflare account needed, in front of the web UI's origin (which proxies the gateway). That one URL serves `/mcp`, the OAuth endpoints and the consent screen.
 
-The tunnel makes your stack reachable by anyone who has the URL, and the default secrets in `docker-compose.yml` are public. Set your own first, in the shell you run compose from (the web proxy also refuses the `X-Root-Admin-Token` header, so the root token only works on `localhost:3000`):
+The tunnel makes your stack reachable by anyone who has the URL, and the default secrets in `docker-compose.yml` are public. Make sure `.env` holds your own: the Quickstart's `env.mjs` generated them, and running it again only fills what is missing (the web proxy also refuses the `X-Root-Admin-Token` header, so the root token only works on `localhost:3000`). Also [limit who can sign up](#limit-who-can-sign-up).
 
 ```bash
-export GATEPOINT_ROOT_ADMIN_TOKEN=$(openssl rand -hex 32)
+node scripts/setup/env.mjs
 ```
 
 1. Start the stack with the tunnel:
@@ -240,16 +263,22 @@ export GATEPOINT_ROOT_ADMIN_TOKEN=$(openssl rand -hex 32)
    docker compose logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | head -n 1
    ```
 
+   In Windows PowerShell:
+
+   ```powershell
+   (docker compose logs tunnel | Select-String 'https://[a-z0-9-]+\.trycloudflare\.com').Matches.Value | Select-Object -First 1
+   ```
+
 3. Point the gateway at it, and recreate only the gateway (the tunnel keeps its URL):
 
    ```bash
-   export GATEPOINT_PUBLIC_BASE_URL=https://<name>.trycloudflare.com GATEPOINT_WEB_APP_URL=https://<name>.trycloudflare.com
+   node scripts/setup/env.mjs --set GATEPOINT_PUBLIC_BASE_URL=https://<name>.trycloudflare.com --set GATEPOINT_WEB_APP_URL=https://<name>.trycloudflare.com
    docker compose --profile tunnel up -d gateway
    ```
 
 4. Add `https://<name>.trycloudflare.com/mcp` to a client, then sign in and click **Allow** on the consent screen:
-   - **claude.ai**: Settings → Connectors → **Add custom connector**, paste the URL, then **Connect**.
-   - **ChatGPT**: Settings → Apps & Connectors → Advanced settings → turn on **Developer mode**, then create a connector with the URL and OAuth authentication.
+   - **claude.ai** or the desktop app: **Customize → Connectors**, **+ → Add custom connector**, paste the URL, **Add**, then **Connect**. Any plan (Free allows one custom connector); on Team and Enterprise an organization owner adds it first.
+   - **ChatGPT** (chatgpt.com, a Business, Enterprise or Edu workspace that allows MCP plugins): **Plugins → + → Add custom MCP server**, paste the URL, choose OAuth, create it, then install it.
    - **Claude Code**: `claude mcp add --transport http gatepoint https://<name>.trycloudflare.com/mcp`, then `/mcp` → **Authenticate**.
 
 What the gateway needs behind the tunnel, all set in `docker-compose.yml`:
@@ -269,7 +298,7 @@ To show Gatepoint to someone without any setup on their side (one invitation lin
 Anyone who can open the web UI can create an account and a workspace, with email and password or with **Continue with Google** (including from the MCP consent screen). Before you expose the stack through a tunnel or a public deployment, list who may sign up:
 
 ```bash
-export GATEPOINT_SIGNUP_ALLOWED_EMAILS="priya@acme.com, omar@example.org, @acme.com"
+node scripts/setup/env.mjs --set "GATEPOINT_SIGNUP_ALLOWED_EMAILS=priya@acme.com, omar@example.org, @acme.com"
 docker compose up -d gateway
 ```
 
@@ -301,6 +330,71 @@ Each gateway instance also runs an approval sweeper (`gateway/src/approvals/swee
 - **Google sign-in**: nothing from Google is stored but the account's `sub` (`PortalUser.googleSub`); the access token from the sign-in exchange is dropped unread. The attempt's `state` is stored hashed, works once, expires after 10 minutes and must match a cookie set on the browser that started it.
 - **Agent grants** (`gp_agt_...`): the MCP bearer token for one agent acting for one user. Shown once, stored as a sha256 hash, compared in constant time, revocable from the dashboard. It stops working when it is revoked, its agent is deleted or its user leaves the tenant.
 - **Personal access tokens**: short-lived tokens (one hour by default, at most 24) issued from **Settings** for scripts and development CLIs that call the dashboard API. A token acts with its user's role, is shown once and is stored bcrypt-hashed.
+
+## Design decisions
+
+### The gateway holds the credentials and runs the action
+
+```text
+agent (Claude, ChatGPT, a script)
+  │  MCP tools/call, with a grant token or an OAuth token bound to <PUBLIC_BASE_URL>/mcp
+  ▼
+gateway ── validate args ── derive facts ── policy: allow | ask | block
+  │                                              │ ask: hold the request, wait for a person
+  ▼                                              ▼
+Gmail API  ◀── access token fetched for the call, from the vaulted refresh token
+```
+
+The agent never sees a Google credential, so it cannot call Gmail around the gateway. The facts rules match on, such as `derived.external_recipients`, are computed from the arguments and the workspace's verified domains, never taken from the agent. Refresh tokens are sealed with AES-256-GCM under a per-record key, wrapped by `VAULT_KEK_V1` and bound to their tenant and owner (see [Credentials](#credentials)).
+
+### Fail closed
+
+A call runs only when a policy allows it. No policy for the agent and action, an invalid policy, regex or JSONPath, or a full approval queue (`APPROVAL_CAP_PER_AGENT`, `APPROVAL_CAP_PER_TENANT`) all deny. An approval covers exactly the arguments the reviewer saw: their hash (`argsHash`, sha256 of RFC 8785 JSON) is stored with it, and if the stored arguments no longer match at run time the call fails with `args_mismatch` without reaching Gmail.
+
+### At most once: the APPROVED → EXECUTING claim
+
+```mermaid
+stateDiagram-v2
+  [*] --> APPROVAL_PENDING: Ask rule
+  APPROVAL_PENDING --> APPROVED: reviewer approves
+  APPROVAL_PENDING --> DENIED: reviewer denies, or nobody decides in time
+  APPROVED --> EXECUTING: claim, UPDATE ... WHERE status = 'APPROVED'
+  EXECUTING --> SUCCEEDED
+  EXECUTING --> FAILED: nothing was sent
+  EXECUTING --> OUTCOME_UNKNOWN: sweeper, after TOOL_CALL_STUCK_AFTER_MS
+```
+
+Sending email is not idempotent, and several requests can race to run one approved call: the held `tools/call`, `gatepoint_await_approval`, another gateway instance. Each one tries the claim, a compare-and-set in Postgres, and exactly one gets the row. The others wait for the outcome it records. A waiter whose hold runs out while the call is running answers `approved_running` ("it may already have happened; do not call it again"), never "not run".
+
+### Uncertain delivery is reported, not retried
+
+If a gateway stops between the claim and recording the result, the row stays `EXECUTING`. The sweeper (every `APPROVAL_SWEEP_INTERVAL_MS`, default 30 s) marks it `OUTCOME_UNKNOWN` once it has been running for `TOOL_CALL_STUCK_AFTER_MS` (default 10 minutes). It is never retried: retrying could send the email twice. The agent gets `status: "outcome_unknown"`, telling it not to retry and to ask the user to check the Sent folder. A Gmail call that times out is reported the same way ("may or may not have happened"), and the demo guide calls it "Outcome unknown".
+
+### A tamper-evident log with signed checkpoints
+
+Every decision, approval and admin change is appended to a per-tenant hash chain, the decision log:
+
+```text
+hash[n] = sha256( hash[n-1] || JCS({ seq, at, kind, payload, prevHash }) )
+```
+
+A database trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`, and `GET /v1/dashboard/audit/verify` recomputes the chain. Someone who owns the table could still rewrite it and recompute every hash, so the gateway also signs checkpoints: an Ed25519 signature (`GW_CA_ED25519_PRIVATE_B64`) over the tenant, a `seq` and its hash, exported from the dashboard (`/v1/dashboard/audit/checkpoint`) and kept outside the database. A rewrite at or before a kept checkpoint no longer verifies. Entries after the newest kept checkpoint are covered only by a later one. Payloads hold ids, hashes and derived facts, never email bodies or addresses.
+
+### Supported today
+
+- Gmail through MCP: search, read, draft and forward, against real Gmail or a fake in-memory mailbox (`CONNECTOR_MODE=fake`).
+- MCP over streamable HTTP, with OAuth 2.1 (Claude, ChatGPT, Claude Code) or agent grant tokens.
+- A permission grid per agent and action (allow, ask, block, with conditions), approvals in the web UI, and held calls that return the result once someone decides.
+- The decision log, signed checkpoints, per-agent rate limits, the approval cap and an invitation-only hosted demo.
+
+### Current limitations
+
+- Gmail is the only connector.
+- Slack can be installed and given a channel, but approval cards are not posted yet.
+- The fake mailbox lives in memory: a gateway restart empties its outbox, while the call records stay.
+- A call marked `OUTCOME_UNKNOWN` needs a person to check what happened; Gatepoint cannot.
+- When a response rule withholds a result, the action has already run, but the agent is told it was blocked.
+- Approval webhooks fire when someone decides, not when the approved action finishes.
 
 ## Migrating from Conduit
 

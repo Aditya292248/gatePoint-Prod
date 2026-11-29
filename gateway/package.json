@@ -6,10 +6,10 @@
   "main": "dist/server.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "dev": "tsx src/server.ts",
-    "demo": "tsx src/cli/demo.ts",
+    "dev": "pnpm --silent --filter \"@gatepoint/gateway^...\" build && tsx src/server.ts",
+    "demo": "pnpm --silent --filter \"@gatepoint/gateway^...\" build && tsx src/cli/demo.ts",
     "generate": "prisma generate",
-    "start": "node dist/server.js",
+    "start": "tsx dist/server.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "validate-policies": "tsx scripts/validate-policies.ts",
