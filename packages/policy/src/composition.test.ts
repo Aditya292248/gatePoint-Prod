@@ -401,4 +401,36 @@ describe("summarizeRequestPolicies", () => {
       hardBlocked: true,
     });
   });
+
+  // The consent screen says "your rules treat some requests differently" from this. Rules from every
+  // applicable policy combine at evaluation, so a rule in a broader policy counts too.
+  describe("exceptions: request rules (from any applicable policy) that lead somewhere other than the default", () => {
+    it("counts a deny rule in the every-agent policy under an agent's own Allow default", () => {
+      const summary = summarize([
+        policy("all-ask", "require_approval", [rule("outside-no", "deny")]),
+        policy("priya-allow", "allow", [], forPriya),
+      ]);
+      expect(summary.defaultEffect).toBe("allow");
+      expect(summary.exceptions).toEqual(["deny"]);
+    });
+
+    it("leaves out rules with the default's own effect, response rules and other agents' rules", () => {
+      const summary = summarize([
+        policy("all-allow", "allow", [rule("same", "allow"), rule("redact", "redact", "response")]),
+        policy("other-block", "deny", [rule("ask-other", "require_approval")], { agent: "other" }),
+      ]);
+      expect(summary.exceptions).toEqual([]);
+    });
+
+    it("lists each effect once, strictest first", () => {
+      const summary = summarize([
+        policy("all-allow", "allow", [rule("a", "require_approval"), rule("b", "deny"), rule("c", "require_approval")]),
+      ]);
+      expect(summary.exceptions).toEqual(["deny", "require_approval"]);
+    });
+
+    it("is empty when nothing applies", () => {
+      expect(summarize([]).exceptions).toEqual([]);
+    });
+  });
 });

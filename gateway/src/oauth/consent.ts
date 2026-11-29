@@ -18,6 +18,7 @@ import {
 } from "@prisma/client";
 
 import { getConfig } from "../config";
+import { preferredConnection } from "../connections/usable";
 import { HttpError } from "../lib/errors";
 import { availableActionsFor } from "../mcp/tools";
 import { CONNECTOR_MANIFESTS } from "../pipeline/executeAction";
@@ -115,31 +116,31 @@ function connectorNameOf(connectorId: string): string {
   return CONNECTOR_MANIFESTS.find((manifest) => manifest.id === connectorId)?.name ?? connectorId;
 }
 
+/**
+ * Some calls end differently from the default: a request rule in any applicable policy (they combine
+ * at evaluation, see @gatepoint/policy) leads to another effect.
+ */
 function hasExceptions(summary: RequestPolicySummary): boolean {
-  if (summary.hardBlocked || !summary.policy) return false;
-  return summary.policy.ruleSet.some(
-    (rule) =>
-      rule.phase !== "response" &&
-      (rule.effect === "allow" || rule.effect === "deny" || rule.effect === "require_approval") &&
-      rule.effect !== summary.defaultEffect,
-  );
+  return !summary.hardBlocked && summary.exceptions.length > 0;
 }
 
 /** The JSON the consent screen renders (GET /v1/oauth/consent/:requestId). */
 export async function describeAuthorizationRequest(request: PendingRequest, actor: ConsentActor) {
-  const [tenant, user, agent, gmail] = await Promise.all([
+  const [tenant, user, agent, gmailConnections] = await Promise.all([
     prisma.tenant.findUniqueOrThrow({ where: { id: actor.tenantId }, select: { id: true, name: true } }),
     prisma.portalUser.findUniqueOrThrow({
       where: { id: actor.userId },
       select: { id: true, email: true, displayName: true },
     }),
     findClientAgent(prisma, actor, request.clientId),
-    prisma.connection.findFirst({
+    prisma.connection.findMany({
       where: { tenantId: actor.tenantId, userId: actor.userId, connectorId: "gmail" },
-      orderBy: { updatedAt: "desc" },
-      select: { status: true, externalEmail: true },
+      select: { status: true, externalEmail: true, grantedScopes: true, createdAt: true },
     }),
   ]);
+  // The connection a tool call would run through, not just the latest one touched: a newer
+  // connection in ERROR must not hide an ACTIVE one.
+  const gmail = preferredConnection(gmailConnections);
   const actions = await availableActionsFor(
     { tenantId: actor.tenantId, userId: actor.userId, agentId: agent?.id ?? NOT_YET_CREATED_AGENT },
     { includeHardBlocked: true },
