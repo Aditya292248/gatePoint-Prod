@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Skeleton, ToastProvider as KitToastProvider } from '../../ui';
@@ -17,22 +17,24 @@ const PENDING_POLL_MS = 30_000;
 /** The number of approvals waiting for an answer, refreshed every PENDING_POLL_MS. */
 function usePendingCount(): PendingApprovals {
   const [count, setCount] = useState<number | null>(null);
+  const active = useRef(true);
+  const refresh = useCallback(() => {
+    fetchApprovals('pending', 1).then(
+      (list) => active.current && setCount(list.pendingCount),
+      // Keep the last count; the badge is a hint, and the Approvals page shows the real error.
+      () => undefined,
+    );
+  }, []);
   useEffect(() => {
-    let active = true;
-    const load = () =>
-      fetchApprovals('pending', 1).then(
-        (list) => active && setCount(list.pendingCount),
-        // Keep the last count; the badge is a hint, and the Approvals page shows the real error.
-        () => undefined,
-      );
-    void load();
-    const timer = window.setInterval(load, PENDING_POLL_MS);
+    active.current = true;
+    refresh();
+    const timer = window.setInterval(refresh, PENDING_POLL_MS);
     return () => {
-      active = false;
+      active.current = false;
       window.clearInterval(timer);
     };
-  }, []);
-  return useMemo(() => ({ count, setCount }), [count]);
+  }, [refresh]);
+  return useMemo(() => ({ count, setCount, refresh }), [count, refresh]);
 }
 
 /** The 120px grid lines from the landing page, fixed behind every signed-in page. */

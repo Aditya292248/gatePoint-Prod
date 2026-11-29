@@ -2,6 +2,7 @@
 // /audit/verify return, a brand-new workspace gets empty states that say what to do next, and a card whose
 // request fails says so without taking the others down. Negative case: Home shows nothing from the old
 // sample data (its names, numbers and "Sample data" tag) and sends no request outside /v1/dashboard.
+import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -12,6 +13,7 @@ import { AUDIT_ENTRIES } from '../../test/auditFixture';
 import { DRAFT, FORWARD, pendingResponse } from '../../test/approvalsFixture';
 import { apiError, json, stubFetch } from '../../test/fetchStub';
 import type { ShellData } from '../data/types';
+import { PendingApprovalsContext } from '../shell/pendingApprovals';
 import HomePage from './HomePage';
 
 const shellData = (pendingApprovals: number): ShellData => ({
@@ -20,16 +22,25 @@ const shellData = (pendingApprovals: number): ShellData => ({
   pendingApprovals,
 });
 
+/** The shell's shared count, as AppShell provides it: starts at the badge's number, pages may update it. */
+function PendingCount({ initial, children }: { initial: number; children: React.ReactNode }) {
+  const [count, setCount] = React.useState<number | null>(initial);
+  const value = React.useMemo(() => ({ count, setCount, refresh: () => undefined }), [count]);
+  return <PendingApprovalsContext.Provider value={value}>{children}</PendingApprovalsContext.Provider>;
+}
+
 function renderHome(pendingApprovals = 0) {
   return render(
     <AuthProvider>
-      <MemoryRouter initialEntries={['/home']}>
-        <Routes>
-          <Route element={<Outlet context={shellData(pendingApprovals)} />}>
-            <Route path="/home" element={<HomePage />} />
-          </Route>
-        </Routes>
-      </MemoryRouter>
+      <PendingCount initial={pendingApprovals}>
+        <MemoryRouter initialEntries={['/home']}>
+          <Routes>
+            <Route element={<Outlet context={shellData(pendingApprovals)} />}>
+              <Route path="/home" element={<HomePage />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </PendingCount>
     </AuthProvider>,
   );
 }

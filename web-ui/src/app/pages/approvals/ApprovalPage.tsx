@@ -8,6 +8,7 @@ import { ArrowLeft, Check, ChevronDown, CheckCircle2, Code, Hand, MessageCircle,
 import { Button, Card, Skeleton, useToast } from '../../../ui';
 import { cx } from '../../../ui/cx';
 import { GatewayError, decideApproval, fetchApproval } from '../../data/api';
+import { usePendingApprovals } from '../../shell/pendingApprovals';
 import type { ApprovalDecision, ApprovalDetail, ApprovalStatus } from '../../data/types';
 import { Tile } from '../../ui/primitives';
 import {
@@ -66,6 +67,7 @@ const ApprovalPage: React.FC = () => {
   const fromDemo = useSearchParams()[0].get('from') === 'demo';
   const { detail, error, refresh } = useApproval(approvalId);
   const { toast } = useToast();
+  const pending = usePendingApprovals();
   const now = useNow(POLL_MS);
   // The answer just given, shown until the gateway's copy says the same (or the gateway refuses it).
   const [answered, setAnswered] = useState<ApprovalStatus | null>(null);
@@ -78,6 +80,8 @@ const ApprovalPage: React.FC = () => {
     try {
       await decideApproval(detail.approval.toolCallId, decision);
       toast(decidedToast(decision, detail.approval));
+      // The sidebar badge and Home count this approval until the gateway says otherwise.
+      pending.refresh();
     } catch (err) {
       setAnswered(null);
       toast(failedToast(err));
