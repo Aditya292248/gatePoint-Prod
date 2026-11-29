@@ -299,6 +299,12 @@ const DemoSetupPage: React.FC = () => {
         </CardHeader>
         <CardBody className="flex flex-col gap-5">
           <ConnectionStatus progress={progress} client={client} started={started} />
+          {connected ? null : (
+            <p className="text-xs text-gray-400">
+              Use {label} in this same browser: Gatepoint's sign-in screen opens wherever {label} runs, and only this
+              browser is signed in to your demo.
+            </p>
+          )}
           <div>
             <p className="mb-2 text-sm font-semibold text-white">Gatepoint server URL</p>
             <CopyField value={progress.mcp_url} label="Copy server URL" primary={!connected} />

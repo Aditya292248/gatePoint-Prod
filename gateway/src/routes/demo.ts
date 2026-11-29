@@ -1,5 +1,8 @@
 // The hosted demo's visitor routes (DEMO_MODE=true; 404 otherwise). See src/demo/invitations.ts.
 //
+// - GET /v1/demo/mode: 200 on a demo gateway (404 otherwise, like every route here). Public: the
+//   consent screen asks it when it finds no session, to explain demo sign-in instead of offering
+//   sign-in methods the demo does not have.
 // - POST /v1/demo/invitations/status { invitation, browser_key? }: what the welcome page should
 //   offer (start, resume, or a recovery message). Reads only; never claims.
 // - POST /v1/demo/redeem { invitation, browser_key, client }: claims the invitation (or resumes the
@@ -55,6 +58,10 @@ function requireDemoMode(_req: Request, _res: Response, next: NextFunction): voi
 }
 
 const router = express.Router();
+
+router.get("/v1/demo/mode", requireDemoMode, (_req, res) => {
+  res.json({ demo: true });
+});
 
 router.post(
   "/v1/demo/invitations/status",

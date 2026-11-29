@@ -247,6 +247,12 @@ describe.skipIf(!databaseUrl)("GET /v1/demo/progress (real database)", () => {
     });
   });
 
+  it("tells anyone, signed in or not, that this gateway runs the demo", async () => {
+    const response = await request(app).get("/v1/demo/mode");
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ demo: true });
+  });
+
   it("answers 404 for a workspace that is not a demo", async () => {
     // A demo visitor's session whose workspace is detached from its invitation stands in for an
     // ordinary workspace's session.
