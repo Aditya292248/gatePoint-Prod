@@ -3,7 +3,9 @@
 // Negative cases: a 409 takes the answer back and shows the toast; a VIEWER's buttons are disabled; an
 // approval from another workspace (404) shows a not-found message. Moving to another approval never
 // shows (or lets you answer) the previous one, a slow answer for the previous one is dropped, and a
-// failed refresh says the page may be out of date.
+// failed refresh says the page may be out of date (audit #4). Approving is not running: after an
+// approval the page says the call waits for the agent, then shows it running and how it ended, never a
+// success it does not know about (audit #15).
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -109,7 +111,7 @@ describe('ApprovalPage', () => {
 
     expect(await screen.findByText('Someone already decided this')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
-    expect(screen.queryByText('Approved. The agent’s request runs now.')).toBeNull();
+    expect(screen.queryByText(/^Approved/)).toBeNull();
   });
 
   it('links back to the demo guide when opened from it, and to the inbox otherwise', async () => {
@@ -186,6 +188,73 @@ describe('ApprovalPage', () => {
 
       expect(await screen.findByText(/Couldn't refresh this request/)).toBeInTheDocument();
       expect(screen.getByText(/may be out of date/)).toBeInTheDocument();
+    });
+  });
+
+  it('answers nothing when the gateway sends a different request than the address names', async () => {
+    stubFetch({ [DETAIL]: () => json(200, detailResponse(DRAFT)) });
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('does not match the address');
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Deny' })).not.toBeInTheDocument();
+  });
+
+  describe('after approving: approval is not execution', () => {
+    const approvedAs = (outcome: string) =>
+      detailResponse({
+        ...FORWARD,
+        status: 'approved',
+        decided_at: new Date().toISOString(),
+        decided_by: { user_id: 'user-1', email: 'priya@acme.com' },
+        decided_via: 'dashboard',
+        outcome,
+      });
+
+    it('says it waits for the agent, then that it is running, then how it ended', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let answer = detailResponse();
+      stubFetch({
+        [DETAIL]: () => json(200, answer),
+        'POST /v1/dashboard/tool-calls/call-forward/approve': () => {
+          answer = approvedAs('approved');
+          return json(200, { success: true });
+        },
+      });
+      renderPage();
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+      await screen.findByText(/It runs when the agent picks up your answer/);
+      expect(screen.queryByText(/runs now/)).toBeNull();
+      expect(screen.queryByText(/Ran once/)).toBeNull();
+
+      answer = approvedAs('executing');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(await screen.findByText(/Gatepoint is running it now/)).toBeInTheDocument();
+      expect(screen.queryByText(/It runs when the agent picks up your answer/)).toBeNull();
+
+      answer = approvedAs('succeeded');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(await screen.findByText(/Gatepoint ran it once, and it finished/)).toBeInTheDocument();
+    });
+
+    it('says so when the approved call failed, and claims no success', async () => {
+      stubFetch({ [DETAIL]: () => json(200, approvedAs('failed')) });
+      renderPage();
+
+      expect(await screen.findByText(/failed when Gatepoint ran it/)).toBeInTheDocument();
+      expect(screen.queryByText(/finished/)).toBeNull();
+    });
+
+    it('says the result is unknown when the gateway stopped mid-run', async () => {
+      stubFetch({ [DETAIL]: () => json(200, approvedAs('outcome_unknown')) });
+      renderPage();
+
+      expect(await screen.findByText(/may or may not have gone through/)).toBeInTheDocument();
     });
   });
 });
