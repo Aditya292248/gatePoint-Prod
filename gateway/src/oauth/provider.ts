@@ -66,16 +66,22 @@ export type FamilyRevocationReason = "auth_code_reuse" | "refresh_token_reuse" |
  * True while the authorization behind a code or token still stands: its grant is not revoked,
  * its agent still exists in the tenant, its user is still a member of the tenant and the
  * workspace's access has not ended (an expired or retired demo).
+ *
+ * Inside a transaction, pass its client as `db`: the checks then read within it, and do not wait
+ * for a second pool connection while the transaction holds one.
  */
-export async function authorizationIsActive(subject: Omit<OAuthSubject, "clientId">): Promise<boolean> {
+export async function authorizationIsActive(
+  subject: Omit<OAuthSubject, "clientId">,
+  db: Prisma.TransactionClient = prisma,
+): Promise<boolean> {
   const [grant, agent, membership, open] = await Promise.all([
-    prisma.agentUserGrant.findUnique({ where: { id: subject.grantId }, select: { revokedAt: true, tenantId: true } }),
-    prisma.agent.findFirst({ where: { id: subject.agentId, tenantId: subject.tenantId }, select: { id: true } }),
-    prisma.tenantMembership.findUnique({
+    db.agentUserGrant.findUnique({ where: { id: subject.grantId }, select: { revokedAt: true, tenantId: true } }),
+    db.agent.findFirst({ where: { id: subject.agentId, tenantId: subject.tenantId }, select: { id: true } }),
+    db.tenantMembership.findUnique({
       where: { tenantId_userId: { tenantId: subject.tenantId, userId: subject.userId } },
       select: { id: true },
     }),
-    workspaceIsOpen(subject.tenantId),
+    workspaceIsOpen(subject.tenantId, db),
   ]);
   return Boolean(grant && !grant.revokedAt && grant.tenantId === subject.tenantId && agent && membership && open);
 }
@@ -203,7 +209,7 @@ export class GatepointOAuthProvider implements OAuthServerProvider {
           // Exchanged concurrently: treat it like any other reuse (after this transaction).
           throw new CodeRaceError(row);
         }
-        if (!(await authorizationIsActive(row))) {
+        if (!(await authorizationIsActive(row, tx))) {
           throw new InvalidGrantError("The authorization was revoked.");
         }
         return this.issueTokens(tx, row, row.familyId, row.scopes);
@@ -255,7 +261,7 @@ export class GatepointOAuthProvider implements OAuthServerProvider {
           data: { usedAt: new Date() },
         });
         if (rotated.count === 0) throw new RefreshRaceError(row);
-        if (!(await authorizationIsActive(row))) {
+        if (!(await authorizationIsActive(row, tx))) {
           throw new InvalidGrantError("The authorization was revoked.");
         }
         return this.issueTokens(tx, row, row.familyId, requestedScopes.length > 0 ? requestedScopes : row.scopes);
