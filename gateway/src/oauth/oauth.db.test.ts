@@ -672,6 +672,16 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       });
       expect(refused.status).toBe(400);
       expect(refused.body.error).toBe("invalid_client_metadata");
+
+      // An empty list asks for no grant at all (omitting grant_types means authorization_code).
+      const empty = await register({
+        client_name: "No grants",
+        redirect_uris: [REDIRECT],
+        token_endpoint_auth_method: "none",
+        grant_types: [],
+      });
+      expect(empty.status).toBe(400);
+      expect(empty.body.error).toBe("invalid_client_metadata");
     });
 
     it("refuses a document whose grant types do not include authorization_code", async () => {
