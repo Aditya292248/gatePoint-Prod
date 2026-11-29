@@ -298,6 +298,8 @@ model PortalSession {
   tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   userId    String
   user      PortalUser      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The role at issue time. Requests act with the user's current TenantMembership role
+  // (middleware/portalAuth.ts), so this is not what the credential can do.
   role      MembershipRole
   createdAt DateTime        @default(now())
   expiresAt DateTime
@@ -315,6 +317,8 @@ model PortalPersonalAccessToken {
   tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   userId     String
   user       PortalUser      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The role at issue time. Requests act with the user's current TenantMembership role
+  // (middleware/portalAuth.ts), so this is not what the credential can do.
   role       MembershipRole
   name       String
   tokenHash  String          @unique

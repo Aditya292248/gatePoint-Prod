@@ -1,7 +1,8 @@
 // Audit #1: dashboard credentials follow the user's current membership, against a real Postgres.
 // A session (cookie or header) or PAT issued while the user was a member stops working once the
 // membership is removed, and acts with the current role once the role changes. Negative case:
-// the other members of the workspace keep working.
+// the other members of the workspace keep working. A member removed and added again does not get
+// their old credentials back.
 import { randomBytes } from "crypto";
 import type { Express } from "express";
 import { MembershipRole, type PrismaClient } from "@prisma/client";
@@ -94,6 +95,16 @@ describe.skipIf(!databaseUrl)("dashboard credentials after a membership change (
       expect(response.status).toBe(401);
       expect(response.body.error.code).toBe("unauthorized");
     });
+  });
+
+  it("stays refused with credentials issued before they were removed and added again", async () => {
+    const member = await newMember(MembershipRole.ADMIN);
+    const { userId } = await prisma.tenantMembership.delete({ where: { id: member.membershipId } });
+    await prisma.tenantMembership.create({ data: { tenantId: t.tenantId, userId, role: "ADMIN" } });
+
+    expect((await request(app).get("/v1/dashboard/tenant").set(cookie(member.session))).status).toBe(401);
+    expect((await request(app).get("/v1/dashboard/tenant").set(header(member.session))).status).toBe(401);
+    expect((await request(app).get("/v1/dashboard/agents").set(header(member.pat))).status).toBe(401);
   });
 
   describe("a demoted member", () => {

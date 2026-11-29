@@ -5,6 +5,8 @@
 // A session or PAT acts with its user's current membership, read on every request: removing a
 // member refuses their existing credentials, and changing their role changes what those
 // credentials can do. The role stored on the session or PAT row is only the role at issue time.
+// A credential issued before the current membership began (the user was removed, then added
+// again) stays refused.
 import { NextFunction, Request, Response as ExpressResponse } from "express";
 import { MembershipRole } from "@prisma/client";
 
@@ -32,13 +34,23 @@ type PortalAuth = PortalAuthContext & { via: AuthTransport };
 
 type PortalRequest = Request & { portalAuth?: PortalAuth };
 
-/** The user's current role in the tenant, or null when they are no longer a member. */
-async function currentMembershipRole(tenantId: string, userId: string): Promise<MembershipRole | null> {
+/**
+ * The role a session or PAT acts with: its user's current role in its tenant. Null when the user is
+ * no longer a member, or the credential was issued before their current membership began.
+ */
+async function currentMembershipRole(credential: {
+  tenantId: string;
+  userId: string;
+  createdAt: Date;
+}): Promise<MembershipRole | null> {
   const membership = await prisma.tenantMembership.findUnique({
-    where: { tenantId_userId: { tenantId, userId } },
-    select: { role: true },
+    where: { tenantId_userId: { tenantId: credential.tenantId, userId: credential.userId } },
+    select: { role: true, createdAt: true },
   });
-  return membership?.role ?? null;
+  if (!membership || credential.createdAt.getTime() < membership.createdAt.getTime()) {
+    return null;
+  }
+  return membership.role;
 }
 
 const NOT_A_MEMBER = "You are no longer a member of this workspace.";
@@ -81,7 +93,7 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
         throw new HttpError(401, "unauthorized", "Invalid or expired admin session.");
       }
 
-      const role = await currentMembershipRole(session.tenantId, session.userId);
+      const role = await currentMembershipRole(session);
 
       if (!role) {
         throw new HttpError(401, "unauthorized", NOT_A_MEMBER);
@@ -163,7 +175,7 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       session.expiresAt.getTime() > Date.now() &&
       !workspaceAccessEnded(session.tenant)
     ) {
-      const role = await currentMembershipRole(session.tenantId, session.userId);
+      const role = await currentMembershipRole(session);
 
       if (!role) {
         throw new HttpError(401, "unauthorized", NOT_A_MEMBER);
@@ -188,7 +200,7 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
     const pat = await findActivePersonalAccessToken(adminToken);
 
     if (pat) {
-      const role = await currentMembershipRole(pat.tenantId, pat.userId);
+      const role = await currentMembershipRole(pat);
 
       if (!role) {
         throw new HttpError(401, "unauthorized", NOT_A_MEMBER);
