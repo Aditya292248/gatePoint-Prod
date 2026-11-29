@@ -40,7 +40,7 @@ function renderAt(hash: string) {
       <MemoryRouter initialEntries={['/demo']}>
         <Routes>
           <Route path="/demo" element={<DemoWelcome />} />
-          <Route path="/connect" element={<Where />} />
+          <Route path="/demo/setup" element={<Where />} />
         </Routes>
       </MemoryRouter>
     </AuthProvider>,
@@ -75,7 +75,7 @@ describe('DemoWelcome', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Try with ChatGPT' }));
 
-    expect(await screen.findByTestId('where')).toHaveTextContent('/connect?client=chatgpt');
+    expect(await screen.findByTestId('where')).toHaveTextContent('/demo/setup?client=chatgpt');
     const [redeem] = redeemCalls(calls);
     const body = redeem.body as { invitation: string; browser_key: string; client: string };
     expect(body).toMatchObject({ invitation: SECRET, client: 'chatgpt' });
@@ -103,7 +103,7 @@ describe('DemoWelcome', () => {
     expect(screen.getByRole('button', { name: /Try with ChatGPT/ })).toBeDisabled();
     release();
 
-    expect(await screen.findByTestId('where')).toHaveTextContent('/connect?client=claude');
+    expect(await screen.findByTestId('where')).toHaveTextContent('/demo/setup?client=claude');
     expect(redeemCalls(calls)).toHaveLength(1);
   });
 
@@ -116,7 +116,7 @@ describe('DemoWelcome', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Continue the demo' }));
 
-    expect(await screen.findByTestId('where')).toHaveTextContent('/connect?client=claude');
+    expect(await screen.findByTestId('where')).toHaveTextContent('/demo/setup?client=claude');
     expect(redeemCalls(calls)[0].body).toMatchObject({ client: 'claude' });
   });
 
@@ -178,7 +178,7 @@ describe('DemoWelcome', () => {
       'GET /v1/dashboard/tenant': () => json(200, { tenant: { id: 't-demo', name: 'Gatepoint demo' }, role: 'ADMIN' }),
     });
     renderAt('');
-    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/connect?client=chatgpt'));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/demo/setup?client=chatgpt'));
   });
 
   it('asks a visitor without a link or session to open their invitation', async () => {

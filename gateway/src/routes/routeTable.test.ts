@@ -120,6 +120,7 @@ describe("route table", () => {
         "POST /v1/demo/invitations/status [<anonymous>]",
         "POST /v1/demo/redeem [<anonymous>]",
         "GET /v1/demo/current [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "GET /v1/demo/progress [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
       ]
     `);
   });

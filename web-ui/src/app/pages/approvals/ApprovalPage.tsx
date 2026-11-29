@@ -3,7 +3,7 @@
 // request behind "Details". Reloads every POLL_MS while it waits; an answer shows at once and is
 // taken back, with a toast, if the gateway refuses it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check, ChevronDown, CheckCircle2, Code, Hand, MessageCircle, X, XCircle } from 'lucide-react';
 import { Button, Card, Skeleton, useToast } from '../../../ui';
 import { cx } from '../../../ui/cx';
@@ -62,6 +62,8 @@ function useApproval(approvalId: string) {
 
 const ApprovalPage: React.FC = () => {
   const { approvalId = '' } = useParams();
+  // Opened from the hosted demo's guide: the back link returns there.
+  const fromDemo = useSearchParams()[0].get('from') === 'demo';
   const { detail, error, refresh } = useApproval(approvalId);
   const { toast } = useToast();
   const now = useNow(POLL_MS);
@@ -117,11 +119,11 @@ const ApprovalPage: React.FC = () => {
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-5">
       <Link
-        to="/approvals"
+        to={fromDemo ? '/demo/setup' : '/approvals'}
         className="inline-flex w-fit items-center gap-1.5 text-sm/normal text-gp-primary hover:text-gp-highlight"
       >
         <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-        All approvals
+        {fromDemo ? 'Back to the demo guide' : 'All approvals'}
       </Link>
 
       <Card padded className="flex flex-col gap-5">

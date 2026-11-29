@@ -6,6 +6,8 @@
 //   demo this browser claimed) and signs the browser in with the usual portal session and CSRF
 //   cookies. The secret travels in the JSON body, never in a URL.
 // - GET /v1/demo/current: the signed-in visitor's demo (which client they picked, when it ends).
+// - GET /v1/demo/progress: the guided setup page's state: whether the visitor's chat app has
+//   connected (observed MCP use, verified client identity) and their invoice forward's outcome.
 import express from "express";
 import { z } from "zod";
 
@@ -24,6 +26,8 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { HttpError } from "../lib/errors";
 import { authenticateRootAdmin } from "../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../middleware/requireTenantRole";
+import { pendingApprovalsWhere } from "../approvals/pending";
+import { demoProgress } from "../demo/progress";
 import { oauthUrlsFrom } from "../oauth/urls";
 import { prisma } from "../prisma";
 import { AUDIT_EVENTS, extractAuditContext, logAuditEventAsync } from "../services/auditLog";
@@ -130,6 +134,49 @@ router.get(
       demo_expires_at: demo.expiresAt.toISOString(),
       // The same value as `resource` in /.well-known/oauth-protected-resource/mcp.
       mcp_url: oauthUrlsFrom(getConfig()).resource.href,
+    });
+  }),
+);
+
+router.get(
+  "/v1/demo/progress",
+  authenticateRootAdmin,
+  requireTenantRole("VIEWER", { actors: ["session"] }),
+  asyncHandler(async (req, res) => {
+    requireDemoMode();
+    const tenant = tenantOf(req);
+    if (tenant.actor.kind !== "session") throw new HttpError(403, "insufficient_role", "Sign in to the demo.");
+    const demo = await demoForTenant(tenant.id);
+    if (!demo || !demo.expiresAt) {
+      throw new HttpError(404, "not_a_demo", "This workspace is not a demo workspace.");
+    }
+    const [progress, pendingApprovals] = await Promise.all([
+      demoProgress(tenant.id, tenant.actor.userId),
+      // For the shell's "waiting for you" badge, which the guide keeps current (as the inbox does).
+      prisma.approval.count({ where: pendingApprovalsWhere(tenant.id, new Date()) }),
+    ]);
+    const { connection, forward } = progress;
+    res.json({
+      chosen_client: demo.client,
+      demo_expires_at: demo.expiresAt.toISOString(),
+      mcp_url: oauthUrlsFrom(getConfig()).resource.href,
+      pending_approvals: pendingApprovals,
+      connection: {
+        state: connection.state,
+        client: connection.client,
+        agent: connection.agent,
+      },
+      forward: forward && {
+        tool_call_id: forward.toolCallId,
+        approval_id: forward.approvalId,
+        agent_id: forward.agentId,
+        status: forward.status,
+        recipients: forward.recipients,
+        external: forward.external,
+        message: forward.message,
+        created_at: forward.createdAt.toISOString(),
+        decided_at: forward.decidedAt?.toISOString() ?? null,
+      },
     });
   }),
 );

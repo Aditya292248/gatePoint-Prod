@@ -2,7 +2,7 @@
 // only shows this page; nothing is redeemed until the visitor picks Claude or ChatGPT, so link
 // previews and prefetches (which never run this page's buttons, and never see the fragment) cannot
 // use the invitation. Picking one redeems it for this browser, which signs the browser in to its
-// own demo workspace, then moves on to connecting the chosen assistant.
+// own demo workspace, then moves on to the guide (/demo/setup) for the chosen assistant.
 //
 // Without a fragment (a refresh after the link was redeemed, which removes it from the address
 // bar), a signed-in visitor resumes their demo; anyone else is told to open their invitation link.
@@ -22,13 +22,14 @@ import {
   type InvitationStatus,
 } from '../../services/demoApi';
 import { hasPortalSession } from '../../utils/adminToken';
+import { DEMO_SETUP_PATH } from '../../app/pages/demo/demoCopy';
 
 const DEMO_PATH = '/demo';
 
 const CLIENT_LABEL: Record<DemoClient, string> = { claude: 'Claude', chatgpt: 'ChatGPT' };
 
-/** Where a signed-in visitor goes to connect the assistant they picked. */
-const connectPathFor = (client: DemoClient) => `/connect?client=${client}`;
+/** Where a signed-in visitor goes next: the guide, with the assistant they picked. */
+const connectPathFor = (client: DemoClient) => `${DEMO_SETUP_PATH}?client=${client}`;
 
 type Problem = { title: string; message: string };
 

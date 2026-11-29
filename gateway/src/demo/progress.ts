@@ -1,0 +1,200 @@
+// Where a demo visitor is, for the guided setup page (GET /v1/demo/progress): whether their chat
+// app has connected, and what happened to the invoice forward it was asked to make.
+//
+// - Connected means observed, never assumed: a grant of the visitor's that an MCP client has used
+//   (lastUsedAt, set by mcp/auth.ts on an authenticated /mcp request). An approved consent whose
+//   grant was never used is "authorized"; a consent screen bound to the visitor and not yet
+//   answered is "consent_pending".
+// - The app is named as Claude or ChatGPT only when its OAuth registration proves it: a Client ID
+//   Metadata Document hosted on the vendor's domain, or redirect URIs that all point there (an
+//   authorization code can only reach the redirect URI). A client_name is self-asserted, so
+//   anything else is shown by its name as unverified.
+// - The forward is the newest gmail.forward call this visitor's connected agent made in this
+//   workspace, so an older run or another pending request (a draft) never stands in for it.
+import { OAuthClientRegistration, ToolCallStatus, type ToolCall } from "@prisma/client";
+import { demoMailbox } from "@gatepoint/connectors";
+
+import { prisma } from "../prisma";
+import type { DemoClient } from "./invitations";
+
+export type ConnectionState = "not_started" | "consent_pending" | "authorized" | "connected";
+
+export type ForwardStatus =
+  /** Held for the visitor's decision. */
+  | "waiting"
+  | "denied"
+  /** Nobody decided in time. */
+  | "expired"
+  /** The visitor approved; the held call (or gatepoint_await_approval) has not run it yet. */
+  | "approved"
+  | "executing"
+  /** The connector sent it: it is in the demo outbox. */
+  | "executed"
+  | "failed"
+  /** The gateway stopped mid-send; never retried. */
+  | "outcome_unknown";
+
+/** A message of the demo mailbox, from the mailbox itself (the connector's data), never from the agent. */
+export interface DemoMessage {
+  id: string;
+  subject: string;
+  from: string;
+  attachments: string[];
+}
+
+export interface DemoProgress {
+  connection: {
+    state: ConnectionState;
+    client: { kind: DemoClient | null; name: string; verified: boolean } | null;
+    agent: { id: string; name: string | null } | null;
+  };
+  forward: {
+    toolCallId: string;
+    approvalId: string | null;
+    agentId: string;
+    status: ForwardStatus;
+    recipients: string[];
+    external: boolean;
+    message: DemoMessage | null;
+    createdAt: Date;
+    decidedAt: Date | null;
+  } | null;
+}
+
+const VENDOR_DOMAINS: Record<DemoClient, readonly string[]> = {
+  claude: ["claude.ai", "claude.com", "anthropic.com"],
+  chatgpt: ["chatgpt.com", "openai.com"],
+};
+
+function vendorOfHost(host: string): DemoClient | null {
+  const name = host.toLowerCase();
+  for (const [vendor, domains] of Object.entries(VENDOR_DOMAINS) as Array<[DemoClient, readonly string[]]>) {
+    if (domains.some((domain) => name === domain || name.endsWith(`.${domain}`))) return vendor;
+  }
+  return null;
+}
+
+function httpsHost(value: string): string | null {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.hostname : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Claude or ChatGPT when the client's registration proves it, otherwise null. */
+export function verifiedVendor(client: {
+  registration: OAuthClientRegistration;
+  clientId: string;
+  redirectUris: string[];
+}): DemoClient | null {
+  if (client.registration === OAuthClientRegistration.METADATA_DOCUMENT) {
+    const host = httpsHost(client.clientId);
+    return host ? vendorOfHost(host) : null;
+  }
+  const vendors = client.redirectUris.map((uri) => {
+    const host = httpsHost(uri);
+    return host ? vendorOfHost(host) : null;
+  });
+  const [first] = vendors;
+  return first && vendors.every((vendor) => vendor === first) ? first : null;
+}
+
+function forwardStatus(call: Pick<ToolCall, "status" | "errorCode">): ForwardStatus {
+  switch (call.status) {
+    case ToolCallStatus.APPROVAL_PENDING:
+      return "waiting";
+    case ToolCallStatus.DENIED:
+      return call.errorCode === "approval_expired" ? "expired" : "denied";
+    case ToolCallStatus.APPROVED:
+      return "approved";
+    case ToolCallStatus.EXECUTING:
+      return "executing";
+    case ToolCallStatus.SUCCEEDED:
+      return "executed";
+    case ToolCallStatus.OUTCOME_UNKNOWN:
+      return "outcome_unknown";
+    default:
+      return "failed";
+  }
+}
+
+const stringList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+
+function seededMessage(messageId: unknown): DemoMessage | null {
+  if (typeof messageId !== "string") return null;
+  const seed = demoMailbox().find((message) => message.id === messageId);
+  if (!seed) return null;
+  return {
+    id: messageId,
+    subject: seed.subject,
+    from: seed.from,
+    attachments: (seed.attachments ?? []).map((attachment) => attachment.filename),
+  };
+}
+
+export async function demoProgress(tenantId: string, userId: string): Promise<DemoProgress> {
+  const grants = await prisma.agentUserGrant.findMany({
+    where: { tenantId, userId, revokedAt: null },
+    include: {
+      agent: { select: { id: true, name: true } },
+      oauthClient: { select: { name: true, clientId: true, registration: true, redirectUris: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  // The grant to report: the most recently used one, else the newest.
+  const used = grants
+    .filter((grant) => grant.lastUsedAt)
+    .sort((a, b) => b.lastUsedAt!.getTime() - a.lastUsedAt!.getTime());
+  const grant = used[0] ?? grants[0] ?? null;
+
+  let state: ConnectionState;
+  if (used.length > 0) state = "connected";
+  else if (grant) state = "authorized";
+  else {
+    const pending = await prisma.oAuthAuthorizationRequest.count({
+      where: { tenantId, userId, decidedAt: null, expiresAt: { gt: new Date() } },
+    });
+    state = pending > 0 ? "consent_pending" : "not_started";
+  }
+
+  const client = grant?.oauthClient
+    ? (() => {
+        const kind = verifiedVendor(grant.oauthClient);
+        return { kind, name: grant.oauthClient.name, verified: kind !== null };
+      })()
+    : null;
+
+  let forward: DemoProgress["forward"] = null;
+  if (grant && state === "connected") {
+    const call = await prisma.toolCall.findFirst({
+      where: { tenantId, userId, agentId: grant.agentId, actionId: "gmail.forward" },
+      orderBy: { createdAt: "desc" },
+      include: { approvals: { orderBy: { createdAt: "desc" }, take: 1 } },
+    });
+    if (call) {
+      const args = (call.args ?? {}) as Record<string, unknown>;
+      const derived = ((call.evaluatedPayload as { derived?: Record<string, unknown> } | null)?.derived ??
+        {}) as Record<string, unknown>;
+      const approval = call.approvals[0] ?? null;
+      forward = {
+        toolCallId: call.id,
+        approvalId: approval?.id ?? null,
+        agentId: call.agentId,
+        status: forwardStatus(call),
+        recipients: [...stringList(args.to), ...stringList(args.cc), ...stringList(args.bcc)],
+        external: derived.external_recipients === true,
+        message: seededMessage(args.messageId),
+        createdAt: call.createdAt,
+        decidedAt: approval?.decidedAt ?? null,
+      };
+    }
+  }
+
+  return {
+    connection: { state, client, agent: grant ? { id: grant.agent.id, name: grant.agent.name } : null },
+    forward,
+  };
+}

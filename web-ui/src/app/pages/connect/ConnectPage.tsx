@@ -2,13 +2,14 @@
 // /mcp URL (from GET /v1/dashboard/onboarding) and three steps per app. The OAuth consent screen
 // those apps open lives at /connect/consent, outside the signed-in shell.
 import React, { useMemo, useRef } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Check, ExternalLink, MailX } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Check, MailX } from 'lucide-react';
 import { dashboardApi } from '../../../services/dashboardApi';
-import { Button, Card, CardBody, CardDescription, CardHeader, CardTitle, Skeleton, cx } from '../../../ui';
+import { Card, CardBody, CardDescription, CardHeader, CardTitle, Skeleton, cx } from '../../../ui';
 import { useResource } from '../../data/useResource';
 import PageHead from '../../shell/PageHead';
 import CopyField from '../../ui/CopyField';
+import ClientSteps from './ClientSteps';
 import { clientGuides, type ClientGuide, type ClientId } from './clients';
 
 const tabId = (id: ClientId) => `connect-tab-${id}`;
@@ -29,46 +30,7 @@ const ClientPanel: React.FC<{ guide: ClientGuide; hidden: boolean }> = ({ guide,
         <CardDescription>{guide.lead}</CardDescription>
       </CardHeader>
       <CardBody>
-        <ol className="mt-2 flex flex-col gap-5">
-          {guide.steps.map((step, i) => (
-            <li key={step.title} className="grid grid-cols-[34px_minmax(0,1fr)] gap-3.5">
-              <span
-                aria-hidden="true"
-                className="grid h-[30px] w-[30px] place-items-center rounded-full border-[1.5px] border-gp-primary/60 text-[13px] font-semibold text-gp-primary"
-              >
-                {i + 1}
-              </span>
-              <div className="min-w-0">
-                <h3 className="text-base/normal font-semibold text-white">{step.title}</h3>
-                <p className="mt-0.5 text-sm/normal text-gray-400">{step.body}</p>
-                {step.commands?.map((command) => (
-                  <CopyField key={command.value} value={command.value} label={command.label} className="mt-3" />
-                ))}
-                {step.link || step.internal ? (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {step.link ? (
-                      <Button asChild size="sm">
-                        <a href={step.link.href} target="_blank" rel="noreferrer">
-                          <ExternalLink aria-hidden="true" />
-                          {step.link.label}
-                          <span className="sr-only"> (opens in a new tab)</span>
-                        </a>
-                      </Button>
-                    ) : null}
-                    {step.internal ? (
-                      <Button asChild size="sm" variant="ghost">
-                        <Link to={step.internal.to}>
-                          {step.internal.label}
-                          <ArrowRight aria-hidden="true" />
-                        </Link>
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ol>
+        <ClientSteps steps={guide.steps} />
       </CardBody>
     </Card>
   </section>
