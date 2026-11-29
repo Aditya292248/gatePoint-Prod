@@ -117,9 +117,9 @@ describe("route table", () => {
         "GET /v1/oauth/consent/:requestId [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "POST /v1/oauth/consent/:requestId [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/audit-logs [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
-        "POST /v1/demo/invitations/status [<anonymous>]",
-        "POST /v1/demo/redeem [<anonymous>]",
-        "GET /v1/demo/current [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "POST /v1/demo/invitations/status [requireDemoMode, <anonymous>]",
+        "POST /v1/demo/redeem [requireDemoMode, <anonymous>]",
+        "GET /v1/demo/current [requireDemoMode, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
       ]
     `);
   });
