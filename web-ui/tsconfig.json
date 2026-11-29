@@ -24,6 +24,7 @@
     "src/components/ui",
     "src/context",
     "src/pages/connect",
+    "src/pages/demo",
     "src/pages/AuthPage.tsx",
     "src/pages/DashboardPage.tsx",
     "src/services",

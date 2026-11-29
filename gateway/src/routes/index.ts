@@ -23,6 +23,7 @@ import { dashboardHomeRoutes } from "./dashboard/home";
 import { googleConnectionRoutes } from "./connections/google";
 import { oauthConsentRoutes } from "./oauth/consent";
 import { auditRoutes } from "./audit";
+import { demoRoutes } from "./demo";
 
 const router = express.Router();
 
@@ -46,5 +47,6 @@ router.use(dashboardHomeRoutes);
 router.use(googleConnectionRoutes);
 router.use(oauthConsentRoutes);
 router.use(auditRoutes);
+router.use(demoRoutes);
 
 export { router as gatewayRoutes };

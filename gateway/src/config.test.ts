@@ -500,6 +500,23 @@ describe("loadConfig", () => {
     });
   });
 
+  describe("hosted demo", () => {
+    it("is off by default and on with DEMO_MODE=true and the fake connector", () => {
+      expect(loadConfig(VALID_ENV).demo).toEqual({ enabled: false });
+      expect(loadConfig({ ...VALID_ENV, DEMO_MODE: "true", CONNECTOR_MODE: "fake" }).demo).toEqual({ enabled: true });
+    });
+
+    it("refuses DEMO_MODE with real connectors, with the shared fake Google sign-in, or a value other than true or false", () => {
+      expect(configError({ ...VALID_ENV, DEMO_MODE: "true" }).issues).toEqual([
+        "DEMO_MODE=true needs CONNECTOR_MODE=fake: demo workspaces get the simulated mailbox, never a real Gmail account.",
+      ]);
+      expect(
+        configError({ ...VALID_ENV, DEMO_MODE: "true", CONNECTOR_MODE: "fake", GOOGLE_SIGNIN_FAKE: "true" }).issues,
+      ).toEqual(["DEMO_MODE=true refuses GOOGLE_SIGNIN_FAKE=true: it signs every visitor in as one shared user."]);
+      expect(configError({ ...VALID_ENV, DEMO_MODE: "yes" }).issues).toEqual(["DEMO_MODE must be true or false."]);
+    });
+  });
+
   describe("approvals", () => {
     it("holds 45 s, polls every 2 s and expires approvals after 15 min by default, without LISTEN", () => {
       expect(loadConfig(VALID_ENV).approvals).toEqual({

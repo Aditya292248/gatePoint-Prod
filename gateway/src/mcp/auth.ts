@@ -10,6 +10,7 @@ import type { NextFunction, Request, Response } from "express";
 import { logger as defaultLogger } from "../lib/logger";
 import { authorizationIsActive, findLiveAccessToken } from "../oauth/provider";
 import { prisma } from "../prisma";
+import { workspaceIsOpen } from "../utils/workspaceAccess";
 import { agentGrantTokenMatches, parseAgentGrantToken } from "./grantTokens";
 
 export interface McpAuthContext {
@@ -62,15 +63,17 @@ export const verifyAgentGrantToken: McpTokenVerifier = async (token) => {
     return null;
   }
 
-  // The grant only works while its agent exists in the tenant and its user is still a member.
-  const [agent, membership] = await Promise.all([
+  // The grant only works while its agent exists in the tenant, its user is still a member and the
+  // workspace's access has not ended.
+  const [agent, membership, open] = await Promise.all([
     prisma.agent.findFirst({ where: { id: grant.agentId, tenantId: grant.tenantId }, select: { id: true } }),
     prisma.tenantMembership.findUnique({
       where: { tenantId_userId: { tenantId: grant.tenantId, userId: grant.userId } },
       select: { id: true },
     }),
+    workspaceIsOpen(grant.tenantId),
   ]);
-  if (!agent || !membership) return null;
+  if (!agent || !membership || !open) return null;
 
   recordGrantUse(grant);
   return {

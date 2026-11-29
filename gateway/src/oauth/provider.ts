@@ -29,6 +29,7 @@ import { OAuthTokenKind, type OAuthToken, type Prisma } from "@prisma/client";
 
 import type { Logger } from "../lib/logger";
 import { prisma } from "../prisma";
+import { workspaceIsOpen } from "../utils/workspaceAccess";
 import { AUDIT_EVENTS, logAuditEventAsync } from "../services/auditLog";
 import { currentAuditContext } from "./auditContext";
 import type { PrismaClientsStore } from "./clientsStore";
@@ -63,18 +64,20 @@ export type FamilyRevocationReason = "auth_code_reuse" | "refresh_token_reuse" |
 
 /**
  * True while the authorization behind a code or token still stands: its grant is not revoked,
- * its agent still exists in the tenant and its user is still a member of the tenant.
+ * its agent still exists in the tenant, its user is still a member of the tenant and the
+ * workspace's access has not ended (an expired or retired demo).
  */
 export async function authorizationIsActive(subject: Omit<OAuthSubject, "clientId">): Promise<boolean> {
-  const [grant, agent, membership] = await Promise.all([
+  const [grant, agent, membership, open] = await Promise.all([
     prisma.agentUserGrant.findUnique({ where: { id: subject.grantId }, select: { revokedAt: true, tenantId: true } }),
     prisma.agent.findFirst({ where: { id: subject.agentId, tenantId: subject.tenantId }, select: { id: true } }),
     prisma.tenantMembership.findUnique({
       where: { tenantId_userId: { tenantId: subject.tenantId, userId: subject.userId } },
       select: { id: true },
     }),
+    workspaceIsOpen(subject.tenantId),
   ]);
-  return Boolean(grant && !grant.revokedAt && grant.tenantId === subject.tenantId && agent && membership);
+  return Boolean(grant && !grant.revokedAt && grant.tenantId === subject.tenantId && agent && membership && open);
 }
 
 /** The stored access token for `token`, if it is a live access token for `resource`. */

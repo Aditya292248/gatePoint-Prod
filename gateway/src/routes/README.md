@@ -28,6 +28,7 @@ handlers. `index.ts` mounts the modules below in this order.
 | `connections/google.ts`    | `/v1/connections/google/start`, `/callback` (302 redirects)          | Browser (signed-in session)     |
 | `oauth/consent.ts`         | `/v1/oauth/consent/:requestId` (GET details, POST approve or deny)   | Consent screen (session)        |
 | `audit.ts`                 | `GET /v1/audit-logs`                                                 | Web UI (portal auth)            |
+| `demo.ts`                  | `/v1/demo/invitations/status`, `/v1/demo/redeem`, `/v1/demo/current` | Demo welcome page (DEMO_MODE)   |
 
 Authentication lives in `../middleware/`: `portalAuth.ts` (root token, portal session or
 personal access token, plus CSRF for cookie sessions).

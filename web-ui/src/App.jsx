@@ -14,6 +14,7 @@ import AgentSettingsPage from './pages/AgentSettingsPage';
 import DocsPage from './pages/DocsPage';
 import DashboardPage from './pages/DashboardPage';
 import ConsentPage from './pages/connect/Consent';
+import DemoWelcome from './pages/demo/DemoWelcome';
 import RequireAuth from './components/auth/RequireAuth';
 import AppShell from './app/shell/AppShell';
 import HomePage from './app/pages/HomePage';
@@ -75,6 +76,7 @@ function App() {
         <Route path="/docs" element={<DocsPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/connect/consent" element={<ConsentPage />} />
+        <Route path="/demo" element={<DemoWelcome />} />
         <Route
           element={
             <RequireAuth>

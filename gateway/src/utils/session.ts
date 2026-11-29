@@ -48,6 +48,8 @@ export const findActivePortalSession = async (token: string) => {
 
   return prisma.portalSession.findUnique({
     where: { tokenHash },
+    // accessEndsAt: a session in a workspace whose access has ended is refused (utils/workspaceAccess.ts).
+    include: { tenant: { select: { accessEndsAt: true } } },
   });
 };
 

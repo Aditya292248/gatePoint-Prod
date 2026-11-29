@@ -45,6 +45,8 @@ const envSchema = z.object({
   GMAIL_API_URL: z.string().optional(),
   // "true" makes Sign in with Google use a fixed fake identity when no Google client is set.
   GOOGLE_SIGNIN_FAKE: z.string().optional(),
+  // "true" turns on the invitation-only hosted demo (src/demo); parsed by parseDemo into `demo`.
+  DEMO_MODE: z.string().optional(),
   // PUBLIC_BASE_URL and OAUTH_CIMD_DEV_ALLOW_HOSTS are parsed by parseOAuthServer below.
   PUBLIC_BASE_URL: z.string().optional(),
   OAUTH_CIMD_DEV_ALLOW_HOSTS: z.string().optional(),
@@ -116,6 +118,14 @@ export interface ConnectorsConfig {
 // Per (tenant, agent), counted in Postgres so every gateway instance shares them (src/limits).
 
 /** One bucket of a tool-call rate limit. */
+/**
+ * The invitation-only hosted demo (src/demo, docs/demo.md). DEMO_MODE=true lets invitation links
+ * create private demo workspaces with the simulated mailbox, so it needs CONNECTOR_MODE=fake.
+ */
+export interface DemoConfig {
+  readonly enabled: boolean;
+}
+
 export interface ToolCallBucketLimit {
   /** Sustained calls per minute; 0 turns this bucket off. */
   readonly perMinute: number;
@@ -413,6 +423,7 @@ export interface Config {
   readonly caSigningKey: Ed25519SigningKey | null; // gitleaks:allow (a type, not a secret)
   /** Approval cap: how many approvals may be pending at once, per agent and per tenant. */
   readonly approvalCap: ApprovalCapConfig;
+  readonly demo: DemoConfig;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -657,6 +668,34 @@ function parseConnectors(source: NodeJS.ProcessEnv, issues: string[]): Connector
   return Object.freeze({ mode: mode ?? "real", gmailApiUrl });
 }
 
+/**
+ * Reads DEMO_MODE (default false). The demo gives every visitor the simulated mailbox, so it
+ * refuses real connectors; and every visitor must get a workspace of their own, so it refuses
+ * GOOGLE_SIGNIN_FAKE, which signs everyone in as one shared user.
+ */
+function parseDemo(
+  source: NodeJS.ProcessEnv,
+  connectors: ConnectorsConfig,
+  googleSignInFake: boolean,
+  issues: string[],
+): DemoConfig {
+  const value = optional(source.DEMO_MODE)?.toLowerCase();
+  if (value !== undefined && value !== "true" && value !== "false") {
+    issues.push("DEMO_MODE must be true or false.");
+    return Object.freeze({ enabled: false });
+  }
+  const enabled = value === "true";
+  if (enabled && connectors.mode !== "fake") {
+    issues.push(
+      "DEMO_MODE=true needs CONNECTOR_MODE=fake: demo workspaces get the simulated mailbox, never a real Gmail account.",
+    );
+  }
+  if (enabled && googleSignInFake) {
+    issues.push("DEMO_MODE=true refuses GOOGLE_SIGNIN_FAKE=true: it signs every visitor in as one shared user.");
+  }
+  return Object.freeze({ enabled });
+}
+
 /** Reads APPROVAL_HOLD_MS, APPROVAL_POLL_MS, APPROVAL_EXPIRY_MS and DATABASE_LISTEN_URL. */
 function parseApprovals(source: NodeJS.ProcessEnv, issues: string[]): ApprovalsConfig {
   const milliseconds = (name: string, fallback: number, minimum: number, maximum: number): number => {
@@ -828,6 +867,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const oauth = parseOAuthServer(source, port, issues);
 
+  const demo = parseDemo(source, connectors, googleSignInFake, issues);
+
   const slack = parseSlack(source, connectors.mode, oauth.publicBaseUrl, issues);
 
   const approvals = parseApprovals(source, issues);
@@ -874,6 +915,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     approvals,
     caSigningKey,
     approvalCap,
+    demo,
   });
 }
 
