@@ -195,6 +195,23 @@ describe('Consent page', () => {
     );
   });
 
+  it('signed out on the hosted demo: explains where to finish instead of offering sign-in the demo does not have', async () => {
+    const user = userEvent.setup();
+    stubFetch({
+      [`GET ${CONSENT_API}`]: () => apiError(401, 'unauthorized'),
+      'GET /v1/demo/mode': () => json(200, { demo: true }),
+    });
+    renderConsent();
+
+    expect(await screen.findByRole('heading', { name: 'Finish in your demo browser' })).toBeInTheDocument();
+    expect(screen.getByText(/open your invitation link in this browser/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /email and password/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: "Copy this page's address" }));
+    expect(await navigator.clipboard.readText()).toBe(window.location.href);
+  });
+
   it('signed out (401): email sign-in goes to the sign-in page with a returnTo back to this request', async () => {
     stubFetch({ [`GET ${CONSENT_API}`]: () => apiError(401, 'unauthorized') });
     renderConsent();

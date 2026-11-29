@@ -4,31 +4,31 @@ Where each URL is handled. `app.ts` mounts `health.ts`, then `index.ts`, after t
 middleware (CORS, helmet, cookies, rate limits, body parsing) and before the 404 and error
 handlers. `index.ts` mounts the modules below in this order.
 
-| File                       | URLs                                                                 | Who calls it                    |
-| -------------------------- | -------------------------------------------------------------------- | ------------------------------- |
-| `../oauth/router.ts`       | `/.well-known/*`, `/authorize`, `/token`, `/register`, `/revoke`     | MCP clients (OAuth 2.1)         |
-| `../mcp/router.ts`         | `/mcp` (MCP streamable HTTP; mounted by `app.ts` before `health.ts`) | MCP clients (grant/OAuth token) |
-| `health.ts`                | `/health`, `/healthz`, `/readyz`                                     | Load balancers, Docker          |
-| `portal.ts`                | `/v1/portal/signup`, `/login`, `/logout`                             | Web UI (sign-in and sign-out)   |
-| `portalGoogle.ts`          | `/v1/portal/google/start`, `/callback` (302 redirects)               | Browser (Sign in with Google)   |
-| `tenants.ts`               | `POST /v1/tenants`                                                   | Operators (root admin token)    |
-| `dashboard/tenant.ts`      | `GET /v1/dashboard/tenant`                                           | Web UI (portal auth)            |
-| `dashboard/pats.ts`        | `/v1/dashboard/personal-access-tokens`                               | Web UI (portal auth)            |
-| `dashboard/agents.ts`      | `/v1/dashboard/agents`, `/agents/:agentId/tool-calls`                | Web UI (portal auth)            |
-| `dashboard/agentGrants.ts` | `/v1/dashboard/agents/:agentId/grants`, `/grants/:grantId` (DELETE)  | Web UI (portal auth)            |
-| `dashboard/summary.ts`     | `GET /v1/dashboard/summary`                                          | Web UI (portal auth)            |
-| `dashboard/toolCalls.ts`   | read status, `/v1/dashboard/tool-calls/:callId/approve`, `/deny`     | Web UI (portal auth)            |
-| `dashboard/approvals.ts`   | `/v1/dashboard/approvals` (inbox list), `/approvals/:approvalId`     | Web UI (portal auth)            |
-| `dashboard/policies.ts`    | `GET /v1/dashboard/policies`, `/policies/:policyId` (DELETE)         | Web UI (portal auth)            |
-| `dashboard/rules.ts`       | `/v1/dashboard/rules`, `/rules/:agentKey/:actionId` (PUT, DELETE)    | Web UI (portal auth)            |
-| `dashboard/connections.ts` | `/v1/dashboard/connections`, `/connections/:connectionId` (DELETE)   | Web UI (portal auth)            |
-| `dashboard/audit.ts`       | `GET /v1/dashboard/audit` (decision log), `/audit/verify`            | Web UI (portal auth)            |
-| `dashboard/onboarding.ts`  | `GET /v1/dashboard/onboarding` (first-run checklist, `/mcp` URL)     | Web UI (signed-in session)      |
-| `dashboard/home.ts`        | `GET /v1/dashboard/home` (24-hour decision counts, agent activity)   | Web UI (portal auth)            |
-| `connections/google.ts`    | `/v1/connections/google/start`, `/callback` (302 redirects)          | Browser (signed-in session)     |
-| `oauth/consent.ts`         | `/v1/oauth/consent/:requestId` (GET details, POST approve or deny)   | Consent screen (session)        |
-| `audit.ts`                 | `GET /v1/audit-logs`                                                 | Web UI (portal auth)            |
-| `demo.ts`                  | `/v1/demo/invitations/status`, `/v1/demo/redeem`, `/v1/demo/current` | Demo welcome page (DEMO_MODE)   |
+| File                       | URLs                                                                       | Who calls it                    |
+| -------------------------- | -------------------------------------------------------------------------- | ------------------------------- |
+| `../oauth/router.ts`       | `/.well-known/*`, `/authorize`, `/token`, `/register`, `/revoke`           | MCP clients (OAuth 2.1)         |
+| `../mcp/router.ts`         | `/mcp` (MCP streamable HTTP; mounted by `app.ts` before `health.ts`)       | MCP clients (grant/OAuth token) |
+| `health.ts`                | `/health`, `/healthz`, `/readyz`                                           | Load balancers, Docker          |
+| `portal.ts`                | `/v1/portal/signup`, `/login`, `/logout`                                   | Web UI (sign-in and sign-out)   |
+| `portalGoogle.ts`          | `/v1/portal/google/start`, `/callback` (302 redirects)                     | Browser (Sign in with Google)   |
+| `tenants.ts`               | `POST /v1/tenants`                                                         | Operators (root admin token)    |
+| `dashboard/tenant.ts`      | `GET /v1/dashboard/tenant`                                                 | Web UI (portal auth)            |
+| `dashboard/pats.ts`        | `/v1/dashboard/personal-access-tokens`                                     | Web UI (portal auth)            |
+| `dashboard/agents.ts`      | `/v1/dashboard/agents`, `/agents/:agentId/tool-calls`                      | Web UI (portal auth)            |
+| `dashboard/agentGrants.ts` | `/v1/dashboard/agents/:agentId/grants`, `/grants/:grantId` (DELETE)        | Web UI (portal auth)            |
+| `dashboard/summary.ts`     | `GET /v1/dashboard/summary`                                                | Web UI (portal auth)            |
+| `dashboard/toolCalls.ts`   | read status, `/v1/dashboard/tool-calls/:callId/approve`, `/deny`           | Web UI (portal auth)            |
+| `dashboard/approvals.ts`   | `/v1/dashboard/approvals` (inbox list), `/approvals/:approvalId`           | Web UI (portal auth)            |
+| `dashboard/policies.ts`    | `GET /v1/dashboard/policies`, `/policies/:policyId` (DELETE)               | Web UI (portal auth)            |
+| `dashboard/rules.ts`       | `/v1/dashboard/rules`, `/rules/:agentKey/:actionId` (PUT, DELETE)          | Web UI (portal auth)            |
+| `dashboard/connections.ts` | `/v1/dashboard/connections`, `/connections/:connectionId` (DELETE)         | Web UI (portal auth)            |
+| `dashboard/audit.ts`       | `GET /v1/dashboard/audit` (decision log), `/audit/verify`                  | Web UI (portal auth)            |
+| `dashboard/onboarding.ts`  | `GET /v1/dashboard/onboarding` (first-run checklist, `/mcp` URL)           | Web UI (signed-in session)      |
+| `dashboard/home.ts`        | `GET /v1/dashboard/home` (24-hour decision counts, agent activity)         | Web UI (portal auth)            |
+| `connections/google.ts`    | `/v1/connections/google/start`, `/callback` (302 redirects)                | Browser (signed-in session)     |
+| `oauth/consent.ts`         | `/v1/oauth/consent/:requestId` (GET details, POST approve or deny)         | Consent screen (session)        |
+| `audit.ts`                 | `GET /v1/audit-logs`                                                       | Web UI (portal auth)            |
+| `demo.ts`                  | `/v1/demo/mode`, `/invitations/status`, `/redeem`, `/current`, `/progress` | Demo pages (DEMO_MODE)          |
 
 Authentication lives in `../middleware/`: `portalAuth.ts` (root token, portal session or
 personal access token, plus CSRF for cookie sessions).

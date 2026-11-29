@@ -106,7 +106,7 @@ jobs:
           cache-from: type=gha,scope=web-ui
           cache-to: type=gha,mode=max,scope=web-ui
 
-  # docker-compose.prod.yml is an override: a typo or an unsupported tag only shows up once the two
+  # docker-compose.prod.yml (and docker-compose.demo.yml on top of it) are overrides: a typo or an unsupported tag only shows up once the
   # files are merged. Dummy values stand in for the .env that scripts/setup/env.mjs --prod writes.
   compose-prod:
     name: production compose files
@@ -138,3 +138,26 @@ jobs:
           docker run --rm -e GATEPOINT_DOMAIN -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
             "$(sed -n 's/^ *image: \(caddy:[^ ]*\)$/\1/p' docker-compose.prod.yml)" \
             caddy validate --config /etc/caddy/Caddyfile
+      - name: production forces real connectors and no demo mode, even with demo values in .env
+        run: |
+          GATEPOINT_CONNECTOR_MODE=fake GATEPOINT_DEMO_MODE=true \
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format json \
+            | jq -e '.services.gateway.environment | .CONNECTOR_MODE == "real" and .DEMO_MODE == "false"'
+      # The hosted demo (docs/demo.md): the production override plus docker-compose.demo.yml.
+      - name: demo files validate, publish only Caddy, and force the demo's values
+        run: |
+          DEMO="-f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.demo.yml"
+          docker compose $DEMO config --quiet
+          GATEPOINT_CONNECTOR_MODE=real GATEPOINT_DEMO_MODE=false GATEPOINT_GOOGLE_CLIENT_ID=x \
+            docker compose $DEMO config --format json | jq -e '
+              .name == "gatepoint-demo"
+              and ([.services | to_entries[] | select(.value.ports != null) | .key] == ["caddy"])
+              and (.services.gateway.environment | .CONNECTOR_MODE == "fake" and .DEMO_MODE == "true"
+                and .GOOGLE_SIGNIN_FAKE == "false" and .GOOGLE_CLIENT_ID == "" and .COOKIE_SECURE == "true"
+                and .PUBLIC_BASE_URL == "https://gatepoint.example.com" and .WEB_APP_URL == "https://gatepoint.example.com")'
+          # It must fail, and fail for the missing domain (not for some other mistake in the files).
+          if env -u GATEPOINT_DOMAIN docker compose $DEMO config --quiet 2> missing-domain.txt; then
+            echo "::error::the demo override must require GATEPOINT_DOMAIN"
+            exit 1
+          fi
+          grep -q "GATEPOINT_DOMAIN" missing-domain.txt || { cat missing-domain.txt; echo "::error::the demo override failed for another reason"; exit 1; }

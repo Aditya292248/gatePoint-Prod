@@ -43,6 +43,9 @@ const RESOURCE = `${BASE}/mcp`;
 process.env.CONNECTOR_MODE = "fake";
 process.env.DEMO_MODE = "true";
 process.env.GOOGLE_SIGNIN_FAKE = "false";
+// No Google client (empty, so a local gateway/.env cannot bring one back), as on the demo deployment.
+process.env.GOOGLE_CLIENT_ID = "";
+process.env.GOOGLE_CLIENT_SECRET = "";
 process.env.PUBLIC_BASE_URL = BASE;
 process.env.WEB_APP_URL = "https://demo.example.test";
 process.env.RATE_LIMIT_OAUTH_PER_MIN = "10000";
@@ -51,7 +54,7 @@ process.env.RATE_LIMIT_PORTAL_AUTH_PER_MIN = "10000";
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
 const { loadConfig } = await import("../config");
-const { run: runCli } = await import("../cli/demo");
+const { run: runCli, readinessChecks } = await import("../cli/demo");
 const { createInvitation, retireInvitation, DEMO_GRID } = await import("./invitations");
 const { generateAgentGrantToken } = await import("../mcp/grantTokens");
 
@@ -164,6 +167,41 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
       runCli(["invite"], () => undefined, loadConfig({ ...process.env, DEMO_MODE: "false" })),
     ).rejects.toThrow(/DEMO_MODE=true/);
     expect(await prisma.demoInvitation.count()).toBe(before);
+  });
+
+  it("closes public sign-up: the invitation is the only way in", async () => {
+    const response = await request(app).post("/v1/portal/signup").send({
+      tenant_name: "Walk-in visitor",
+      email: "walk-in@example.com",
+      password: "a-long-enough-password",
+    });
+    expect(response.status).toBe(403);
+    expect(response.body.error).toMatchObject({ code: "signup_not_allowed" });
+    expect(response.body.error.message).toMatch(/invitation-only demo/);
+    expect(await prisma.portalUser.findUnique({ where: { email: "walk-in@example.com" } })).toBeNull();
+  });
+
+  it("reports the deployment ready with one origin and its public metadata, and names what to fix otherwise", async () => {
+    const lines: string[] = [];
+    await runCli(["check"], (line) => lines.push(line), loadConfig({ ...process.env, WEB_APP_URL: BASE }));
+    expect(lines.filter((line) => line.startsWith("FAIL"))).toEqual([]);
+    expect(lines.join("\n")).toContain(`ok    OAuth metadata names ${RESOURCE}`);
+    expect(lines.at(-1)).toMatch(/Ready for visitors/);
+
+    // The web UI on another origin than /mcp: the consent screen and cookies would not line up.
+    const split = await readinessChecks(loadConfig({ ...process.env, WEB_APP_URL: "https://ui.example.test" }), {
+      offline: true,
+    });
+    expect(split.filter((check) => !check.ok).map((check) => check.label)).toEqual([
+      "one origin for the web UI, /mcp and OAuth (WEB_APP_URL = PUBLIC_BASE_URL)",
+    ]);
+    await expect(
+      runCli(
+        ["check", "--offline"],
+        () => undefined,
+        loadConfig({ ...process.env, WEB_APP_URL: "https://ui.example.test" }),
+      ),
+    ).rejects.toThrow(/1 check failed/);
   });
 
   // ---- the welcome page's status check -----------------------------------------------------------

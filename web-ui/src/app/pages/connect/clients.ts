@@ -1,6 +1,13 @@
-// What the Connect page says for each AI app: three steps, a link to the app's own settings
-// where one exists, and the commands to copy. Everything that names the /mcp URL is built
-// from the URL the gateway reports, never hardcoded.
+// What the Connect page (and the hosted demo's setup page) says for each AI app: three steps, a
+// link to the app's own settings where one exists, and the commands to copy. Everything that
+// names the /mcp URL is built from the URL the gateway reports, never hardcoded.
+//
+// The ChatGPT and Claude steps follow the providers' own help pages (checked November 2026):
+// - Claude: support.claude.com/en/articles/11175166 (Customize > Connectors > + > Add custom
+//   connector; Free allows one custom connector; on Team and Enterprise an owner adds it first).
+// - ChatGPT: help.openai.com/en/articles/12584461 and developers.openai.com/api/docs/guides/developer-mode
+//   (Plugins > + > Add custom MCP server; Business, Enterprise and Edu on the web; Pro is limited to
+//   read-only servers).
 import { MessageCircle, Sparkle, Terminal, type LucideIcon } from 'lucide-react';
 
 export type ClientId = 'chatgpt' | 'claude' | 'claude-code';
@@ -31,8 +38,8 @@ export interface ClientGuide {
   steps: [ClientStep, ClientStep, ClientStep];
 }
 
-export const CHATGPT_SETTINGS_URL = 'https://chatgpt.com/#settings/Connectors';
-export const CLAUDE_SETTINGS_URL = 'https://claude.ai/settings/connectors';
+export const CHATGPT_SETTINGS_URL = 'https://chatgpt.com/plugins';
+export const CLAUDE_SETTINGS_URL = 'https://claude.ai/customize/connectors';
 /** Where people create a grant token for an agent that can't sign in. */
 export const GRANT_TOKENS_PATH = '/agents';
 
@@ -46,23 +53,23 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
     {
       id: 'chatgpt',
       tab: 'ChatGPT',
-      tabHint: 'A connector in developer mode',
+      tabHint: 'A custom MCP server plugin',
       icon: MessageCircle,
       title: 'Add Gatepoint to ChatGPT',
-      lead: 'Takes about a minute. You need a ChatGPT plan that allows developer mode.',
+      lead: 'On chatgpt.com, with a Business, Enterprise or Edu workspace that lets you create plugins with MCP servers (your admin decides). Pro accounts can only connect read-only servers, which cannot send email.',
       steps: [
         {
-          title: 'Turn on developer mode',
-          body: 'In ChatGPT, open Settings, then Apps & Connectors, then Advanced settings, and switch on Developer mode.',
-          link: { label: 'Open ChatGPT settings', href: CHATGPT_SETTINGS_URL },
+          title: 'Open Plugins',
+          body: 'In ChatGPT on the web, open Plugins, press +, then Add custom MCP server.',
+          link: { label: 'Open ChatGPT plugins', href: CHATGPT_SETTINGS_URL },
         },
         {
-          title: 'Add a connector',
-          body: 'Choose Create, name it “Gatepoint” and paste your Gatepoint link as the server URL. Keep OAuth as the sign-in method.',
+          title: 'Add Gatepoint',
+          body: 'Name it “Gatepoint”, paste your Gatepoint link as the server URL and choose OAuth. Accept the warning, create it, then install it.',
         },
         {
           title: 'Sign in and allow',
-          body: 'ChatGPT sends you to Gatepoint. Sign in as yourself and press Allow. Then pick Gatepoint from the tools in any chat.',
+          body: 'ChatGPT sends you to Gatepoint: press Allow. In a chat, type @ and pick Gatepoint.',
         },
       ],
     },
@@ -72,20 +79,20 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
       tabHint: 'claude.ai and the desktop app',
       icon: Sparkle,
       title: 'Add Gatepoint to Claude',
-      lead: 'Works in claude.ai and the Claude desktop app. A connector you add in one shows up in the other.',
+      lead: 'Works in claude.ai and the Claude desktop app, on any plan (Free allows one custom connector). On Team and Enterprise, an organization owner adds the connector first; then you press Connect.',
       steps: [
         {
           title: 'Open connector settings',
-          body: 'In claude.ai or the desktop app, open Settings, then Connectors.',
+          body: 'In claude.ai or the desktop app, open Customize, then Connectors.',
           link: { label: 'Open Claude settings', href: CLAUDE_SETTINGS_URL },
         },
         {
           title: 'Add a custom connector',
-          body: 'Choose Add custom connector, name it “Gatepoint” and paste your Gatepoint link. Press Add.',
+          body: 'Press +, then Add custom connector. Name it “Gatepoint”, paste your Gatepoint link and press Add. Leave the sign-in options as they are.',
         },
         {
           title: 'Connect and sign in',
-          body: 'Press Connect next to Gatepoint, sign in as yourself and press Allow.',
+          body: 'Press Connect next to Gatepoint and press Allow on Gatepoint’s screen. In a chat, turn Gatepoint on under + then Connectors.',
         },
       ],
     },

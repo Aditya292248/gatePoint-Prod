@@ -13,6 +13,8 @@ import GoogleSignInButton from '../../components/auth/GoogleSignInButton';
 import GatepointBrand from '../../components/ui/GatepointBrand';
 import { useAuth } from '../../context/AuthContext';
 import { ConsentApiError, consentApi, type ConsentDetails } from '../../services/consentApi';
+import { demoApi } from '../../services/demoApi';
+import CopyField from '../../app/ui/CopyField';
 import { button, card, cx, tone as toneClasses } from '../../app/ui/styles';
 import { goTo } from '../../utils/browserNavigation';
 import { LOGIN_PATH, loginPathFor } from '../../utils/returnTo';
@@ -40,7 +42,8 @@ type Phase =
   | { kind: 'error'; error: ErrorKind; clientName?: string }
   | { kind: 'leaving'; to: 'app' | 'google'; clientName?: string }
   | { kind: 'signed_out' }
-  | { kind: 'sign_in' };
+  /** demo: this gateway is the hosted demo, where the invitation is the only way in. */
+  | { kind: 'sign_in'; demo: boolean };
 
 function phaseForError(error: unknown, clientName?: string): Phase {
   if (error instanceof ConsentApiError && error.status === 401) return { kind: 'signed_out' };
@@ -169,9 +172,11 @@ const ConsentPage: React.FC = () => {
   useEffect(() => {
     if (phase.kind !== 'signed_out') return;
     let current = true;
-    void signOut().then(() => {
-      if (current) setPhase({ kind: 'sign_in' });
-    });
+    void signOut()
+      .then(() => demoApi.isDemoGateway())
+      .then((demo) => {
+        if (current) setPhase({ kind: 'sign_in', demo });
+      });
     return () => {
       current = false;
     };
@@ -248,6 +253,37 @@ const ConsentPage: React.FC = () => {
             <Spinner className="text-gp-primary" />
             {label}
           </p>
+        </section>
+      </Shell>
+    );
+  }
+
+  if (phase.kind === 'sign_in' && phase.demo) {
+    // The hosted demo has no sign-in: the visitor's session comes from their invitation, in the
+    // browser that redeemed it. The chat app opened this screen in another browser.
+    return (
+      <Shell>
+        <section className={cx(card, 'p-6 sm:p-8')} aria-labelledby="consent-demo-title">
+          <h1 id="consent-demo-title" className="text-2xl font-bold text-white">
+            Finish in your demo browser
+          </h1>
+          <p className="mt-2 text-sm/relaxed text-gray-300">
+            This browser isn't signed in to your Gatepoint demo. Your AI app opened this screen in the browser you use
+            it in, and your demo is open in a different one.
+          </p>
+          <ul className="mt-4 space-y-3 text-sm/relaxed text-gray-300">
+            <li>
+              <span className="font-semibold text-white">Easiest:</span> open your invitation link in this browser and
+              connect again from the guide there. If you already used the link in another browser, ask the presenter for
+              a new invitation.
+            </li>
+            <li>
+              <span className="font-semibold text-white">Or</span> copy this page's address into the browser where your
+              demo is open and press Allow there. Your AI app finishes connecting in that browser, so you may need to be
+              signed in to it there too.
+            </li>
+          </ul>
+          <CopyField value={window.location.href} label="Copy this page's address" className="mt-5" />
         </section>
       </Shell>
     );
