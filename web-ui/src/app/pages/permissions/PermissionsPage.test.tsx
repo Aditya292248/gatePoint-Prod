@@ -212,10 +212,22 @@ describe('PermissionsPage', () => {
           .getAllByRole('option')
           .map((o) => o.textContent),
       ).toEqual(['include one outside', 'include one at']);
-      // Starts with the workspace's verified domains.
+      // Starts with the workspace's verified domains, one entry each.
+      const entries = within(drawer).getByRole('list', { name: 'Condition 1: entries' });
+      expect(
+        within(entries)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['acme.com']);
       const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
-      expect(value).toHaveValue('acme.com');
-      await userEvent.type(value, ', Partner.com');
+      expect(value).toHaveValue('');
+      await userEvent.type(value, 'Partner.com{Enter}');
+      expect(value).toHaveValue('');
+      expect(
+        within(entries)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['acme.com', 'partner.com']);
       expect(within(drawer).getByRole('listitem', { name: 'Condition 1' })).toHaveTextContent(
         'Ask me when any recipient is outside acme.com and partner.com',
       );
@@ -266,6 +278,88 @@ describe('PermissionsPage', () => {
       expect(putBody(calls)).toEqual({
         effect: 'ALLOW',
         conditions: [{ field: 'derived.recipient_count', operator: 'greater_than', value: 20, effect: 'BLOCK' }],
+      });
+    });
+
+    // Audit #7: list entries used to be edited as one comma-joined text and split again on save, so
+    // saving anything on this cell turned "Acme, Inc." into "Acme" and "Inc.": an Allow for far more.
+    describe('a list of entries with punctuation', () => {
+      const ACME_ALLOW = {
+        field: 'args.note',
+        operator: 'contains_any',
+        value: ['Acme, Inc.', 'say "hi"; then bye'],
+        effect: 'ALLOW' as const,
+      };
+      const blockWithAcme = () =>
+        json(
+          200,
+          rulesResponse({
+            cells: {
+              [`${CHATGPT} gmail.forward`]: { effect: 'BLOCK', source: 'cell', conditions: [ACME_ALLOW, EXTERNAL_ASK] },
+            },
+          }),
+        );
+      const entriesOf = (drawer: HTMLElement, n: number) =>
+        within(within(drawer).getByRole('list', { name: `Condition ${n}: entries` }))
+          .getAllByRole('listitem')
+          .map((item) => item.textContent);
+
+      it('saves it back entry for entry when another setting changes (negative case)', async () => {
+        const { calls } = stubFetch({
+          'GET /v1/dashboard/rules': blockWithAcme,
+          [`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]: ok,
+        });
+        renderPage();
+
+        await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Block, 2 conditions:/));
+        const drawer = await screen.findByRole('dialog');
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye']);
+        expect(within(drawer).getByRole('listitem', { name: 'Condition 1' })).toHaveTextContent(
+          'Allow when note contains any of “Acme, Inc.” or “say "hi"; then bye”',
+        );
+
+        // The rule Block -> Ask me, and the other row's effect Ask me -> Allow.
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Ask me' }));
+        await userEvent.selectOptions(
+          within(drawer).getByRole('combobox', { name: 'Condition 2: what happens' }),
+          'Allow',
+        );
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+
+        await waitFor(() => expect(putBody(calls)).toBeDefined());
+        expect(putBody(calls)).toEqual({
+          effect: 'ASK',
+          conditions: [ACME_ALLOW, { ...EXTERNAL_ASK, effect: 'ALLOW' }],
+        });
+      });
+
+      it('adds a typed entry whole on Enter and removes one entry at a time', async () => {
+        const { calls } = stubFetch({
+          'GET /v1/dashboard/rules': blockWithAcme,
+          [`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]: ok,
+        });
+        renderPage();
+
+        await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Block, 2 conditions:/));
+        const drawer = await screen.findByRole('dialog');
+        // The drawer puts focus on its first button once it opens.
+        await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus());
+        const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
+        await userEvent.type(value, 'Globex, LLC{Enter}');
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye', 'Globex, LLC']);
+        await userEvent.click(
+          within(drawer).getByRole('button', { name: 'Remove “say "hi"; then bye” from condition 1' }),
+        );
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'Globex, LLC']);
+        // Enter adds an entry; it does not save the rule.
+        expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+        await waitFor(() => expect(putBody(calls)).toBeDefined());
+        expect(putBody(calls)).toEqual({
+          effect: 'BLOCK',
+          conditions: [{ ...ACME_ALLOW, value: ['Acme, Inc.', 'Globex, LLC'] }, EXTERNAL_ASK],
+        });
       });
     });
 

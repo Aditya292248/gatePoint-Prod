@@ -26,6 +26,7 @@ import {
   draftToCondition,
   fieldOf,
   fitsField,
+  isListOperator,
   looserThan,
   newDraftRow,
   operatorsFor,
@@ -35,6 +36,9 @@ import {
   sameAsSaved,
   sameCondition,
   withField,
+  withOperator,
+  withTypedEntries,
+  withoutEntry,
   type DraftRow,
 } from './rules';
 import RulePreviewSection from './RulePreviewSection';
@@ -107,10 +111,11 @@ const ConditionLine: React.FC<{
 /** The value of a field's option in the "what to check" select; a boolean field has one per reading. */
 const fieldOption = (field: string, truth: boolean) => `${field}::${truth ? 'true' : 'false'}`;
 
-const placeholderFor = (field: ConditionField, operator: string) => {
+const placeholderFor = (field: ConditionField, operator: string, entries: number) => {
   if (field.kind === 'number') return '0';
-  if (field.kind === 'domains') return 'acme.com, partner.com';
-  return operator === 'contains_any' ? 'invoice, payment' : 'Text to look for';
+  if (field.kind === 'domains') return entries ? 'Add a domain' : 'acme.com';
+  if (operator === 'contains_any') return entries ? 'Add a word or phrase' : 'A word or phrase, then Enter';
+  return 'Text to look for';
 };
 
 /**
@@ -135,6 +140,13 @@ const ConditionRowEditor: React.FC<{
   const n = index + 1;
   const errorId = `condition-${row.key}-error`;
   const draft = draftToCondition(row, fields);
+  const list = isListOperator(row.operator);
+  // Enter adds what is typed as one entry (a list) instead of submitting anything.
+  const addTyped = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!list || e.key !== 'Enter') return;
+    e.preventDefault();
+    onChange(withTypedEntries(row, field.kind));
+  };
   const sentence =
     'condition' in draft
       ? conditionSentence(draft.condition, field)
@@ -212,7 +224,7 @@ const ConditionRowEditor: React.FC<{
             className={fieldControl}
             value={row.operator}
             disabled={readOnly}
-            onChange={(e) => onChange({ ...row, operator: e.target.value })}
+            onChange={(e) => onChange(withOperator(row, e.target.value))}
           >
             {operatorsFor(field).map((operator) => (
               <option key={operator} value={operator}>
@@ -228,11 +240,34 @@ const ConditionRowEditor: React.FC<{
             type="text"
             inputMode={field.kind === 'number' ? 'decimal' : undefined}
             value={row.input}
-            placeholder={placeholderFor(field, row.operator)}
+            placeholder={placeholderFor(field, row.operator, row.entries.length)}
             disabled={readOnly}
             onChange={(e) => onChange({ ...row, input: e.target.value })}
+            onKeyDown={addTyped}
           />
         </div>
+      ) : null}
+      {list && row.entries.length ? (
+        <ul aria-label={`Condition ${n}: entries`} className="flex flex-wrap gap-1.5">
+          {row.entries.map((entry, i) => (
+            <li
+              key={`${i}:${entry}`}
+              className="flex max-w-full items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] py-0.5 pl-2 pr-0.5 text-sm/normal text-gray-200"
+            >
+              <span className="min-w-0 whitespace-pre-wrap break-words">{entry}</span>
+              {readOnly ? null : (
+                <button
+                  type="button"
+                  className={cx(iconButton, '!h-[22px] !w-[22px] shrink-0')}
+                  aria-label={`Remove “${entry}” from condition ${n}`}
+                  onClick={() => onChange(withoutEntry(row, i))}
+                >
+                  <X aria-hidden="true" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
       ) : null}
       <p className="text-sm/normal text-gray-200">{sentence}</p>
       {error ? (

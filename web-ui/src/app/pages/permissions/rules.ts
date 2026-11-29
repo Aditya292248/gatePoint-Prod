@@ -250,6 +250,15 @@ export function describeCondition(condition: RuleCondition): string {
 
 // ---------- Condition builder rows ----------
 
+/**
+ * Operators whose value is a list. The builder keeps such a list as separate entries from load to
+ * save and never joins them into one text: an entry such as “Acme, Inc.” stays one entry, so
+ * editing anything else on the cell cannot split it into “Acme” and “Inc.” (which would match more).
+ */
+const LIST_OPERATORS: ReadonlySet<string> = new Set(['contains_any', 'any_domain_in', 'any_domain_not_in']);
+
+export const isListOperator = (operator: string) => LIST_OPERATORS.has(operator);
+
 /** One row being edited in the drawer: what the user typed, not yet a condition. */
 export interface DraftRow {
   key: number;
@@ -257,13 +266,20 @@ export interface DraftRow {
   operator: string;
   /** For a boolean field: whether the row tests the fact being true. */
   truth: boolean;
-  /** For number, text and domain fields: the value as typed (lists comma-separated). */
+  /**
+   * For number and text fields: the value as typed. For a list operator: the entry being typed,
+   * which joins `entries` on Enter and on save.
+   */
   input: string;
+  /** For a list operator: its entries, each exactly as saved or added. */
+  entries: string[];
   decision: Decision;
+  /** The stored row this draft was loaded from, so a value left alone is saved back exactly. */
+  saved?: RuleCondition;
 }
 
-const startingInput = (field: ConditionField, organizationDomains: readonly string[]) =>
-  field.kind === 'domains' ? organizationDomains.join(', ') : '';
+const startingEntries = (field: ConditionField, organizationDomains: readonly string[]) =>
+  field.kind === 'domains' ? [...organizationDomains] : [];
 
 /** The row "Add condition" starts with: the cell's first field, a stricter effect than the rule's. */
 export function newDraftRow(
@@ -278,26 +294,24 @@ export function newDraftRow(
     field: field.field,
     operator: operatorsFor(field)[0],
     truth: true,
-    input: startingInput(field, organizationDomains),
+    input: '',
+    entries: startingEntries(field, organizationDomains),
     decision: decision === 'ask' ? 'block' : 'ask',
   };
 }
 
 /** A stored row as a draft (only for rows that fit a field; see fitsField). */
 export function draftFromCondition(key: number, condition: RuleCondition, field: ConditionField): DraftRow {
-  const input =
-    field.kind === 'boolean'
-      ? ''
-      : Array.isArray(condition.value)
-        ? condition.value.join(', ')
-        : String(condition.value ?? '');
+  const { value } = condition;
   return {
     key,
     field: condition.field,
     operator: condition.operator,
-    truth: condition.value === true,
-    input,
+    truth: value === true,
+    input: field.kind === 'boolean' || Array.isArray(value) ? '' : String(value ?? ''),
+    entries: Array.isArray(value) ? value.map(String) : [],
     decision: condition.decision,
+    saved: condition,
   };
 }
 
@@ -310,19 +324,55 @@ export function withField(
 ): DraftRow {
   if (row.field === field.field) return { ...row, truth };
   return {
-    ...row,
+    key: row.key,
     field: field.field,
     operator: operatorsFor(field)[0],
     truth,
-    input: startingInput(field, organizationDomains),
+    input: '',
+    entries: startingEntries(field, organizationDomains),
+    decision: row.decision,
   };
 }
 
-const splitList = (input: string) =>
-  input
-    .split(/[,;\n]/)
-    .map((part) => part.trim())
-    .filter(Boolean);
+/**
+ * A draft switched to another operator of the same field. Its entries stay; going from a list to
+ * one value starts the value box with the first entry rather than empty.
+ */
+export function withOperator(row: DraftRow, operator: string): DraftRow {
+  if (isListOperator(operator) || !isListOperator(row.operator) || row.input.trim() !== '') {
+    return { ...row, operator };
+  }
+  return { ...row, operator, input: row.entries[0] ?? '' };
+}
+
+/**
+ * What the user typed in a list's box, as entries. Text is one entry, punctuation and all. Domains
+ * cannot contain commas, semicolons or spaces, so those separate several pasted at once.
+ */
+function typedEntries(input: string, kind: ConditionFieldKind): string[] {
+  if (kind === 'domains') {
+    return input
+      .split(/[\s,;]+/)
+      .filter(Boolean)
+      .map((entry) => entry.toLowerCase());
+  }
+  const text = input.trim();
+  return text ? [text] : [];
+}
+
+/** The draft with what is typed in its box added to its entries (skipping ones it already has). */
+export function withTypedEntries(row: DraftRow, kind: ConditionFieldKind): DraftRow {
+  const added = typedEntries(row.input, kind).filter((entry, i, all) => all.indexOf(entry) === i);
+  return { ...row, input: '', entries: [...row.entries, ...added.filter((entry) => !row.entries.includes(entry))] };
+}
+
+/** The draft without its entry at `index`. */
+export const withoutEntry = (row: DraftRow, index: number): DraftRow => ({
+  ...row,
+  entries: row.entries.filter((_, i) => i !== index),
+});
+
+const savedEntries = (row: DraftRow) => (Array.isArray(row.saved?.value) ? row.saved.value.map(String) : []);
 
 // A domain (acme.com) or an address at one (bob@acme.com). The gateway checks them again.
 const DOMAIN_ENTRY = /^(?:[^\s@]+@)?(?:[^\s@.,;:/\\]+\.)+[^\s@.,;:/\\]+$/;
@@ -346,20 +396,22 @@ export function draftToCondition(
     }
     case 'text': {
       if (row.operator === 'contains_any') {
-        const items = splitList(row.input);
-        return items.length
-          ? { condition: { ...base, value: items } }
+        const { entries } = withTypedEntries(row, 'text');
+        return entries.length
+          ? { condition: { ...base, value: entries } }
           : { error: 'Enter at least one word or phrase.' };
       }
-      const text = row.input.trim();
-      return text ? { condition: { ...base, value: text } } : { error: 'Enter the text to look for.' };
+      // A saved value comes back exactly as it was; only newly typed text is trimmed.
+      const value = row.saved?.value === row.input ? row.input : row.input.trim();
+      return value.trim() ? { condition: { ...base, value } } : { error: 'Enter the text to look for.' };
     }
     case 'domains': {
-      const domains = splitList(row.input).map((entry) => entry.toLowerCase());
-      if (!domains.length) return { error: 'Enter at least one domain, such as acme.com.' };
-      const bad = domains.find((entry) => !DOMAIN_ENTRY.test(entry));
+      const { entries } = withTypedEntries(row, 'domains');
+      if (!entries.length) return { error: 'Enter at least one domain, such as acme.com.' };
+      const saved = savedEntries(row);
+      const bad = entries.find((entry) => !saved.includes(entry) && !DOMAIN_ENTRY.test(entry));
       if (bad) return { error: `“${bad}” is not a domain. Enter domains such as acme.com.` };
-      return { condition: { ...base, value: [...new Set(domains)] } };
+      return { condition: { ...base, value: entries } };
     }
   }
 }
