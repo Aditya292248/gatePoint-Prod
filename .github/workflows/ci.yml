@@ -155,7 +155,9 @@ jobs:
               and (.services.gateway.environment | .CONNECTOR_MODE == "fake" and .DEMO_MODE == "true"
                 and .GOOGLE_SIGNIN_FAKE == "false" and .GOOGLE_CLIENT_ID == "" and .COOKIE_SECURE == "true"
                 and .PUBLIC_BASE_URL == "https://gatepoint.example.com" and .WEB_APP_URL == "https://gatepoint.example.com")'
-          if env -u GATEPOINT_DOMAIN docker compose $DEMO config --quiet; then
+          # It must fail, and fail for the missing domain (not for some other mistake in the files).
+          if env -u GATEPOINT_DOMAIN docker compose $DEMO config --quiet 2> missing-domain.txt; then
             echo "::error::the demo override must require GATEPOINT_DOMAIN"
             exit 1
           fi
+          grep -q "GATEPOINT_DOMAIN" missing-domain.txt || { cat missing-domain.txt; echo "::error::the demo override failed for another reason"; exit 1; }

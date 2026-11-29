@@ -135,10 +135,15 @@ describe.skipIf(!databaseUrl)("hosted demo end to end: two visitors, one denies,
     await prisma.$disconnect();
   });
 
-  it("gives each visitor a separate workspace and a client authorized through OAuth", () => {
+  it("gives each visitor a separate workspace and a client authorized through OAuth, shown as connected", async () => {
     const [one, two] = visitors;
     expect(one.tenantId).not.toBe(two.tenantId);
     expect(one.agentId).not.toBe(two.agentId);
+    // connectToGatepoint made an authenticated /mcp request with the client's own token.
+    for (const visitor of visitors) {
+      const progress = await dashboard(visitor).get("/v1/demo/progress");
+      expect(progress.body.connection).toMatchObject({ state: "connected", agent: { id: visitor.agentId } });
+    }
   });
 
   it("lets each client read the seeded Contoso invoice of $1,240 with its own token", async () => {
@@ -179,6 +184,7 @@ describe.skipIf(!databaseUrl)("hosted demo end to end: two visitors, one denies,
       expect((await dashboard(me).post(`/v1/dashboard/tool-calls/${other.toolCallId}/deny`)).status).toBe(404);
       const foreign = await me.mcp.call("gatepoint_await_approval", { approval_id: other.approvalId });
       expect(foreign.outcome).toBe("error");
+      expect(foreign.text).toContain("There is no approval with that approval_id for you");
     }
     expect(
       await prisma.approval.count({ where: { id: { in: [one.approvalId, two.approvalId] }, status: "PENDING" } }),
