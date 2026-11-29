@@ -635,6 +635,53 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       });
     });
 
+    it("accepts a document that also lists grant types Gatepoint does not offer, as Claude's does", async () => {
+      // The shape of https://claude.ai/oauth/mcp-oauth-client-metadata ("Use Claude's published identity").
+      serve("claude-like", {
+        ...validDoc("claude-like"),
+        grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+      });
+      const clientId = docUrl("claude-like");
+
+      const { verifier, challenge } = pkce();
+      const code = await approvedCode({ clientId, challenge });
+      const tokens = await exchange(clientId, code, verifier);
+      expect(tokens.status).toBe(200);
+      // Only the grants Gatepoint implements are kept for the client.
+      const row = await prisma.oAuthClient.findUniqueOrThrow({ where: { clientId } });
+      expect((row.metadata as { grant_types: string[] }).grant_types).toEqual(["authorization_code", "refresh_token"]);
+      const refreshed = await refresh(clientId, tokens.body.refresh_token);
+      expect(refreshed.status).toBe(200);
+    });
+
+    it("registers a DCR client that also lists other grant types, and returns only the supported ones", async () => {
+      const registered = await register({
+        client_name: "Extra grants",
+        redirect_uris: [REDIRECT],
+        token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+      });
+      expect(registered.status).toBe(201);
+      expect(registered.body.grant_types).toEqual(["authorization_code", "refresh_token"]);
+
+      const refused = await register({
+        client_name: "No code grant",
+        redirect_uris: [REDIRECT],
+        token_endpoint_auth_method: "none",
+        grant_types: ["client_credentials"],
+      });
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toBe("invalid_client_metadata");
+    });
+
+    it("refuses a document whose grant types do not include authorization_code", async () => {
+      serve("no-code-grant", { ...validDoc("no-code-grant"), grant_types: ["client_credentials"] });
+      const response = await authorizeAs(docUrl("no-code-grant"));
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(response.body)).toMatch(/authorization_code/);
+      expect(await prisma.oAuthClient.findUnique({ where: { clientId: docUrl("no-code-grant") } })).toBeNull();
+    });
+
     it("stops accepting a cached client once its document is gone", async () => {
       serve("removed", validDoc("removed"));
       const clientId = docUrl("removed");
