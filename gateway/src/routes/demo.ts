@@ -19,6 +19,7 @@ import { cookieSecure } from "../env";
 import {
   DEMO_CLIENTS,
   demoForTenant,
+  demoHoursOf,
   findInvitation,
   invitationNotFound,
   redeemInvitation,
@@ -76,7 +77,7 @@ router.post(
       client: state === "claimed_here" ? row.client : null,
       redeem_by: row.redeemBy.toISOString(),
       // How long the demo lasts once started, for the welcome page.
-      demo_hours: Math.round(row.demoTtlSeconds / 360) / 10,
+      demo_hours: demoHoursOf(row),
     });
   }),
 );
