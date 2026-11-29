@@ -1,6 +1,10 @@
 // Portal (dashboard) authentication: root admin token, portal session (header or
 // gp_session cookie) or personal access token. requireTenantRole.ts turns the resulting
 // req.portalAuth into the tenant and role a route acts with.
+//
+// A session or PAT acts with its user's current membership, read on every request: removing a
+// member refuses their existing credentials, and changing their role changes what those
+// credentials can do. The role stored on the session or PAT row is only the role at issue time.
 import { NextFunction, Request, Response as ExpressResponse } from "express";
 import { MembershipRole } from "@prisma/client";
 
@@ -27,6 +31,17 @@ type PortalAuthContext =
 type PortalAuth = PortalAuthContext & { via: AuthTransport };
 
 type PortalRequest = Request & { portalAuth?: PortalAuth };
+
+/** The user's current role in the tenant, or null when they are no longer a member. */
+async function currentMembershipRole(tenantId: string, userId: string): Promise<MembershipRole | null> {
+  const membership = await prisma.tenantMembership.findUnique({
+    where: { tenantId_userId: { tenantId, userId } },
+    select: { role: true },
+  });
+  return membership?.role ?? null;
+}
+
+const NOT_A_MEMBER = "You are no longer a member of this workspace.";
 
 /**
  * Authenticates a portal request, then applies the CSRF check (cookie sessions only).
@@ -66,12 +81,18 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
         throw new HttpError(401, "unauthorized", "Invalid or expired admin session.");
       }
 
+      const role = await currentMembershipRole(session.tenantId, session.userId);
+
+      if (!role) {
+        throw new HttpError(401, "unauthorized", NOT_A_MEMBER);
+      }
+
       (req as PortalRequest).portalAuth = {
         kind: "session",
         via: "cookie",
         tenantId: session.tenantId,
         userId: session.userId,
-        role: session.role,
+        role,
       };
 
       void touchPortalSession(session.id).catch((error) => {
@@ -142,12 +163,18 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       session.expiresAt.getTime() > Date.now() &&
       !workspaceAccessEnded(session.tenant)
     ) {
+      const role = await currentMembershipRole(session.tenantId, session.userId);
+
+      if (!role) {
+        throw new HttpError(401, "unauthorized", NOT_A_MEMBER);
+      }
+
       (req as PortalRequest).portalAuth = {
         kind: "session",
         via: "header",
         tenantId: session.tenantId,
         userId: session.userId,
-        role: session.role,
+        role,
       };
 
       void touchPortalSession(session.id).catch((error) => {
@@ -161,12 +188,18 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
     const pat = await findActivePersonalAccessToken(adminToken);
 
     if (pat) {
+      const role = await currentMembershipRole(pat.tenantId, pat.userId);
+
+      if (!role) {
+        throw new HttpError(401, "unauthorized", NOT_A_MEMBER);
+      }
+
       (req as PortalRequest).portalAuth = {
         kind: "pat",
         via: "header",
         tenantId: pat.tenantId,
         userId: pat.userId,
-        role: pat.role,
+        role,
         tokenId: pat.id,
       };
 
