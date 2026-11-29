@@ -243,6 +243,36 @@ describe('Consent page', () => {
     );
   });
 
+  it('"Sign out" that the gateway does not confirm shows an error and keeps the user on this request', async () => {
+    signedIn();
+    stubFetch({
+      [`GET ${CONSENT_API}`]: () => json(200, details()),
+      'GET /v1/dashboard/tenant': tenantMetadata,
+      'POST /v1/portal/logout': () => apiError(500, 'internal_error'),
+    });
+    renderConsent();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not sign out. You are still signed in.');
+    expect(screen.queryByTestId('login')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
+  });
+
+  it('"Sign out" that the gateway confirms goes to the sign-in page', async () => {
+    signedIn();
+    stubFetch({
+      [`GET ${CONSENT_API}`]: () => json(200, details()),
+      'GET /v1/dashboard/tenant': tenantMetadata,
+      'POST /v1/portal/logout': () => new Response(null, { status: 204 }),
+    });
+    renderConsent();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+
+    expect(await screen.findByTestId('login')).toHaveTextContent('/dashboard');
+  });
+
   it('without Gmail: shows Connect Gmail, keeps Allow disabled, and starts Google with a return path', async () => {
     signedIn();
     const noGmail = details({
