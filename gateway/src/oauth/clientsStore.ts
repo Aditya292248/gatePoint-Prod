@@ -78,14 +78,27 @@ export function redirectUriProblem(uris: readonly string[]): string | undefined 
   return undefined;
 }
 
+/**
+ * Why the client's grant and response types are unacceptable, or undefined. A client must be able
+ * to use the authorization code grant; other grant types it lists are not an error (Claude's
+ * published metadata document also lists the JWT bearer grant), they are dropped by
+ * withSupportedGrantTypes, since the token endpoint only implements authorization_code and
+ * refresh_token anyway.
+ */
 function grantTypesProblem(metadata: OAuthClientMetadata): string | undefined {
-  if (metadata.grant_types?.some((grant) => !SUPPORTED_GRANT_TYPES.has(grant))) {
-    return "Only the authorization_code and refresh_token grant types are supported.";
+  if (metadata.grant_types && !metadata.grant_types.includes("authorization_code")) {
+    return "grant_types must include authorization_code: Gatepoint only issues tokens through the authorization code grant (and refresh_token).";
   }
   if (metadata.response_types?.some((type) => type !== "code")) {
     return 'Only the "code" response type is supported.';
   }
   return undefined;
+}
+
+/** The metadata with grant_types narrowed to the grants Gatepoint implements (when it lists any). */
+function withSupportedGrantTypes<T extends OAuthClientMetadata>(metadata: T): T {
+  if (!metadata.grant_types) return metadata;
+  return { ...metadata, grant_types: metadata.grant_types.filter((grant) => SUPPORTED_GRANT_TYPES.has(grant)) };
 }
 
 /** Client metadata as stored and returned: the parsed metadata without any credential. */
@@ -156,7 +169,7 @@ export function parseClientMetadataDocument(
   if (problem) {
     throw new InvalidClientError(`The client metadata document is invalid: ${problem}`);
   }
-  return { metadata: { ...metadata, token_endpoint_auth_method: "none" }, name };
+  return { metadata: { ...withSupportedGrantTypes(metadata), token_endpoint_auth_method: "none" }, name };
 }
 
 function cacheTtlSeconds(maxAge: number | undefined): number {
@@ -204,7 +217,10 @@ export class PrismaClientsStore implements OAuthRegisteredClientsStore {
 
     const { client_secret: secret, client_secret_expires_at: _expiresAt, client_id: clientId, ...rest } = full;
     void _expiresAt;
-    const metadata = { ...rest, token_endpoint_auth_method: authMethod } as OAuthClientMetadata;
+    const metadata = withSupportedGrantTypes({
+      ...rest,
+      token_endpoint_auth_method: authMethod,
+    } as OAuthClientMetadata);
     const name = metadata.client_name?.trim() || DEFAULT_CLIENT_NAME;
 
     const row = await prisma.oAuthClient.create({
