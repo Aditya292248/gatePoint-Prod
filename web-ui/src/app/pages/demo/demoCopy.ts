@@ -34,9 +34,6 @@ export interface ForwardCopy {
   tone: 'ask' | 'allow' | 'block' | 'neutral';
 }
 
-/** The demo prompt's message: only a forward of this one is "the invoice forward". */
-export const DEMO_PROMPT_MESSAGE_ID = 'demo-invoice-contoso';
-
 export interface ForwardFacts {
   status: ForwardStatus;
   blockedReason?: 'rule' | 'approval_limit' | null;

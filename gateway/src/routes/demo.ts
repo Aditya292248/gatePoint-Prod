@@ -194,6 +194,8 @@ router.get(
         client: forward.client,
         in_outbox: forward.inOutbox,
         others_waiting: forward.othersWaiting,
+        others_sent: forward.othersSent,
+        prompt_invoice: forward.promptInvoice,
       },
     });
   }),

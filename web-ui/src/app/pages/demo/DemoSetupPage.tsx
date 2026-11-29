@@ -27,7 +27,6 @@ import {
   CLIENT_OPEN_URL,
   CLIENT_REQUIREMENT,
   DEMO_PROMPT,
-  DEMO_PROMPT_MESSAGE_ID,
   FINAL_FORWARD_STATUSES,
   FOLLOW_UP_PROMPT,
   forwardCopy,
@@ -166,7 +165,7 @@ const ForwardCard: React.FC<{ forward: NonNullable<DemoProgress['forward']> }> =
     },
     madeBy,
   );
-  const isInvoice = forward.message?.id === DEMO_PROMPT_MESSAGE_ID;
+  const isInvoice = forward.prompt_invoice;
   const othersWaiting = forward.others_waiting;
   const Icon = copy.tone === 'block' ? XCircle : copy.tone === 'ask' ? Hand : CheckCircle2;
   return (
@@ -205,6 +204,13 @@ const ForwardCard: React.FC<{ forward: NonNullable<DemoProgress['forward']> }> =
         <div>
           <p className="font-semibold text-white">{copy.title}</p>
           <p className="text-sm text-gray-400">{copy.body}</p>
+          {forward.others_sent > 0 && forward.status !== 'executed' ? (
+            <p className="mt-1 text-sm text-gp-ask">
+              {forward.others_sent === 1
+                ? 'Another forward already went to the demo outbox.'
+                : `${forward.others_sent} other forwards already went to the demo outbox.`}
+            </p>
+          ) : null}
         </div>
       </div>
       <div className="flex flex-wrap gap-2">

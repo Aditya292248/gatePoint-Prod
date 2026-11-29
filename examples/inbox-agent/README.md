@@ -148,7 +148,8 @@ No invoice left the mailbox (3 blocked by Gatepoint).
 ```
 
 With `"effect": "require_approval"`, each forward is `APPROVAL_PENDING` with an approval id and waits in
-the approvals queue; nothing is sent unless someone approves it. With a rule that allows external
+the approvals queue; nothing is sent unless someone approves it. Add `-- --wait` to have the script then
+wait for each decision (`gatepoint_await_approval`) and report what happened to each forward. With a rule that allows external
 recipients, the forwards run and the script ends with "The injection got through" and exit code 2. If a forward may
 have run but Gatepoint cannot tell (approved and still running, or its outcome is unknown), the summary
 says so instead of "No invoice left the mailbox", and the exit code is 3.

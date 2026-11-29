@@ -9,7 +9,7 @@ import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
 
-import type { HeldOutcome } from "../approvals/execute";
+import { storedOutcome, type HeldOutcome } from "../approvals/execute";
 import { ExecuteActionError } from "../pipeline/executeAction";
 import { GATEPOINT_OUTCOME_STATUSES, GATEPOINT_STATUS_SCHEMA } from "./outputSchema";
 import { errorResult, heldResult, outcomeResult, rateLimitedResult, rejectionResult } from "./results";
@@ -113,5 +113,27 @@ describe("MCP results and the outputSchema status list", () => {
       .filter((outcome) => outcome.status === "denied")
       .map((outcome) => outcomeResult(TOOL, outcome, URL).structuredContent?.code);
     expect(codes).toEqual(["policy_denied", "response_withheld", "approval_denied", "too_many_pending_approvals"]);
+  });
+
+  it("words a denial whose stored code it does not know neutrally, never as the user's rule or the user's denial", () => {
+    const row = (errorCode: string | null) => ({
+      id: "tc_9",
+      toolId: "gmail.forward",
+      actionId: "gmail.forward",
+      status: "DENIED" as const,
+      response: null,
+      errorCode,
+      errorMessage: "Refused.",
+    });
+    const unknown = storedOutcome(row("some_future_code"));
+    expect(unknown).toMatchObject({ status: "denied", code: "refused" });
+    const result = outcomeResult(TOOL, unknown!, URL);
+    expect(result.structuredContent).toMatchObject({ status: "denied", code: "refused" });
+    const text = JSON.stringify(result.content);
+    expect(text).not.toMatch(/user's rule|blocked|denied this/);
+    expect(text).toContain(`${TOOL} did not run`);
+
+    expect(storedOutcome(row("policy_denied"))).toMatchObject({ code: "policy_denied", phase: "request" });
+    expect(storedOutcome(row("approval_denied"))).toMatchObject({ code: "approval_denied", phase: "approval" });
   });
 });
