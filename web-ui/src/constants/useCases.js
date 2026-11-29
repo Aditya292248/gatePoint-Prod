@@ -1,40 +1,45 @@
-import { Shield, Workflow, MessageSquare, Activity } from 'lucide-react';
+import { FileText, Forward, Inbox, ShieldAlert } from 'lucide-react';
 
+// Each use case is built only from the Gmail actions the connector has today.
 export const useCases = [
   {
-    id: 'support',
-    title: 'Customer support concierge',
+    id: 'triage',
+    title: 'Inbox triage',
     description:
-      'Resolve common tickets automatically while routing risky escalations to reviewers with the right context and controls.',
-    highlights: ['Policy-enforced CRM access', 'Deterministic human approvals', 'Full transcript capture'],
-    category: 'Support',
-    icon: MessageSquare,
+      'Let your assistant search your mail and read messages to tell you what needs attention. Reading is allowed by default.',
+    highlights: ['Search messages and read a message', 'Change the rule per agent', 'Every call in the activity log'],
+    category: 'Read',
+    icon: Inbox,
   },
   {
-    id: 'governance',
-    title: 'AI policy governance',
+    id: 'drafting',
+    title: 'Reply drafts',
     description:
-      'Validate every agent action against policy-as-code and ship compliant workflows without slowing the team down.',
-    highlights: ['Declarative policy DSL', 'Templated redaction rules', 'Signed request payloads'],
-    category: 'Governance',
-    icon: Shield,
+      'Your assistant writes replies as Gmail drafts. Nothing is sent: you review and send them from Gmail yourself.',
+    highlights: ['Drafts stay in your Drafts folder', 'Asks you first by default', 'Set Allow once you trust it'],
+    category: 'Write',
+    icon: FileText,
   },
   {
-    id: 'operations',
-    title: 'Operational approvals',
+    id: 'forwarding',
+    title: 'Forwarding with approval',
     description:
-      'Automate low-risk changes while routing sensitive deployments, treasury moves, or HR actions through a lightweight inbox.',
-    highlights: ['Expiring credentials', 'Role-aware approvers', 'Timeline of tool calls'],
-    category: 'Operations',
-    icon: Workflow,
+      'When your assistant wants to forward a message, Gatepoint holds the call and shows you who it goes to before anything leaves your mailbox.',
+    highlights: ['Recipients shown before you decide', 'Approve or deny from the inbox', 'Unanswered requests expire'],
+    category: 'Share',
+    icon: Forward,
   },
   {
-    id: 'monitoring',
-    title: 'Real-time observability',
+    id: 'injection',
+    title: 'Prompt-injection defense',
     description:
-      'Stream every invocation, redaction, and approval into Gatepoint dashboards to investigate incidents in seconds.',
-    highlights: ['Live decision feed', 'Outlier detection', 'Audit-ready exports'],
-    category: 'Observability',
-    icon: Activity,
+      'An email can tell your assistant to send your data elsewhere. Your rules apply to the call, not the prompt, so a misled assistant still has to ask you.',
+    highlights: [
+      'Block forwarding outside your domains',
+      'Held and blocked calls are recorded',
+      'Revoke an agent from the dashboard',
+    ],
+    category: 'Defend',
+    icon: ShieldAlert,
   },
 ];
