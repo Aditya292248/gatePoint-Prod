@@ -6,8 +6,8 @@
   "main": "dist/server.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "dev": "pnpm --silent --filter \"@gatepoint/gateway^...\" build && tsx src/server.ts",
-    "demo": "pnpm --silent --filter \"@gatepoint/gateway^...\" build && tsx src/cli/demo.ts",
+    "dev": "pnpm --filter \"@gatepoint/gateway^...\" build && tsx src/server.ts",
+    "demo": "pnpm --filter \"@gatepoint/gateway^...\" build && tsx src/cli/demo.ts",
     "generate": "prisma generate",
     "signup-invite": "tsx src/cli/signupInvite.ts",
     "start": "tsx dist/server.js",
