@@ -14,6 +14,8 @@ export default {
         'gp-primary': channel('gp-primary'),
         'gp-highlight': channel('gp-highlight'),
         'gp-card': channel('gp-card'),
+        'gp-well': channel('gp-well'),
+        'gp-raised': channel('gp-raised'),
         'gp-neutral-border': 'var(--gp-neutral-border)',
         // Rule and request status: fg text (DEFAULT), dot, tint (used at /10 and /30), solid fill.
         'gp-allow': {

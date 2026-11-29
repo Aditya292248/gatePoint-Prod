@@ -177,7 +177,7 @@ const ApprovalView: React.FC<{ approvalId: string }> = ({ approvalId }) => {
         </div>
 
         <div>
-          <p className="text-xs/normal font-medium uppercase tracking-[0.3em] text-gray-400">Wants to</p>
+          <p className="text-[13px]/normal font-medium text-gray-500">Wants to</p>
           <h1 className="mt-2 break-words text-2xl/tight font-bold text-white max-[640px]:text-xl/tight">
             {item.summary}
           </h1>

@@ -185,7 +185,7 @@ const CheckpointControls: React.FC = () => {
                 rows={6}
                 spellCheck={false}
                 placeholder="Paste the contents of a checkpoint .json file, or choose the file."
-                className="w-full rounded-lg border border-gp-muted/60 bg-[#070707] p-3 font-mono text-xs text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gp-focus"
+                className="w-full rounded-lg border border-gp-muted/60 bg-gp-well p-3 font-mono text-xs text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gp-focus"
               />
               <input
                 ref={fileInput}

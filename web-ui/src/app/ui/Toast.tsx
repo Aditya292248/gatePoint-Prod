@@ -29,7 +29,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         aria-live={tone === 'error' ? 'assertive' : 'polite'}
         data-tone={tone}
         className={cx(
-          'pointer-events-none fixed bottom-6 left-1/2 z-[90] flex max-w-[min(560px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-xl border bg-[#0e0e0e] px-4 py-3 text-sm/normal text-gray-200 transition-all duration-200',
+          'pointer-events-none fixed bottom-6 left-1/2 z-[90] flex max-w-[min(560px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-xl border bg-gp-card px-4 py-3 text-sm/normal text-gray-200 transition-all duration-200',
           tone === 'error' ? 'border-gp-block-tint/40' : 'border-gp-allow-tint/30',
           popShadow,
           visible ? 'translate-y-0 opacity-100' : 'translate-y-5 opacity-0',

@@ -198,21 +198,21 @@ const ApprovalsPage: React.FC = () => {
                 {!inbox.canDecide ? <CardDescription>{NOT_A_REVIEWER}</CardDescription> : null}
               </div>
             </CardHeader>
-            <CardBody>
-              {pending.length ? (
-                <>
-                  <ul aria-label="Waiting for you" className="flex flex-col gap-3">
-                    {pending.map((item) => (
-                      <PendingRow key={item.id} item={item} canDecide={inbox.canDecide} onDecide={decide} />
-                    ))}
-                  </ul>
-                  {waitingCount > pending.length ? (
-                    <p className="mt-3 text-sm/normal text-gray-400">
-                      Showing the newest {pending.length} of {waitingCount}. Older ones appear as you answer these.
-                    </p>
-                  ) : null}
-                </>
-              ) : (
+            {pending.length ? (
+              <div className="pt-3">
+                <ul aria-label="Waiting for you" className={listClass}>
+                  {pending.map((item) => (
+                    <PendingRow key={item.id} item={item} canDecide={inbox.canDecide} onDecide={decide} />
+                  ))}
+                </ul>
+                {waitingCount > pending.length ? (
+                  <p className="border-t border-white/[0.06] px-5 py-3 text-[13px]/normal text-gray-400">
+                    Showing the newest {pending.length} of {waitingCount}. Older ones appear as you answer these.
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <CardBody>
                 <EmptyState
                   icon={Inbox}
                   title="Nothing is waiting for you"
@@ -223,25 +223,27 @@ const ApprovalsPage: React.FC = () => {
                     </Button>
                   }
                 />
-              )}
-            </CardBody>
+              </CardBody>
+            )}
           </Card>
 
           <Card>
             <CardHeader>
               <CardTitle>Decided</CardTitle>
             </CardHeader>
-            <CardBody>
-              {decided.length ? (
-                <ul aria-label="Decided" className="flex flex-col gap-3">
+            {decided.length ? (
+              <div className="pt-3">
+                <ul aria-label="Decided" className={listClass}>
                   {decided.map((item) => (
                     <DecidedRow key={item.id} item={item} />
                   ))}
                 </ul>
-              ) : (
+              </div>
+            ) : (
+              <CardBody>
                 <p className="text-sm/normal text-gray-400">Requests you answer, or that run out of time, move here.</p>
-              )}
-            </CardBody>
+              </CardBody>
+            )}
           </Card>
         </>
       ) : null}
@@ -249,8 +251,10 @@ const ApprovalsPage: React.FC = () => {
   );
 };
 
+// Rows sit straight on the card, divided by hairlines, instead of a box inside a box.
 const rowClass =
-  'flex flex-wrap items-start gap-3 rounded-xl border border-gp-muted/60 bg-gp-background p-4 max-[640px]:p-3';
+  'flex flex-wrap items-start gap-3 px-5 py-4 transition-colors hover:bg-white/[0.02] max-[640px]:px-4 max-[640px]:py-3';
+const listClass = 'divide-y divide-white/[0.06] border-t border-white/[0.06]';
 
 const PendingRow: React.FC<{
   item: ApprovalItem;

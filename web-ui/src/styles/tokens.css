@@ -16,6 +16,8 @@
   --gp-highlight: 108 229 232; /* #6ce5e8 */
   --gp-neutral-border: rgb(255 255 255 / 0.08);
   --gp-card: 14 14 14; /* #0e0e0e cards, used at /90 */
+  --gp-well: 7 7 7; /* #070707 inputs, inner wells */
+  --gp-raised: 22 22 22; /* #161616 hover rows, menus */
 
   /*
    * Status: allow (green), ask (amber), block (red), tuned for the dark surface.
@@ -63,4 +65,21 @@
   --gp-duration-base: 180ms;
   --gp-duration-slow: 250ms;
   --gp-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/*
+ * The signed-in dashboard (AppShell's .gp-app root): the landing page's black and 120px grid behind
+ * everything, with cards and the sidebar lifted just above it in neutral greys so they do not blend
+ * into the page. tokens.test.ts checks the status colors against these too.
+ */
+.gp-app {
+  --gp-background: 7 7 7; /* #070707 page, under the grid */
+  --gp-surface: 11 11 12; /* #0b0b0c sidebar */
+  --gp-card: 17 17 19; /* #111113 cards */
+  --gp-well: 10 10 11; /* #0a0a0b inputs, inner wells */
+  --gp-raised: 26 26 29; /* #1a1a1d hover rows, menus */
+  --gp-muted: 46 46 51; /* #2e2e33 borders (used at /60) */
+  --gp-neutral-border: rgb(255 255 255 / 0.07);
+  --gp-shadow-pop: 0 24px 60px -24px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.06);
+  --gp-glow: 0 0 0 1px rgb(58 140 255 / 0.25), 0 12px 40px -12px rgb(58 140 255 / 0.25);
 }

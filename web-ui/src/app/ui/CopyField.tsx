@@ -30,7 +30,7 @@ const CopyField: React.FC<{
 
   return (
     <div className={className}>
-      <div className="flex items-center gap-2 rounded-xl border border-gp-muted/60 bg-[#070707] py-1.5 pl-4 pr-1.5">
+      <div className="flex items-center gap-2 rounded-xl border border-gp-muted/60 bg-gp-well py-1.5 pl-4 pr-1.5">
         {/* A thin, dark scrollbar for long commands: the native one is bright on Windows. */}
         <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1 font-mono text-[13px]/normal text-gray-200 [scrollbar-color:rgb(255_255_255/0.18)_transparent] [scrollbar-width:thin]">
           {value}
