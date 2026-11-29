@@ -9,8 +9,9 @@
 //   Metadata Document hosted on the vendor's domain, or redirect URIs that all point there (an
 //   authorization code can only reach the redirect URI). A client_name is self-asserted, so
 //   anything else is shown by its name as unverified.
-// - The forward is the newest gmail.forward call this visitor's connected agent made in this
-//   workspace, so an older run or another pending request (a draft) never stands in for it.
+// - The forward is the visitor's newest forward of the Contoso invoice (the one the demo prompt asks
+//   for), else their newest forward of anything, made by any agent of theirs that has connected
+//   (a visitor who reconnects gets a second agent). Other actions, such as a draft, never stand in.
 import {
   ApprovalDecidedVia,
   ApprovalStatus,
@@ -23,7 +24,10 @@ import { demoMailbox } from "@gatepoint/connectors";
 
 import { TOO_MANY_PENDING_APPROVALS } from "../pipeline/approvalCap";
 import { prisma } from "../prisma";
-import type { DemoClient } from "./invitations";
+import { DEMO_FORWARD_ACTION, type DemoClient } from "./invitations";
+
+/** The Contoso Cloud invoice in the simulated mailbox: the message the demo prompt forwards. */
+export const DEMO_PROMPT_MESSAGE_ID = "demo-invoice-contoso";
 
 export type ConnectionState = "not_started" | "consent_pending" | "authorized" | "connected";
 
@@ -203,23 +207,29 @@ export async function demoProgress(tenantId: string, userId: string): Promise<De
     : null;
 
   let forward: DemoProgress["forward"] = null;
-  if (grant && state === "connected") {
-    const call = await prisma.toolCall.findFirst({
-      where: { tenantId, userId, agentId: grant.agentId, actionId: "gmail.forward" },
-      orderBy: { createdAt: "desc" },
-      include: { approvals: { orderBy: { createdAt: "desc" }, take: 1 } },
-    });
+  if (used.length > 0) {
+    const forwards = { tenantId, userId, agentId: { in: used.map((g) => g.agentId) }, actionId: DEMO_FORWARD_ACTION };
+    const query = {
+      orderBy: { createdAt: "desc" as const },
+      include: { approvals: { orderBy: { createdAt: "desc" as const }, take: 1 } },
+    };
+    const call =
+      (await prisma.toolCall.findFirst({
+        where: { ...forwards, args: { path: ["messageId"], equals: DEMO_PROMPT_MESSAGE_ID } },
+        ...query,
+      })) ?? (await prisma.toolCall.findFirst({ where: forwards, ...query }));
     if (call) {
       const args = (call.args ?? {}) as Record<string, unknown>;
       const derived = ((call.evaluatedPayload as { derived?: Record<string, unknown> } | null)?.derived ??
         {}) as Record<string, unknown>;
       const approval = call.approvals[0] ?? null;
+      const status = forwardStatus(call, approval);
       forward = {
         toolCallId: call.id,
         approvalId: approval?.id ?? null,
         agentId: call.agentId,
-        status: forwardStatus(call, approval),
-        blockedReason: forwardStatus(call, approval) === "blocked" ? blockedReason(call) : null,
+        status,
+        blockedReason: status === "blocked" ? blockedReason(call) : null,
         recipients: [...stringList(args.to), ...stringList(args.cc), ...stringList(args.bcc)],
         external: derived.external_recipients === true,
         message: seededMessage(args.messageId),

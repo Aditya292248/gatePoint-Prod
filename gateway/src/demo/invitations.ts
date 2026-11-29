@@ -43,6 +43,9 @@ export const DEMO_VERIFIED_DOMAINS = [...DEMO_TENANT_DOMAINS];
 /** The connection's account id: there is no Google account behind it. */
 export const DEMO_MAILBOX_ACCOUNT_ID = "demo-mailbox";
 
+/** The action the demo prompt asks for; the guided page follows its outcome (demo/progress.ts). */
+export const DEMO_FORWARD_ACTION = "gmail.forward";
+
 /**
  * The demo's rules, as "*" (every agent) cells, so the agent that Claude or ChatGPT gets on the
  * consent screen inherits them: reading the inbox is allowed, anything that sends mail asks first.
@@ -51,7 +54,7 @@ export const DEMO_GRID: Readonly<Record<string, GridEffect>> = Object.freeze({
   "gmail.search_messages": "ALLOW",
   "gmail.get_message": "ALLOW",
   "gmail.create_draft": "ASK",
-  "gmail.forward": "ASK",
+  [DEMO_FORWARD_ACTION]: "ASK",
 });
 
 export const HOUR_MS = 60 * 60_000;

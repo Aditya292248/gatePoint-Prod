@@ -227,6 +227,40 @@ describe.skipIf(!databaseUrl)("GET /v1/demo/progress (real database)", () => {
     expect(sent[0].attachments.map((attachment) => attachment.filename)).toEqual(["INV-0088.pdf"]);
   });
 
+  it("follows the Contoso forward across a reconnect, ahead of a newer forward of another message", async () => {
+    const { browser } = await visitor();
+    const first = await authorize(browser);
+    const firstConnection = await connect(first.accessToken);
+    const contoso = await firstConnection.call("gmail_forward", {
+      messageId: CONTOSO,
+      to: ["reviewer@outside.example"],
+    });
+    const contosoApproval = contoso.structured!.approval_id as string;
+
+    // The visitor connects again (a second agent) and that agent forwards a different invoice.
+    const second = await authorize(browser);
+    const secondConnection = await connect(second.accessToken);
+    await secondConnection.call("gmail_forward", {
+      messageId: "demo-invoice-fabrikam",
+      to: ["reviewer@outside.example"],
+    });
+    expect((await progress(browser)).forward).toMatchObject({
+      approval_id: contosoApproval,
+      agent_id: first.agentId,
+      status: "waiting",
+    });
+
+    // The Contoso forward from the newer agent is the one to follow from then on.
+    const again = await secondConnection.call("gmail_forward", {
+      messageId: CONTOSO,
+      to: ["reviewer@outside.example"],
+    });
+    expect((await progress(browser)).forward).toMatchObject({
+      approval_id: again.structured!.approval_id as string,
+      agent_id: second.agentId,
+    });
+  });
+
   it("reports a forward a rule refused as blocked, not as the visitor's denial", async () => {
     const { browser } = await visitor();
     const client = await authorize(browser);
