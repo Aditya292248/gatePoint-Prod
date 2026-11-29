@@ -1,8 +1,10 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { scrollToSection } from '../../utils/scrollToSection';
 import GatepointBrand from '../ui/GatepointBrand';
 
 const Navbar = ({ onNavigate }) => {
+  // On the landing page the Demo link scrolls; elsewhere (e.g. /docs) it goes to the landing page's section.
+  const onLanding = useLocation().pathname === '/';
   const handleNavigation = (e, sectionId) => {
     scrollToSection(e, sectionId);
     if (onNavigate) {
@@ -20,13 +22,22 @@ const Navbar = ({ onNavigate }) => {
           <Link to="/" className="px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white">
             Home
           </Link>
-          <a
-            href="#demo"
-            onClick={(e) => handleNavigation(e, 'demo')}
-            className="cursor-pointer px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white"
-          >
-            Demo
-          </a>
+          {onLanding ? (
+            <a
+              href="#demo"
+              onClick={(e) => handleNavigation(e, 'demo')}
+              className="cursor-pointer px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white"
+            >
+              How it works
+            </a>
+          ) : (
+            <Link
+              to="/#demo"
+              className="px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white"
+            >
+              How it works
+            </Link>
+          )}
           <Link to="/docs" className="px-3 py-2 text-sm font-medium text-white/70 transition-colors hover:text-white">
             Docs
           </Link>

@@ -10,7 +10,8 @@
 // a name resolving to loopback), oversized, redirecting or whose document names another
 // client_id; the consent API without a session (401), without CSRF (403) and for another
 // tenant's or user's request (404); a grant revoked in the dashboard; rate limits; and no
-// token, code or secret in the logs.
+// token, code or secret in the logs. The consent screen never reports a newer broken Gmail
+// connection over the ACTIVE one calls use, nor misses a rule from a broader policy.
 import { createHash, randomBytes } from "crypto";
 import http, { type Server as HttpServer } from "http";
 import type { AddressInfo } from "net";
@@ -864,6 +865,87 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
         expect(tool).toMatchObject({ default_effect: "deny", blocked: true, has_exceptions: false });
       }
       expect(details.body.connections.gmail).toMatchObject({ connected: false, can_connect: false });
+    });
+
+    it("shows the Gmail connection a call would use, and exceptions from every applicable policy", async () => {
+      const third = await seedTenant(prisma, "oauth-third");
+      try {
+        // An older ACTIVE connection and a newer one in ERROR: calls run through the ACTIVE one.
+        await prisma.connection.create({
+          data: {
+            tenantId: third.tenantId,
+            userId: third.userIds.admin,
+            connectorId: "gmail",
+            externalAccountId: `sub-active-${randomBytes(4).toString("hex")}`,
+            externalEmail: "works@acme.com",
+            grantedScopes: ALL_GMAIL_SCOPES,
+            createdAt: new Date(Date.now() - 86_400_000),
+          },
+        });
+        await prisma.connection.create({
+          data: {
+            tenantId: third.tenantId,
+            userId: third.userIds.admin,
+            connectorId: "gmail",
+            externalAccountId: `sub-error-${randomBytes(4).toString("hex")}`,
+            externalEmail: "broken@acme.com",
+            grantedScopes: ALL_GMAIL_SCOPES,
+            status: "ERROR",
+          },
+        });
+        // Every tool: Ask me, with a rule that blocks some calls. Forward has its own Allow default,
+        // which decides when no rule matches; the every-tool rule still applies to it.
+        const policies: Array<{ id: string; tool: string; effect: string; rules: unknown[] }> = [
+          {
+            id: `third-all-${randomBytes(3).toString("hex")}`,
+            tool: "*",
+            effect: "require_approval",
+            rules: [
+              {
+                id: "outside-no",
+                phase: "request",
+                match: [{ jsonpath: "$.to", operator: "contains", value: "outside" }],
+                effect: "deny",
+              },
+            ],
+          },
+          { id: `third-forward-${randomBytes(3).toString("hex")}`, tool: "gmail.forward", effect: "allow", rules: [] },
+        ];
+        for (const policy of policies) {
+          await prisma.policy.create({
+            data: {
+              tenantId: third.tenantId,
+              agentId: null,
+              toolId: policy.tool === "*" ? null : policy.tool,
+              policyIdentifier: policy.id,
+              version: 1,
+              name: policy.id,
+              schemaVersion: "2024-05-01",
+              policyJson: {
+                policy_id: policy.id,
+                schema_version: "2024-05-01",
+                name: policy.id,
+                scope: { tenant_id: third.tenantId, agent_id: "*", tool_id: policy.tool },
+                default_effect: policy.effect,
+                rules: policy.rules,
+              },
+            },
+          });
+        }
+
+        const requestId = await pendingRequest();
+        const details = await consentGet(requestId, third.tokens.admin);
+        expect(details.status).toBe(200);
+        expect(details.body.connections.gmail).toMatchObject({
+          connected: true,
+          status: "ACTIVE",
+          email: "works@acme.com",
+        });
+        const forward = details.body.tools.find((tool: { action_id: string }) => tool.action_id === "gmail.forward");
+        expect(forward).toMatchObject({ default_effect: "allow", has_exceptions: true, blocked: false });
+      } finally {
+        await cleanupTenants(prisma, [third.tenantId]);
+      }
     });
 
     it("hides a request opened by someone else: another tenant or another user (404)", async () => {

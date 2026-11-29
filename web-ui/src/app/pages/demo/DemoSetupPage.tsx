@@ -171,7 +171,7 @@ const ForwardCard: React.FC<{ forward: NonNullable<DemoProgress['forward']> }> =
   const Icon = copy.tone === 'block' ? XCircle : copy.tone === 'ask' ? Hand : CheckCircle2;
   return (
     <div className="flex flex-col gap-4">
-      <div className="rounded-xl border border-gp-muted/60 bg-[#070707] p-4 text-sm text-gray-300">
+      <div className="rounded-xl border border-gp-muted/60 bg-gp-well p-4 text-sm text-gray-300">
         <p>
           Forward{' '}
           {forward.message ? (

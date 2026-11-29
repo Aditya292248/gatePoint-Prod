@@ -75,7 +75,7 @@ const ConditionLine: React.FC<{
   return (
     <li
       className={cx(
-        'flex items-start justify-between gap-3 rounded-lg border bg-[#070707] px-3 py-2',
+        'flex items-start justify-between gap-3 rounded-lg border bg-gp-well px-3 py-2',
         looser ? 'border-gp-ask-tint/40' : 'border-gp-muted/60',
       )}
     >
@@ -151,7 +151,7 @@ const ConditionRowEditor: React.FC<{
       data-row-key={row.key}
       aria-label={`Condition ${n}`}
       className={cx(
-        'flex flex-col gap-2 rounded-xl border bg-[#070707] p-3',
+        'flex flex-col gap-2 rounded-xl border bg-gp-well p-3',
         error ? 'border-gp-block-tint/50' : 'border-gp-muted/60',
       )}
     >

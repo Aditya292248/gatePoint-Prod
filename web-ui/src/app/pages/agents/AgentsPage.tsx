@@ -1,16 +1,17 @@
 // /agents: the workspace's agents. OAuth apps (Claude, ChatGPT) appear once someone signs in to
 // them; token agents are made here and used with a header token (Claude Code). Each links to its
-// row in Permissions. Tokens are created in TokenDialog and shown once; grants can be revoked.
+// row in Permissions. Tokens are created in TokenDialog and shown once; grants can be revoked, and a
+// workspace admin can delete an agent (this replaced the old /agents/:id/settings page).
 import React, { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bot, KeyRound, MessageCircle, Plus, ShieldCheck, Terminal } from 'lucide-react';
+import { Bot, KeyRound, MessageCircle, Plus, ShieldCheck, Terminal, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, Dialog, DialogClose, EmptyState, Skeleton, useToast } from '../../../ui';
 import { dateText, lastUsedText } from '../../data/relativeTime';
 import { useReloadableResource } from '../../data/useReloadableResource';
 import PageHead from '../../shell/PageHead';
 import { fieldControl } from '../../ui/styles';
 import { Tile } from '../../ui/primitives';
-import { createAgent, fetchAgents, revokeGrant, type AgentRow, type Grant } from './api';
+import { createAgent, deleteAgent, fetchAgents, revokeGrant, type AgentRow, type Grant } from './api';
 import TokenDialog from './TokenDialog';
 
 const NAME_MAX = 128;
@@ -62,7 +63,9 @@ const AgentCard: React.FC<{
   agent: AgentRow;
   onCreateToken: (agent: AgentRow) => void;
   onRevoke: (agent: AgentRow, grant: Grant) => void;
-}> = ({ agent, onCreateToken, onRevoke }) => (
+  /** Set for workspace admins only. */
+  onDelete?: (agent: AgentRow) => void;
+}> = ({ agent, onCreateToken, onRevoke, onDelete }) => (
   <li>
     <Card padded className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start gap-4">
@@ -95,6 +98,12 @@ const AgentCard: React.FC<{
             >
               <KeyRound aria-hidden="true" />
               Create token
+            </Button>
+          ) : null}
+          {onDelete ? (
+            <Button variant="ghost" size="sm" onClick={() => onDelete(agent)} aria-label={`Delete ${agent.name}`}>
+              <Trash2 aria-hidden="true" />
+              Delete
             </Button>
           ) : null}
         </div>
@@ -233,12 +242,76 @@ const RevokeDialog: React.FC<{
   );
 };
 
+const DeleteAgentDialog: React.FC<{
+  target: AgentRow | null;
+  onClose: () => void;
+  onDone: () => void;
+}> = ({ target, onClose, onDone }) => {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const confirm = async () => {
+    if (!target) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteAgent(target.id);
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not delete the agent. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open && !busy) {
+          setError(null);
+          onClose();
+        }
+      }}
+      title={target ? `Delete ${target.name}?` : 'Delete agent'}
+      description={
+        target?.type === 'oauth'
+          ? 'Everyone signed in to this app through Gatepoint is signed out. It comes back as a new agent if someone connects it again.'
+          : 'Anything using its tokens stops working straight away.'
+      }
+      footer={
+        <>
+          <DialogClose asChild>
+            <Button variant="secondary" disabled={busy}>
+              Cancel
+            </Button>
+          </DialogClose>
+          <Button variant="danger" onClick={confirm} loading={busy}>
+            Delete agent
+          </Button>
+        </>
+      }
+    >
+      <p>
+        This removes the agent, its tokens and its own rules. Its past requests stay in Activity. This can&apos;t be
+        undone.
+      </p>
+      {error ? (
+        <p role="alert" className="mt-3 text-gp-block">
+          {error}
+        </p>
+      ) : null}
+    </Dialog>
+  );
+};
+
 const AgentsPage: React.FC = () => {
   const { toast } = useToast();
   const [resource, reload] = useReloadableResource(fetchAgents);
   const [tokenFor, setTokenFor] = useState<{ id: string; name: string } | null>(null);
   const [revoking, setRevoking] = useState<{ agent: AgentRow; grant: Grant } | null>(null);
   const [creatingAgent, setCreatingAgent] = useState(false);
+  const [deleting, setDeleting] = useState<AgentRow | null>(null);
 
   const data = resource.status === 'ready' ? resource.data : null;
 
@@ -255,6 +328,12 @@ const AgentsPage: React.FC = () => {
   const onRevoked = useCallback(() => {
     setRevoking(null);
     toast({ title: 'Revoked', tone: 'success' });
+    void reload();
+  }, [reload, toast]);
+
+  const onDeleted = useCallback(() => {
+    setDeleting(null);
+    toast({ title: 'Agent deleted', tone: 'success' });
     void reload();
   }, [reload, toast]);
 
@@ -305,6 +384,7 @@ const AgentsPage: React.FC = () => {
                 agent={agent}
                 onCreateToken={(a) => setTokenFor({ id: a.id, name: a.name })}
                 onRevoke={(a, grant) => setRevoking({ agent: a, grant })}
+                onDelete={data.isAdmin ? setDeleting : undefined}
               />
             ))}
           </ul>
@@ -327,6 +407,7 @@ const AgentsPage: React.FC = () => {
         />
       ) : null}
       <RevokeDialog target={revoking} onClose={() => setRevoking(null)} onDone={onRevoked} />
+      <DeleteAgentDialog target={deleting} onClose={() => setDeleting(null)} onDone={onDeleted} />
     </>
   );
 };

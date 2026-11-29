@@ -37,7 +37,8 @@ router.get(
           connectorId: GMAIL_CONNECTOR_ID,
           status: ConnectionStatus.ACTIVE,
         },
-        orderBy: { updatedAt: "desc" },
+        // Newest first, as tool calls pick (connections/usable.ts).
+        orderBy: { createdAt: "desc" },
         select: { externalEmail: true },
       }),
       prisma.agentUserGrant.findFirst({

@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { ArrowUpRight } from 'lucide-react';
 import { useCases } from '../../constants/useCases';
 
 const UseCasesSection = ({ isVisible }) => {
@@ -15,10 +14,9 @@ const UseCasesSection = ({ isVisible }) => {
           <span className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/5 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.3em] text-white/70">
             Use cases
           </span>
-          <h2 className="text-4xl md:text-5xl font-semibold text-white">Agents that launch with Gatepoint</h2>
+          <h2 className="text-4xl md:text-5xl font-semibold text-white">What you can use it for</h2>
           <p className="mx-auto mt-4 max-w-3xl text-base sm:text-lg text-white/70">
-            From customer operations to security reviews, Gatepoint gives each team an opinionated starting point to
-            govern their agents without sacrificing velocity.
+            Each example uses the Gmail actions Gatepoint runs today, under rules you can change at any time.
           </p>
         </div>
 
@@ -52,10 +50,6 @@ const UseCasesSection = ({ isVisible }) => {
                     </li>
                   ))}
                 </ul>
-                <div className="mt-8 inline-flex items-center gap-2 text-sm font-medium text-white/70 transition-colors duration-300 group-hover:text-white">
-                  Explore playbook
-                  <ArrowUpRight className="h-4 w-4" />
-                </div>
               </article>
             );
           })}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Skeleton, ToastProvider as KitToastProvider } from '../../ui';
@@ -17,27 +17,35 @@ const PENDING_POLL_MS = 30_000;
 /** The number of approvals waiting for an answer, refreshed every PENDING_POLL_MS. */
 function usePendingCount(): PendingApprovals {
   const [count, setCount] = useState<number | null>(null);
+  const active = useRef(true);
+  const refresh = useCallback(() => {
+    fetchApprovals('pending', 1).then(
+      (list) => active.current && setCount(list.pendingCount),
+      // Keep the last count; the badge is a hint, and the Approvals page shows the real error.
+      () => undefined,
+    );
+  }, []);
   useEffect(() => {
-    let active = true;
-    const load = () =>
-      fetchApprovals('pending', 1).then(
-        (list) => active && setCount(list.pendingCount),
-        // Keep the last count; the badge is a hint, and the Approvals page shows the real error.
-        () => undefined,
-      );
-    void load();
-    const timer = window.setInterval(load, PENDING_POLL_MS);
+    active.current = true;
+    refresh();
+    const timer = window.setInterval(refresh, PENDING_POLL_MS);
     return () => {
-      active = false;
+      active.current = false;
       window.clearInterval(timer);
     };
-  }, []);
-  return useMemo(() => ({ count, setCount }), [count]);
+  }, [refresh]);
+  return useMemo(() => ({ count, setCount, refresh }), [count, refresh]);
 }
 
-/** The 120px grid lines from the landing page, fixed behind every signed-in page. */
+/** The landing page's 120px grid lines on black, fixed behind every signed-in page, with a faint blue light at the top. */
 const GridLayer = () => (
-  <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 bg-gp-grid bg-[length:120px_120px]" />
+  <>
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 bg-gp-grid bg-[length:120px_120px]" />
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(1200px_420px_at_70%_-120px,rgba(58,140,255,0.08),transparent_70%)]"
+    />
+  </>
 );
 
 /** Signed-in layout: sidebar, top bar with breadcrumb, and the page in the middle. */
@@ -85,9 +93,9 @@ const AppShell: React.FC = () => {
                 {navOpen ? (
                   <div className="fixed inset-0 z-[25] bg-black/70 lg:hidden" onClick={() => setNavOpen(false)} />
                 ) : null}
-                <div className="min-w-0 lg:ml-64">
+                <div className="min-w-0 lg:ml-60">
                   <TopBar shell={data} onMenu={() => setNavOpen((v) => !v)} />
-                  <main className="mx-auto flex max-w-[1152px] flex-col gap-8 px-6 pb-24 pt-8 max-[640px]:gap-6 max-[640px]:px-4 max-[640px]:pt-6">
+                  <main className="mx-auto flex max-w-[1120px] flex-col gap-6 px-8 pb-24 pt-8 max-[640px]:gap-5 max-[640px]:px-4 max-[640px]:pt-5">
                     <Outlet context={data} />
                   </main>
                 </div>
@@ -100,7 +108,7 @@ const AppShell: React.FC = () => {
               <div
                 aria-busy="true"
                 aria-label="Loading your workspace"
-                className="relative z-[1] mx-auto flex max-w-[1152px] flex-col gap-4 px-6 pt-8 lg:ml-64"
+                className="relative z-[1] mx-auto flex max-w-[1120px] flex-col gap-4 px-8 pt-8 lg:ml-60"
               >
                 <Skeleton className="h-8 w-64" />
                 <Skeleton className="h-40 w-full" />

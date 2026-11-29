@@ -1,6 +1,8 @@
 // The approvals inbox: requests waiting for an answer (newest first, with a countdown and warning
 // badges) and the ones already decided. Reloads every POLL_MS. Approve and Deny update the list at
 // once and put the request back, with a toast, if the gateway refuses (409: someone else answered).
+// It says when the lists were last refreshed, and when a refresh fails it keeps them and says so.
+// Approved requests say whether the call has run yet: approving is not running.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Inbox, MessageCircle, X } from 'lucide-react';
@@ -35,6 +37,7 @@ import {
   timeAgo,
   useNow,
 } from './approvalView';
+import { execution } from './approvalExecution';
 
 const DECIDED_SHOWN = 20;
 
@@ -54,6 +57,8 @@ interface Inbox {
 function useInbox() {
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [error, setError] = useState<Error | null>(null);
+  // When the lists on screen were loaded.
+  const [refreshedAt, setRefreshedAt] = useState<number | null>(null);
   const active = useRef(true);
   const started = useRef(0);
   const shown = useRef(0);
@@ -73,6 +78,7 @@ function useInbox() {
         pending: pending.approvals,
         decided: decided.approvals,
       });
+      setRefreshedAt(Date.now());
       setError(null);
     } catch (err) {
       if (active.current && request >= shown.current) {
@@ -91,11 +97,12 @@ function useInbox() {
     };
   }, [refresh]);
 
-  return { inbox, error, refresh };
+  return { inbox, error, refreshedAt, refresh };
 }
 
 const ApprovalsPage: React.FC = () => {
-  const { inbox, error, refresh } = useInbox();
+  const { inbox, error, refreshedAt, refresh } = useInbox();
+  const now = useNow(POLL_MS);
   const { toast } = useToast();
   const { setCount } = usePendingApprovals();
   // Answers sent but not yet confirmed by a reload: shown as decided right away.
@@ -161,6 +168,24 @@ const ApprovalsPage: React.FC = () => {
 
       {!inbox && !error ? <LoadingCard /> : null}
 
+      {inbox && error ? (
+        <Card padded role="alert" className="flex flex-wrap items-center gap-3">
+          <p className="min-w-0 flex-1 text-sm/normal text-gp-block">
+            Couldn&apos;t refresh approvals: {error.message.replace(/\.$/, '')}. Showing what was loaded at{' '}
+            {refreshedAt ? new Date(refreshedAt).toLocaleTimeString() : 'the last refresh'}; it may be out of date.
+          </p>
+          <Button size="sm" variant="secondary" onClick={() => void refresh()}>
+            Try again
+          </Button>
+        </Card>
+      ) : null}
+
+      {inbox && !error && refreshedAt ? (
+        <p className="-mt-4 text-xs/normal text-gray-500" aria-live="polite">
+          Updated {timeAgo(new Date(refreshedAt).toISOString(), now)}. Checks again every {POLL_MS / 1000} seconds.
+        </p>
+      ) : null}
+
       {inbox ? (
         <>
           <Card>
@@ -173,21 +198,21 @@ const ApprovalsPage: React.FC = () => {
                 {!inbox.canDecide ? <CardDescription>{NOT_A_REVIEWER}</CardDescription> : null}
               </div>
             </CardHeader>
-            <CardBody>
-              {pending.length ? (
-                <>
-                  <ul aria-label="Waiting for you" className="flex flex-col gap-3">
-                    {pending.map((item) => (
-                      <PendingRow key={item.id} item={item} canDecide={inbox.canDecide} onDecide={decide} />
-                    ))}
-                  </ul>
-                  {waitingCount > pending.length ? (
-                    <p className="mt-3 text-sm/normal text-gray-400">
-                      Showing the newest {pending.length} of {waitingCount}. Older ones appear as you answer these.
-                    </p>
-                  ) : null}
-                </>
-              ) : (
+            {pending.length ? (
+              <div className="pt-3">
+                <ul aria-label="Waiting for you" className={listClass}>
+                  {pending.map((item) => (
+                    <PendingRow key={item.id} item={item} canDecide={inbox.canDecide} onDecide={decide} />
+                  ))}
+                </ul>
+                {waitingCount > pending.length ? (
+                  <p className="border-t border-white/[0.06] px-5 py-3 text-[13px]/normal text-gray-400">
+                    Showing the newest {pending.length} of {waitingCount}. Older ones appear as you answer these.
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <CardBody>
                 <EmptyState
                   icon={Inbox}
                   title="Nothing is waiting for you"
@@ -198,25 +223,27 @@ const ApprovalsPage: React.FC = () => {
                     </Button>
                   }
                 />
-              )}
-            </CardBody>
+              </CardBody>
+            )}
           </Card>
 
           <Card>
             <CardHeader>
               <CardTitle>Decided</CardTitle>
             </CardHeader>
-            <CardBody>
-              {decided.length ? (
-                <ul aria-label="Decided" className="flex flex-col gap-3">
+            {decided.length ? (
+              <div className="pt-3">
+                <ul aria-label="Decided" className={listClass}>
                   {decided.map((item) => (
                     <DecidedRow key={item.id} item={item} />
                   ))}
                 </ul>
-              ) : (
+              </div>
+            ) : (
+              <CardBody>
                 <p className="text-sm/normal text-gray-400">Requests you answer, or that run out of time, move here.</p>
-              )}
-            </CardBody>
+              </CardBody>
+            )}
           </Card>
         </>
       ) : null}
@@ -224,8 +251,10 @@ const ApprovalsPage: React.FC = () => {
   );
 };
 
+// Rows sit straight on the card, divided by hairlines, instead of a box inside a box.
 const rowClass =
-  'flex flex-wrap items-start gap-3 rounded-xl border border-gp-muted/60 bg-gp-background p-4 max-[640px]:p-3';
+  'flex flex-wrap items-start gap-3 px-5 py-4 transition-colors hover:bg-white/[0.02] max-[640px]:px-4 max-[640px]:py-3';
+const listClass = 'divide-y divide-white/[0.06] border-t border-white/[0.06]';
 
 const PendingRow: React.FC<{
   item: ApprovalItem;
@@ -287,6 +316,7 @@ const PendingRow: React.FC<{
 
 const DecidedRow: React.FC<{ item: ApprovalItem }> = ({ item }) => {
   const now = useNow(30_000);
+  const ran = execution(item);
   return (
     <li className={rowClass}>
       <Tile icon={MessageCircle} />
@@ -299,6 +329,14 @@ const DecidedRow: React.FC<{ item: ApprovalItem }> = ({ item }) => {
         </Link>
         <p className="mt-1 text-xs/normal text-gray-400">
           {item.agentName} · {decidedLine(item, now)}
+          {ran ? (
+            <span
+              className={ran.tone === 'bad' ? 'text-gp-block' : ran.tone === 'ok' ? 'text-gp-allow' : 'text-gp-ask'}
+            >
+              {' · '}
+              {ran.short}
+            </span>
+          ) : null}
         </p>
       </div>
       <StatusBadge status={item.status} />

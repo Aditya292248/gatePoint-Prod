@@ -27,21 +27,24 @@ const FlowDiagram = ({ activeDemo, demoStates }) => {
         <ToolsBox />
       </div>
 
-      {/* JSON Response */}
-      <div className="mt-8 rounded-2xl border border-gp-neutral-border bg-black/70 p-5">
-        <div className="mb-3 text-xs uppercase tracking-[0.3em] text-white/60">Gateway response</div>
-        <pre className="text-xs sm:text-sm font-mono text-white/80">
+      {/* The decision for the picked scenario: an illustration, not a live response */}
+      <section
+        aria-label="Example decision"
+        className="mt-8 rounded-2xl border border-gp-neutral-border bg-black/70 p-5"
+      >
+        <div className="mb-3 text-xs uppercase tracking-[0.3em] text-white/60">Example decision</div>
+        <pre className="whitespace-pre-wrap text-xs sm:text-sm font-mono text-white/80">
           {JSON.stringify(
             {
-              status: demoStates[activeDemo].status,
-              timestamp: new Date().toISOString(),
-              policy_decision: demoStates[activeDemo].message,
+              action: demoStates[activeDemo].action,
+              decision: activeDemo,
+              result: demoStates[activeDemo].detail,
             },
             null,
             2,
           )}
         </pre>
-      </div>
+      </section>
     </div>
   );
 };

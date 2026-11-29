@@ -8,6 +8,7 @@ import { EmptyState, Skeleton } from '../../ui';
 import { fetchApprovals, fetchHomeStats } from '../data/api';
 import { verifyAuditChain } from '../data/audit';
 import type { AgentSummary, ApprovalsList, HomeStats } from '../data/types';
+import { useReloadableResource } from '../data/useReloadableResource';
 import { useResource, type Resource } from '../data/useResource';
 import PageHead from '../shell/PageHead';
 import { usePendingApprovals } from '../shell/pendingApprovals';
@@ -393,27 +394,34 @@ const AuditCard: React.FC = () => {
 const HomePage: React.FC = () => {
   const shell = useShell();
   const { user } = useAuth();
-  const { setCount } = usePendingApprovals();
+  const { count: pending, setCount } = usePendingApprovals();
   const stats = useResource(fetchHomeStats);
-  const waiting = useResource(loadWaiting);
+  const [waiting, reloadWaiting] = useReloadableResource(loadWaiting);
   const onboarding = useResource(loadOnboarding);
   const { date, greeting } = today();
   const next = nextStep(onboarding);
 
-  // The shell's badge and the Waiting card read the same count.
+  // One count everywhere: each answer for the Waiting card sets the shell's badge, and when the badge's
+  // own poll sees a different number (a request arrived or was answered elsewhere) the card reloads.
   const waitingCount = waiting.status === 'ready' ? waiting.data.pendingCount : null;
   React.useEffect(() => {
-    if (waitingCount !== null) setCount(waitingCount);
-  }, [waitingCount, setCount]);
+    if (waiting.status === 'ready') setCount(waiting.data.pendingCount);
+  }, [waiting, setCount]);
+  React.useEffect(() => {
+    if (pending !== null && waitingCount !== null && pending !== waitingCount) void reloadWaiting();
+    // Only a change of the badge's count asks again; the card's own answer settles it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending]);
 
-  const pending = shell.pendingApprovals;
   const requests24h = stats.status === 'ready' ? Object.values(stats.data.last24h).reduce((a, b) => a + b, 0) : null;
   const lede =
     requests24h === null
       ? undefined
       : requests24h === 0
         ? 'Your agents have not made any requests in the last 24 hours.'
-        : `Your agents made ${plural(requests24h, 'request', 'requests')} in the last 24 hours. ${pending} ${pending === 1 ? 'is' : 'are'} waiting for your answer.`;
+        : `Your agents made ${plural(requests24h, 'request', 'requests')} in the last 24 hours.${
+            pending === null ? '' : ` ${pending} ${pending === 1 ? 'is' : 'are'} waiting for your answer.`
+          }`;
 
   return (
     <>
@@ -427,7 +435,7 @@ const HomePage: React.FC = () => {
               <Activity aria-hidden="true" />
               View activity
             </Link>
-            {pending > 0 ? (
+            {pending ? (
               <Link to="/approvals" className={button('primary')}>
                 <Inbox aria-hidden="true" />
                 Review {plural(pending, 'request', 'requests')}

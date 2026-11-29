@@ -10,14 +10,14 @@ const CTASection = ({ isVisible }) => {
       <div className="relative mx-auto flex max-w-5xl flex-col items-center text-center rounded-[36px] border border-gp-neutral-border bg-gp-surface/90 px-10 py-20 shadow-[0_45px_120px_-55px_rgba(0,0,0,0.85)]">
         <div className="inline-flex items-center gap-3 rounded-full bg-white/5 px-5 py-2 text-sm font-medium text-white/70">
           <span className="inline-flex h-2.5 w-2.5 rounded-full bg-gp-primary" />
-          Works with Claude and ChatGPT
+          Works with Claude, ChatGPT and other MCP clients
         </div>
 
         <h2 className="mt-8 text-4xl md:text-5xl font-semibold leading-tight text-white">
           Ready to put Gatepoint in front of your agents?
         </h2>
         <p className="mt-6 max-w-2xl text-lg text-white/70">
-          Add one link to your AI assistant. Gatepoint runs its email actions under your rules, asks you before anything
+          Add one link to your AI assistant. Gatepoint runs its Gmail actions under your rules, asks you before anything
           leaves, and keeps a tamper-evident record of every decision.
         </p>
 

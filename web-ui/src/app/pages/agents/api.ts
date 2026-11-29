@@ -1,5 +1,6 @@
 // The Agents page's calls: GET /v1/dashboard/agents, POST /v1/dashboard/agents (workspace admins),
-// and an agent's grants under /v1/dashboard/agents/:agentId/grants (list, create, revoke).
+// DELETE /v1/dashboard/agents/:agentId (workspace admins), and an agent's grants under
+// /v1/dashboard/agents/:agentId/grants (list, create, revoke).
 import { GatewayError, gatewayRequest } from '../../data/api';
 import { fetchWorkspaceAccess } from '../../data/workspace';
 
@@ -81,6 +82,14 @@ export async function createAgent(name: string): Promise<{ id: string; name: str
     body: JSON.stringify(trimmed ? { name: trimmed } : {}),
   });
   return { id: body.agent.id, name: body.agent.name };
+}
+
+/**
+ * Deletes an agent (DELETE /v1/dashboard/agents/:agentId, workspace admins only). The gateway removes
+ * its grants and retires its own rules with it.
+ */
+export async function deleteAgent(agentId: string): Promise<void> {
+  await gatewayRequest(`/v1/dashboard/agents/${encodeURIComponent(agentId)}`, { method: 'DELETE' });
 }
 
 /** What a new token gives the person, shown once. Only its hash is kept by the gateway. */

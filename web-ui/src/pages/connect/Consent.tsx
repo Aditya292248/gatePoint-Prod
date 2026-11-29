@@ -129,7 +129,7 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </div>
 );
 
-const ConsentPage: React.FC = () => {
+const ConsentView: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const { signOut } = useAuth();
@@ -541,6 +541,16 @@ const ConsentPage: React.FC = () => {
       </p>
     </Shell>
   );
+};
+
+/**
+ * /connect/consent?request=<id>. Each request gets its own state (keyed by its id), so opening another
+ * request in the same tab never shows the previous app, workspace or Allow button while it loads.
+ */
+const ConsentPage: React.FC = () => {
+  const [params] = useSearchParams();
+  const requestId = params.get('request')?.trim() || '';
+  return <ConsentView key={requestId} />;
 };
 
 export default ConsentPage;

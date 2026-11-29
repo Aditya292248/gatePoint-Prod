@@ -1,6 +1,7 @@
 // The Settings page's Slack card against a stubbed gateway: Connect navigates to the gateway's
 // install route, the callback's result is shown once, an ADMIN picks the channel, and a VIEWER
-// gets no install or disconnect controls (negative case).
+// gets no install or disconnect controls (negative case). The card never promises approvals in
+// Slack: approval cards are not shipped, so it points to the Approvals inbox instead.
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -61,6 +62,27 @@ const channels = [
 ];
 
 describe('SlackCard', () => {
+  it('says Slack approval cards are not available yet and points to the Approvals inbox', async () => {
+    stubFetch({ 'GET /v1/dashboard/slack': () => json(200, status()) });
+    renderCard();
+
+    expect(await screen.findByText(/approval cards in slack aren't available yet/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Approvals inbox' })).toHaveAttribute('href', '/approvals');
+    expect(screen.queryByText(/can be answered from a channel/i)).toBeNull();
+  });
+
+  it('does not tell an admin that approvals will go to the channel they pick', async () => {
+    stubFetch({
+      'GET /v1/dashboard/slack': () => json(200, status(installed('C0APPROVAL'))),
+      'GET /v1/dashboard/slack/channels': () => json(200, { channels }),
+    });
+    renderCard();
+
+    expect(await screen.findByText('Channel (not used yet)')).toBeInTheDocument();
+    expect(screen.queryByText(/approval channel/i)).toBeNull();
+    expect(screen.queryByText(/send approvals to/i)).toBeNull();
+  });
+
   it('sends an ADMIN to the gateway install route', async () => {
     stubFetch({ 'GET /v1/dashboard/slack': () => json(200, status()) });
     renderCard();
