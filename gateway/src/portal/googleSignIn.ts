@@ -16,12 +16,14 @@
  *   2. else, only if Google says the email is verified, a new user and workspace are created
  *      like /v1/portal/signup does;
  *   3. an existing account with that email is never taken over: a password account is refused
- *      (account_conflict), because signup does not verify email ownership, so whoever created
- *      it may not own the address and their password would keep working. Only an account with
- *      neither a password nor a Google link is linked;
+ *      (account_conflict), because open password sign-up does not verify email ownership (only
+ *      a gateway with SIGNUP_ALLOWED_EMAILS asks for an invitation), so whoever created it may
+ *      not own the address and their password would keep working. Only an account with neither
+ *      a password nor a Google link is linked;
  *   4. an unverified email never links to, creates, or signs in to anything;
  *   5. a new account is only created for an email SIGNUP_ALLOWED_EMAILS allows
- *      (signup_not_allowed otherwise, with an ops audit entry). Steps 1 and 3 are existing
+ *      (signup_not_allowed otherwise, with an ops audit entry). Google's verified email is the
+ *      proof of ownership that password sign-up gets from an invitation (signupInvitations.ts). Steps 1 and 3 are existing
  *      accounts and are not gated. Google has verified the visitor owns the address, so
  *      answering account_conflict before this check tells them nothing about someone else.
  *
@@ -457,13 +459,17 @@ async function resolveAccount(
   }
 
   try {
-    const { tenant, user } = await createPortalAccount({
-      tenantName: await freeTenantName(identity),
-      email: identity.email,
-      passwordHash: null,
-      displayName: identity.name,
-      googleSub: identity.sub,
-    });
+    const { tenant, user } = await createPortalAccount(
+      {
+        tenantName: await freeTenantName(identity),
+        email: identity.email,
+        passwordHash: null,
+        displayName: identity.name,
+        googleSub: identity.sub,
+      },
+      // identity.emailVerified was checked above: an unverified email never gets this far.
+      { kind: "google_verified" },
+    );
     return { user, tenantId: tenant.id, role: "ADMIN", outcome: "created" };
   } catch (error) {
     // A concurrent sign-in (a double click) created the user, or another sign-up took the

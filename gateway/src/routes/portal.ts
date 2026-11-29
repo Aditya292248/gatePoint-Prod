@@ -15,6 +15,15 @@ import { tenantIdValidator, tenantNameValidator } from "../lib/schemas";
 import { safeReturnPath } from "../lib/returnPath";
 import { createPortalAccount, uniqueViolationOf } from "../portal/accounts";
 import { SignupNotAllowedError, auditRefusedSignup, isSignupAllowed } from "../portal/signupGate";
+import {
+  INVITATION_FIELD_MAX_LENGTH,
+  INVITATION_INVALID,
+  INVITATION_REQUIRED,
+  InvitationInvalidError,
+  InvitationRequiredError,
+  isUsableSignupInvitation,
+  signupNeedsInvitation,
+} from "../portal/signupInvitations";
 import { extractAuditContext } from "../services/auditLog";
 
 // Where the web app goes after signing in (e.g. back to the MCP consent screen): only a
@@ -58,6 +67,9 @@ const portalSignupSchema = z
       .min(1, "Name must be at least 1 character")
       .max(128, "Name must be at most 128 characters")
       .optional(),
+    // A sign-up invitation's secret (portal/signupInvitations.ts): needed when SIGNUP_ALLOWED_EMAILS
+    // is set, ignored otherwise.
+    invitation: z.string().max(INVITATION_FIELD_MAX_LENGTH).optional(),
     return_to: returnToValidator,
   })
   .strict("Unknown fields are not allowed");
@@ -92,6 +104,23 @@ router.post(
       throw new SignupNotAllowedError();
     }
 
+    // On a gateway with an allow-list, typing a listed address is not enough: the invitation the
+    // operator sent to that address proves the person owns it (audit #8). Checked before the
+    // existing-user lookup too, so without a valid invitation nobody learns whether an account
+    // exists. createPortalAccount claims it in the transaction that creates the account.
+    const needsInvitation = signupNeedsInvitation();
+    const invitation = needsInvitation ? payload.invitation : undefined;
+    if (needsInvitation) {
+      if (invitation === undefined) {
+        await auditRefusedSignup(email, "password", extractAuditContext(req), INVITATION_REQUIRED);
+        throw new InvitationRequiredError();
+      }
+      if (!(await isUsableSignupInvitation(invitation, email))) {
+        await auditRefusedSignup(email, "password", extractAuditContext(req), INVITATION_INVALID);
+        throw new InvitationInvalidError();
+      }
+    }
+
     const existingUser = await prisma.portalUser.findUnique({ where: { email } });
     if (existingUser) {
       throw new HttpError(409, "user_exists", "An account with this email already exists. Please sign in instead.");
@@ -99,12 +128,15 @@ router.post(
 
     const passwordHash = await bcrypt.hash(payload.password, 12);
 
-    const { tenant, user } = await createPortalAccount({
-      tenantName: payload.tenant_name,
-      email,
-      passwordHash,
-      displayName: payload.name ?? null,
-    }).catch((error: unknown) => {
+    const { tenant, user } = await createPortalAccount(
+      {
+        tenantName: payload.tenant_name,
+        email,
+        passwordHash,
+        displayName: payload.name ?? null,
+      },
+      invitation === undefined ? undefined : { kind: "invitation", secret: invitation },
+    ).catch((error: unknown) => {
       switch (uniqueViolationOf(error)) {
         case "tenant_name":
           throw new HttpError(409, "tenant_exists", "A workspace with this name already exists. Choose another name.");

@@ -74,6 +74,19 @@ node scripts/setup/env.mjs --prod --set GATEPOINT_SIGNUP_ALLOWED_EMAILS=alice@ex
 
 The value is comma-separated emails and `@domain` entries. Optionally type your own `GATEPOINT_OPENAI_API_KEY` into `.env` (only dashboard summaries use it).
 
+Being on the list is not enough to get an account: the person also has to show they own the address, so nobody can sign up as a colleague by typing their email. Gatepoint sends no email, so there are two ways:
+
+- **Continue with Google**: Google tells Gatepoint the address is verified. Nothing else to do. An unverified Google email is refused (`email_not_verified`).
+- **Email and password**: only with an invitation link you create for that one address and send to it yourself. Once the stack is running (step 6):
+
+  ```bash
+  docker compose -f docker-compose.yml -f docker-compose.prod.yml exec gateway tsx dist/cli/signupInvite.js create alice@example.com --label "Alice, support"
+  ```
+
+  It prints a `https://gatepoint.example.com/dashboard#signup_invite=...` link once (only a hash is stored). The link opens the sign-up form and works once, for that address, for 7 days (`--days N`, up to 90). `signupInvite.js list` shows each invitation's state; `signupInvite.js revoke <id>` voids an unused one. The address must already be on the list. Without a valid invitation a listed address gets `invitation_required` or `invitation_invalid`; the refusal is recorded as `signup.refused` in the audit log, like an unlisted address.
+
+With the list empty, password sign-up needs no invitation (local development).
+
 Check the file without printing any value:
 
 ```bash
@@ -123,7 +136,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml logs gateway
 
 Certificate errors in the Caddy log almost always mean the A record isn't pointing at this server yet, or port 80 or 443 is blocked. The gateway log names any rejected setting (it refuses to start in production without an https `PUBLIC_BASE_URL` and a vault key). Only 80 and 443 should be published: `docker compose ... ps` lists no other host ports.
 
-Open `https://gatepoint.example.com`, sign up with an allow-listed email, and **Continue with Google** / **Connect Gmail** to check the Google client.
+Open `https://gatepoint.example.com`, sign up with an allow-listed email through **Continue with Google** (or a [sign-up invitation](#4-create-env) link for a password account), and **Connect Gmail** to check the Google client.
 
 ## 8. Add the connector
 

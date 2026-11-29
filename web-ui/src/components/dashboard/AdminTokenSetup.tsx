@@ -29,6 +29,8 @@ type AdminTokenSetupProps = {
   alternateSignIn?: React.ReactNode;
   /** An error to show when the page opens (e.g. a failed Google sign-in). */
   initialError?: string;
+  /** A sign-up invitation's secret: the page opens on sign-up and sends it with the form. */
+  signupInvitation?: string;
 };
 
 type AuthMode = 'login' | 'signup';
@@ -51,8 +53,9 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
   notice,
   alternateSignIn,
   initialError,
+  signupInvitation,
 }) => {
-  const [mode, setMode] = useState<AuthMode>('login');
+  const [mode, setMode] = useState<AuthMode>(signupInvitation ? 'signup' : 'login');
   const [loginForm, setLoginForm] = useState<LoginFormState>(() => ({
     email: getLocalStorageValue('gatepoint.portalEmail'),
     password: '',
@@ -143,6 +146,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
         password: signupForm.password,
         name: signupForm.name.trim() || undefined,
         returnTo,
+        invitation: signupInvitation,
       });
 
       if (isBrowser) {
@@ -286,6 +290,11 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
           </form>
         ) : (
           <form onSubmit={handleSignupSubmit} className="space-y-5">
+            {signupInvitation ? (
+              <p className="rounded-lg border border-gp-primary/40 bg-gp-primary/10 px-4 py-3 text-sm text-gray-200">
+                You were invited. Sign up with the email address the invitation was sent to; the link works once.
+              </p>
+            ) : null}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div className="col-span-1 md:col-span-2">
                 <label htmlFor="tenantName" className="block text-sm font-medium text-gray-300 mb-2">

@@ -34,7 +34,15 @@ const handleResponse = async <T = unknown>(response: Response): Promise<T> => {
 };
 
 export const authApi = {
-  async signup(payload: { tenantName: string; email: string; password: string; name?: string; returnTo?: string }) {
+  async signup(payload: {
+    tenantName: string;
+    email: string;
+    password: string;
+    name?: string;
+    returnTo?: string;
+    /** A sign-up invitation's secret (from a #signup_invite= link); a gateway with an allow-list needs it. */
+    invitation?: string;
+  }) {
     const response = await fetch(`${API_BASE_URL}/v1/portal/signup`, {
       method: 'POST',
       credentials: 'include',
@@ -45,6 +53,7 @@ export const authApi = {
         password: payload.password,
         name: payload.name,
         return_to: payload.returnTo,
+        invitation: payload.invitation,
       }),
     });
 
@@ -91,3 +100,12 @@ export const authApi = {
     }
   },
 };
+
+/**
+ * The sign-up invitation in a location hash such as "#signup_invite=gpsi_...", or undefined. The
+ * operator's link carries it in the fragment, which the browser never sends to a server.
+ */
+export function signupInvitationFromHash(hash: string): string | undefined {
+  const invite = new URLSearchParams(hash.replace(/^#/, '')).get('signup_invite')?.trim();
+  return invite ? invite : undefined;
+}

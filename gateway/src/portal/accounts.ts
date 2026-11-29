@@ -1,7 +1,9 @@
 // Creating a portal account: a new tenant, its first user, that user's ADMIN membership and the
 // tenant's risk-tier permission grid defaults, in one transaction. Used by /v1/portal/signup (email and password) and by "Sign in with
 // Google" for a Google account seen for the first time. Both check SIGNUP_ALLOWED_EMAILS first
-// (portal/signupGate.ts); this checks it again so no caller can create an unlisted account.
+// (portal/signupGate.ts); this checks it again so no caller can create an unlisted account. With
+// the list set it also needs proof the person owns the address (audit #8): a sign-up invitation,
+// claimed in the same transaction (portal/signupInvitations.ts), or Google's verified email.
 //
 // A unique violation (tenant name, email, Google account) aborts the whole transaction in
 // Postgres, so it is not retried in here: it leaves as Prisma's P2002 and the caller decides
@@ -12,6 +14,7 @@ import { MembershipRole, Prisma, type PortalUser } from "@prisma/client";
 import { seedGridDefaults } from "../policies/gridCells";
 import { prisma } from "../prisma";
 import { SignupNotAllowedError, isSignupAllowed } from "./signupGate";
+import { InvitationRequiredError, claimSignupInvitation, signupNeedsInvitation } from "./signupInvitations";
 
 export interface NewPortalAccount {
   tenantName: string;
@@ -27,9 +30,35 @@ export interface CreatedPortalAccount {
   user: PortalUser;
 }
 
-export async function createPortalAccount(input: NewPortalAccount): Promise<CreatedPortalAccount> {
+/**
+ * How the person signing up showed they own the address. Needed when SIGNUP_ALLOWED_EMAILS is set;
+ * with open sign-up it is not checked.
+ */
+export type EmailOwnership =
+  /** A sign-up invitation's secret; used up when the account is created. */
+  | { kind: "invitation"; secret: string }
+  /** Google said email_verified=true for this address (portal/googleSignIn.ts checked it). */
+  | { kind: "google_verified" };
+
+export async function createPortalAccount(
+  input: NewPortalAccount,
+  ownership?: EmailOwnership,
+): Promise<CreatedPortalAccount> {
   if (!isSignupAllowed(input.email)) throw new SignupNotAllowedError();
-  return prisma.$transaction((tx) => insertPortalAccount(tx, input));
+  let invitation: string | null = null;
+  if (signupNeedsInvitation()) {
+    if (ownership?.kind === "invitation") {
+      invitation = ownership.secret;
+    } else if (!(ownership?.kind === "google_verified" && input.googleSub && input.passwordHash === null)) {
+      // Google's word covers a Google-only account, never one that also gets a password.
+      throw new InvitationRequiredError();
+    }
+  }
+  return prisma.$transaction(async (tx) => {
+    const created = await insertPortalAccount(tx, input);
+    if (invitation !== null) await claimSignupInvitation(tx, invitation, input.email, created.user.id);
+    return created;
+  });
 }
 
 /** Workspace settings an account can be created with besides its name (the hosted demo's). */
