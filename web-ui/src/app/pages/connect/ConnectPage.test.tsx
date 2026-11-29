@@ -60,8 +60,9 @@ describe('ConnectPage', () => {
     expect(await screen.findByRole('tab', { name: /ChatGPT/ })).toHaveAttribute('aria-selected', 'true');
     const panel = visiblePanel();
     expect(within(panel).getByRole('heading', { name: 'Add Gatepoint to ChatGPT' })).toBeInTheDocument();
-    expect(within(panel).getByText(/switch on Developer mode/)).toBeInTheDocument();
-    const settings = within(panel).getByRole('link', { name: /Open ChatGPT settings/ });
+    expect(within(panel).getByText(/Add custom MCP server/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Business, Enterprise or Edu/)).toBeInTheDocument();
+    const settings = within(panel).getByRole('link', { name: /Open ChatGPT plugins/ });
     expect(settings).toHaveAttribute('href', CHATGPT_SETTINGS_URL);
     expect(settings).toHaveAttribute('target', '_blank');
     expect(within(panel).queryByText(/claude mcp add/)).not.toBeInTheDocument();

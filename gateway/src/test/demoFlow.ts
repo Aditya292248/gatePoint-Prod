@@ -75,9 +75,9 @@ export interface AuthorizedClient {
  */
 export async function authorizeClient(
   app: Express,
-  options: { browser: BrowserSession; resource: string; clientName?: string },
+  options: { browser: BrowserSession; resource: string; clientName?: string; redirectUri?: string },
 ): Promise<AuthorizedClient> {
-  const redirect = "https://client.example.test/oauth/callback";
+  const redirect = options.redirectUri ?? "https://client.example.test/oauth/callback";
   const registered = await request(app)
     .post("/register")
     .send({

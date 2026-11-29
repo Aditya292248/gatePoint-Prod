@@ -36,7 +36,7 @@ const UseCasesSection = ({ isVisible }) => {
               >
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-sm uppercase tracking-[0.3em] text-white/60">{useCase.metric}</p>
+                    <p className="text-sm uppercase tracking-[0.3em] text-white/60">{useCase.category}</p>
                     <h3 className="mt-2 text-2xl font-semibold text-white">{useCase.title}</h3>
                   </div>
                   <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-white/15 bg-white/5 text-white/70 transition-colors duration-300 group-hover:bg-white/10">

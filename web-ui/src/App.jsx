@@ -15,6 +15,7 @@ import DocsPage from './pages/DocsPage';
 import DashboardPage from './pages/DashboardPage';
 import ConsentPage from './pages/connect/Consent';
 import DemoWelcome from './pages/demo/DemoWelcome';
+import DemoSetupPage from './app/pages/demo/DemoSetupPage';
 import RequireAuth from './components/auth/RequireAuth';
 import AppShell from './app/shell/AppShell';
 import HomePage from './app/pages/HomePage';
@@ -86,6 +87,7 @@ function App() {
         >
           <Route path="/home" element={<HomePage />} />
           <Route path="/connect" element={<ConnectPage />} />
+          <Route path="/demo/setup" element={<DemoSetupPage />} />
           <Route path="/connections" element={<ConnectionsPage />} />
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/permissions" element={<PermissionsPage />} />

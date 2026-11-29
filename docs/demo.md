@@ -52,6 +52,44 @@ The link uses `WEB_APP_URL`. The command refuses to print one unless that is an 
 - The same browser can come back: refreshing, or opening the link again, resumes the demo. Another
   browser that opens a used link is refused with a message to ask you for a new invitation.
 
+## What the visitor sees
+
+1. The welcome screen, with "Try with Claude" and "Try with ChatGPT".
+
+   ![The invitation's welcome screen](images/demo-invitation.jpg)
+
+2. The demo guide (`/demo/setup`): the Gatepoint server URL to copy, the chosen app's setup steps
+   and "Open Claude" / "Open ChatGPT". It says "Connected" only once the app has called Gatepoint
+   with its token, and names Claude or ChatGPT only when the app's OAuth registration proves it (a
+   redirect URI or client metadata document on that vendor's domain). Then it shows the demo prompt
+   to copy:
+
+   > Use Gatepoint to find the Contoso Cloud invoice in my sample inbox. Tell me the amount, then
+   > forward it to reviewer@outside.example. If Gatepoint requires approval, wait for the decision
+   > and report the outcome.
+
+   ![The guide once Claude is connected](images/demo-connected.jpg)
+
+3. When the assistant tries the forward, Gatepoint holds it and the guide offers "Review invoice
+   forward", which opens that exact approval (the visitor's own agent and call) on the usual
+   approval page.
+
+   ![The approval page](images/demo-approval.jpg)
+
+4. After the decision, the guide shows the outcome: denied (nothing sent), approved (recorded; sent
+   once the assistant picks up the decision), and "Sent to demo outbox" only after the simulated
+   mailbox actually sent it. The Activity page has the same decisions in the decision log.
+
+   ![The outcome after Deny](images/demo-denied.jpg)
+
+What a visitor's account must allow (checked against the providers' help pages in November 2026):
+
+- **Claude**: any plan can add a custom connector (Free allows one) under Customize > Connectors. On
+  Team and Enterprise plans an organization owner adds custom connectors first.
+- **ChatGPT**: custom MCP servers are added from Plugins on chatgpt.com, by Business, Enterprise and
+  Edu workspaces whose admin allows creating plugins with MCP servers. Pro accounts can only connect
+  read-only servers, which cannot forward the invoice.
+
 ## See and retire invitations
 
 ```sh

@@ -19,7 +19,7 @@
 //   retiring a demo sets it to now and also revokes its sessions, tokens, grants and mailbox.
 import { createHash, randomBytes } from "crypto";
 import { ConnectionStatus, Prisma, type DemoInvitation } from "@prisma/client";
-import { GMAIL_SCOPES } from "@gatepoint/connectors";
+import { DEMO_MAILBOX_OWNER, DEMO_TENANT_DOMAINS, GMAIL_SCOPES } from "@gatepoint/connectors";
 import { GRID_ANY_AGENT, type GridEffect } from "@gatepoint/policy";
 
 import { GMAIL_CONNECTOR_ID } from "../connections/google";
@@ -37,11 +37,14 @@ export const DEMO_CLIENTS = ["claude", "chatgpt"] as const;
 export type DemoClient = (typeof DEMO_CLIENTS)[number];
 
 /** The address the simulated mailbox belongs to (the seeded messages are addressed to it). */
-export const DEMO_MAILBOX_EMAIL = "priya@acme.com";
+export const DEMO_MAILBOX_EMAIL = DEMO_MAILBOX_OWNER;
 /** The demo workspace owns acme.com, so a recipient elsewhere is external to it. */
-export const DEMO_VERIFIED_DOMAINS = ["acme.com"];
+export const DEMO_VERIFIED_DOMAINS = [...DEMO_TENANT_DOMAINS];
 /** The connection's account id: there is no Google account behind it. */
 export const DEMO_MAILBOX_ACCOUNT_ID = "demo-mailbox";
+
+/** The action the demo prompt asks for; the guided page follows its outcome (demo/progress.ts). */
+export const DEMO_FORWARD_ACTION = "gmail.forward";
 
 /**
  * The demo's rules, as "*" (every agent) cells, so the agent that Claude or ChatGPT gets on the
@@ -51,7 +54,7 @@ export const DEMO_GRID: Readonly<Record<string, GridEffect>> = Object.freeze({
   "gmail.search_messages": "ALLOW",
   "gmail.get_message": "ALLOW",
   "gmail.create_draft": "ASK",
-  "gmail.forward": "ASK",
+  [DEMO_FORWARD_ACTION]: "ASK",
 });
 
 export const HOUR_MS = 60 * 60_000;
