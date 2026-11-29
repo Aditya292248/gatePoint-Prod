@@ -6,6 +6,9 @@
 // Only creating an account is gated. An account that exists keeps signing in after its address
 // is taken off the list; removing someone is a separate admin action. The root-admin
 // POST /v1/tenants route creates a tenant with no user and is not gated: it is operator-only.
+//
+// With DEMO_MODE=true (the hosted demo) public sign-up is closed whatever the list says: the only
+// way in is an invitation, which provisions its workspace itself (src/demo), not through here.
 import { getConfig } from "../config";
 import { HttpError } from "../lib/errors";
 import { AUDIT_EVENTS, logAuditEvent, type AuditLogContext } from "../services/auditLog";
@@ -13,18 +16,22 @@ import { isEmailAllowedBy } from "../utils/signupAllowList";
 
 export const SIGNUP_NOT_ALLOWED = "signup_not_allowed";
 export const SIGNUP_NOT_ALLOWED_MESSAGE = "This Gatepoint only accepts invited emails.";
+export const DEMO_SIGNUP_CLOSED_MESSAGE =
+  "This Gatepoint is an invitation-only demo: open the invitation link the presenter sent you.";
 
 export type SignupMethod = "password" | "google";
 
 /** Whether `email` may create a new account on this gateway. */
 export function isSignupAllowed(email: string): boolean {
-  return isEmailAllowedBy(getConfig().signupAllowList, email);
+  const config = getConfig();
+  if (config.demo.enabled) return false;
+  return isEmailAllowedBy(config.signupAllowList, email);
 }
 
 /** The refusal createPortalAccount throws when called for an address that is not allowed. */
 export class SignupNotAllowedError extends HttpError {
   constructor() {
-    super(403, SIGNUP_NOT_ALLOWED, SIGNUP_NOT_ALLOWED_MESSAGE);
+    super(403, SIGNUP_NOT_ALLOWED, getConfig().demo.enabled ? DEMO_SIGNUP_CLOSED_MESSAGE : SIGNUP_NOT_ALLOWED_MESSAGE);
     this.name = "SignupNotAllowedError";
   }
 }

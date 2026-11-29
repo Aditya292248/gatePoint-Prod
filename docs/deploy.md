@@ -4,6 +4,8 @@ This puts Gatepoint on one small always-on server at `https://gatepoint.<your do
 
 Read [What "dev-grade" means](#what-dev-grade-means-for-a-pilot) before you invite anyone.
 
+Want to show Gatepoint to people with one link and a simulated inbox instead of real Gmail? That is the hosted demo, a separate deployment on its own server: [docs/demo.md](demo.md).
+
 ## What you get
 
 ```

@@ -9,7 +9,7 @@
 #   - Caddy is the only thing published (80 and 443). The gateway and web ports are reset to none and
 #     Postgres has never had one. Caddy gets the certificate for GATEPOINT_DOMAIN and proxies to web:80.
 #   - Production values are forced here, so a stray .env line cannot turn them off: real connectors, no
-#     fake Google sign-in, Secure cookies, and every public URL derived from GATEPOINT_DOMAIN.
+#     demo mode, no fake Google sign-in, Secure cookies, and every public URL derived from GATEPOINT_DOMAIN.
 #   - The dev placeholder secrets are gone: compose refuses to start without a root admin token, a vault
 #     key and a database password.
 #   - Every service restarts unless stopped.
@@ -35,6 +35,8 @@ services:
       ROOT_ADMIN_TOKEN: ${GATEPOINT_ROOT_ADMIN_TOKEN:?run node scripts/setup/env.mjs --prod --domain <your domain>}
       VAULT_KEK_V1: ${GATEPOINT_VAULT_KEK_V1:?run node scripts/setup/env.mjs --prod --domain <your domain>}
       CONNECTOR_MODE: real
+      # The invitation-only demo runs from docker-compose.demo.yml, never on a production stack.
+      DEMO_MODE: "false"
       GOOGLE_SIGNIN_FAKE: "false"
       # The browser only ever talks to https://<domain>; Caddy says so with X-Forwarded-Proto and the
       # base file's TRUST_PROXY (loopback, linklocal, uniquelocal) covers Caddy on the compose network.
