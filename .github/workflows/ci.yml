@@ -127,6 +127,21 @@ jobs:
         run: |
           docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format json \
             | jq -e '([.services | to_entries[] | select(.value.ports != null) | .key] == ["caddy"]) and ([.services.caddy.ports[].published] | sort == ["443","443","80"])'
+      - name: production exposure (scripts/setup/compose-exposure.mjs)
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile cloudflare-named config --format json \
+            | node scripts/setup/compose-exposure.mjs prod
+      - name: dev stack publishes on 127.0.0.1 only (also with the tunnel profile)
+        run: |
+          docker compose --profile tunnel config --format json | node scripts/setup/compose-exposure.mjs dev
+      - name: a dev port published on 0.0.0.0 fails the check
+        run: |
+          printf 'services:\n  gateway:\n    ports:\n      - "0.0.0.0:3001:3000"\n' > "$RUNNER_TEMP/lan.yml"
+          if docker compose -f docker-compose.yml -f "$RUNNER_TEMP/lan.yml" config --format json \
+            | node scripts/setup/compose-exposure.mjs dev 2>/dev/null; then
+            echo "::error::the dev exposure check accepted a port published on 0.0.0.0"
+            exit 1
+          fi
       - name: refuses to start without a domain
         run: |
           if env -u GATEPOINT_DOMAIN docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet; then

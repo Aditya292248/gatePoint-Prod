@@ -70,7 +70,7 @@ If a port is taken, either stop what is using it or move Gatepoint to another po
 node scripts/setup/env.mjs --set GATEPOINT_GATEWAY_PORT=3100 --set GATEPOINT_WEB_PORT=5273
 ```
 
-From here on, the guide says `localhost:3000` and `localhost:5173`; use your ports if you changed them.
+From here on, the guide says `localhost:3000` and `localhost:5173`; use your ports if you changed them. Compose publishes both on `127.0.0.1` only, so the stack answers on this machine and not to other devices on the network, and Postgres is not published at all. Use `localhost`, not the machine's network address.
 
 ## 4. Create `.env` with generated secrets
 
@@ -152,7 +152,7 @@ Other clients: add `http://localhost:3000/mcp` as a streamable HTTP MCP server i
 
 claude.ai, ChatGPT and anything not on this machine need a public HTTPS URL. The `tunnel` profile starts a [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) to the web UI, which also proxies the gateway. No Cloudflare account is needed.
 
-Ask the user first: the URL makes the stack reachable by anyone who has it. Step 4 already replaced the public default secrets; never set `GATEPOINT_GOOGLE_SIGNIN_FAKE=true` on a tunneled stack.
+Ask the user first: the URL makes the stack reachable by anyone who has it. The tunnel connects out to Cloudflare and reaches the web UI over Docker's network, so it needs no host port and is the only thing that exposes the stack beyond this machine. What it exposes is the web UI's nginx (the web UI, plus `/v1`, `/mcp` and the OAuth endpoints it proxies to the gateway); nginx refuses the `X-Root-Admin-Token` header, and the gateway's own port stays on `127.0.0.1`. Step 4 already replaced the public default secrets; never set `GATEPOINT_GOOGLE_SIGNIN_FAKE=true` on a tunneled stack.
 
 ```bash
 docker compose --profile tunnel up -d
