@@ -29,28 +29,51 @@ export interface CreatedPortalAccount {
 
 export async function createPortalAccount(input: NewPortalAccount): Promise<CreatedPortalAccount> {
   if (!isSignupAllowed(input.email)) throw new SignupNotAllowedError();
-  return prisma.$transaction(async (tx) => {
-    const tenant = await tx.tenant.create({
-      data: { id: randomUUID(), name: input.tenantName },
-      select: { id: true, name: true },
-    });
+  return prisma.$transaction((tx) => insertPortalAccount(tx, input));
+}
 
-    const user = await tx.portalUser.create({
-      data: {
-        email: input.email,
-        passwordHash: input.passwordHash,
-        displayName: input.displayName,
-        googleSub: input.googleSub ?? null,
-      },
-    });
+/** Workspace settings an account can be created with besides its name (the hosted demo's). */
+export interface NewWorkspaceOptions {
+  verifiedDomains?: string[];
+  accessEndsAt?: Date | null;
+}
 
-    await tx.tenantMembership.create({
-      data: { tenantId: tenant.id, userId: user.id, role: MembershipRole.ADMIN },
-    });
-    await seedGridDefaults(tx, tenant.id);
-
-    return { tenant, user };
+/**
+ * The rows of a new account, in the caller's transaction: the tenant, its first user, that user's
+ * ADMIN membership and the risk-tier rule defaults. No sign-up check: callers decide who may get an
+ * account (createPortalAccount checks SIGNUP_ALLOWED_EMAILS; a hosted-demo invitation is its own
+ * permission, src/demo/invitations.ts).
+ */
+export async function insertPortalAccount(
+  tx: Prisma.TransactionClient,
+  input: NewPortalAccount,
+  workspace: NewWorkspaceOptions = {},
+): Promise<CreatedPortalAccount> {
+  const tenant = await tx.tenant.create({
+    data: {
+      id: randomUUID(),
+      name: input.tenantName,
+      ...(workspace.verifiedDomains ? { verifiedDomains: workspace.verifiedDomains } : {}),
+      ...(workspace.accessEndsAt !== undefined ? { accessEndsAt: workspace.accessEndsAt } : {}),
+    },
+    select: { id: true, name: true },
   });
+
+  const user = await tx.portalUser.create({
+    data: {
+      email: input.email,
+      passwordHash: input.passwordHash,
+      displayName: input.displayName,
+      googleSub: input.googleSub ?? null,
+    },
+  });
+
+  await tx.tenantMembership.create({
+    data: { tenantId: tenant.id, userId: user.id, role: MembershipRole.ADMIN },
+  });
+  await seedGridDefaults(tx, tenant.id);
+
+  return { tenant, user };
 }
 
 /** Which unique field a P2002 from createPortalAccount was about, if it was one. */

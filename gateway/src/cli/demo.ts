@@ -11,8 +11,10 @@ import { pathToFileURL } from "url";
 
 import { getConfig, type Config } from "../config";
 import {
+  DAY_MS,
   DEFAULT_DEMO_TTL_MS,
   DEFAULT_REDEEM_WITHIN_MS,
+  HOUR_MS,
   createInvitation,
   invitationLink,
   listInvitations,
@@ -25,8 +27,8 @@ import { AUDIT_EVENTS, logAuditEvent } from "../services/auditLog";
 const USAGE = `Usage:
   demo invite [--label TEXT] [--redeem-days N] [--demo-hours N]
       Issue an invitation and print its link (shown once).
-      --redeem-days  how long the link can be redeemed (default ${DEFAULT_REDEEM_WITHIN_MS / 86_400_000})
-      --demo-hours   how long the demo lasts once the visitor starts it (default ${DEFAULT_DEMO_TTL_MS / 3_600_000})
+      --redeem-days  how long the link can be redeemed (default ${DEFAULT_REDEEM_WITHIN_MS / DAY_MS})
+      --demo-hours   how long the demo lasts once the visitor starts it (default ${DEFAULT_DEMO_TTL_MS / HOUR_MS})
   demo list
       Every invitation, newest first, with its state.
   demo retire <invitation id>
@@ -85,12 +87,12 @@ export async function run(
         );
       }
       const label = flag(rest, "--label");
-      const redeemDays = positiveNumber(rest, "--redeem-days", DEFAULT_REDEEM_WITHIN_MS / 86_400_000, 90);
-      const demoHours = positiveNumber(rest, "--demo-hours", DEFAULT_DEMO_TTL_MS / 3_600_000, 24 * 30);
+      const redeemDays = positiveNumber(rest, "--redeem-days", DEFAULT_REDEEM_WITHIN_MS / DAY_MS, 90);
+      const demoHours = positiveNumber(rest, "--demo-hours", DEFAULT_DEMO_TTL_MS / HOUR_MS, 24 * 30);
       const { invitation, secret } = await createInvitation({
         label,
-        redeemWithinMs: Math.round(redeemDays * 86_400_000),
-        demoTtlMs: Math.round(demoHours * 3_600_000),
+        redeemWithinMs: Math.round(redeemDays * DAY_MS),
+        demoTtlMs: Math.round(demoHours * HOUR_MS),
       });
       await logAuditEvent(
         AUDIT_EVENTS.DEMO_INVITATION_CREATED,

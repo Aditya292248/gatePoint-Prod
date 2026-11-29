@@ -117,7 +117,6 @@ export interface ConnectorsConfig {
 // ---- Rate limits on MCP tool calls ---------------------------------------------------------------
 // Per (tenant, agent), counted in Postgres so every gateway instance shares them (src/limits).
 
-/** One bucket of a tool-call rate limit. */
 /**
  * The invitation-only hosted demo (src/demo, docs/demo.md). DEMO_MODE=true lets invitation links
  * create private demo workspaces with the simulated mailbox, so it needs CONNECTOR_MODE=fake.
@@ -126,6 +125,7 @@ export interface DemoConfig {
   readonly enabled: boolean;
 }
 
+/** One bucket of a tool-call rate limit. */
 export interface ToolCallBucketLimit {
   /** Sustained calls per minute; 0 turns this bucket off. */
   readonly perMinute: number;

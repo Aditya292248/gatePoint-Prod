@@ -17,15 +17,16 @@
 // - A claimed demo lasts demoTtlSeconds from the claim, separate from the invitation's redeemBy.
 //   Its end is Tenant.accessEndsAt, which every credential check enforces (utils/workspaceAccess.ts);
 //   retiring a demo sets it to now and also revokes its sessions, tokens, grants and mailbox.
-import { createHash, randomBytes, randomUUID } from "crypto";
-import { ConnectionStatus, MembershipRole, Prisma, type DemoInvitation } from "@prisma/client";
+import { createHash, randomBytes } from "crypto";
+import { ConnectionStatus, Prisma, type DemoInvitation } from "@prisma/client";
 import { GMAIL_SCOPES } from "@gatepoint/connectors";
 import { GRID_ANY_AGENT, type GridEffect } from "@gatepoint/policy";
 
 import { GMAIL_CONNECTOR_ID } from "../connections/google";
 import { HttpError } from "../lib/errors";
 import { compileGridCell, gridPolicyIdentifier } from "../policies/compileGrid";
-import { GRID_SYSTEM_USER, seedGridDefaults } from "../policies/gridCells";
+import { GRID_SYSTEM_USER } from "../policies/gridCells";
+import { insertPortalAccount } from "../portal/accounts";
 import { prisma } from "../prisma";
 import { savePolicyVersion } from "../utils/policyUpdate";
 import { constantTimeCompare } from "../utils/security";
@@ -53,8 +54,15 @@ export const DEMO_GRID: Readonly<Record<string, GridEffect>> = Object.freeze({
   "gmail.forward": "ASK",
 });
 
-export const DEFAULT_REDEEM_WITHIN_MS = 7 * 24 * 60 * 60_000;
-export const DEFAULT_DEMO_TTL_MS = 72 * 60 * 60_000;
+export const HOUR_MS = 60 * 60_000;
+export const DAY_MS = 24 * HOUR_MS;
+export const DEFAULT_REDEEM_WITHIN_MS = 7 * DAY_MS;
+export const DEFAULT_DEMO_TTL_MS = 72 * HOUR_MS;
+
+/** A demo's length in hours, to one decimal (for the welcome page and the operator command). */
+export function demoHoursOf(invitation: Pick<DemoInvitation, "demoTtlSeconds">): number {
+  return Math.round((invitation.demoTtlSeconds * 1000 * 10) / HOUR_MS) / 10;
+}
 
 const SECRET_PREFIX = "gpi_";
 const SECRET_PATTERN = /^gpi_[A-Za-z0-9_-]{43}$/;
@@ -269,21 +277,18 @@ export interface DemoWorkspace {
  */
 export async function provisionDemoWorkspace(db: Db, options: { expiresAt: Date }): Promise<DemoWorkspace> {
   const suffix = randomBytes(4).toString("hex");
-  const tenant = await db.tenant.create({
-    data: {
-      id: randomUUID(),
-      name: `Gatepoint demo ${suffix}`,
-      verifiedDomains: DEMO_VERIFIED_DOMAINS,
-      accessEndsAt: options.expiresAt,
+  // The same account rows as sign-up (portal/accounts.ts), without its sign-up check: the
+  // invitation is the visitor's permission.
+  const { tenant, user } = await insertPortalAccount(
+    db,
+    {
+      tenantName: `Gatepoint demo ${suffix}`,
+      email: `visitor-${suffix}@demo.gatepoint.invalid`,
+      passwordHash: null,
+      displayName: "Demo visitor",
     },
-    select: { id: true, name: true },
-  });
-  const user = await db.portalUser.create({
-    data: { email: `visitor-${suffix}@demo.gatepoint.invalid`, passwordHash: null, displayName: "Demo visitor" },
-    select: { id: true },
-  });
-  await db.tenantMembership.create({ data: { tenantId: tenant.id, userId: user.id, role: MembershipRole.ADMIN } });
-  await seedGridDefaults(db, tenant.id);
+    { verifiedDomains: DEMO_VERIFIED_DOMAINS, accessEndsAt: options.expiresAt },
+  );
   await applyDemoPolicy(db, tenant.id);
   const connection = await db.connection.create({
     data: {
