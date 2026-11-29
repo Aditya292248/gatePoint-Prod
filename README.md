@@ -262,6 +262,8 @@ What the gateway needs behind the tunnel, all set in `docker-compose.yml`:
 
 For a permanent HTTPS URL on your own server (Caddy, automatic certificates, backups), see [`docs/deploy.md`](docs/deploy.md).
 
+To show Gatepoint to someone without any setup on their side (one invitation link, their own Claude or ChatGPT, a simulated inbox), run the invitation-only hosted demo: [`docs/demo.md`](docs/demo.md).
+
 ### Limit who can sign up
 
 Anyone who can open the web UI can create an account and a workspace, with email and password or with **Continue with Google** (including from the MCP consent screen). Before you expose the stack through a tunnel or a public deployment, list who may sign up:

@@ -8,6 +8,10 @@
 //                                                    production on one server (docs/deploy.md): real
 //                                                    connectors, URLs derived from the domain
 //   node scripts/setup/env.mjs --prod --check        also check the file is fit for production
+//   node scripts/setup/env.mjs --demo --domain demo.example.com
+//                                                    the invitation-only hosted demo on its own server
+//                                                    (docs/demo.md): simulated mailbox, no Google
+//   node scripts/setup/env.mjs --demo --check        also check the file is fit for the hosted demo
 //
 // Secrets are generated here and written straight to the file; they are never printed, so they stay
 // out of terminal output and an agent's chat log. Existing values are kept. --set refuses secret names:
@@ -34,6 +38,16 @@ const FIRST_RUN_DEFAULTS = { GATEPOINT_CONNECTOR_MODE: "fake" };
 
 /** Production never runs the demo modes. Set when empty; a fake value is refused, not overwritten. */
 const PROD_MODES = { GATEPOINT_CONNECTOR_MODE: "real", GATEPOINT_GOOGLE_SIGNIN_FAKE: "false" };
+
+/**
+ * The hosted demo's modes. Set when empty; anything else is refused, not overwritten. The demo runs on
+ * its own server with its own .env and database, never on a production stack.
+ */
+const DEMO_MODES = {
+  GATEPOINT_CONNECTOR_MODE: "fake",
+  GATEPOINT_DEMO_MODE: "true",
+  GATEPOINT_GOOGLE_SIGNIN_FAKE: "false",
+};
 
 /** Top-level domains that never name a public server. */
 const RESERVED_TLDS = new Set(["localhost", "local", "internal", "invalid", "test", "example", "lan"]);
@@ -167,6 +181,11 @@ export function checkProd(values) {
       "GATEPOINT_CONNECTOR_MODE must be real in production: fake serves an in-memory demo mailbox instead of Gmail.",
     );
   }
+  if (get("GATEPOINT_DEMO_MODE").toLowerCase() === "true") {
+    problems.push(
+      "GATEPOINT_DEMO_MODE=true is the invitation-only hosted demo, not production. Deploy the demo on its own server with --demo (docs/demo.md).",
+    );
+  }
   const fakeSignin = get("GATEPOINT_GOOGLE_SIGNIN_FAKE").toLowerCase();
   if (fakeSignin === "true") {
     problems.push(
@@ -215,6 +234,80 @@ export function checkProd(values) {
   return { problems, warnings };
 }
 
+/** The hosted demo's public URLs: one origin for the web UI, /mcp and the OAuth callbacks. No Google. */
+export function demoUrls(domain) {
+  const origin = `https://${domain}`;
+  return { GATEPOINT_PUBLIC_BASE_URL: origin, GATEPOINT_WEB_APP_URL: origin };
+}
+
+/**
+ * Checks `.env` values (a Map) for the hosted demo (docker-compose.demo.yml). Problems stop the setup;
+ * warnings are printed. Messages name variables, never their values.
+ * @returns {{ problems: string[], warnings: string[] }}
+ */
+export function checkDemo(values) {
+  const get = (name) => (values.get(name) ?? "").trim();
+  const problems = [];
+  const warnings = [];
+
+  let domain = "";
+  try {
+    domain = parseDomain(get("GATEPOINT_DOMAIN") || null);
+  } catch (error) {
+    problems.push(`GATEPOINT_DOMAIN: ${error.message}`);
+  }
+
+  if (get("GATEPOINT_CONNECTOR_MODE").toLowerCase() !== "fake") {
+    problems.push(
+      "GATEPOINT_CONNECTOR_MODE must be fake for the hosted demo: visitors get the simulated mailbox, never a real Gmail account.",
+    );
+  }
+  if (get("GATEPOINT_DEMO_MODE").toLowerCase() !== "true") {
+    problems.push("GATEPOINT_DEMO_MODE must be true for the hosted demo: invitations are the only way in.");
+  }
+  if (get("GATEPOINT_GOOGLE_SIGNIN_FAKE").toLowerCase() === "true") {
+    problems.push(
+      "GATEPOINT_GOOGLE_SIGNIN_FAKE=true is refused for the hosted demo: it signs every visitor in as one shared user. Set it to false.",
+    );
+  }
+  for (const name of ["GATEPOINT_GOOGLE_CLIENT_ID", "GATEPOINT_GOOGLE_CLIENT_SECRET"]) {
+    if (get(name)) {
+      problems.push(
+        `${name} is set: the hosted demo never uses Google. Remove it (it belongs on the production server).`,
+      );
+    }
+  }
+  if (domain) {
+    for (const [name, expected] of Object.entries(demoUrls(domain))) {
+      const value = get(name);
+      if (value && value !== expected) {
+        problems.push(`${name} is not ${expected}. The demo serves the web UI, /mcp and OAuth on one origin.`);
+      }
+    }
+  }
+  const apiUrl = get("GATEPOINT_WEB_API_URL");
+  if (apiUrl && apiUrl !== "/") {
+    problems.push("GATEPOINT_WEB_API_URL must be empty or / for the hosted demo (one origin).");
+  }
+
+  if (!get("GATEPOINT_ROOT_ADMIN_TOKEN"))
+    problems.push("GATEPOINT_ROOT_ADMIN_TOKEN is empty: run this script with --demo to generate it.");
+  if (!get("GATEPOINT_POSTGRES_PASSWORD"))
+    problems.push("GATEPOINT_POSTGRES_PASSWORD is empty: run this script with --demo to generate it.");
+  const kek = get("GATEPOINT_VAULT_KEK_V1");
+  if (!kek) problems.push("GATEPOINT_VAULT_KEK_V1 is empty: run this script with --demo to generate it.");
+  else if (Buffer.from(kek, "base64").length !== 32) {
+    problems.push("GATEPOINT_VAULT_KEK_V1 must be 32 random bytes, base64 (openssl rand -base64 32).");
+  }
+
+  if (get("GATEPOINT_SIGNUP_ALLOWED_EMAILS")) {
+    warnings.push(
+      "GATEPOINT_SIGNUP_ALLOWED_EMAILS is ignored by the hosted demo: public sign-up is closed and invitations are the only way in.",
+    );
+  }
+  return { problems, warnings };
+}
+
 /** The value after `--name`, or from `--name=value`; undefined when the flag is absent. */
 function flagValue(argv, name) {
   for (let i = 0; i < argv.length; i += 1) {
@@ -243,8 +336,14 @@ export function run({ root = ROOT, argv = process.argv.slice(2), log = console.l
   const envFile = path.join(root, ".env");
   const example = path.join(root, ".env.example");
   const prod = argv.includes("--prod");
-  if (!prod && flagValue(argv, "--domain") !== undefined)
-    throw new Error("--domain is only for production: add --prod.");
+  const demo = argv.includes("--demo");
+  if (prod && demo) throw new Error("--prod and --demo are separate deployments, each on its own server: pick one.");
+  // Production or the hosted demo: a public server with generated secrets and URLs from the domain.
+  const deployed = prod || demo;
+  const target = prod ? "production" : "the hosted demo";
+  const check = prod ? checkProd : checkDemo;
+  if (!deployed && flagValue(argv, "--domain") !== undefined)
+    throw new Error("--domain is only for production: add --prod (or --demo for the hosted demo).");
 
   if (argv.includes("--check")) {
     if (!existsSync(envFile)) throw new Error(".env does not exist yet. Run: node scripts/setup/env.mjs");
@@ -252,14 +351,14 @@ export function run({ root = ROOT, argv = process.argv.slice(2), log = console.l
     for (const [name, value] of values) {
       log(`${name}: ${value ? "set" : "empty (compose default)"}`);
     }
-    if (prod) {
-      const { problems, warnings } = checkProd(values);
+    if (deployed) {
+      const { problems, warnings } = check(values);
       logWarnings(log, warnings);
       if (problems.length > 0) {
-        throw new Error(`Not ready for production:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
+        throw new Error(`Not ready for ${target}:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
       }
       log("");
-      log("Production check passed.");
+      log(prod ? "Production check passed." : "Hosted demo check passed.");
     }
     return;
   }
@@ -269,36 +368,37 @@ export function run({ root = ROOT, argv = process.argv.slice(2), log = console.l
   const text = readFileSync(fresh ? example : envFile, "utf8");
   const current = parseEnv(text);
   const updates = {};
-  const secrets = prod ? { ...GENERATED_SECRETS, ...PROD_GENERATED_SECRETS } : GENERATED_SECRETS;
+  const secrets = deployed ? { ...GENERATED_SECRETS, ...PROD_GENERATED_SECRETS } : GENERATED_SECRETS;
   for (const [name, generate] of Object.entries(secrets)) {
     if (!current.get(name)) updates[name] = generate();
   }
 
   let domain = "";
-  if (prod) {
+  if (deployed) {
+    const flag = prod ? "--prod" : "--demo";
     const wanted = flagValue(argv, "--domain") ?? sets.GATEPOINT_DOMAIN ?? current.get("GATEPOINT_DOMAIN");
-    if (!wanted) throw new Error("--prod needs the public hostname: --prod --domain gatepoint.example.com");
+    if (!wanted) throw new Error(`${flag} needs the public hostname: ${flag} --domain gatepoint.example.com`);
     domain = parseDomain(wanted);
-    for (const [name, value] of Object.entries(PROD_MODES)) {
+    for (const [name, value] of Object.entries(prod ? PROD_MODES : DEMO_MODES)) {
       if (!current.get(name)) updates[name] = value;
     }
     // Derived URLs replace what the file had (a dev .env points at localhost); a --set value that
     // disagrees is kept so that the check below refuses it.
-    Object.assign(updates, prodUrls(domain));
+    Object.assign(updates, prod ? prodUrls(domain) : demoUrls(domain));
   } else {
     for (const [name, value] of Object.entries(FIRST_RUN_DEFAULTS)) {
       if (!current.get(name)) updates[name] = value;
     }
   }
   Object.assign(updates, sets);
-  if (prod) updates.GATEPOINT_DOMAIN = domain;
+  if (deployed) updates.GATEPOINT_DOMAIN = domain;
 
   let warnings = [];
-  if (prod) {
-    const result = checkProd(new Map([...current, ...Object.entries(updates)]));
+  if (deployed) {
+    const result = check(new Map([...current, ...Object.entries(updates)]));
     if (result.problems.length > 0) {
       throw new Error(
-        `Refusing the production setup; nothing was written:\n${result.problems.map((problem) => `  - ${problem}`).join("\n")}`,
+        `Refusing the ${prod ? "production" : "hosted demo"} setup; nothing was written:\n${result.problems.map((problem) => `  - ${problem}`).join("\n")}`,
       );
     }
     warnings = result.warnings;
@@ -331,6 +431,14 @@ export function run({ root = ROOT, argv = process.argv.slice(2), log = console.l
     logWarnings(log, warnings);
     log("");
     log("Next: docs/deploy.md, then docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build");
+  }
+  if (demo) {
+    log("");
+    log(`The demo will answer at https://${domain}: web UI, /mcp and OAuth on one origin, no Google.`);
+    logWarnings(log, warnings);
+    log("");
+    log("Next: docs/demo.md, then");
+    log("  docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.demo.yml up -d --build");
   }
 }
 
