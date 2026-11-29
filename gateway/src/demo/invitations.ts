@@ -29,7 +29,6 @@ import { GRID_SYSTEM_USER, seedGridDefaults } from "../policies/gridCells";
 import { prisma } from "../prisma";
 import { savePolicyVersion } from "../utils/policyUpdate";
 import { constantTimeCompare } from "../utils/security";
-import { DEFAULT_SESSION_TTL_MS } from "../utils/session";
 
 type Db = Prisma.TransactionClient;
 
@@ -253,11 +252,6 @@ export async function redeemInvitation(input: {
     client: input.client,
     expiresAt,
   };
-}
-
-/** How long a portal session for this demo may last: the usual 24 hours, but never past its end. */
-export function demoSessionTtlMs(expiresAt: Date, now: number = Date.now()): number {
-  return Math.max(1_000, Math.min(DEFAULT_SESSION_TTL_MS, expiresAt.getTime() - now));
 }
 
 export interface DemoWorkspace {

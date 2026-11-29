@@ -14,7 +14,6 @@ import { cookieSecure } from "../env";
 import {
   DEMO_CLIENTS,
   demoForTenant,
-  demoSessionTtlMs,
   findInvitation,
   invitationNotFound,
   redeemInvitation,
@@ -84,7 +83,7 @@ router.post(
       tenantId: demo.tenantId,
       userId: demo.userId,
       role: MembershipRole.ADMIN,
-      ttlMs: demoSessionTtlMs(demo.expiresAt),
+      notAfter: demo.expiresAt,
     });
     setPortalSessionCookies(req, res, session, cookieSecure);
     // The invitation id, never its secret.
