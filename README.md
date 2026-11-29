@@ -38,7 +38,7 @@ The project was originally called Conduit. Code, headers, environment variables 
 
 ## Quickstart
 
-You need Node.js 24+, pnpm (`corepack enable`) and Docker with Compose v2, running. Every command below works as written in bash, zsh and Windows PowerShell. Run them from a fresh clone, in this order:
+You need Node.js 24+, pnpm (`corepack enable`) and Docker with Compose v2, running. Every command in this Quickstart works as written in bash, zsh and Windows PowerShell. Run them from a fresh clone, in this order:
 
 ```bash
 git clone https://github.com/Aditya292248/gatePoint-Prod.git gatepoint
@@ -110,7 +110,7 @@ pnpm exec prisma migrate deploy   # creates the schema, or applies new migration
 pnpm dev                          # builds packages/policy and packages/connectors, then http://localhost:3000
 ```
 
-`pnpm dev` builds the workspace packages the gateway imports first, because they resolve to their `dist/` folders, which a fresh clone does not have. To run the compiled gateway instead, run `pnpm build` from the repository root, then `pnpm start` here (it runs `dist/server.js` with `tsx`, like the Docker image).
+`pnpm dev` builds the workspace packages the gateway imports first, because they resolve to their `dist/` folders, which a fresh clone does not have. To run the compiled gateway instead, run `pnpm build` from the repository root, then `pnpm start` here (it runs `dist/server.js` with `tsx`, like the Docker image). `tsx` is a dev dependency of the gateway, so keep dev dependencies installed (no `pnpm install --prod`) or install `tsx` globally, as the image does.
 
 `prisma migrate deploy` applies the migrations in `prisma/migrations/`, starting with the `0_init` baseline on an empty database. Run it again after you pull changes that add migrations. Do not use `prisma db push`: it skips the hand-written SQL in the migrations (such as the partial unique index on enabled policy versions) and records no migration history.
 
@@ -158,7 +158,7 @@ Open `http://localhost:5173/dashboard`, sign up, and create an agent. The web UI
 
 ### Run with Docker
 
-The [Quickstart](#quickstart) runs the Docker stack. In it, the gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. The web UI's nginx also proxies the gateway on its own origin (`/v1`, `/mcp` and the OAuth endpoints), and the web bundle calls the API there (`VITE_API_URL=/`), so one origin serves everything; that is what the [tunnel](#connect-claude-or-chatgpt-through-a-tunnel) exposes. Without the demo workspace, open `http://localhost:5173/dashboard` and sign up to create your first tenant. Root admin calls use `GATEPOINT_ROOT_ADMIN_TOKEN` from `.env`. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, `node scripts/setup/env.mjs --set GATEPOINT_OPENAI_API_KEY=<key>` and `docker compose up -d gateway`.
+The [Quickstart](#quickstart) runs the Docker stack. In it, the gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. The web UI's nginx also proxies the gateway on its own origin (`/v1`, `/mcp` and the OAuth endpoints), and the web bundle calls the API there (`VITE_API_URL=/`), so one origin serves everything; that is what the [tunnel](#connect-claude-or-chatgpt-through-a-tunnel) exposes. Without the demo workspace, open `http://localhost:5173/dashboard` and sign up to create your first tenant. Root admin calls use `GATEPOINT_ROOT_ADMIN_TOKEN` from `.env`. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, type `GATEPOINT_OPENAI_API_KEY=<key>` into `.env` yourself (`env.mjs --set` refuses secrets, so they stay out of shell history) and run `docker compose up -d gateway`.
 
 Compose reads the root `.env` that `env.mjs` writes; `node scripts/setup/env.mjs --check` lists which settings are set without showing them. Without a `.env`, `docker-compose.yml` falls back to dev-only placeholder credentials. Never use those if the stack is reachable by anyone else, or in production. On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
 
@@ -213,6 +213,8 @@ The gateway is an MCP server at `http://localhost:3000/mcp` (streamable HTTP, st
 ```bash
 curl -X POST http://localhost:3000/v1/dashboard/agents/<agentId>/grants -H "X-Root-Admin-Token: <your session token>"
 ```
+
+In Windows PowerShell 5.1, type `curl.exe` instead of `curl` (there `curl` is another command).
 
 The response has the `token` (`gp_agt_...`) and a ready-made `claude_code_command`. For Claude Code:
 
@@ -360,7 +362,7 @@ stateDiagram-v2
   APPROVAL_PENDING --> DENIED: reviewer denies, or nobody decides in time
   APPROVED --> EXECUTING: claim, UPDATE ... WHERE status = 'APPROVED'
   EXECUTING --> SUCCEEDED
-  EXECUTING --> FAILED: nothing was sent
+  EXECUTING --> FAILED: did not complete
   EXECUTING --> OUTCOME_UNKNOWN: sweeper, after TOOL_CALL_STUCK_AFTER_MS
 ```
 
@@ -368,28 +370,29 @@ Sending email is not idempotent, and several requests can race to run one approv
 
 ### Uncertain delivery is reported, not retried
 
-If a gateway stops between the claim and recording the result, the row stays `EXECUTING`. The sweeper (every `APPROVAL_SWEEP_INTERVAL_MS`, default 30 s) marks it `OUTCOME_UNKNOWN` once it has been running for `TOOL_CALL_STUCK_AFTER_MS` (default 10 minutes). It is never retried: retrying could send the email twice. The agent gets `status: "outcome_unknown"`, telling it not to retry and to ask the user to check the Sent folder. A Gmail call that times out is reported the same way ("may or may not have happened"), and the demo guide calls it "Outcome unknown".
+If a gateway stops between the claim and recording the result, the row stays `EXECUTING`. The sweeper (every `APPROVAL_SWEEP_INTERVAL_MS`, default 30 s) marks it `OUTCOME_UNKNOWN` once it has been running for `TOOL_CALL_STUCK_AFTER_MS` (default 10 minutes). It is never retried: retrying could send the email twice. The agent gets `status: "outcome_unknown"`, telling it not to retry and to ask the user to check the Sent folder. A Gmail call that times out is different: it ends `FAILED` with code `upstream_timeout`, and the agent gets `status: "failed"` with a note that it may or may not have happened and should be checked before trying again. The demo guide and the example agent count it as outcome unknown. Every other `FAILED` call did not reach Gmail, or Gmail refused it, so nothing was sent.
 
 ### A tamper-evident log with signed checkpoints
 
-Every decision, approval and admin change is appended to a per-tenant hash chain, the decision log:
+Policy decisions, approval requests and decisions, rule changes, Gmail connections added or revoked, and each call's outcome (executed, or outcome unknown) are appended to a per-tenant hash chain, the decision log. Other admin actions, such as creating agents or grants, go to the ordinary audit log, which is not chained. An entry for something that already happened (a sent email, a revoked token) is written best-effort: if appending fails after three tries, the gateway logs an error and the chain misses that entry.
 
 ```text
 hash[n] = sha256( hash[n-1] || JCS({ seq, at, kind, payload, prevHash }) )
 ```
 
-A database trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`, and `GET /v1/dashboard/audit/verify` recomputes the chain. Someone who owns the table could still rewrite it and recompute every hash, so the gateway also signs checkpoints: an Ed25519 signature (`GW_CA_ED25519_PRIVATE_B64`) over the tenant, a `seq` and its hash, exported from the dashboard (`/v1/dashboard/audit/checkpoint`) and kept outside the database. A rewrite at or before a kept checkpoint no longer verifies. Entries after the newest kept checkpoint are covered only by a later one. Payloads hold ids, hashes and derived facts, never email bodies or addresses.
+A database trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`, and `GET /v1/dashboard/audit/verify` recomputes the chain. Someone who owns the table could still rewrite it and recompute every hash, so the gateway also signs checkpoints: an Ed25519 signature (`GW_CA_ED25519_PRIVATE_B64`) over the tenant, a `seq` and its hash, exported from the dashboard (`/v1/dashboard/audit/checkpoint`) and kept outside the database. A rewrite at or before a kept checkpoint no longer verifies. Entries after the newest kept checkpoint are covered only by a later one. Checkpoints need the signing key: without `GW_CA_ED25519_PRIVATE_B64` the checkpoint routes answer `503 checkpoints_not_configured`. The compose files do not pass it to the gateway yet, so today checkpoints work when you run the gateway from source with the key in `gateway/.env` (32 random bytes, base64: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`). Keep that key away from the database: whoever holds it can sign a checkpoint for a rewritten chain. Payloads hold ids, hashes and derived facts, never email bodies or addresses.
 
 ### Supported today
 
 - Gmail through MCP: search, read, draft and forward, against real Gmail or a fake in-memory mailbox (`CONNECTOR_MODE=fake`).
 - MCP over streamable HTTP, with OAuth 2.1 (Claude, ChatGPT, Claude Code) or agent grant tokens.
 - A permission grid per agent and action (allow, ask, block, with conditions), approvals in the web UI, and held calls that return the result once someone decides.
-- The decision log, signed checkpoints, per-agent rate limits, the approval cap and an invitation-only hosted demo.
+- The decision log, per-agent rate limits, the approval cap and an invitation-only hosted demo. Signed checkpoints too, once `GW_CA_ED25519_PRIVATE_B64` is set (not yet in the Docker stack).
 
 ### Current limitations
 
 - Gmail is the only connector.
+- The Docker stack does not configure the checkpoint signing key, so checkpoints answer 503 there.
 - Slack can be installed and given a channel, but approval cards are not posted yet.
 - The fake mailbox lives in memory: a gateway restart empties its outbox, while the call records stay.
 - A call marked `OUTCOME_UNKNOWN` needs a person to check what happened; Gatepoint cannot.

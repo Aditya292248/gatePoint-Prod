@@ -80,7 +80,7 @@ Docker Compose reads its settings from `.env` in the repository root. Create it 
 node scripts/setup/env.mjs
 ```
 
-Success: it prints `Created .env from .env.example`, a `Generated (not shown):` line naming the three generated variables, and `Set GATEPOINT_CONNECTOR_MODE=fake`.
+Success: it prints `Created .env from .env.example`, a `Generated (not shown):` line naming the two generated variables, and `Set GATEPOINT_CONNECTOR_MODE=fake`.
 
 The script generates the root admin token and the credential vault key (32 random bytes, base64) on this machine and writes them to `.env` without printing them. Running it again keeps existing values. To check what is set without showing values:
 
@@ -126,7 +126,7 @@ It needs fake mode (step 4) and the stack from step 5. It signs up a demo worksp
 Success: the last line is
 
 ```text
-tools/list: gmail_search_messages, gmail_get_message, gmail_create_draft, gmail_forward
+tools/list: gmail_search_messages, gmail_get_message, gmail_create_draft, gmail_forward, gatepoint_await_approval
 ```
 
 The token is saved in `.gatepoint/demo-agent-token` and the demo account's web UI sign-in in `.gatepoint/demo-account.txt`. Neither is printed; the human can open the account file to sign in at `http://localhost:5173/dashboard`. Each run creates a new demo workspace.

@@ -81,7 +81,8 @@ function generateRootAdminToken() {
 /**
  * The gateway does not start without VAULT_KEK_V1 (the key that encrypts stored OAuth
  * credentials). Fill it when it is empty or missing, never replace one: a new key would make
- * every credential sealed with the old one unreadable. Like any secret, it is not printed.
+ * every credential sealed with the old one unreadable. Unlike the root token above,
+ * which this script shows once, it is never printed.
  */
 function ensureVaultKey() {
   const content = readFileSync(envPath, "utf8");
