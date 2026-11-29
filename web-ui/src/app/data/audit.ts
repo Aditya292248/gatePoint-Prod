@@ -24,7 +24,7 @@ export interface AuditEntry {
 
 export interface AuditPage {
   entries: AuditEntry[];
-  /** Pass as `before` for the next (older) page; null on the last page. */
+  /** Opaque: pass as `cursor` for the next (older) page; null on the last page. */
   nextCursor: string | null;
 }
 
@@ -54,11 +54,11 @@ export const AUDIT_PAGE_SIZE = 50;
 
 export function fetchAuditPage(
   filters: AuditFilters,
-  before?: string | null,
+  cursor?: string | null,
   limit: number = AUDIT_PAGE_SIZE,
 ): Promise<AuditPage> {
   const query = new URLSearchParams({ limit: String(limit) });
-  if (before) query.set('before', before);
+  if (cursor) query.set('cursor', cursor);
   if (filters.kind) query.set('kind', filters.kind);
   if (filters.agentId) query.set('agent_id', filters.agentId);
   return gatewayRequest<AuditPage>(`/v1/dashboard/audit?${query}`);

@@ -1,8 +1,12 @@
 // /v1/dashboard/audit: the tenant's decision log (audit/chain.ts) for the Activity page, newest
 // first, with a plain-language line per entry; /v1/dashboard/audit/verify recomputes the chain.
 //
-// GET /v1/dashboard/audit?limit=&before=&kind=&agent_id=&tool_call_id=&approval_id=
-//   before       seq cursor: entries with a lower seq (the previous page's nextCursor).
+// GET /v1/dashboard/audit?limit=&cursor=&kind=&agent_id=&tool_call_id=&approval_id=
+//   cursor       the previous page's nextCursor: opaque, and only for this tenant (lib/pageCursor.ts).
+//                Pages are keyset by seq, so entries appended between loads never shift a page.
+//   before       deprecated, for one release: a bare seq, as nextCursor used to be (answers with a
+//                Deprecation header), or a cursor, so a page loaded before an upgrade can still
+//                page. cursor and before together are refused.
 //   kind         one or more kinds, repeated or comma-separated.
 //   agent_id     entries naming the agent, and every entry of its tool calls.
 //   tool_call_id entries of one tool call.
@@ -26,6 +30,7 @@ import { asyncHandler } from "../../lib/asyncHandler";
 import { ed25519PublicKeyPem, type Ed25519SigningKey } from "../../lib/ed25519";
 import { HttpError } from "../../lib/errors";
 import { logger } from "../../lib/logger";
+import { decodePageCursor, encodePageCursor } from "../../lib/pageCursor";
 import { agentIdValidator } from "../../lib/schemas";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
@@ -50,16 +55,24 @@ const kindSchema = z
 const listQuerySchema = z
   .object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
-    before: z
-      .string()
-      .regex(/^[1-9]\d{0,17}$/, "before must be a seq from nextCursor")
-      .optional(),
+    cursor: z.string().max(1024).optional(),
+    /** Deprecated: a bare seq, or a cursor. Use cursor. */
+    before: z.string().max(1024).optional(),
     kind: kindSchema.optional(),
     agent_id: agentIdValidator.optional(),
     tool_call_id: idSchema.optional(),
     approval_id: idSchema.optional(),
   })
-  .strict("Unknown fields are not allowed");
+  .strict("Unknown fields are not allowed")
+  .refine((query) => !(query.cursor !== undefined && query.before !== undefined), {
+    message: "Pass cursor or before, not both",
+    path: ["before"],
+  });
+
+type ListQuery = z.infer<typeof listQuerySchema>;
+
+/** The deprecated before=<seq>. */
+const BARE_SEQ = /^[1-9]\d{0,17}$/;
 
 interface Row {
   seq: bigint;
@@ -87,9 +100,9 @@ function gridAgent(payload: Payload): string | null {
   return agentKey && agentKey !== "*" ? agentKey : null;
 }
 
-function filterSql(tenantId: string, query: z.infer<typeof listQuerySchema>): Prisma.Sql {
+function filterSql(tenantId: string, query: ListQuery, beforeSeq: bigint | null): Prisma.Sql {
   const conditions: Prisma.Sql[] = [Prisma.sql`d."tenantId" = ${tenantId}`];
-  if (query.before) conditions.push(Prisma.sql`d."seq" < ${BigInt(query.before)}`);
+  if (beforeSeq !== null) conditions.push(Prisma.sql`d."seq" < ${beforeSeq}`);
   if (query.kind && query.kind.length > 0) conditions.push(Prisma.sql`d."kind" IN (${Prisma.join(query.kind)})`);
   if (query.tool_call_id) conditions.push(Prisma.sql`d."payload"->>'toolCallId' = ${query.tool_call_id}`);
   if (query.approval_id) {
@@ -185,11 +198,19 @@ router.get(
   asyncHandler(async (req, res) => {
     const query = listQuerySchema.parse(req.query);
     const tenantId = tenantOf(req).id;
+    let beforeSeq: bigint | null = null;
+    const cursor = query.cursor ?? query.before;
+    if (query.before !== undefined && BARE_SEQ.test(query.before)) {
+      beforeSeq = BigInt(query.before);
+      res.setHeader("Deprecation", "true");
+    } else if (cursor !== undefined) {
+      beforeSeq = BigInt(decodePageCursor("decision-log", tenantId, cursor).seq);
+    }
 
     const rows = await prisma.$queryRaw<Row[]>`
       SELECT d."seq", d."at", d."kind", d."payload", d."prevHash", d."hash"
       FROM "DecisionLog" d
-      WHERE ${filterSql(tenantId, query)}
+      WHERE ${filterSql(tenantId, query, beforeSeq)}
       ORDER BY d."seq" DESC
       LIMIT ${query.limit + 1}
     `;
@@ -221,7 +242,10 @@ router.get(
 
     res.json({
       entries,
-      nextCursor: rows.length > query.limit ? page[page.length - 1].seq.toString() : null,
+      nextCursor:
+        rows.length > query.limit
+          ? encodePageCursor("decision-log", tenantId, { seq: page[page.length - 1].seq.toString() })
+          : null,
     });
   }),
 );

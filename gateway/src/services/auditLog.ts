@@ -36,6 +36,7 @@ export type AuditEventType =
   | "slack.channel_set"
   | "slack.uninstalled"
   | "decision_log.checkpoint_exported"
+  | "audit_log.read"
   | "demo.invitation.created"
   | "demo.invitation.redeemed"
   | "demo.invitation.retired";
@@ -190,6 +191,7 @@ export const AUDIT_EVENTS = {
   SLACK_CHANNEL_SET: "slack.channel_set" as const,
   SLACK_UNINSTALLED: "slack.uninstalled" as const,
   DECISION_LOG_CHECKPOINT_EXPORTED: "decision_log.checkpoint_exported" as const,
+  AUDIT_LOG_READ: "audit_log.read" as const,
   DEMO_INVITATION_CREATED: "demo.invitation.created" as const,
   DEMO_INVITATION_REDEEMED: "demo.invitation.redeemed" as const,
   DEMO_INVITATION_RETIRED: "demo.invitation.retired" as const,

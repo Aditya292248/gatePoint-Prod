@@ -126,9 +126,9 @@ describe('ActivityPage', () => {
     const { calls } = stubFetch({
       'GET /v1/dashboard/audit': (call) => {
         const query = params(call);
-        if (query.before === '4') return json(200, { entries: AUDIT_ENTRIES.slice(5), nextCursor: null });
+        if (query.cursor === 'c4') return json(200, { entries: AUDIT_ENTRIES.slice(5), nextCursor: null });
         if (query.kind || query.agent_id) return json(200, { entries: AUDIT_ENTRIES.slice(3, 4), nextCursor: null });
-        return json(200, { entries: AUDIT_ENTRIES.slice(0, 5), nextCursor: '4' });
+        return json(200, { entries: AUDIT_ENTRIES.slice(0, 5), nextCursor: 'c4' });
       },
       'GET /v1/dashboard/audit/verify': verified,
       'GET /v1/dashboard/agents': agents,
@@ -140,7 +140,7 @@ describe('ActivityPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Load older entries' }));
     // The forward call's older steps join its group.
     expect(await screen.findByRole('heading', { name: /asked to forward an email/ })).toBeInTheDocument();
-    expect(params(calls.filter((call) => call.path === '/v1/dashboard/audit').at(-1)!)).toMatchObject({ before: '4' });
+    expect(params(calls.filter((call) => call.path === '/v1/dashboard/audit').at(-1)!)).toMatchObject({ cursor: 'c4' });
     expect(screen.getByText('This is the start of the log.')).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByLabelText('Kind'), 'approval.decided');
@@ -182,9 +182,9 @@ describe('ActivityPage', () => {
     );
     const { calls } = stubFetch({
       'GET /v1/dashboard/audit': (call) =>
-        params(call).before
+        params(call).cursor
           ? apiError(503, 'unavailable', 'The gateway is unavailable.')
-          : json(200, { entries: AUDIT_ENTRIES.slice(0, 5), nextCursor: '4' }),
+          : json(200, { entries: AUDIT_ENTRIES.slice(0, 5), nextCursor: 'c4' }),
       'GET /v1/dashboard/audit/verify': verified,
       'GET /v1/dashboard/agents': agents,
     });
@@ -194,10 +194,10 @@ describe('ActivityPage', () => {
     expect(await screen.findByText('The gateway is unavailable.')).toBeInTheDocument();
     // Let any re-created observer fire: the failed page must not be fetched again by itself.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(pages().filter((call) => params(call).before === '4')).toHaveLength(1);
+    expect(pages().filter((call) => params(call).cursor === 'c4')).toHaveLength(1);
 
     await userEvent.click(screen.getByRole('button', { name: 'Load older entries' }));
-    await waitFor(() => expect(pages().filter((call) => params(call).before === '4')).toHaveLength(2));
+    await waitFor(() => expect(pages().filter((call) => params(call).cursor === 'c4')).toHaveLength(2));
   });
 
   it('keeps the latest verify result when an earlier check answers last', async () => {

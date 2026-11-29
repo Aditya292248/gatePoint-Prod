@@ -59,13 +59,13 @@ describe.skipIf(!databaseUrl)("dashboard audit log (real database)", () => {
   /** Every entry of tenant A, paging with `limit`. */
   async function allPages(limit: number, query: Record<string, string> = {}) {
     const pages: Entry[][] = [];
-    let before: string | undefined;
+    let cursor: string | undefined;
     for (;;) {
-      const response = await list(a.tokens.viewer, { ...query, limit: String(limit), ...(before ? { before } : {}) });
+      const response = await list(a.tokens.viewer, { ...query, limit: String(limit), ...(cursor ? { cursor } : {}) });
       expect(response.status, JSON.stringify(response.body)).toBe(200);
       pages.push(entriesOf(response.body));
       if (!response.body.nextCursor) return pages;
-      before = response.body.nextCursor;
+      cursor = response.body.nextCursor;
     }
   }
 
@@ -240,6 +240,7 @@ describe.skipIf(!databaseUrl)("dashboard audit log (real database)", () => {
         { kind: "call.deleted" },
         { before: "-1" },
         { before: "abc" },
+        { cursor: "abc" },
         { limit: "0" },
         { foo: "1" },
       ]) {
