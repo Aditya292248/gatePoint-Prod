@@ -141,9 +141,10 @@ const ConditionRowEditor: React.FC<{
   const errorId = `condition-${row.key}-error`;
   const draft = draftToCondition(row, fields);
   const list = isListOperator(row.operator);
-  // Enter adds what is typed as one entry (a list) instead of submitting anything.
+  // Enter adds what is typed as one entry (a list) instead of submitting anything. Not the Enter that
+  // confirms an input method's composition (Japanese, Chinese), which would add half a word.
   const addTyped = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!list || e.key !== 'Enter') return;
+    if (!list || e.key !== 'Enter' || e.nativeEvent.isComposing) return;
     e.preventDefault();
     onChange(withTypedEntries(row, field.kind));
   };

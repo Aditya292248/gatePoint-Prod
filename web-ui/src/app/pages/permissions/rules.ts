@@ -323,6 +323,7 @@ export function withField(
   organizationDomains: readonly string[],
 ): DraftRow {
   if (row.field === field.field) return { ...row, truth };
+  // Built afresh rather than spread: `saved` belongs to the old field and must not carry over.
   return {
     key: row.key,
     field: field.field,
