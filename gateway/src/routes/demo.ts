@@ -19,6 +19,7 @@ import { cookieSecure } from "../env";
 import {
   DEMO_CLIENTS,
   demoForTenant,
+  demoHoursOf,
   findInvitation,
   invitationNotFound,
   redeemInvitation,
@@ -57,6 +58,18 @@ function requireDemoMode(_req: Request, _res: Response, next: NextFunction): voi
   next(getConfig().demo.enabled ? undefined : new HttpError(404, "not_found", "Not found."));
 }
 
+/** The signed-in workspace's demo, or 404 when the workspace is not a demo workspace. */
+async function requireDemoWorkspace(tenantId: string) {
+  const demo = await demoForTenant(tenantId);
+  if (!demo || !demo.expiresAt) {
+    throw new HttpError(404, "not_a_demo", "This workspace is not a demo workspace.");
+  }
+  return { client: demo.client, expiresAt: demo.expiresAt };
+}
+
+/** The public MCP URL: the same value as `resource` in /.well-known/oauth-protected-resource/mcp. */
+const mcpUrl = (): string => oauthUrlsFrom(getConfig()).resource.href;
+
 const router = express.Router();
 
 router.get("/v1/demo/mode", requireDemoMode, (_req, res) => {
@@ -76,7 +89,7 @@ router.post(
       client: state === "claimed_here" ? row.client : null,
       redeem_by: row.redeemBy.toISOString(),
       // How long the demo lasts once started, for the welcome page.
-      demo_hours: Math.round(row.demoTtlSeconds / 360) / 10,
+      demo_hours: demoHoursOf(row),
     });
   }),
 );
@@ -133,15 +146,11 @@ router.get(
   requireTenantRole("VIEWER", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
     const tenant = tenantOf(req);
-    const demo = await demoForTenant(tenant.id);
-    if (!demo || !demo.expiresAt) {
-      throw new HttpError(404, "not_a_demo", "This workspace is not a demo workspace.");
-    }
+    const demo = await requireDemoWorkspace(tenant.id);
     res.json({
       client: demo.client,
       demo_expires_at: demo.expiresAt.toISOString(),
-      // The same value as `resource` in /.well-known/oauth-protected-resource/mcp.
-      mcp_url: oauthUrlsFrom(getConfig()).resource.href,
+      mcp_url: mcpUrl(),
     });
   }),
 );
@@ -154,10 +163,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const tenant = tenantOf(req);
     if (tenant.actor.kind !== "session") throw new HttpError(403, "insufficient_role", "Sign in to the demo.");
-    const demo = await demoForTenant(tenant.id);
-    if (!demo || !demo.expiresAt) {
-      throw new HttpError(404, "not_a_demo", "This workspace is not a demo workspace.");
-    }
+    const demo = await requireDemoWorkspace(tenant.id);
     const [progress, pendingApprovals] = await Promise.all([
       demoProgress(tenant.id, tenant.actor.userId),
       // For the shell's "waiting for you" badge, which the guide keeps current (as the inbox does).
@@ -167,7 +173,7 @@ router.get(
     res.json({
       chosen_client: demo.client,
       demo_expires_at: demo.expiresAt.toISOString(),
-      mcp_url: oauthUrlsFrom(getConfig()).resource.href,
+      mcp_url: mcpUrl(),
       pending_approvals: pendingApprovals,
       connection: {
         state: connection.state,
