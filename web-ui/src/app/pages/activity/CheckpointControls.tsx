@@ -95,11 +95,14 @@ const CheckpointControls: React.FC = () => {
     event.target.value = '';
     if (!file) return;
     reset();
+    const mine = attempt.current;
     if (file.size > 20_000) {
       setVerification({ status: 'error', message: 'That file is too large to be a checkpoint.' });
       return;
     }
-    setText(await readText(file));
+    const contents = await readText(file);
+    // Another file was chosen (or the text edited) while this one was read.
+    if (mine === attempt.current) setText(contents);
   };
 
   const verify = async () => {
