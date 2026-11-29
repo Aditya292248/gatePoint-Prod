@@ -37,12 +37,15 @@ function usePendingCount(): PendingApprovals {
   return useMemo(() => ({ count, setCount, refresh }), [count, refresh]);
 }
 
-/** A soft blue light at the top of the page, fixed behind every signed-in page. */
+/** The landing page's 120px grid lines on black, fixed behind every signed-in page, with a faint blue light at the top. */
 const GridLayer = () => (
-  <div
-    aria-hidden="true"
-    className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(1200px_420px_at_70%_-120px,rgba(58,140,255,0.10),transparent_70%)]"
-  />
+  <>
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 bg-gp-grid bg-[length:120px_120px]" />
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(1200px_420px_at_70%_-120px,rgba(58,140,255,0.08),transparent_70%)]"
+    />
+  </>
 );
 
 /** Signed-in layout: sidebar, top bar with breadcrumb, and the page in the middle. */

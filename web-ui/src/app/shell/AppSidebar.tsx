@@ -117,7 +117,7 @@ const AppSidebar: React.FC<{ shell: ShellData; open: boolean; onNavigate: () => 
     aria-label="Main"
     className={cx(
       'fixed inset-y-0 left-0 z-30 flex w-60 flex-col border-r border-white/[0.06] transition-transform duration-200',
-      'bg-gp-surface shadow-gp-pop lg:translate-x-0 lg:shadow-none',
+      'bg-gp-surface shadow-gp-pop lg:translate-x-0 lg:bg-gp-surface/[0.94] lg:shadow-none',
       open ? 'translate-x-0' : '-translate-x-full',
     )}
   >
