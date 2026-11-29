@@ -154,6 +154,16 @@ describe('ConnectPage', () => {
     expect(await screen.findByRole('heading', { name: 'Switch off the built-in Gmail connector' })).toBeInTheDocument();
   });
 
+  it('says where requests that ask you first wait, and promises no Slack or email sending', async () => {
+    renderPage();
+
+    const card = await screen.findByRole('region', { name: 'When a request needs you' });
+    expect(card).toHaveTextContent('waits in Approvals until you approve or deny it');
+    expect(within(card).getByRole('link', { name: 'Open Approvals' })).toHaveAttribute('href', '/approvals');
+    expect(card).toHaveTextContent("Approval cards in Slack aren't available yet");
+    expect(document.body.textContent).not.toMatch(/cannot send email/);
+  });
+
   it('shows an error and nothing to copy when the link cannot be loaded', async () => {
     renderPage('/connect', () => apiError(500, 'internal'));
 

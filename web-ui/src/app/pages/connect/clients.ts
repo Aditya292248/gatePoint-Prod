@@ -56,7 +56,7 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
       tabHint: 'A custom MCP server plugin',
       icon: MessageCircle,
       title: 'Add Gatepoint to ChatGPT',
-      lead: 'On chatgpt.com, with a Business, Enterprise or Edu workspace that lets you create plugins with MCP servers (your admin decides). Pro accounts can only connect read-only servers, which cannot send email.',
+      lead: 'On chatgpt.com, with a Business, Enterprise or Edu workspace that lets you create plugins with MCP servers (your admin decides). Pro accounts can only connect read-only servers, which cannot draft or forward mail.',
       steps: [
         {
           title: 'Open Plugins',
