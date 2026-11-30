@@ -39,6 +39,8 @@ export class GatewayError extends Error {
   }
 }
 
+export const REMOVED_FROM_WORKSPACE = 'You were removed from this workspace. Ask an admin to add you back.';
+
 export async function gatewayRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
@@ -50,7 +52,9 @@ export async function gatewayRequest<T>(path: string, init: RequestInit = {}): P
     const error = body?.error ?? {};
     const code = typeof error.code === 'string' ? error.code : 'request_failed';
     let message = typeof error.message === 'string' ? error.message : `Request failed (${response.status}).`;
-    if (response.status === 401) message = 'Your session has expired. Sign in again.';
+    // not_a_member: the session is valid but its membership was removed (gateway portalAuth.ts).
+    if (code === 'not_a_member') message = REMOVED_FROM_WORKSPACE;
+    else if (response.status === 401) message = 'Your session has expired. Sign in again.';
     else if (code === 'insufficient_role') message = 'Only workspace admins can change rules.';
     throw new GatewayError(response.status, code, message);
   }

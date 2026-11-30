@@ -124,8 +124,9 @@ describe.skipIf(!pool)("OAuth token exchanges on a one-connection pool", () => {
     expect(await db.oAuthToken.count({ where: { familyId } })).toBe(0);
   });
 
-  // A deleted agent cannot be shown here: deleting it deletes its grants, and with them their
-  // codes and tokens, so the exchange finds no code at all.
+  // A deleted agent or a removed member cannot reach the "revoked" check: deleting either deletes
+  // the grants (a grant belongs to its membership), and with them their codes and tokens, so the
+  // exchange finds no code at all.
   it("refuses a code once its user is no longer a member of the workspace", async () => {
     const grant = await f.createMemberGrant();
     const { code, familyId } = await f.issueCode(grant);
@@ -133,8 +134,9 @@ describe.skipIf(!pool)("OAuth token exchanges on a one-connection pool", () => {
       where: { tenantId_userId: { tenantId: f.tenant.tenantId, userId: grant.userId } },
     });
 
-    await expect(f.exchangeCode(code)).rejects.toThrow("The authorization was revoked.");
+    await expect(f.exchangeCode(code)).rejects.toThrow("The authorization code is invalid.");
 
+    expect(await db.agentUserGrant.count({ where: { id: grant.id } })).toBe(0);
     expect(await db.oAuthToken.count({ where: { familyId } })).toBe(0);
   });
 });

@@ -58,8 +58,17 @@ export async function createOAuthProviderFixture(db: PrismaClient, label: string
 
   /** A fresh OAuth grant for the seeded agent: of the tenant's admin, or of `userId`. */
   async function createGrant(userId = tenant.userIds.admin): Promise<OAuthTestGrant> {
+    const membership = await db.tenantMembership.findUniqueOrThrow({
+      where: { tenantId_userId: { tenantId: tenant.tenantId, userId } },
+    });
     const grant = await db.agentUserGrant.create({
-      data: { tenantId: tenant.tenantId, userId, agentId: tenant.agentId, oauthClientId: clientId },
+      data: {
+        tenantId: tenant.tenantId,
+        userId,
+        membershipId: membership.id,
+        agentId: tenant.agentId,
+        oauthClientId: clientId,
+      },
     });
     return { id: grant.id, userId };
   }
