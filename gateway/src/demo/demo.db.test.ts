@@ -382,10 +382,14 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
     expect(await mcpStatus(oauthClient.accessToken)).toBe(200);
     const grantToken = generateAgentGrantToken();
     secrets.push(grantToken.token);
+    const userId = (await invitationRow(invitation.id)).userId!;
     await prisma.agentUserGrant.create({
       data: {
         tenantId,
-        userId: (await invitationRow(invitation.id)).userId!,
+        userId,
+        membershipId: (
+          await prisma.tenantMembership.findUniqueOrThrow({ where: { tenantId_userId: { tenantId, userId } } })
+        ).id,
         agentId: oauthClient.agentId,
         tokenPrefix: grantToken.tokenPrefix,
         tokenHash: grantToken.tokenHash,

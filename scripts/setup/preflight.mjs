@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks what the agent setup guide needs before `docker compose up`: Node.js, git, a running Docker
-// daemon with Compose v2, and free host ports for the gateway and the web UI.
+// daemon with Compose v2, and free host ports for the gateway and the web UI. It also prints a WARN (which
+// does not fail the run) for a Docker Engine whose loopback ports are reachable from the LAN.
 //
 //   node scripts/setup/preflight.mjs
 //
@@ -25,8 +26,9 @@ export function configuredPorts(envText) {
   };
 }
 
-// Docker publishes on every interface, so a process listening on any one of these blocks it. Probing
-// only the default host (::) misses a server bound to 127.0.0.1 alone on Windows and macOS.
+// A process listening on any one of these blocks the stack's ports (which compose binds to 127.0.0.1): a
+// dev server on [::1] clashes with it silently, and `localhost` may resolve to either. Probing only the
+// default host (::) misses a server bound to 127.0.0.1 alone on Windows and macOS.
 const PROBE_HOSTS = ["0.0.0.0", "127.0.0.1", "::"];
 
 function listensOn(port, host) {
@@ -39,6 +41,23 @@ function listensOn(port, host) {
     server.once("listening", () => server.close(() => resolve("free")));
     server.listen(port, host);
   });
+}
+
+const FIRST_PRIVATE_LOOPBACK_ENGINE = 28;
+
+/**
+ * The warning for Docker Engine older than 28 on Linux, or null. There a machine on the same network
+ * segment can reach ports published on 127.0.0.1 (moby/moby#45610), so the compose file's loopback
+ * binding does not keep the stack off the LAN. Docker Desktop (Windows, macOS) is not affected.
+ */
+export function engineExposureWarning(serverVersion, platform = process.platform) {
+  const major = Number.parseInt(String(serverVersion ?? ""), 10);
+  if (platform !== "linux" || !Number.isInteger(major) || major >= FIRST_PRIVATE_LOOPBACK_ENGINE) return null;
+  return (
+    `Docker Engine ${serverVersion} publishes 127.0.0.1 ports to hosts on the same network segment; ` +
+    `Engine ${FIRST_PRIVATE_LOOPBACK_ENGINE} or newer keeps them private. Upgrade it, or firewall the ports the stack publishes ` +
+    "and keep untrusted hosts off this machine's network segment. See https://github.com/moby/moby/issues/45610"
+  );
 }
 
 /** True when nothing listens on `port` on any IPv4 or IPv6 address. */
@@ -77,6 +96,9 @@ export async function run({ log = console.log } = {}) {
     docker ? `Docker daemon ${docker}` : "Docker daemon",
     "Start Docker Desktop (Windows, macOS) or the docker service (Linux: sudo systemctl start docker), then retry.",
   );
+
+  const warning = docker ? engineExposureWarning(docker) : null;
+  if (warning) log(`WARN  ${warning}`);
 
   const compose = output("docker", ["compose", "version", "--short"]);
   check(

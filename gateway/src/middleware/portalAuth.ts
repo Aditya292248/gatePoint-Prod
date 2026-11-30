@@ -1,6 +1,12 @@
 // Portal (dashboard) authentication: root admin token, portal session (header or
 // gp_session cookie) or personal access token. requireTenantRole.ts turns the resulting
 // req.portalAuth into the tenant and role a route acts with.
+//
+// A session or PAT acts with the membership it was issued under, read with it on every request:
+// removing the member refuses their existing credentials (401 not_a_member), and changing their
+// role changes what those credentials can do. A user removed and added back has a new membership,
+// so their old credentials stay refused. The role stored on the session or PAT row is only the
+// role at issue time.
 import { NextFunction, Request, Response as ExpressResponse } from "express";
 import { MembershipRole } from "@prisma/client";
 
@@ -13,6 +19,7 @@ import { validateRootAdminToken } from "../utils/security";
 import { findActivePortalSession, touchPortalSession } from "../utils/session";
 import { findActivePersonalAccessToken, touchPersonalAccessToken } from "../utils/personalAccessToken";
 import { workspaceAccessEnded } from "../utils/workspaceAccess";
+import { NOT_A_MEMBER_CODE, NOT_A_MEMBER_MESSAGE } from "../utils/membership";
 import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "../services/auditLog";
 import { resolveRootScope, ROOT_TENANT_HEADER } from "../utils/rootScope";
 
@@ -27,6 +34,18 @@ type PortalAuthContext =
 type PortalAuth = PortalAuthContext & { via: AuthTransport };
 
 type PortalRequest = Request & { portalAuth?: PortalAuth };
+
+/**
+ * The role a session or PAT acts with: the current role of the membership it was issued under.
+ * 401 not_a_member when that membership is gone (the member was removed; adding them back makes a
+ * new membership, which the credential does not belong to).
+ */
+function currentRole(credential: { membership: { role: MembershipRole } | null }): MembershipRole {
+  if (!credential.membership) {
+    throw new HttpError(401, NOT_A_MEMBER_CODE, NOT_A_MEMBER_MESSAGE);
+  }
+  return credential.membership.role;
+}
 
 /**
  * Authenticates a portal request, then applies the CSRF check (cookie sessions only).
@@ -66,12 +85,14 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
         throw new HttpError(401, "unauthorized", "Invalid or expired admin session.");
       }
 
+      const role = currentRole(session);
+
       (req as PortalRequest).portalAuth = {
         kind: "session",
         via: "cookie",
         tenantId: session.tenantId,
         userId: session.userId,
-        role: session.role,
+        role,
       };
 
       void touchPortalSession(session.id).catch((error) => {
@@ -142,12 +163,14 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       session.expiresAt.getTime() > Date.now() &&
       !workspaceAccessEnded(session.tenant)
     ) {
+      const role = currentRole(session);
+
       (req as PortalRequest).portalAuth = {
         kind: "session",
         via: "header",
         tenantId: session.tenantId,
         userId: session.userId,
-        role: session.role,
+        role,
       };
 
       void touchPortalSession(session.id).catch((error) => {
@@ -161,12 +184,14 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
     const pat = await findActivePersonalAccessToken(adminToken);
 
     if (pat) {
+      const role = currentRole(pat);
+
       (req as PortalRequest).portalAuth = {
         kind: "pat",
         via: "header",
         tenantId: pat.tenantId,
         userId: pat.userId,
-        role: pat.role,
+        role,
         tokenId: pat.id,
       };
 

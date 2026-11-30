@@ -287,6 +287,11 @@ model TenantMembership {
   user      PortalUser      @relation(fields: [userId], references: [id], onDelete: Cascade)
   role      MembershipRole
   createdAt DateTime        @default(now())
+  // The credentials issued under this membership (middleware/portalAuth.ts, mcp/auth.ts). Removing
+  // the member ends them, and adding the user back creates a new membership they do not belong to.
+  sessions             PortalSession[]
+  personalAccessTokens PortalPersonalAccessToken[]
+  agentGrants          AgentUserGrant[]
 
   @@unique([tenantId, userId])
 }
@@ -298,6 +303,12 @@ model PortalSession {
   tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   userId    String
   user      PortalUser      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The membership the session was issued under. Set to null when the member is removed, which
+  // refuses the session with not_a_member (middleware/portalAuth.ts); the row stays so the refusal
+  // can say why.
+  membershipId String?
+  membership   TenantMembership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  // The role at issue time, kept for the record. Requests act with the role of `membership`, not this.
   role      MembershipRole
   createdAt DateTime        @default(now())
   expiresAt DateTime
@@ -307,6 +318,7 @@ model PortalSession {
   @@index([tenantId])
   @@index([userId])
   @@index([expiresAt])
+  @@index([membershipId])
 }
 
 model PortalPersonalAccessToken {
@@ -315,6 +327,12 @@ model PortalPersonalAccessToken {
   tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   userId     String
   user       PortalUser      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The membership the token was issued under. Set to null when the member is removed, which
+  // refuses the token with not_a_member (middleware/portalAuth.ts); the row stays so the refusal
+  // can say why.
+  membershipId String?
+  membership   TenantMembership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  // The role at issue time, kept for the record. Requests act with the role of `membership`, not this.
   role       MembershipRole
   name       String
   tokenHash  String          @unique
@@ -328,6 +346,7 @@ model PortalPersonalAccessToken {
   @@index([tenantId])
   @@index([userId])
   @@index([tokenPrefix])
+  @@index([membershipId])
 }
 
 // An encrypted secret (an OAuth refresh token, a Slack bot token) owned by one row of
@@ -428,6 +447,10 @@ model AgentUserGrant {
   tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   userId         String
   user           PortalUser      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The membership the grant was issued under. Removing the member deletes the grant, and with it
+  // its OAuth codes and tokens, so a user added back does not get their old agent access back.
+  membershipId   String
+  membership     TenantMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
   agentId        String
   agent          Agent           @relation(fields: [agentId], references: [id], onDelete: Cascade)
   tokenPrefix    String?         @unique
@@ -444,6 +467,7 @@ model AgentUserGrant {
   @@index([userId])
   @@index([agentId])
   @@index([oauthClientId])
+  @@index([membershipId])
 }
 
 // An OAuth client of the gateway's authorization server (MCP clients: Claude, ChatGPT, Claude

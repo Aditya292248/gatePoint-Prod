@@ -472,6 +472,7 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
         data: {
           tenantId: t.tenantId,
           userId: user.id,
+          membershipId: membership.id,
           agentId,
           tokenPrefix: token.tokenPrefix,
           tokenHash: token.tokenHash,
@@ -481,6 +482,27 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
 
       await prisma.tenantMembership.delete({ where: { id: membership.id } });
       expect((await rawPost({ Authorization: `Bearer ${token.token}` })).status).toBe(401);
+      await prisma.portalUser.delete({ where: { id: user.id } });
+    });
+
+    it("keeps refusing a token issued before its user was removed and added back", async () => {
+      const { createPortalSession } = await import("../utils/session");
+      const agentId = await newAgent();
+      const user = await prisma.portalUser.create({
+        data: { email: `readded-${randomBytes(4).toString("hex")}@example.test`, passwordHash: "x" },
+      });
+      const membership = await prisma.tenantMembership.create({
+        data: { tenantId: t.tenantId, userId: user.id, role: "VIEWER" },
+      });
+      const { token: session } = await createPortalSession({ tenantId: t.tenantId, userId: user.id, role: "VIEWER" });
+      const token = await grantFor(agentId, session);
+      expect((await rawPost({ Authorization: `Bearer ${token}` })).status).toBe(200);
+
+      await prisma.tenantMembership.delete({ where: { id: membership.id } });
+      expect((await rawPost({ Authorization: `Bearer ${token}` })).status).toBe(401);
+
+      await prisma.tenantMembership.create({ data: { tenantId: t.tenantId, userId: user.id, role: "VIEWER" } });
+      expect((await rawPost({ Authorization: `Bearer ${token}` })).status).toBe(401);
       await prisma.portalUser.delete({ where: { id: user.id } });
     });
 
@@ -525,12 +547,27 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
       const crossAgent = generateAgentGrantToken();
       const crossUser = generateAgentGrantToken();
       issuedTokens.push(crossAgent.token, crossUser.token);
+      const membershipOf = async (tenantId: string, userId: string) =>
+        (await prisma.tenantMembership.findUniqueOrThrow({ where: { tenantId_userId: { tenantId, userId } } })).id;
       await prisma.agentUserGrant.createMany({
         data: [
           // Tenant A's user with tenant B's agent.
-          { tenantId: t.tenantId, userId: t.userIds.admin, agentId: other.agentId, ...pick(crossAgent) },
-          // Tenant A's agent with tenant B's user, who is not a member of tenant A.
-          { tenantId: t.tenantId, userId: other.userIds.admin, agentId: t.agentId, ...pick(crossUser) },
+          {
+            tenantId: t.tenantId,
+            userId: t.userIds.admin,
+            membershipId: await membershipOf(t.tenantId, t.userIds.admin),
+            agentId: other.agentId,
+            ...pick(crossAgent),
+          },
+          // Tenant A's agent with tenant B's user, who is not a member of tenant A (bound to their
+          // membership in tenant B).
+          {
+            tenantId: t.tenantId,
+            userId: other.userIds.admin,
+            membershipId: await membershipOf(other.tenantId, other.userIds.admin),
+            agentId: t.agentId,
+            ...pick(crossUser),
+          },
         ],
       });
 

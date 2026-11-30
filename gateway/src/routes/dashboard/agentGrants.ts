@@ -16,6 +16,7 @@ import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf, type TenantContext } from "../../middleware/requireTenantRole";
 import { prisma } from "../../prisma";
 import { AUDIT_EVENTS, extractAuditContext, logAuditEventAsync } from "../../services/auditLog";
+import { membershipIdFor } from "../../utils/membership";
 
 const router = express.Router();
 
@@ -81,7 +82,14 @@ router.post(
 
     const { token, tokenPrefix, tokenHash } = generateAgentGrantToken();
     const grant = await prisma.agentUserGrant.create({
-      data: { tenantId: tenant.id, userId: actor.userId, agentId: agent.id, tokenPrefix, tokenHash },
+      data: {
+        tenantId: tenant.id,
+        userId: actor.userId,
+        membershipId: await membershipIdFor(tenant.id, actor.userId),
+        agentId: agent.id,
+        tokenPrefix,
+        tokenHash,
+      },
     });
 
     logAuditEventAsync(

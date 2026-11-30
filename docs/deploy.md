@@ -12,7 +12,7 @@ Want to show Gatepoint to people with one link and a simulated inbox instead of 
 internet --443--> Caddy (certificates) --> web (nginx) --> gateway --> postgres
 ```
 
-- **Caddy** gets and renews the certificate for your domain by itself and is the only thing that listens on the server's public ports (80 and 443). Postgres, the gateway and the web container are only reachable inside Docker's network.
+- **Caddy** gets and renews the certificate for your domain by itself and is the only thing that listens on the server's public ports (80 and 443). Postgres, the gateway and the web container are only reachable inside Docker's network: the override drops the dev file's published ports (which are bound to `127.0.0.1` there), and CI fails if anything but Caddy publishes a port.
 - **nginx** (the existing `web` container) serves the web UI and proxies `/v1`, `/mcp` and the OAuth endpoints to the gateway on the same origin, and refuses the `X-Root-Admin-Token` header, so the root admin token only works from inside the server.
 - `docker-compose.prod.yml` is an override on top of `docker-compose.yml`. It forces production values (real Gmail connectors, no fake sign-in, Secure cookies, every public URL derived from your domain), removes the dev placeholder secrets, and restarts everything unless you stop it.
 
@@ -236,7 +236,7 @@ stops the stack and keeps the database and the certificates. `down -v` also dele
 
 ## No open ports: a Cloudflare named tunnel
 
-If you can't open ports 80 and 443 (a laptop, a home network), run `cloudflared` instead of Caddy. Nothing listens on the host at all; `cloudflared` connects out to Cloudflare, which terminates TLS. You need a free Cloudflare account with your domain's DNS on it.
+If you can't open ports 80 and 443 (a laptop, a home network), run `cloudflared` instead of Caddy. With the services named in the command below, nothing listens on the host at all (the override drops the base file's ports, including its `127.0.0.1` ones); `--profile cloudflare-named` on its own would start Caddy too, on 80 and 443. `cloudflared` connects out to Cloudflare, which terminates TLS. You need a free Cloudflare account with your domain's DNS on it.
 
 1. In Cloudflare **Zero Trust > Networks > Tunnels**, create a tunnel, copy its token, and add a **public hostname**: `gatepoint.example.com`, service type **HTTP**, URL `web:80`.
 2. Do steps 3 to 5 above. In step 5 use the same two redirect URIs.

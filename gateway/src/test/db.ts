@@ -115,9 +115,9 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
     const user = await prisma.portalUser.create({
       data: { email: `${role.toLowerCase()}-${label}-${suffix}@example.test`, passwordHash: "not-a-real-hash" },
     });
-    await prisma.tenantMembership.create({ data: { tenantId, userId: user.id, role } });
+    const membership = await prisma.tenantMembership.create({ data: { tenantId, userId: user.id, role } });
     const { token } = await createPortalSession({ tenantId, userId: user.id, role });
-    return { userId: user.id, token };
+    return { userId: user.id, membershipId: membership.id, token };
   };
 
   const admin = await sessionFor(MembershipRole.ADMIN);
@@ -129,6 +129,7 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
     data: {
       tenantId,
       userId: admin.userId,
+      membershipId: admin.membershipId,
       role: MembershipRole.ADMIN,
       name: "isolation test",
       tokenHash: await hashApiKey(patToken),
@@ -146,6 +147,7 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
     data: {
       tenantId,
       userId: reviewer.userId,
+      membershipId: reviewer.membershipId,
       agentId,
       tokenPrefix: grantToken.tokenPrefix,
       tokenHash: grantToken.tokenHash,

@@ -13,7 +13,8 @@ export async function findActivePersonalAccessToken(token: string) {
       tokenPrefix: prefix,
       revokedAt: null,
     },
-    include: { tenant: { select: { accessEndsAt: true } } },
+    // membership: the one it was issued under, null once the member was removed (middleware/portalAuth.ts).
+    include: { tenant: { select: { accessEndsAt: true } }, membership: { select: { role: true } } },
   });
 
   for (const candidate of candidates) {

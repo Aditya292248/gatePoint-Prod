@@ -132,7 +132,7 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 const ConsentView: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const { signOut } = useAuth();
+  const { signOut, forgetSession } = useAuth();
   const requestId = params.get('request')?.trim() || '';
   const [gmailReturn] = useState<GmailReturn>(() => gmailReturnFrom(params));
   const [phase, setPhase] = useState<Phase>(() =>
@@ -172,7 +172,9 @@ const ConsentView: React.FC = () => {
   useEffect(() => {
     if (phase.kind !== 'signed_out') return;
     let current = true;
+    // The gateway just said there is no session; if it cannot be told so (offline), forget it here anyway.
     void signOut()
+      .catch(() => forgetSession())
       .then(() => demoApi.isDemoGateway())
       .then((demo) => {
         if (current) setPhase({ kind: 'sign_in', demo });
@@ -180,7 +182,7 @@ const ConsentView: React.FC = () => {
     return () => {
       current = false;
     };
-  }, [phase.kind, signOut]);
+  }, [phase.kind, signOut, forgetSession]);
 
   // Drop ?connected / ?error once read, so a reload does not show the message again.
   useEffect(() => {
@@ -232,8 +234,16 @@ const ConsentView: React.FC = () => {
     goTo(consentApi.googleConnectUrl(selfPath));
   };
 
+  const [switchFailed, setSwitchFailed] = useState(false);
   const switchAccount = async () => {
-    await signOut();
+    setSwitchFailed(false);
+    try {
+      await signOut();
+    } catch {
+      // The gateway did not confirm: the user is still signed in as this account, so stay here.
+      setSwitchFailed(true);
+      return;
+    }
     navigate(LOGIN_PATH, { replace: true });
   };
 
@@ -539,6 +549,11 @@ const ConsentView: React.FC = () => {
         </button>{' '}
         and connect again from {client.name}.
       </p>
+      {switchFailed ? (
+        <p role="alert" className="mt-2 text-center text-xs text-gp-block">
+          Could not sign out. You are still signed in. Try again.
+        </p>
+      ) : null}
     </Shell>
   );
 };
