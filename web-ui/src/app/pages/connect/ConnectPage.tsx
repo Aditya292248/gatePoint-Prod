@@ -1,19 +1,19 @@
-// /connect, "Add agent": how to connect ChatGPT, Claude, Claude Code or any other MCP client. A client
-// chooser on the left; on the right the gateway's /mcp URL (from GET /v1/dashboard/onboarding) and the
+// /connect, "Add agent": how to connect ChatGPT, Claude, Claude Code or any other MCP client. Client
+// tabs across the top; below them the gateway's /mcp URL (from GET /v1/dashboard/onboarding) and the
 // chosen client's steps, with requirements, token setup (a token agent, workspace admins) and other
 // help folded into "Requirements and connection help". The chosen client lives in ?client=, so links
 // like /connect?client=claude-code open it. The OAuth consent screen those clients open lives at
 // /connect/consent, outside the signed-in shell.
 import React, { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Plus } from 'lucide-react';
 import { dashboardApi } from '../../../services/dashboardApi';
 import { Button, Skeleton } from '../../../ui';
 import { useReloadableResource } from '../../data/useReloadableResource';
 import { fetchWorkspaceAccess } from '../../data/workspace';
 import PageHead from '../../shell/PageHead';
 import CopyField from '../../ui/CopyField';
-import { LoadError, Panel } from '../../ui/kit';
+import { LoadError, Panel, Tabs, type TabItem } from '../../ui/kit';
 import { button, cardPad, cardTitle, cx, textLink } from '../../ui/styles';
 import NewAgentDialog from '../agents/NewAgentDialog';
 import TokenDialog from '../agents/TokenDialog';
@@ -32,47 +32,11 @@ const load = async () => {
 const helpTitle = 'text-[15px]/snug font-semibold text-white';
 const helpText = 'mt-1 max-w-[62ch] text-sm/normal text-gp-fg-2';
 
-/** The left column: the guided clients, then "Use a custom client". */
-const ClientChooser: React.FC<{ value: ConnectChoice; onChange: (choice: ConnectChoice) => void }> = ({
-  value,
-  onChange,
-}) => (
-  <div role="group" aria-label="Choose a client" className="flex flex-col gap-2 max-md:flex-row max-md:flex-wrap">
-    {CONNECT_CHOICES.map((choice) => {
-      const selected = choice.id === value;
-      return (
-        <button
-          key={choice.id}
-          type="button"
-          aria-pressed={selected}
-          onClick={() => onChange(choice.id)}
-          className={cx(
-            'flex min-h-[52px] items-center justify-between gap-3 rounded-md border px-4 py-3 text-left text-base/snug font-semibold transition-colors duration-gp-base max-md:min-w-[100px] max-md:flex-1',
-            selected
-              ? 'border-gp-link bg-gp-link/[0.12] text-white'
-              : 'border-gp-line bg-gp-card text-gp-fg-2 hover:border-white/20 hover:text-white',
-          )}
-        >
-          {choice.name}
-          {selected ? <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-gp-link" /> : null}
-        </button>
-      );
-    })}
-    <button
-      type="button"
-      aria-pressed={value === 'custom'}
-      onClick={() => onChange('custom')}
-      className={cx(
-        textLink,
-        'inline-flex min-h-[44px] items-center gap-2 self-start px-0.5 max-md:basis-full',
-        value === 'custom' && 'text-white',
-      )}
-    >
-      Use a custom client
-      {value === 'custom' ? <Check aria-hidden="true" className="h-4 w-4 text-gp-link" /> : null}
-    </button>
-  </div>
-);
+/** The client tabs across the top of the panel: the guided clients, then any other MCP client. */
+const CLIENT_TABS: TabItem<ConnectChoice>[] = [
+  ...CONNECT_CHOICES.map((choice) => ({ id: choice.id, label: choice.name })),
+  { id: 'custom', label: 'Custom client' },
+];
 
 /** "Requirements and connection help": the detail that only some people need. */
 const ConnectionHelp: React.FC<{ guide: ClientGuide; isAdmin: boolean; onNewTokenAgent: () => void }> = ({
@@ -209,10 +173,19 @@ const ConnectPage: React.FC = () => {
         }
       />
 
-      <div className="grid items-start gap-6 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[230px_minmax(0,1fr)]">
-        <ClientChooser value={choice} onChange={choose} />
+      <Panel aria-label="Connect a client">
+        {/* The client to set up, as tabs; its instructions open below. */}
+        <div className="border-b border-gp-line px-5 pt-2 max-md:px-4">
+          <Tabs<ConnectChoice>
+            label="Choose a client"
+            panelId="connect-client"
+            value={choice}
+            onChange={choose}
+            items={CLIENT_TABS}
+          />
+        </div>
 
-        <Panel aria-labelledby="connect-client-title">
+        <div id="connect-client" role="tabpanel" aria-labelledby="connect-client-title">
           <div className="border-b border-gp-line px-5 py-4 max-md:px-4">
             <h2 id="connect-client-title" className={cardTitle}>
               Connect {name}
@@ -238,8 +211,8 @@ const ConnectPage: React.FC = () => {
               <Skeleton className="h-5 w-1/2" />
             </div>
           )}
-        </Panel>
-      </div>
+        </div>
+      </Panel>
 
       <NewAgentDialog open={creatingAgent} onClose={() => setCreatingAgent(false)} onCreated={onAgentCreated} />
       {/* Mounted only while open, so the token it shows is gone when it closes. */}

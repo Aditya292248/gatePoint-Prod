@@ -63,11 +63,11 @@ function renderPage(
   return api;
 }
 
-const chooser = () => screen.getByRole('group', { name: 'Choose a client' });
-const choice = (name: string) => within(chooser()).getByRole('button', { name });
+const chooser = () => screen.getByRole('tablist', { name: 'Choose a client' });
+const choice = (name: string) => within(chooser()).getByRole('tab', { name });
 /** The client's panel, once the server address has loaded into it. */
 const panel = async (client: string) => {
-  const region = await screen.findByRole('region', { name: `Connect ${client}` });
+  const region = await screen.findByRole('tabpanel', { name: `Connect ${client}` });
   await within(region).findByRole('button', { name: 'Copy the server address' });
   return region;
 };
@@ -101,8 +101,8 @@ describe('ConnectPage', () => {
     renderPage();
 
     const region = await panel('ChatGPT');
-    expect(choice('ChatGPT')).toHaveAttribute('aria-pressed', 'true');
-    expect(choice('Claude')).toHaveAttribute('aria-pressed', 'false');
+    expect(choice('ChatGPT')).toHaveAttribute('aria-selected', 'true');
+    expect(choice('Claude')).toHaveAttribute('aria-selected', 'false');
     expect(steps(region)).toEqual(['Open Plugins', 'Add Gatepoint', 'Sign in and allow']);
     expect(within(region).getByText(/Add custom MCP server/)).toBeInTheDocument();
     const settings = within(region).getByRole('link', { name: /Open ChatGPT plugins/ });
@@ -121,8 +121,8 @@ describe('ConnectPage', () => {
     await user.click(choice('Claude'));
 
     const region = await panel('Claude');
-    expect(choice('Claude')).toHaveAttribute('aria-pressed', 'true');
-    expect(choice('ChatGPT')).toHaveAttribute('aria-pressed', 'false');
+    expect(choice('Claude')).toHaveAttribute('aria-selected', 'true');
+    expect(choice('ChatGPT')).toHaveAttribute('aria-selected', 'false');
     expect(steps(region)).toEqual(['Open connector settings', 'Add a custom connector', 'Connect and sign in']);
     expect(steps(region)).not.toEqual(before);
     expect(within(region).getByRole('link', { name: /Open Claude settings/ })).toHaveAttribute(
@@ -137,7 +137,7 @@ describe('ConnectPage', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole('button', { name: 'Claude Code' }));
+    await user.click(await screen.findByRole('tab', { name: 'Claude Code' }));
 
     const region = await panel('Claude Code');
     expect(steps(region)).toEqual(['Run this command', 'Sign in']);
@@ -159,11 +159,11 @@ describe('ConnectPage', () => {
     renderPage();
     await panel('ChatGPT');
 
-    await user.click(choice('Use a custom client'));
+    await user.click(choice('Custom client'));
 
     const region = await panel('a custom client');
-    expect(choice('Use a custom client')).toHaveAttribute('aria-pressed', 'true');
-    expect(choice('ChatGPT')).toHaveAttribute('aria-pressed', 'false');
+    expect(choice('Custom client')).toHaveAttribute('aria-selected', 'true');
+    expect(choice('ChatGPT')).toHaveAttribute('aria-selected', 'false');
     expect(within(region).getByText(MCP_URL)).toBeInTheDocument();
     expect(steps(region)).toEqual(['Add a remote MCP server', 'Sign in with OAuth']);
   });
@@ -172,7 +172,7 @@ describe('ConnectPage', () => {
     renderPage('/connect?client=claude-code');
 
     expect(await panel('Claude Code')).toBeInTheDocument();
-    expect(choice('Claude Code')).toHaveAttribute('aria-pressed', 'true');
+    expect(choice('Claude Code')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('falls back to the first client for an unknown ?client=', async () => {
@@ -207,7 +207,7 @@ describe('ConnectPage', () => {
     await user.click(screen.getByRole('link', { name: 'Set up Claude Code' }));
 
     expect(await panel('Claude Code')).toBeInTheDocument();
-    expect(choice('Claude Code')).toHaveAttribute('aria-pressed', 'true');
+    expect(choice('Claude Code')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('keeps the Gmail connector and approval guidance in connection help', async () => {
