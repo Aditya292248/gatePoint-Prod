@@ -76,14 +76,26 @@ The value is comma-separated emails and `@domain` entries. Optionally type your 
 
 Being on the list is not enough to get an account: the person also has to show they own the address, so nobody can sign up as a colleague by typing their email. Gatepoint sends no email, so there are two ways:
 
-- **Continue with Google**: Google tells Gatepoint the address is verified. Nothing else to do. An unverified Google email is refused (`email_not_verified`).
-- **Email and password**: only with an invitation link you create for that one address and send to it yourself. Once the stack is running (step 6):
+- **Continue with Google**, for a Gmail address or an account your domain manages in Google Workspace (Google's `hd` claim names that domain). Google runs those mailboxes, so nothing else is needed. This applies to `@domain` entries and exact addresses alike. Any other Google account needs an invitation: a personal Google account made with a work address stays "verified" after that person leaves and loses the mailbox. Those get `invitation_required`. A Google account whose email Google never verified gets `email_not_verified`.
+- **Email and password**, only with an invitation link you create for that one address and send to it yourself. Once the stack is running (step 6):
 
   ```bash
   docker compose -f docker-compose.yml -f docker-compose.prod.yml exec gateway tsx dist/cli/signupInvite.js create alice@example.com --label "Alice, support"
   ```
 
-  It prints a `https://gatepoint.example.com/dashboard#signup_invite=...` link once (only a hash is stored). The link opens the sign-up form and works once, for that address, for 7 days (`--days N`, up to 90). `signupInvite.js list` shows each invitation's state; `signupInvite.js revoke <id>` voids an unused one. The address must already be on the list. Without a valid invitation a listed address gets `invitation_required` or `invitation_invalid`; the refusal is recorded as `signup.refused` in the audit log, like an unlisted address.
+  It prints a `https://gatepoint.example.com/dashboard#signup_invite=...&email=...` link once (only a hash is stored).
+  - The link opens the sign-up form with the address filled in. It works once, for that address, for 7 days (`--days N`, up to 90).
+  - `signupInvite.js list` shows each invitation's state. `signupInvite.js revoke <id>` voids an unused one.
+  - The address must already be on the list. A Unicode domain may be typed either way (`bücher.de` or `xn--bcher-kva.de`).
+  - Without a valid invitation, a listed address gets `invitation_required` or `invitation_invalid`. The refusal is recorded as `signup.refused` in the audit log, like an unlisted address. Creating and revoking invitations are audited too, with the OS user and host that ran the command.
+
+**Upgrading a gateway that already had a list?** Before invitations, anyone could create a password account for a listed address they did not own. Such an account also locks the real owner out: their Google sign-in gets `account_conflict` and their invitation gets `user_exists`. List the password accounts that were created without an invitation and aren't linked to Google:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec gateway tsx dist/cli/signupInvite.js unproven
+```
+
+Check each one with its owner. Remove any account its owner didn't create, then send them an invitation. On a gateway that started with open sign-up, every password account is listed.
 
 With the list empty, password sign-up needs no invitation (local development).
 

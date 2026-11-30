@@ -3,11 +3,12 @@
 // account for it. The gateway sends no email, so the operator issues an invitation for one address
 // with src/cli/signupInvite.ts and sends the link to that address themselves; whoever opens it has
 // read that mailbox (or was handed the link by its owner). Sign in with Google needs none: Google's
-// verified email is the proof (portal/googleSignIn.ts).
+// account for a Gmail address or one managed by the address's domain is the proof
+// (googleVouchesForAddress in portal/accounts.ts); other Google accounts need an invitation too.
 //
-// - The link is <WEB_APP_URL>/dashboard#signup_invite=<secret>. The secret is in the fragment,
-//   which browsers never send to a server, so it stays out of access logs and link previews. Only
-//   sha256(secret) is stored.
+// - The link is <WEB_APP_URL>/dashboard#signup_invite=<secret>&email=<address>. Both are in the
+//   fragment, which browsers never send to a server, so they stay out of access logs and link
+//   previews; the address only fills in the form. Only sha256(secret) is stored.
 // - An invitation signs up only the address it was issued for, once, before it expires, unless
 //   the operator revoked it. Claiming it happens in the transaction that creates the account
 //   (portal/accounts.ts), so two concurrent sign-ups get one account and a failed sign-up (a taken
@@ -20,6 +21,7 @@ import { Prisma, type SignupInvitation } from "@prisma/client";
 import { getConfig } from "../config";
 import { HttpError } from "../lib/errors";
 import { prisma } from "../prisma";
+import { normalizeAccountEmail } from "../utils/accountEmail";
 import { SIGNUP_ALLOWED_EMAILS_VARIABLE, isEmailAllowedBy } from "../utils/signupAllowList";
 
 export const DAY_MS = 24 * 60 * 60_000;
@@ -28,7 +30,7 @@ export const MAX_SIGNUP_INVITATION_TTL_MS = 90 * DAY_MS;
 
 export const INVITATION_REQUIRED = "invitation_required";
 export const INVITATION_REQUIRED_MESSAGE =
-  "This Gatepoint only accepts invited emails. Open the invitation link you were sent, or continue with Google using this address.";
+  "This Gatepoint only accepts invited emails. Open the invitation link you were sent, or continue with Google if this is a Gmail or Google Workspace address.";
 export const INVITATION_INVALID = "invitation_invalid";
 export const INVITATION_INVALID_MESSAGE =
   "This invitation link has expired, has already been used, or is for a different email address.";
@@ -39,8 +41,6 @@ const SECRET_PATTERN = /^gpsi_[A-Za-z0-9_-]{43}$/;
 export const INVITATION_FIELD_MAX_LENGTH = 128;
 
 export const hashInvitationSecret = (secret: string) => createHash("sha256").update(secret).digest("hex");
-
-const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
 /** Password sign-up needs an invitation exactly when sign-up is limited to a list. */
 export function signupNeedsInvitation(): boolean {
@@ -66,9 +66,10 @@ export class InvitationInvalidError extends HttpError {
 /** Why the operator command cannot issue an invitation. */
 export class SignupInvitationError extends Error {}
 
-/** The link the operator sends: the secret is in the fragment, never in a request. */
-export function signupInvitationLink(webAppUrl: string, secret: string): string {
-  return `${webAppUrl.replace(/\/+$/, "")}/dashboard#signup_invite=${secret}`;
+/** The link the operator sends: the secret and address are in the fragment, never in a request. */
+export function signupInvitationLink(webAppUrl: string, secret: string, email: string): string {
+  const fragment = new URLSearchParams({ signup_invite: secret, email });
+  return `${webAppUrl.replace(/\/+$/, "")}/dashboard#${fragment.toString()}`;
 }
 
 export interface CreatedSignupInvitation {
@@ -83,7 +84,7 @@ export async function createSignupInvitation(options: {
   validForMs?: number;
 }): Promise<CreatedSignupInvitation> {
   const config = getConfig();
-  const email = normalizeEmail(options.email);
+  const email = normalizeAccountEmail(options.email);
   if (config.demo.enabled) {
     throw new SignupInvitationError("Sign-up is closed in the hosted demo (DEMO_MODE=true); use `demo invite`.");
   }
@@ -116,7 +117,7 @@ export async function createSignupInvitation(options: {
 function usableWhere(secret: string, email: string, now: Date): Prisma.SignupInvitationWhereInput {
   return {
     secretHash: hashInvitationSecret(secret),
-    email: normalizeEmail(email),
+    email: normalizeAccountEmail(email),
     usedAt: null,
     revokedAt: null,
     expiresAt: { gt: now },
@@ -173,4 +174,46 @@ export async function revokeSignupInvitation(id: string): Promise<{ invitation: 
   const invitation = await prisma.signupInvitation.findUnique({ where: { id } });
   if (!invitation) throw new SignupInvitationError(`No invitation ${id}.`);
   return { invitation, changed: count === 1 };
+}
+
+export interface UnprovenPasswordAccount {
+  id: string;
+  email: string;
+  createdAt: Date;
+  workspaces: string[];
+}
+
+/**
+ * Password accounts nobody proved they own: no invitation was used to create them and they are not
+ * linked to Google. Before invitations (audit #8), anyone could create one for a listed address
+ * they do not own, and it now locks the real owner out (Google sign-in answers account_conflict, an
+ * invitation answers user_exists). An operator who turns SIGNUP_ALLOWED_EMAILS on, or ran a gated
+ * gateway before this change, reviews these. On a gateway with open sign-up every password account
+ * is one.
+ */
+export async function listUnprovenPasswordAccounts(): Promise<UnprovenPasswordAccount[]> {
+  const invited = await prisma.signupInvitation.findMany({
+    where: { userId: { not: null } },
+    select: { userId: true },
+  });
+  const users = await prisma.portalUser.findMany({
+    where: {
+      passwordHash: { not: null },
+      googleSub: null,
+      id: { notIn: invited.flatMap((row) => (row.userId ? [row.userId] : [])) },
+    },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      email: true,
+      createdAt: true,
+      memberships: { select: { tenant: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
+    },
+  });
+  return users.map((user) => ({
+    id: user.id,
+    email: user.email,
+    createdAt: user.createdAt,
+    workspaces: user.memberships.map((membership) => membership.tenant.name),
+  }));
 }

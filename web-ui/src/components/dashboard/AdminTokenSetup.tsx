@@ -1,5 +1,5 @@
 import React, { FormEvent, useMemo, useState } from 'react';
-import { authApi } from '../../services/authApi';
+import { authApi, type SignupInvitation } from '../../services/authApi';
 
 const isBrowser = typeof window !== 'undefined';
 
@@ -29,8 +29,11 @@ type AdminTokenSetupProps = {
   alternateSignIn?: React.ReactNode;
   /** An error to show when the page opens (e.g. a failed Google sign-in). */
   initialError?: string;
-  /** A sign-up invitation's secret: the page opens on sign-up and sends it with the form. */
-  signupInvitation?: string;
+  /**
+   * An operator's sign-up invitation: the page opens on sign-up, fills in (and locks) the address it
+   * was issued for, and sends the secret with the form.
+   */
+  signupInvitation?: SignupInvitation;
 };
 
 type AuthMode = 'login' | 'signup';
@@ -62,7 +65,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
   }));
   const [signupForm, setSignupForm] = useState<SignupFormState>({
     tenantName: '',
-    email: '',
+    email: signupInvitation?.email ?? '',
     password: '',
     name: '',
   });
@@ -146,7 +149,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
         password: signupForm.password,
         name: signupForm.name.trim() || undefined,
         returnTo,
-        invitation: signupInvitation,
+        invitation: signupInvitation?.secret,
       });
 
       if (isBrowser) {
@@ -292,7 +295,9 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
           <form onSubmit={handleSignupSubmit} className="space-y-5">
             {signupInvitation ? (
               <p className="rounded-lg border border-gp-primary/40 bg-gp-primary/10 px-4 py-3 text-sm text-gray-200">
-                You were invited. Sign up with the email address the invitation was sent to; the link works once.
+                {signupInvitation.email
+                  ? `You were invited as ${signupInvitation.email}. The link works once.`
+                  : 'You were invited. Sign up with the email address the invitation was sent to; the link works once.'}
               </p>
             ) : null}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -337,6 +342,9 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
                 name="signupEmail"
                 value={signupForm.email}
                 onChange={(event) => setSignupForm((prev) => ({ ...prev, email: event.target.value }))}
+                // The invitation works only for the address it was issued for.
+                readOnly={Boolean(signupInvitation?.email)}
+                aria-readonly={Boolean(signupInvitation?.email)}
                 placeholder="founder@acme.com"
                 autoComplete="email"
                 className="w-full rounded-xl border border-gp-muted/60 bg-[#111111] px-4 py-3 text-white placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"

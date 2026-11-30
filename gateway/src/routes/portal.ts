@@ -25,6 +25,7 @@ import {
   signupNeedsInvitation,
 } from "../portal/signupInvitations";
 import { extractAuditContext } from "../services/auditLog";
+import { normalizeAccountEmail } from "../utils/accountEmail";
 
 // Where the web app goes after signing in (e.g. back to the MCP consent screen): only a
 // same-origin relative path. The response echoes it normalized and the web app navigates there.
@@ -87,15 +88,13 @@ const portalLoginSchema = z
   })
   .strict("Unknown fields are not allowed");
 
-const normalizeEmail = (email: string) => email.trim().toLowerCase();
-
 const router = express.Router();
 
 router.post(
   "/v1/portal/signup",
   asyncHandler(async (req, res) => {
     const payload = portalSignupSchema.parse(req.body ?? {});
-    const email = normalizeEmail(payload.email);
+    const email = normalizeAccountEmail(payload.email);
 
     // Before the existing-user check, so an unlisted address gets the same answer whether or
     // not an account with it exists (and listed people who already have one still learn so).
@@ -136,7 +135,12 @@ router.post(
         displayName: payload.name ?? null,
       },
       invitation === undefined ? undefined : { kind: "invitation", secret: invitation },
-    ).catch((error: unknown) => {
+    ).catch(async (error: unknown) => {
+      // The invitation passed the check above but was used, revoked or expired before the claim.
+      if (error instanceof InvitationInvalidError) {
+        await auditRefusedSignup(email, "password", extractAuditContext(req), INVITATION_INVALID);
+        throw error;
+      }
       switch (uniqueViolationOf(error)) {
         case "tenant_name":
           throw new HttpError(409, "tenant_exists", "A workspace with this name already exists. Choose another name.");
@@ -170,7 +174,7 @@ router.post(
   "/v1/portal/login",
   asyncHandler(async (req, res) => {
     const payload = portalLoginSchema.parse(req.body ?? {});
-    const email = normalizeEmail(payload.email);
+    const email = normalizeAccountEmail(payload.email);
     const user = await prisma.portalUser.findUnique({ where: { email } });
 
     if (!user) {

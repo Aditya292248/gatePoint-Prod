@@ -124,7 +124,7 @@ describe.skipIf(!databaseUrl)("sign-up allow-list (real database, fake Google)",
   }
 
   /** Runs "Continue with Google" end to end as this Google account. */
-  async function googleSignIn(identity: { sub: string; email: string; name?: string }) {
+  async function googleSignIn(identity: { sub: string; email: string; name?: string; hd?: string }) {
     const start = await request(app).get("/v1/portal/google/start");
     expect(start.status, JSON.stringify(start.body)).toBe(302);
     const authUrl = new URL(start.headers.location);
@@ -135,7 +135,10 @@ describe.skipIf(!databaseUrl)("sign-up allow-list (real database, fake Google)",
       sub: identity.sub,
       email: identity.email,
       scope: "openid email profile",
-      idTokenClaims: identity.name ? { name: identity.name } : {},
+      idTokenClaims: {
+        ...(identity.name ? { name: identity.name } : {}),
+        ...(identity.hd ? { hd: identity.hd } : {}),
+      },
     });
     return request(app)
       .get("/v1/portal/google/callback")
@@ -211,9 +214,10 @@ describe.skipIf(!databaseUrl)("sign-up allow-list (real database, fake Google)",
   describe("Sign in with Google", () => {
     const sub = () => `allowlist-sub-${randomBytes(6).toString("hex")}-${run}`;
 
-    it("creates an account for a verified Google email in a listed domain", async () => {
+    // Managed by that domain's Google Workspace (hd); signupOwnership.db.test.ts has the other cases.
+    it("creates an account for a Workspace Google account in a listed domain", async () => {
       const email = `lena-${run}@${LISTED_DOMAIN}`;
-      const response = await googleSignIn({ sub: sub(), email });
+      const response = await googleSignIn({ sub: sub(), email, hd: LISTED_DOMAIN });
       expect(response.status).toBe(302);
       expect(response.headers.location).toBe(`${WEB_APP_URL}/dashboard`);
       expect(cookieValue(response, "gp_session")).toBeDefined();

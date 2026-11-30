@@ -6,8 +6,11 @@
 //   signup-invite create <email> [--label "Priya, support lead"] [--days 7]
 //   signup-invite list
 //   signup-invite revoke <invitation id>
+//   signup-invite unproven
 //
 // `create` prints the link once; the secret in it is not stored (only its hash) and is not logged.
+// Audit entries record who ran the command as "<OS user>@<host>".
+import { hostname, userInfo } from "os";
 import { pathToFileURL } from "url";
 
 import { prisma } from "../prisma";
@@ -18,6 +21,7 @@ import {
   SignupInvitationError,
   createSignupInvitation,
   listSignupInvitations,
+  listUnprovenPasswordAccounts,
   revokeSignupInvitation,
   signupInvitationLink,
   signupInvitationState,
@@ -33,7 +37,10 @@ const USAGE = `Usage:
   signup-invite list
       Every invitation, newest first, with its state.
   signup-invite revoke <invitation id>
-      Void an unused invitation.`;
+      Void an unused invitation.
+  signup-invite unproven
+      Password accounts created without an invitation and not linked to Google: before invitations,
+      anyone could create one for a listed address they do not own. Review them (docs/deploy.md).`;
 
 export class CliError extends Error {}
 
@@ -43,6 +50,17 @@ function flag(argv: string[], name: string): string | undefined {
   const value = argv[index + 1];
   if (value === undefined || value.startsWith("--")) throw new CliError(`${name} needs a value.`);
   return value;
+}
+
+/** Who ran the command, for audit entries: the OS user and host (in a container, its id). */
+function operator(): string {
+  let user = "unknown";
+  try {
+    user = userInfo().username || user;
+  } catch {
+    // No passwd entry for this uid (some containers): keep "unknown".
+  }
+  return `${user}@${hostname()}`;
 }
 
 const iso = (date: Date | null) => (date ? date.toISOString().replace(/\.\d{3}Z$/, "Z") : "-");
@@ -87,6 +105,7 @@ export async function run(
             invitationId: invitation.id,
             email: invitation.email,
             expiresAt: invitation.expiresAt.toISOString(),
+            operator: operator(),
           },
         },
         {},
@@ -95,7 +114,7 @@ export async function run(
       log(`  Works once, until ${iso(invitation.expiresAt)}, and only for that address.`);
       log("  Send this link to that address. It is shown only now:");
       log("");
-      log(`  ${signupInvitationLink(config.webAppUrl, secret)}`);
+      log(`  ${signupInvitationLink(config.webAppUrl, secret, invitation.email)}`);
       log("");
       return;
     }
@@ -136,7 +155,7 @@ export async function run(
             tenantId: "system",
             userId: "operator",
             success: true,
-            metadata: { invitationId: invitation.id, email: invitation.email },
+            metadata: { invitationId: invitation.id, email: invitation.email, operator: operator() },
           },
           {},
         );
@@ -146,6 +165,22 @@ export async function run(
           ? `Revoked ${invitation.id}: the link no longer works.`
           : `${invitation.id} was already ${signupInvitationState(invitation)}; nothing changed.`,
       );
+      return;
+    }
+    case "unproven": {
+      const accounts = await listUnprovenPasswordAccounts();
+      if (accounts.length === 0) {
+        log("Every password account was created with an invitation or is linked to Google.");
+        return;
+      }
+      log(`${accounts.length} password account(s) created without an invitation and not linked to Google:`);
+      for (const account of accounts) {
+        log(
+          [account.id, account.email, `created ${iso(account.createdAt)}`, account.workspaces.join(", ") || "-"].join(
+            "  ",
+          ),
+        );
+      }
       return;
     }
     default:

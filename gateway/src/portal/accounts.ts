@@ -3,7 +3,8 @@
 // Google" for a Google account seen for the first time. Both check SIGNUP_ALLOWED_EMAILS first
 // (portal/signupGate.ts); this checks it again so no caller can create an unlisted account. With
 // the list set it also needs proof the person owns the address (audit #8): a sign-up invitation,
-// claimed in the same transaction (portal/signupInvitations.ts), or Google's verified email.
+// claimed in the same transaction (portal/signupInvitations.ts), or Google's word that the address
+// is a Gmail address or managed by its domain's Google Workspace (googleVouchesForAddress).
 //
 // A unique violation (tenant name, email, Google account) aborts the whole transaction in
 // Postgres, so it is not retried in here: it leaves as Prisma's P2002 and the caller decides
@@ -13,6 +14,7 @@ import { MembershipRole, Prisma, type PortalUser } from "@prisma/client";
 
 import { seedGridDefaults } from "../policies/gridCells";
 import { prisma } from "../prisma";
+import { normalizeDomain, splitAccountEmail } from "../utils/accountEmail";
 import { SignupNotAllowedError, isSignupAllowed } from "./signupGate";
 import { InvitationRequiredError, claimSignupInvitation, signupNeedsInvitation } from "./signupInvitations";
 
@@ -37,8 +39,33 @@ export interface CreatedPortalAccount {
 export type EmailOwnership =
   /** A sign-up invitation's secret; used up when the account is created. */
   | { kind: "invitation"; secret: string }
-  /** Google said email_verified=true for this address (portal/googleSignIn.ts checked it). */
-  | { kind: "google_verified" };
+  /**
+   * A Google id_token for this address. Trusted callers only: portal/googleSignIn.ts passes it
+   * after checking the token's signature, audience and nonce and that email_verified is true,
+   * which nothing here can re-check. `hostedDomain` is the token's `hd` claim (null without one);
+   * createPortalAccount still checks it covers the address (googleVouchesForAddress), and that
+   * the account is Google-only.
+   */
+  | { kind: "google"; hostedDomain: string | null };
+
+/** Domains whose mailboxes Google runs itself: there, a verified address is the account's own mailbox. */
+const GOOGLE_MAIL_DOMAINS: ReadonlySet<string> = new Set(["gmail.com", "googlemail.com"]);
+
+/**
+ * Whether Google's email_verified=true still proves the person owns `email` today. Google checks
+ * a non-Gmail address once, when someone makes a personal Google account with it, and keeps saying
+ * "verified" after that mailbox is gone (an employee who left still has her personal Google account
+ * on acme.com). So it counts only for a Gmail address, or for an account the address's own domain
+ * manages in Google Workspace: the id_token's `hd` (hosted domain) claim equals the address's
+ * domain. Anything else needs an invitation, exact allow-list entries included.
+ */
+export function googleVouchesForAddress(email: string, hostedDomain: string | null): boolean {
+  const address = splitAccountEmail(email);
+  if (address === null) return false;
+  if (GOOGLE_MAIL_DOMAINS.has(address.domain)) return true;
+  const hosted = hostedDomain === null ? null : normalizeDomain(hostedDomain.trim().toLowerCase());
+  return hosted !== null && hosted === address.domain;
+}
 
 export async function createPortalAccount(
   input: NewPortalAccount,
@@ -49,8 +76,13 @@ export async function createPortalAccount(
   if (signupNeedsInvitation()) {
     if (ownership?.kind === "invitation") {
       invitation = ownership.secret;
-    } else if (!(ownership?.kind === "google_verified" && input.googleSub && input.passwordHash === null)) {
+    } else if (!(
+      ownership?.kind === "google" &&
       // Google's word covers a Google-only account, never one that also gets a password.
+      input.googleSub &&
+      input.passwordHash === null &&
+      googleVouchesForAddress(input.email, ownership.hostedDomain)
+    )) {
       throw new InvitationRequiredError();
     }
   }
