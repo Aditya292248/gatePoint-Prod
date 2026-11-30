@@ -1,15 +1,15 @@
 // Audit #1: dashboard credentials follow the user's current membership, against a real Postgres.
 // A session (cookie or header) or PAT issued while the user was a member stops working once the
-// membership is removed, and acts with the current role once the role changes. Negative case:
-// the other members of the workspace keep working. A member removed and added again does not get
-// their old credentials back.
+// membership is removed (401 not_a_member), and acts with the current role once the role changes.
+// A member removed and added again does not get their old credentials back, whatever the
+// timestamps say. Negative cases: the other members and the root token keep working.
 import { randomBytes } from "crypto";
 import type { Express } from "express";
 import { MembershipRole, type PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
+import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
 
 const databaseUrl = useTestDatabase();
 
@@ -19,8 +19,11 @@ describe.skipIf(!databaseUrl)("dashboard credentials after a membership change (
   let t: SeededTenant;
   const userIds: string[] = [];
 
+  const CSRF = "membership-test-csrf";
   const header = (token: string) => ({ "X-Root-Admin-Token": token });
   const cookie = (token: string) => ({ Cookie: `gp_session=${token}` });
+  // A cookie session with a matching CSRF cookie and header, for write routes.
+  const cookieWrite = (token: string) => ({ Cookie: `gp_session=${token}; gp_csrf=${CSRF}`, "X-CSRF-Token": CSRF });
 
   /** A new member of the seeded tenant with `role`, a session and a PAT issued now. */
   async function newMember(role: MembershipRole) {
@@ -38,6 +41,7 @@ describe.skipIf(!databaseUrl)("dashboard credentials after a membership change (
       data: {
         tenantId: t.tenantId,
         userId: user.id,
+        membershipId: membership.id,
         role,
         name: "membership test",
         tokenHash: await hashApiKey(pat),
@@ -46,7 +50,7 @@ describe.skipIf(!databaseUrl)("dashboard credentials after a membership change (
         expiresAt: new Date(Date.now() + 60 * 60 * 1000),
       },
     });
-    return { membershipId: membership.id, session, pat };
+    return { userId: user.id, membershipId: membership.id, session, pat };
   }
 
   beforeAll(async () => {
@@ -65,7 +69,7 @@ describe.skipIf(!databaseUrl)("dashboard credentials after a membership change (
   });
 
   describe("a removed member", () => {
-    it("is refused with their existing session cookie", async () => {
+    it("is refused with their existing session cookie, as not_a_member", async () => {
       const member = await newMember(MembershipRole.ADMIN);
       expect((await request(app).get("/v1/dashboard/tenant").set(cookie(member.session))).status).toBe(200);
 
@@ -73,7 +77,7 @@ describe.skipIf(!databaseUrl)("dashboard credentials after a membership change (
 
       const response = await request(app).get("/v1/dashboard/tenant").set(cookie(member.session));
       expect(response.status).toBe(401);
-      expect(response.body.error.code).toBe("unauthorized");
+      expect(response.body.error.code).toBe("not_a_member");
     });
 
     it("is refused with their existing session in the header", async () => {
@@ -82,7 +86,9 @@ describe.skipIf(!databaseUrl)("dashboard credentials after a membership change (
 
       await prisma.tenantMembership.delete({ where: { id: member.membershipId } });
 
-      expect((await request(app).get("/v1/dashboard/tenant").set(header(member.session))).status).toBe(401);
+      const response = await request(app).get("/v1/dashboard/tenant").set(header(member.session));
+      expect(response.status).toBe(401);
+      expect(response.body.error.code).toBe("not_a_member");
     });
 
     it("is refused with their existing personal access token", async () => {
@@ -93,18 +99,22 @@ describe.skipIf(!databaseUrl)("dashboard credentials after a membership change (
 
       const response = await request(app).get("/v1/dashboard/agents").set(header(member.pat));
       expect(response.status).toBe(401);
-      expect(response.body.error.code).toBe("unauthorized");
+      expect(response.body.error.code).toBe("not_a_member");
     });
-  });
 
-  it("stays refused with credentials issued before they were removed and added again", async () => {
-    const member = await newMember(MembershipRole.ADMIN);
-    const { userId } = await prisma.tenantMembership.delete({ where: { id: member.membershipId } });
-    await prisma.tenantMembership.create({ data: { tenantId: t.tenantId, userId, role: "ADMIN" } });
+    // The new membership is dated before the credentials, so no timestamp comparison can tell them
+    // apart: only the credential's link to the membership it was issued under does.
+    it("stays refused with credentials issued before they were removed and added again", async () => {
+      const member = await newMember(MembershipRole.ADMIN);
+      await prisma.tenantMembership.delete({ where: { id: member.membershipId } });
+      await prisma.tenantMembership.create({
+        data: { tenantId: t.tenantId, userId: member.userId, role: "ADMIN", createdAt: new Date(0) },
+      });
 
-    expect((await request(app).get("/v1/dashboard/tenant").set(cookie(member.session))).status).toBe(401);
-    expect((await request(app).get("/v1/dashboard/tenant").set(header(member.session))).status).toBe(401);
-    expect((await request(app).get("/v1/dashboard/agents").set(header(member.pat))).status).toBe(401);
+      expect((await request(app).get("/v1/dashboard/tenant").set(cookie(member.session))).status).toBe(401);
+      expect((await request(app).get("/v1/dashboard/tenant").set(header(member.session))).status).toBe(401);
+      expect((await request(app).get("/v1/dashboard/agents").set(header(member.pat))).status).toBe(401);
+    });
   });
 
   describe("a demoted member", () => {
@@ -122,6 +132,21 @@ describe.skipIf(!databaseUrl)("dashboard credentials after a membership change (
       const tenant = await request(app).get("/v1/dashboard/tenant").set(cookie(member.session));
       expect(tenant.status).toBe(200);
       expect(tenant.body.role).toBe("VIEWER");
+    });
+
+    it("is refused on a CSRF-protected write route through the cookie, and nothing changes", async () => {
+      const member = await newMember(MembershipRole.ADMIN);
+      await prisma.tenantMembership.update({ where: { id: member.membershipId }, data: { role: "REVIEWER" } });
+
+      // insufficient_role, not a CSRF error: the CSRF check passed and the role check refused.
+      const response = await request(app)
+        .delete(`/v1/dashboard/policies/${t.policyIdentifier}`)
+        .set(cookieWrite(member.session));
+      expect(response.status).toBe(403);
+      expect(response.body.error.code).toBe("insufficient_role");
+      expect(await prisma.policy.count({ where: { tenantId: t.tenantId, policyIdentifier: t.policyIdentifier } })).toBe(
+        1,
+      );
     });
 
     it("loses ADMIN routes on their existing personal access token", async () => {
@@ -149,8 +174,8 @@ describe.skipIf(!databaseUrl)("dashboard credentials after a membership change (
     });
   });
 
-  describe("unaffected members (negative case)", () => {
-    it("keep working with their sessions, cookies and PATs after another member is removed", async () => {
+  describe("unaffected credentials (negative cases)", () => {
+    it("other members keep working with their sessions, cookies and PATs after one is removed", async () => {
       const leaver = await newMember(MembershipRole.ADMIN);
       await prisma.tenantMembership.delete({ where: { id: leaver.membershipId } });
 
@@ -164,6 +189,17 @@ describe.skipIf(!databaseUrl)("dashboard credentials after a membership change (
         200,
       );
       expect((await request(app).get("/v1/dashboard/agents").set(header(t.tokens.pat))).status).toBe(200);
+    });
+
+    it("the root token keeps working: it has no membership to check", async () => {
+      const leaver = await newMember(MembershipRole.ADMIN);
+      await prisma.tenantMembership.delete({ where: { id: leaver.membershipId } });
+
+      const response = await request(app)
+        .get("/v1/dashboard/agents")
+        .set({ ...header(ROOT_TOKEN), "X-Gatepoint-Tenant": t.tenantId });
+      expect(response.status).toBe(200);
+      expect(response.body.agents.map((agent: { id: string }) => agent.id)).toContain(t.agentId);
     });
   });
 });

@@ -1101,6 +1101,33 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       expect((await refresh(clientId, refreshToken)).body.error).toBe("invalid_grant");
     });
 
+    it("stops working when the user leaves the workspace, and stays refused if they are added back", async () => {
+      const { createPortalSession } = await import("../utils/session");
+      const user = await prisma.portalUser.create({
+        data: { email: `oauth-leaver-${randomBytes(4).toString("hex")}@example.test`, passwordHash: "x" },
+      });
+      const membership = await prisma.tenantMembership.create({
+        data: { tenantId: t.tenantId, userId: user.id, role: "VIEWER" },
+      });
+      const { token: session } = await createPortalSession({ tenantId: t.tenantId, userId: user.id, role: "VIEWER" });
+      const clientId = await registerPublicClient();
+      const { verifier, challenge } = pkce();
+      const code = await approvedCode({ clientId, challenge, sessionToken: session });
+      const issued = await exchange(clientId, code, verifier);
+      expect(issued.status).toBe(200);
+      const accessToken = issued.body.access_token as string;
+      const refreshToken = issued.body.refresh_token as string;
+      expect((await mcpInitialize(accessToken)).status).toBe(200);
+
+      await prisma.tenantMembership.delete({ where: { id: membership.id } });
+      expect((await mcpInitialize(accessToken)).status).toBe(401);
+
+      await prisma.tenantMembership.create({ data: { tenantId: t.tenantId, userId: user.id, role: "VIEWER" } });
+      expect((await mcpInitialize(accessToken)).status).toBe(401);
+      expect((await refresh(clientId, refreshToken)).body.error).toBe("invalid_grant");
+      await prisma.portalUser.delete({ where: { id: user.id } });
+    });
+
     it("keeps gp_agt_ grant tokens working beside OAuth tokens", async () => {
       expect((await mcpInitialize(t.grantToken)).status).toBe(200);
     });
