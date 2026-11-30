@@ -240,7 +240,8 @@ model AuditLog {
   @@index([agentId])
   @@index([timestamp])
   @@index([eventType])
-  @@index([tenantId, timestamp])
+  // Newest first, paged by a (timestamp, id) cursor: routes/audit.ts.
+  @@index([tenantId, timestamp, id])
   @@index([agentId, timestamp])
 }
 

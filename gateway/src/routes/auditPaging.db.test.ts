@@ -7,9 +7,13 @@
 // credential kind and role (a VIEWER too), never a made-up "admin".
 //
 // Negative cases: a cursor issued to tenant A, given to tenant B, answers 400 invalid_cursor and
-// nothing of A's; so do a cursor for the other feed, a truncated cursor and a cursor with offset.
+// nothing of A's; so do a cursor for the other feed or for other filters, a truncated cursor, a
+// cursor with offset, and a signed cursor holding a hostile id (NUL, non-cuid, overlong): a 400,
+// never a 500 from Postgres. A refused cursor is recorded once per reader, feed and window.
+// The keyset query is bounded by the (tenantId, timestamp, id) index (EXPLAIN).
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
+import { randomUUID } from "crypto";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -20,6 +24,7 @@ const databaseUrl = useTestDatabase();
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
 const { appendDecisionNow } = await import("../audit/chain");
+const { encodePageCursor } = await import("../lib/pageCursor");
 
 interface LogRow {
   id: string;
@@ -197,6 +202,87 @@ describe.skipIf(!databaseUrl)("audit feed paging (real database)", () => {
       expect(response.body.logs).toBeUndefined();
     });
 
+    it("records the current role of a member whose role changed after sign-in", async () => {
+      const membership = { tenantId_userId: { tenantId: a.tenantId, userId: a.userIds.reviewer } };
+      await prisma.tenantMembership.update({ where: membership, data: { role: "VIEWER" } });
+      try {
+        const earlier = await prisma.auditLog.count({ where: { tenantId: a.tenantId, eventType: "audit_log.read" } });
+        expect((await logs(a.tokens.reviewer, { limit: "1" })).status).toBe(200);
+        expect(await prisma.auditLog.count({ where: { tenantId: a.tenantId, eventType: "audit_log.read" } })).toBe(
+          earlier + 1,
+        );
+        const [latest] = await prisma.auditLog.findMany({
+          where: { tenantId: a.tenantId, eventType: "audit_log.read", userId: a.userIds.reviewer },
+          orderBy: [{ timestamp: "desc" }, { id: "desc" }],
+          take: 1,
+        });
+        expect(latest.metadata).toMatchObject({ actorKind: "session", role: "VIEWER" });
+      } finally {
+        await prisma.tenantMembership.update({ where: membership, data: { role: "REVIEWER" } });
+      }
+    });
+
+    it("rejects a cursor reused under other filters", async () => {
+      const eventType = "connection.connected";
+      const first = await logs(a.tokens.viewer, { limit: "2", eventType });
+      const cursor = first.body.nextCursor as string;
+      expect((await logs(a.tokens.viewer, { limit: "2", eventType, cursor })).status).toBe(200);
+      for (const query of [{}, { eventType: "audit_log.read" }, { eventType, agentId: "someone" }]) {
+        const response = await logs(a.tokens.viewer, { limit: "2", ...query, cursor });
+        expect(response.status, JSON.stringify(query)).toBe(400);
+        expect(response.body.error.code).toBe("invalid_cursor");
+      }
+    });
+
+    it("answers 400, not 500, for a signed cursor holding a hostile id", async () => {
+      const at = new Date().toISOString();
+      for (const id of ["\u0000", "c\u0000x", "é", "a".repeat(129), "' OR 1=1 --"]) {
+        const cursor = encodePageCursor("audit-log", { tenantId: a.tenantId, filters: {} }, { at, id });
+        const response = await logs(a.tokens.viewer, { cursor });
+        expect(response.status, JSON.stringify(id)).toBe(400);
+        expect(response.body.error.code).toBe("invalid_cursor");
+      }
+    });
+
+    it("skips the total on later pages and keeps it on the first", async () => {
+      const first = await logs(a.tokens.viewer, { limit: "2" });
+      expect(typeof first.body.total).toBe("number");
+      const next = await logs(a.tokens.viewer, { limit: "2", cursor: first.body.nextCursor });
+      expect(next.status).toBe(200);
+      expect(next.body.total).toBeNull();
+    });
+
+    it("bounds the keyset query by the (tenantId, timestamp, id) index", async () => {
+      const [row] = await prisma.auditLog.findMany({
+        where: { tenantId: a.tenantId },
+        orderBy: [{ timestamp: "desc" }, { id: "desc" }],
+        skip: 3,
+        take: 1,
+      });
+      // The shape routes/audit.ts asks Prisma for, with the planner kept off a sequential scan
+      // (the table is small here, so it would pick one otherwise).
+      const plan = await prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL enable_seqscan = off");
+        return tx.$queryRaw<Array<{ "QUERY PLAN": unknown }>>`
+          EXPLAIN (FORMAT JSON)
+          SELECT "id" FROM "AuditLog"
+          WHERE "tenantId" = ${a.tenantId}
+            AND "timestamp" <= ${row.timestamp}
+            AND ("timestamp" < ${row.timestamp} OR ("timestamp" = ${row.timestamp} AND "id" < ${row.id}))
+          ORDER BY "timestamp" DESC, "id" DESC
+          LIMIT 51`;
+      });
+      const nodes: Array<Record<string, unknown>> = [];
+      const walk = (node: Record<string, unknown>) => {
+        nodes.push(node);
+        for (const child of (node.Plans as Array<Record<string, unknown>> | undefined) ?? []) walk(child);
+      };
+      walk((plan[0]["QUERY PLAN"] as Array<{ Plan: Record<string, unknown> }>)[0].Plan);
+      const scan = nodes.find((node) => node["Index Name"] === "AuditLog_tenantId_timestamp_id_idx");
+      expect(scan, JSON.stringify(plan)).toBeDefined();
+      expect(String(scan?.["Index Cond"])).toMatch(/"timestamp" <=/);
+    });
+
     it("rejects a decision-log cursor, a truncated cursor and garbage with 400", async () => {
       const decisionCursor = (await decisions(a.tokens.viewer, { limit: "1" })).body.nextCursor as string;
       const own = (await logs(a.tokens.viewer, { limit: "1" })).body.nextCursor as string;
@@ -245,6 +331,55 @@ describe.skipIf(!databaseUrl)("audit feed paging (real database)", () => {
       expect(seen).toEqual(before);
     });
 
+    it("pages with kind and agent_id filters, entries arriving between pages", async () => {
+      const agentId = randomUUID();
+      const kinds = ["connection.added", "rule.changed"];
+      const add = (kind: string, payload: Record<string, unknown>) =>
+        appendDecisionNow({ tenantId: a.tenantId, kind: kind as "rule.changed", payload });
+      for (let i = 0; i < 4; i++) await add("rule.changed", { change: "created", agentId, index: i });
+      await add("connection.added", { agentId, connectionId: "conn-1" });
+      await add("rule.changed", { change: "created", agentId: randomUUID() });
+      await add("connection.added", { agentId, connectionId: "conn-2" });
+
+      const query = { kind: kinds.join(","), agent_id: agentId, limit: "2" };
+      const before = (
+        await prisma.decisionLog.findMany({
+          where: { tenantId: a.tenantId, kind: { in: kinds }, payload: { path: ["agentId"], equals: agentId } },
+          orderBy: { seq: "desc" },
+        })
+      ).map((row) => row.seq.toString());
+      expect(before).toHaveLength(6);
+
+      const first = await decisions(a.tokens.viewer, query);
+      expect(first.status, JSON.stringify(first.body)).toBe(200);
+      const seen: string[] = first.body.entries.map((entry: Entry) => entry.seq);
+      await add("rule.changed", { change: "created", agentId, late: true });
+
+      // The same kinds in another order are the same filters.
+      let cursor: string | null = first.body.nextCursor;
+      let reversed = true;
+      while (cursor) {
+        const kind = reversed ? [...kinds].reverse().join(",") : kinds.join(",");
+        reversed = !reversed;
+        const page = await decisions(a.tokens.viewer, { ...query, kind, cursor });
+        expect(page.status, JSON.stringify(page.body)).toBe(200);
+        seen.push(...page.body.entries.map((entry: Entry) => entry.seq));
+        cursor = page.body.nextCursor;
+      }
+      expect(seen).toEqual(before);
+
+      // That cursor under other filters is refused.
+      for (const other of [
+        { kind: "rule.changed", agent_id: agentId },
+        { kind: kinds.join(",") },
+        { kind: kinds.join(","), agent_id: randomUUID() },
+      ]) {
+        const response = await decisions(a.tokens.viewer, { ...other, cursor: first.body.nextCursor });
+        expect(response.status, JSON.stringify(other)).toBe(400);
+        expect(response.body.error.code).toBe("invalid_cursor");
+      }
+    });
+
     it("writes nothing when read, so later pages stay the same", async () => {
       const head = await headSeq(a.tenantId);
       const cursor = (await decisions(a.tokens.viewer, { limit: "2" })).body.nextCursor as string;
@@ -290,6 +425,33 @@ describe.skipIf(!databaseUrl)("audit feed paging (real database)", () => {
       // An ops-log cursor is not a decision-log cursor either.
       const opsCursor = (await logs(a.tokens.viewer, { limit: "1" })).body.nextCursor as string;
       expect((await decisions(a.tokens.viewer, { cursor: opsCursor })).status).toBe(400);
+    });
+  });
+
+  describe("refused cursors", () => {
+    it("are recorded in the reader's own log once per reader, feed and window, without the cursor", async () => {
+      const opsCursor = (await logs(a.tokens.viewer, { limit: "1" })).body.nextCursor as string;
+      const decisionCursor = (await decisions(a.tokens.viewer, { limit: "1" })).body.nextCursor as string;
+
+      for (let i = 0; i < 3; i++) {
+        expect((await logs(b.tokens.reviewer, { cursor: opsCursor })).status).toBe(400);
+        expect((await decisions(b.tokens.reviewer, { cursor: decisionCursor })).status).toBe(400);
+      }
+
+      const rows = await prisma.auditLog.findMany({
+        where: { eventType: "audit_log.cursor_rejected", userId: b.userIds.reviewer },
+        orderBy: { timestamp: "asc" },
+      });
+      expect(
+        rows.map((row) => [row.tenantId, row.success, row.errorCode, (row.metadata as { feed: string }).feed]),
+      ).toEqual([
+        [b.tenantId, false, "invalid_cursor", "audit-log"],
+        [b.tenantId, false, "invalid_cursor", "decision-log"],
+      ]);
+      expect(rows[0].metadata).toMatchObject({ actorKind: "session", role: "REVIEWER" });
+      const stored = JSON.stringify(rows);
+      expect(stored).not.toContain(opsCursor);
+      expect(stored).not.toContain(a.tenantId);
     });
   });
 });

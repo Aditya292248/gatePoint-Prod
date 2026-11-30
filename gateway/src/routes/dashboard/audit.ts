@@ -2,7 +2,8 @@
 // first, with a plain-language line per entry; /v1/dashboard/audit/verify recomputes the chain.
 //
 // GET /v1/dashboard/audit?limit=&cursor=&kind=&agent_id=&tool_call_id=&approval_id=
-//   cursor       the previous page's nextCursor: opaque, and only for this tenant (lib/pageCursor.ts).
+//   cursor       the previous page's nextCursor: opaque, signed, and only for this tenant and these
+//                filters (lib/pageCursor.ts); a refused one is recorded (services/cursorRejections.ts).
 //                Pages are keyset by seq, so entries appended between loads never shift a page.
 //   before       deprecated, for one release: a bare seq, as nextCursor used to be (answers with a
 //                Deprecation header), or a cursor, so a page loaded before an upgrade can still
@@ -30,12 +31,13 @@ import { asyncHandler } from "../../lib/asyncHandler";
 import { ed25519PublicKeyPem, type Ed25519SigningKey } from "../../lib/ed25519";
 import { HttpError } from "../../lib/errors";
 import { logger } from "../../lib/logger";
-import { decodePageCursor, encodePageCursor } from "../../lib/pageCursor";
+import { encodePageCursor } from "../../lib/pageCursor";
 import { agentIdValidator } from "../../lib/schemas";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 import { prisma } from "../../prisma";
 import { AUDIT_EVENTS, extractAuditContext, logAuditEventAsync } from "../../services/auditLog";
+import { readPageCursor } from "../../services/cursorRejections";
 
 const KNOWN_KINDS = new Set<string>([GENESIS_KIND, ...DECISION_KINDS]);
 
@@ -197,14 +199,22 @@ router.get(
   requireTenantRole("VIEWER"),
   asyncHandler(async (req, res) => {
     const query = listQuerySchema.parse(req.query);
-    const tenantId = tenantOf(req).id;
+    const tenant = tenantOf(req);
+    const tenantId = tenant.id;
+    // A cursor only pages the filters it was issued for (the kinds in any order).
+    const cursorFilters = {
+      kind: query.kind,
+      agent_id: query.agent_id,
+      tool_call_id: query.tool_call_id,
+      approval_id: query.approval_id,
+    };
     let beforeSeq: bigint | null = null;
     const cursor = query.cursor ?? query.before;
     if (query.before !== undefined && BARE_SEQ.test(query.before)) {
       beforeSeq = BigInt(query.before);
       res.setHeader("Deprecation", "true");
     } else if (cursor !== undefined) {
-      beforeSeq = BigInt(decodePageCursor("decision-log", tenantId, cursor).seq);
+      beforeSeq = BigInt((await readPageCursor(req, tenant, "decision-log", cursorFilters, cursor)).seq);
     }
 
     const rows = await prisma.$queryRaw<Row[]>`
@@ -244,7 +254,11 @@ router.get(
       entries,
       nextCursor:
         rows.length > query.limit
-          ? encodePageCursor("decision-log", tenantId, { seq: page[page.length - 1].seq.toString() })
+          ? encodePageCursor(
+              "decision-log",
+              { tenantId, filters: cursorFilters },
+              { seq: page[page.length - 1].seq.toString() },
+            )
           : null,
     });
   }),
