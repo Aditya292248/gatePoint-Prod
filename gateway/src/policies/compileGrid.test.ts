@@ -176,3 +176,113 @@ describe("grid composition (real engine)", () => {
     expect(decide([cell("*", "ALLOW", [], "gmail.get_message")], AGENT).effect).toBe("deny");
   });
 });
+
+// Audit #7: a list condition is its entries, one by one. An entry with commas, quotes or semicolons
+// compiles to exactly that value, and an edit elsewhere on the cell keeps the row's compiled rule.
+describe("list conditions keep their entries", () => {
+  const PUNCTUATED = ["Acme, Inc.", 'say "hi"; then bye', "O'Brien & Sons", "a,b;c\nd"];
+
+  // A Block for forwarding that allows notes naming "Acme, Inc.". If the entry were split into
+  // "Acme" and "Inc.", every note that merely mentions Acme would be allowed.
+  const acmeAllowed: GridCondition = {
+    field: "args.note",
+    operator: "contains_any",
+    value: ["Acme, Inc.", 'say "hi"; then bye'],
+    effect: "ALLOW",
+  };
+  const externalAsk: GridCondition = { ...externalBlocked, effect: "ASK" };
+  const partnersAllowed: GridCondition = {
+    field: "derived.recipient_domains",
+    operator: "any_domain_in",
+    value: ["partner.com"],
+    effect: "ALLOW",
+  };
+  const before = cell(AGENT, "BLOCK", [acmeAllowed, externalAsk, partnersAllowed]);
+
+  const forwardNote = (cells: GridCell[], note: string) => {
+    const rows: StoredPolicyRow[] = cells.map((c, index) => {
+      const document = compileGridCell(c);
+      return {
+        id: `row-${index}`,
+        tenantId: c.tenantId,
+        agentId: c.agentKey === "*" ? null : c.agentKey,
+        toolId: c.actionId,
+        version: 1,
+        policyIdentifier: document.policy_id,
+        name: document.name,
+        policyJson: document,
+      };
+    });
+    return evaluatePolicies(toLoadedPolicies(rows), {
+      tenantId: TENANT,
+      agentId: AGENT,
+      toolId: ACTION,
+      phase: "request",
+      payload: { args: { to: ["someone@example.com"], note }, derived: { external_recipients: false } },
+    }).decision.effect;
+  };
+
+  const compiledRule = (document: ReturnType<typeof compileGridCell>, field: string) =>
+    document.rules
+      ?.filter((rule) => rule.match.some((match) => "jsonpath" in match && match.jsonpath === `$.${field}`))
+      .map((rule) => ({ match: rule.match, effect: rule.effect }));
+
+  it.each([
+    ["contains_any", "args.note"],
+    ["any_domain_in", "derived.recipient_domains"],
+  ] as const)("compiles %s to exactly its entries", (operator, field) => {
+    const value = operator === "contains_any" ? PUNCTUATED : ["Acme.com", "partner.com"];
+    const document = compileGridCell(cell(AGENT, "BLOCK", [{ field, operator, value, effect: "ALLOW" }]));
+    expect(document.rules?.[0].match).toEqual([{ jsonpath: `$.${field}`, operator, values: value }]);
+  });
+
+  it("matches the whole entry, not its pieces (real engine)", () => {
+    expect(forwardNote([before], "Invoice from Acme, Inc. attached")).toBe("allow");
+    expect(forwardNote([before], 'They say "hi"; then bye')).toBe("allow");
+    expect(forwardNote([before], "Acme")).toBe("deny");
+    expect(forwardNote([before], "Inc.")).toBe("deny");
+    expect(forwardNote([before], "Acme Inc.")).toBe("deny");
+  });
+
+  // Negative case: whatever else changes on the cell, the "Acme, Inc." Allow compiles to the same
+  // rule, and a note that only mentions "Acme" is decided exactly as before.
+  it.each<[string, GridCell, "deny" | "require_approval" | "allow"]>([
+    ["nothing", before, "deny"],
+    ["the rule, Block to Ask", { ...before, effect: "ASK" }, "require_approval"],
+    ["the rule, Block to Allow", { ...before, effect: "ALLOW" }, "allow"],
+    [
+      "another row's effect, Ask to Allow",
+      { ...before, conditions: [acmeAllowed, { ...externalAsk, effect: "ALLOW" }, partnersAllowed] },
+      "deny",
+    ],
+    [
+      "another row's entries",
+      {
+        ...before,
+        conditions: [acmeAllowed, externalAsk, { ...partnersAllowed, value: ["partner.com", "other.com"] }],
+      },
+      "deny",
+    ],
+    ["away another row", { ...before, conditions: [acmeAllowed, partnersAllowed] }, "deny"],
+    [
+      "in a new row",
+      { ...before, conditions: [externalAsk, acmeAllowed, partnersAllowed, { ...externalBlocked, value: false }] },
+      "deny",
+    ],
+  ])("editing %s keeps the Allow row's compiled rule exactly", (_, after, acmeOnly) => {
+    expect(compiledRule(compileGridCell(after), "args.note")).toEqual(
+      compiledRule(compileGridCell(before), "args.note"),
+    );
+    expect(compiledRule(compileGridCell(after), "args.note")).toEqual([
+      {
+        match: [{ jsonpath: "$.args.note", operator: "contains_any", values: ["Acme, Inc.", 'say "hi"; then bye'] }],
+        effect: "allow",
+      },
+    ]);
+    // A note naming Acme, Inc. is still allowed by the row, unless a new Block row matches it too.
+    const blockedByNewRow = after.conditions.some((c) => c.effect === "BLOCK");
+    expect(forwardNote([after], "From Acme, Inc.")).toBe(blockedByNewRow ? "deny" : "allow");
+    // A note that only mentions Acme does not match the row: the rule's own decision applies.
+    expect(forwardNote([after], "Acme")).toBe(blockedByNewRow ? "deny" : acmeOnly);
+  });
+});
