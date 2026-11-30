@@ -34,23 +34,35 @@ export interface ForwardCopy {
   tone: 'ask' | 'allow' | 'block' | 'neutral';
 }
 
-/** What the page says about the forward, for each status. "Sent" only after the connector ran it. */
-export function forwardCopy(
-  status: ForwardStatus,
-  client: string,
-  blockedReason: 'rule' | 'approval_limit' | null = null,
-): ForwardCopy {
+export interface ForwardFacts {
+  status: ForwardStatus;
+  blockedReason?: 'rule' | 'approval_limit' | null;
+  /** Whether a person was asked (an approval exists). */
+  approved?: boolean;
+  /** For "executed": whether the demo outbox still holds it; null when Gatepoint cannot check. */
+  inOutbox?: boolean | null;
+}
+
+/**
+ * What the page says about the forward, for each status. "Sent" only after the connector ran it,
+ * and "Sent to demo outbox" only when the outbox has it. `assistant` is the verified name of the
+ * assistant that made the forward, or null to say "your assistant".
+ */
+export function forwardCopy(facts: ForwardFacts, assistant: string | null): ForwardCopy {
+  const { status, blockedReason = null, approved = true, inOutbox = null } = facts;
+  const client = assistant ?? 'your assistant';
+  const Client = assistant ?? 'Your assistant';
   switch (status) {
     case 'waiting':
       return {
         title: 'Waiting for your decision',
-        body: `${client} is waiting while Gatepoint holds the forward.`,
+        body: `${Client} is waiting while Gatepoint holds the forward.`,
         tone: 'ask',
       };
     case 'denied':
       return {
         title: 'Denied: nothing was sent',
-        body: `You denied the forward. ${client} should tell you that Gatepoint refused it.`,
+        body: `You denied the forward. ${Client} should tell you that Gatepoint refused it.`,
         tone: 'block',
       };
     case 'blocked':
@@ -76,18 +88,33 @@ export function forwardCopy(
       };
     case 'executing':
       return { title: 'Sending…', body: 'Gatepoint is running the approved forward.', tone: 'allow' };
-    case 'executed':
+    case 'executed': {
+      const ran = approved
+        ? 'Gatepoint ran the approved forward once.'
+        : 'A rule allowed the forward, so Gatepoint ran it once without asking you.';
+      if (inOutbox === false) {
+        return {
+          title: 'Sent, but no longer in the demo outbox',
+          body: `${ran} Its record says the simulated mailbox took it, but the outbox has been reset since (the gateway restarted). Nothing went to a real address.`,
+          tone: 'allow',
+        };
+      }
       return {
-        title: 'Sent to demo outbox',
-        body: 'Gatepoint ran the approved forward once. It went to the simulated mailbox’s outbox, not to a real address.',
+        title: inOutbox ? 'Sent to demo outbox' : 'Sent',
+        body: `${ran} It went to the simulated mailbox’s outbox, not to a real address.`,
         tone: 'allow',
       };
+    }
     case 'failed':
-      return { title: 'The forward failed', body: 'Gatepoint ran it and the mailbox refused it.', tone: 'block' };
+      return {
+        title: 'The forward failed: nothing was sent',
+        body: 'Gatepoint tried to run it, and it did not go out. Activity shows why.',
+        tone: 'block',
+      };
     case 'outcome_unknown':
       return {
         title: 'Outcome unknown',
-        body: 'Gatepoint stopped while sending, so it cannot tell whether the forward went out. It will not retry it.',
+        body: 'Gatepoint stopped while sending, or the mailbox did not answer in time, so it cannot tell whether the forward went out. It will not retry it.',
         tone: 'neutral',
       };
   }

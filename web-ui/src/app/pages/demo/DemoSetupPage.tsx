@@ -8,7 +8,9 @@
 //    when Gatepoint verified the app's identity.
 // 2. Ask: the exact demo prompt, shown once connected, and a follow-up prompt.
 // 3. Review: the forward this visitor's assistant made, with a button to its exact approval (the
-//    existing approval page), and its outcome: waiting, denied, approved or sent.
+//    existing approval page), and its outcome: waiting, blocked, denied, expired, approved,
+//    sending, sent (checked against the demo outbox), failed or unknown. The outcome names the
+//    assistant that made the forward, and only when Gatepoint verified it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, ExternalLink, Hand, Loader2, Paperclip, XCircle } from 'lucide-react';
@@ -151,11 +153,20 @@ const ConnectionStatus: React.FC<{ progress: DemoProgress; client: DemoClient; s
   );
 };
 
-const ForwardCard: React.FC<{ forward: NonNullable<DemoProgress['forward']>; client: string }> = ({
-  forward,
-  client,
-}) => {
-  const copy = forwardCopy(forward.status, client, forward.blocked_reason);
+const ForwardCard: React.FC<{ forward: NonNullable<DemoProgress['forward']> }> = ({ forward }) => {
+  // The outcome names the assistant that made this forward, and only when Gatepoint verified it.
+  const madeBy = forward.client?.verified && forward.client.kind ? CLIENT_LABEL[forward.client.kind] : null;
+  const copy = forwardCopy(
+    {
+      status: forward.status,
+      blockedReason: forward.blocked_reason,
+      approved: forward.approval_id !== null,
+      inOutbox: forward.in_outbox,
+    },
+    madeBy,
+  );
+  const isInvoice = forward.prompt_invoice;
+  const othersWaiting = forward.others_waiting;
   const Icon = copy.tone === 'block' ? XCircle : copy.tone === 'ask' ? Hand : CheckCircle2;
   return (
     <div className="flex flex-col gap-4">
@@ -193,12 +204,28 @@ const ForwardCard: React.FC<{ forward: NonNullable<DemoProgress['forward']>; cli
         <div>
           <p className="font-semibold text-white">{copy.title}</p>
           <p className="text-sm text-gray-400">{copy.body}</p>
+          {forward.others_sent > 0 && forward.status !== 'executed' ? (
+            <p className="mt-1 text-sm text-gp-ask">
+              {forward.others_sent === 1
+                ? 'Another forward already went to the demo outbox.'
+                : `${forward.others_sent} other forwards already went to the demo outbox.`}
+            </p>
+          ) : null}
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
         {forward.status === 'waiting' && forward.approval_id ? (
           <Button asChild variant="primary">
-            <Link to={`/approvals/${encodeURIComponent(forward.approval_id)}?from=demo`}>Review invoice forward</Link>
+            <Link to={`/approvals/${encodeURIComponent(forward.approval_id)}?from=demo`}>
+              {isInvoice ? 'Review invoice forward' : 'Review forward'}
+            </Link>
+          </Button>
+        ) : null}
+        {othersWaiting > 0 ? (
+          <Button asChild variant="secondary" size="sm">
+            <Link to="/approvals">
+              {othersWaiting === 1 ? '1 more forward is waiting' : `${othersWaiting} more forwards are waiting`}
+            </Link>
           </Button>
         ) : null}
         <Button asChild variant="ghost" size="sm">
@@ -261,9 +288,6 @@ const DemoSetupPage: React.FC = () => {
   // The "Open <app>" button below replaces each step's settings link.
   const steps = guide.steps.map((step) => ({ ...step, link: undefined }));
   const connected = progress.connection.state === 'connected';
-  // The outcome names the assistant that actually connected when Gatepoint verified it.
-  const seen = progress.connection.client;
-  const assistant = seen?.verified && seen.kind ? CLIENT_LABEL[seen.kind] : label;
   const forward = progress.forward;
   const ends = new Date(progress.demo_expires_at);
 
@@ -351,15 +375,17 @@ const DemoSetupPage: React.FC = () => {
           <div className="min-w-0 flex-1">
             <CardTitle>Review the forward</CardTitle>
             <CardDescription>
-              {forward
-                ? 'Gatepoint held this request instead of sending it. You decide.'
-                : 'When the assistant tries to forward the invoice, Gatepoint holds it and it appears here.'}
+              {!forward
+                ? 'When the assistant tries to forward the invoice, Gatepoint holds it and it appears here.'
+                : forward.status === 'waiting'
+                  ? 'Gatepoint held this request instead of sending it. You decide.'
+                  : 'What happened to the forward your assistant asked for.'}
             </CardDescription>
           </div>
         </CardHeader>
         {forward ? (
           <CardBody>
-            <ForwardCard forward={forward} client={assistant} />
+            <ForwardCard forward={forward} />
           </CardBody>
         ) : null}
       </Card>

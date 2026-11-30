@@ -258,9 +258,11 @@ describe.skipIf(!databaseUrl)("hosted demo end to end: two visitors, one denies,
       two.mcp.call("gatepoint_await_approval", { approval_id: two.approvalId }),
       second.call("gatepoint_await_approval", { approval_id: two.approvalId }),
     ]);
+    // One waiter runs it; the other either sees the stored result or, if the send was still in
+    // flight when its hold ran out, says it is approved and running (never "executed" before it is).
     const outcomes = [first.outcome, again.outcome];
     expect(outcomes).toContain("executed");
-    for (const outcome of outcomes) expect(["executed", "approval_pending"]).toContain(outcome);
+    for (const outcome of outcomes) expect(["executed", "approved_running"]).toContain(outcome);
 
     const sent = outbox(two);
     expect(sent).toHaveLength(1);

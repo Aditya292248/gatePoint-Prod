@@ -191,6 +191,11 @@ router.get(
         message: forward.message,
         created_at: forward.createdAt.toISOString(),
         decided_at: forward.decidedAt?.toISOString() ?? null,
+        client: forward.client,
+        in_outbox: forward.inOutbox,
+        others_waiting: forward.othersWaiting,
+        others_sent: forward.othersSent,
+        prompt_invoice: forward.promptInvoice,
       },
     });
   }),

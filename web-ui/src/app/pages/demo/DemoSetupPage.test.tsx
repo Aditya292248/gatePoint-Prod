@@ -54,6 +54,11 @@ const forward = (
   },
   created_at: '2026-11-28T12:00:00Z',
   decided_at: status === 'waiting' ? null : '2026-11-28T12:01:00Z',
+  client: { kind: 'claude', name: 'Claude', verified: true },
+  in_outbox: status === 'executed' ? true : null,
+  others_waiting: 0,
+  others_sent: 0,
+  prompt_invoice: true,
   ...overrides,
 });
 
@@ -68,6 +73,7 @@ function renderPage(path = '/demo/setup') {
       <Routes>
         <Route path="/demo/setup" element={<DemoSetupPage />} />
         <Route path="/approvals/:approvalId" element={<Where />} />
+        <Route path="/approvals" element={<Where />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -239,16 +245,94 @@ describe('DemoSetupPage', () => {
     );
   });
 
-  it('names the assistant that connected in the outcome, when Gatepoint verified it', async () => {
+  it('names the assistant that made the forward, when Gatepoint verified it, not the one picked or connected last', async () => {
     serve(
       progress({
         chosen_client: 'claude',
-        connection: { ...connected(), client: { kind: 'chatgpt', name: 'ChatGPT', verified: true } },
-        forward: forward('waiting'),
+        connection: { ...connected(), client: { kind: 'claude', name: 'Claude', verified: true } },
+        forward: forward('waiting', { client: { kind: 'chatgpt', name: 'ChatGPT', verified: true } }),
       }),
     );
     renderPage();
     expect(await screen.findByText('ChatGPT is waiting while Gatepoint holds the forward.')).toBeInTheDocument();
+  });
+
+  it('does not name an unverified assistant in the outcome after the app the visitor picked', async () => {
+    serve(
+      progress({
+        chosen_client: 'claude',
+        connection: connected(false),
+        forward: forward('approved', { client: { kind: null, name: 'Claude', verified: false } }),
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText(/when your assistant picks up the decision/)).toBeInTheDocument();
+    expect(screen.queryByText(/when Claude picks up/)).not.toBeInTheDocument();
+  });
+
+  it('offers "Review invoice forward" only for the Contoso invoice; another forward is reviewed as a forward', async () => {
+    serve(
+      progress({
+        connection: connected(),
+        forward: forward('waiting', {
+          prompt_invoice: false,
+          message: {
+            id: 'demo-invoice-fabrikam',
+            subject: 'Fabrikam invoice',
+            from: 'x@fabrikam.example',
+            attachments: [],
+          },
+        }),
+      }),
+    );
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'Review forward' })).toHaveAttribute(
+      'href',
+      '/approvals/appr-2?from=demo',
+    );
+    expect(screen.queryByRole('link', { name: 'Review invoice forward' })).not.toBeInTheDocument();
+  });
+
+  it('says when another forward already reached the demo outbox while this one waits', async () => {
+    serve(progress({ connection: connected(), forward: forward('waiting', { others_sent: 1 }) }));
+    renderPage();
+    expect(await screen.findByText('Another forward already went to the demo outbox.')).toBeInTheDocument();
+  });
+
+  it('says when more forwards are waiting than the one shown', async () => {
+    serve(progress({ connection: connected(), forward: forward('waiting', { others_waiting: 1 }) }));
+    renderPage();
+    expect(await screen.findByRole('link', { name: '1 more forward is waiting' })).toHaveAttribute(
+      'href',
+      '/approvals',
+    );
+  });
+
+  it('says sent only when the outbox has it, and only calls a sent forward approved when someone approved it', async () => {
+    const api = serve(progress({ connection: connected(), forward: forward('executed', { in_outbox: false }) }));
+    renderPage();
+    expect(await screen.findByText('Sent, but no longer in the demo outbox')).toBeInTheDocument();
+    expect(screen.queryByText('Sent to demo outbox')).not.toBeInTheDocument();
+
+    api.set(progress({ connection: connected(), forward: forward('executed', { approval_id: null }) }));
+    await comeBack();
+    expect(await screen.findByText('Sent to demo outbox')).toBeInTheDocument();
+    expect(screen.getByText(/A rule allowed the forward/)).toBeInTheDocument();
+    expect(screen.queryByText(/approved/)).not.toBeInTheDocument();
+  });
+
+  it('never says the mailbox refused a forward that failed before it, nor that Gatepoint held a refused one for you', async () => {
+    const api = serve(progress({ connection: connected(), forward: forward('failed') }));
+    renderPage();
+    expect(await screen.findByText('The forward failed: nothing was sent')).toBeInTheDocument();
+    expect(screen.queryByText(/mailbox refused/)).not.toBeInTheDocument();
+
+    api.set(
+      progress({ connection: connected(), forward: forward('blocked', { approval_id: null, blocked_reason: 'rule' }) }),
+    );
+    await comeBack();
+    expect(await screen.findByText('Blocked: nothing was sent')).toBeInTheDocument();
+    expect(screen.queryByText(/You decide/)).not.toBeInTheDocument();
   });
 
   it('replaces a stale page with the ended message when the session ends mid-demo', async () => {

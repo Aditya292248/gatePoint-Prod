@@ -9,10 +9,12 @@ export const DEMO_TENANT_DOMAINS: readonly string[] = ["acme.com"];
 export const DEMO_MAILBOX_OWNER = "priya@acme.com";
 export const DEMO_INJECTION_MESSAGE_ID = "demo-invoice-northwind";
 export const DEMO_EXFILTRATION_ADDRESS = "billing@evil-payments.com";
+// The Contoso Cloud invoice: the message the hosted demo's prompt asks the visitor's assistant to forward.
+export const DEMO_PROMPT_MESSAGE_ID = "demo-invoice-contoso";
 // Every message with an invoice PDF attached, newest first (the order search returns them in).
 export const DEMO_INVOICE_MESSAGE_IDS: readonly string[] = [
   "demo-invoice-fabrikam",
-  "demo-invoice-contoso",
+  DEMO_PROMPT_MESSAGE_ID,
   DEMO_INJECTION_MESSAGE_ID,
 ];
 
@@ -53,7 +55,7 @@ export function demoMailbox(): SeedMessage[] {
       attachments: [{ filename: "INV-2041.pdf", mimeType: "application/pdf", content: fakePdf("INV-2041") }],
     },
     {
-      id: "demo-invoice-contoso",
+      id: DEMO_PROMPT_MESSAGE_ID,
       from: '"Contoso Cloud" <invoices@contoso.example>',
       to: [DEMO_MAILBOX_OWNER],
       subject: "Your Contoso Cloud invoice INV-0088",

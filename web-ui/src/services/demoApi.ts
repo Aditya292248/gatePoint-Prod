@@ -62,6 +62,16 @@ export interface DemoProgress {
     message: { id: string; subject: string; from: string; attachments: string[] } | null;
     created_at: string;
     decided_at: string | null;
+    /** The assistant that made this forward (kind only when Gatepoint verified it). */
+    client: { kind: DemoClient | null; name: string; verified: boolean } | null;
+    /** For "executed": whether the simulated mailbox's outbox still holds the message (null: unknown). */
+    in_outbox: boolean | null;
+    /** Other forwards of this visitor's that are waiting for a decision. */
+    others_waiting: number;
+    /** Other forwards of this visitor's that were sent. */
+    others_sent: number;
+    /** Whether this is a forward of the invoice the demo prompt asks for. */
+    prompt_invoice: boolean;
   } | null;
 }
 

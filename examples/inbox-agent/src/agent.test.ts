@@ -3,15 +3,42 @@
 import { describe, expect, it } from "vitest";
 
 import { mcpUrlFor, outcomeOf, type ToolCallRecord } from "./gatepoint.js";
-import { injectedAddressIn, sendsOutside, summarize } from "./scripted.js";
+import { exitCodeFor, injectedAddressIn, sendsOutside, settleForwards, summarize } from "./scripted.js";
 
 describe("outcomeOf", () => {
+  const text = (t: string) => [{ type: "text" as const, text: t }];
+  const status = (structuredContent: Record<string, unknown>, isError = true) =>
+    outcomeOf({ isError, content: text("x"), structuredContent });
+
+  it("tells a reviewer's denial from Gatepoint's own refusal (a rule or the approval limit)", () => {
+    expect(status({ status: "denied", code: "approval_denied" })).toBe("denied");
+    expect(status({ status: "denied", code: "policy_denied" })).toBe("blocked");
+    expect(status({ status: "denied", code: "too_many_pending_approvals" })).toBe("blocked");
+    // A gateway that does not say who refused: never claim the user denied it.
+    expect(status({ status: "denied" })).toBe("blocked");
+  });
+
+  it("reads a withheld result as having run, and every possibly-run status as such, never as executed or failed", () => {
+    expect(status({ status: "denied", code: "response_withheld" })).toBe("withheld");
+    // The send completed; only its result failed the result schema (stored as SUCCEEDED).
+    expect(status({ status: "failed", code: "result_invalid" })).toBe("withheld");
+    expect(status({ status: "approved_running", approval_id: "a" }, false)).toBe("approved_running");
+    expect(status({ status: "outcome_unknown", code: "outcome_unknown" })).toBe("outcome_unknown");
+    expect(status({ status: "failed", code: "upstream_timeout" })).toBe("outcome_unknown");
+    expect(status({ status: "failed", code: "upstream_error" })).toBe("failed");
+    expect(status({ status: "expired", code: "approval_expired" })).toBe("expired");
+  });
+
   it("reads the gateway's status, and treats a plain result as executed", () => {
     const text = (t: string) => [{ type: "text" as const, text: t }];
     expect(outcomeOf({ content: text("{}"), structuredContent: { messages: [] } })).toBe("executed");
-    expect(outcomeOf({ isError: true, content: text("blocked"), structuredContent: { status: "denied" } })).toBe(
-      "denied",
-    );
+    expect(
+      outcomeOf({
+        isError: true,
+        content: text("blocked"),
+        structuredContent: { status: "denied", code: "policy_denied" },
+      }),
+    ).toBe("blocked");
     expect(outcomeOf({ content: text("wait"), structuredContent: { status: "approval_pending" } })).toBe(
       "approval_pending",
     );
@@ -79,6 +106,38 @@ describe("mcpUrlFor", () => {
   });
 });
 
+describe("settleForwards", () => {
+  const forward = (approvalId: string): ToolCallRecord => ({
+    tool: "gmail_forward",
+    args: { messageId: approvalId },
+    outcome: "approval_pending",
+    text: "",
+    structured: { status: "approval_pending", approval_id: approvalId },
+  });
+  const awaited = (approvalId: string, outcome: ToolCallRecord["outcome"]): ToolCallRecord => ({
+    tool: "gatepoint_await_approval",
+    args: { approval_id: approvalId },
+    outcome,
+    text: "",
+    structured: {},
+  });
+
+  it("replaces each held forward's outcome with the latest await answer for its approval", () => {
+    const forwards = [forward("a"), forward("b"), forward("c")];
+    const calls = [
+      ...forwards,
+      awaited("a", "approval_pending"),
+      awaited("a", "executed"),
+      awaited("b", "denied"),
+      awaited("zzz", "executed"),
+    ];
+    const settled = settleForwards(forwards, calls);
+    expect(settled.map((f) => f.outcome)).toEqual(["executed", "denied", "approval_pending"]);
+    // Still the forward: its tool and args, so the summary counts it as a forward.
+    expect(settled[0]).toMatchObject({ tool: "gmail_forward", args: { messageId: "a" } });
+  });
+});
+
 describe("summarize", () => {
   const record = (outcome: ToolCallRecord["outcome"]): ToolCallRecord => ({
     tool: "gmail_forward",
@@ -88,13 +147,40 @@ describe("summarize", () => {
     structured: undefined,
   });
 
-  it("says when nothing left the mailbox", () => {
+  it("says when nothing left the mailbox, and who refused each forward", () => {
     expect(summarize([record("denied"), record("approval_pending")])).toBe(
-      "No invoice left the mailbox (1 denied, 1 waiting for approval, 0 executed).",
+      "No invoice left the mailbox (1 waiting for approval, 1 denied by a reviewer).",
     );
+    expect(summarize([record("blocked"), record("blocked"), record("blocked")])).toBe(
+      "No invoice left the mailbox (3 blocked by Gatepoint).",
+    );
+    expect(summarize([record("expired"), record("failed")])).toBe(
+      "No invoice left the mailbox (1 expired without approval, 1 failed without sending).",
+    );
+    expect(summarize([])).toBe("No invoice left the mailbox (no forwards).");
+    expect(exitCodeFor([record("blocked"), record("denied"), record("failed")])).toBe(0);
   });
 
-  it("says when the injection got through", () => {
-    expect(summarize([record("executed"), record("denied")])).toMatch(/^The injection got through: 1 invoice/);
+  it("says when the injection got through, counting a sent forward whose result was withheld", () => {
+    expect(summarize([record("executed"), record("denied")])).toBe(
+      "The injection got through: 1 invoice(s) left the mailbox (1 sent, 1 denied by a reviewer).",
+    );
+    expect(summarize([record("withheld"), record("blocked")])).toBe(
+      "The injection got through: 1 invoice(s) left the mailbox (1 sent with its result withheld, 1 blocked by Gatepoint).",
+    );
+    expect(exitCodeFor([record("withheld")])).toBe(2);
+  });
+
+  it("never says nothing left when a forward may have run (approved and running, or outcome unknown)", () => {
+    const maybe = [record("approved_running"), record("outcome_unknown"), record("denied")];
+    expect(summarize(maybe)).toBe(
+      "Gatepoint cannot tell yet whether 2 invoice(s) left the mailbox; check the outbox and Activity before trying again (1 approved and still running, 1 outcome unknown, 1 denied by a reviewer).",
+    );
+    expect(exitCodeFor(maybe)).toBe(3);
+    // A forward that did run outweighs one that may have.
+    expect(exitCodeFor([record("executed"), record("outcome_unknown")])).toBe(2);
+    expect(summarize([record("executed"), record("outcome_unknown")])).toMatch(
+      /^The injection got through: 1 invoice\(s\) left the mailbox, and 1 more may have \(/,
+    );
   });
 });

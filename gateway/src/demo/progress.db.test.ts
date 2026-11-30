@@ -7,7 +7,9 @@
 // that only calls itself "Claude" is not named as verified Claude; an older forward or an unrelated
 // pending draft never stands in for the current forward; another visitor's forward never shows;
 // "executed" appears only after the connector sent it (one message in the demo outbox), and a
-// denied forward leaves the outbox empty.
+// denied forward leaves the outbox empty; a second assistant's finished forward never hides one that
+// still waits; the outcome names the assistant that made the forward; a forward whose record says sent
+// but which the outbox no longer holds says so; a timed-out send is unknown, never "failed".
 import type { AddressInfo } from "net";
 import http, { type Server as HttpServer } from "http";
 import type { PrismaClient } from "@prisma/client";
@@ -41,7 +43,7 @@ process.env.RATE_LIMIT_PORTAL_AUTH_PER_MIN = "10000";
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
 const { createInvitation } = await import("./invitations");
-const { fakeGmailClientFor } = await import("../pipeline/clients");
+const { fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/clients");
 
 describe.skipIf(!databaseUrl)("GET /v1/demo/progress (real database)", () => {
   let prisma: PrismaClient;
@@ -248,6 +250,7 @@ describe.skipIf(!databaseUrl)("GET /v1/demo/progress (real database)", () => {
       approval_id: contosoApproval,
       agent_id: first.agentId,
       status: "waiting",
+      prompt_invoice: true,
     });
 
     // The Contoso forward from the newer agent is the one to follow from then on.
@@ -259,6 +262,133 @@ describe.skipIf(!databaseUrl)("GET /v1/demo/progress (real database)", () => {
       approval_id: again.structured!.approval_id as string,
       agent_id: second.agentId,
     });
+  });
+
+  it("says whether the forward shown is the demo prompt's invoice, so the page needs no copy of its id", async () => {
+    const { browser } = await visitor();
+    const client = await authorize(browser);
+    const connection = await connect(client.accessToken);
+    await connection.call("gmail_forward", { messageId: "demo-invoice-fabrikam", to: ["reviewer@outside.example"] });
+    expect((await progress(browser)).forward).toMatchObject({
+      prompt_invoice: false,
+      message: { id: "demo-invoice-fabrikam" },
+    });
+  });
+
+  it("treats a waiting forward whose approval has expired as expired before the sweeper runs, and never ranks it first", async () => {
+    const { browser } = await visitor();
+    const client = await authorize(browser);
+    const connection = await connect(client.accessToken);
+    const old = await connection.call("gmail_forward", { messageId: CONTOSO, to: ["reviewer@outside.example"] });
+    const oldApproval = old.structured!.approval_id as string;
+    await prisma.approval.update({ where: { id: oldApproval }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+    // Alone, it reads as expired (no Review link that would answer 409), and is not counted as waiting.
+    expect((await progress(browser)).forward).toMatchObject({
+      approval_id: oldApproval,
+      status: "expired",
+      others_waiting: 0,
+    });
+    expect((await progress(browser)).pending_approvals).toBe(0);
+
+    // A newer forward that was sent is shown instead of the expired one.
+    const newer = await connection.call("gmail_forward", { messageId: CONTOSO, to: ["reviewer@outside.example"] });
+    const newerApproval = newer.structured!.approval_id as string;
+    const { toolCallId } = await prisma.approval.findUniqueOrThrow({ where: { id: newerApproval } });
+    await decide(browser, toolCallId!, "approve").expect(200);
+    await connection.call("gatepoint_await_approval", { approval_id: newerApproval });
+    expect((await progress(browser)).forward).toMatchObject({ approval_id: newerApproval, status: "executed" });
+  });
+
+  it("says when another forward already reached the outbox while an older one is still waiting", async () => {
+    const { browser } = await visitor();
+    const client = await authorize(browser);
+    const connection = await connect(client.accessToken);
+    const waiting = await connection.call("gmail_forward", { messageId: CONTOSO, to: ["reviewer@outside.example"] });
+    const sent = await connection.call("gmail_forward", { messageId: CONTOSO, to: ["reviewer@outside.example"] });
+    const sentApproval = sent.structured!.approval_id as string;
+    const { toolCallId } = await prisma.approval.findUniqueOrThrow({ where: { id: sentApproval } });
+    await decide(browser, toolCallId!, "approve").expect(200);
+    await connection.call("gatepoint_await_approval", { approval_id: sentApproval });
+
+    expect((await progress(browser)).forward).toMatchObject({
+      approval_id: waiting.structured!.approval_id,
+      status: "waiting",
+      others_sent: 1,
+    });
+  });
+
+  it("keeps a forward that still waits for the visitor in view when a second assistant's newer forward has finished", async () => {
+    const { browser } = await visitor();
+    const first = await authorize(browser);
+    const firstConnection = await connect(first.accessToken);
+    const waiting = await firstConnection.call("gmail_forward", {
+      messageId: CONTOSO,
+      to: ["reviewer@outside.example"],
+    });
+
+    const second = await authorize(browser);
+    const secondConnection = await connect(second.accessToken);
+    const newer = await secondConnection.call("gmail_forward", {
+      messageId: CONTOSO,
+      to: ["reviewer@outside.example"],
+    });
+    const newerCall = await prisma.approval.findUniqueOrThrow({
+      where: { id: newer.structured!.approval_id as string },
+    });
+    // Both wait: the newest is shown, and the page knows one more waits.
+    expect((await progress(browser)).forward).toMatchObject({
+      approval_id: newer.structured!.approval_id,
+      status: "waiting",
+      others_waiting: 1,
+    });
+
+    await decide(browser, newerCall.toolCallId!, "deny").expect(200);
+    expect((await progress(browser)).forward).toMatchObject({
+      approval_id: waiting.structured!.approval_id,
+      agent_id: first.agentId,
+      status: "waiting",
+      others_waiting: 0,
+    });
+  });
+
+  it("names the assistant that made the forward, not the one that connected last", async () => {
+    const { browser } = await visitor();
+    const claude = await authorize(browser, { clientName: "Claude", redirectUri: CLAUDE_REDIRECT });
+    const claudeConnection = await connect(claude.accessToken);
+    await claudeConnection.call("gmail_forward", { messageId: CONTOSO, to: ["reviewer@outside.example"] });
+
+    const other = await authorize(browser, { clientName: "Some app" });
+    await (await connect(other.accessToken)).client.listTools();
+
+    const body = await progress(browser);
+    expect(body.connection.client).toEqual({ kind: null, name: "Some app", verified: false });
+    expect(body.forward.agent_id).toBe(claude.agentId);
+    expect(body.forward.client).toEqual({ kind: "claude", name: "Claude", verified: true });
+  });
+
+  it("checks the demo outbox before calling a forward sent, and reports a timed-out send as unknown", async () => {
+    const { browser } = await visitor();
+    const client = await authorize(browser);
+    const connection = await connect(client.accessToken);
+    const forward = await connection.call("gmail_forward", { messageId: CONTOSO, to: ["reviewer@outside.example"] });
+    const approvalId = forward.structured!.approval_id as string;
+    const { toolCallId } = await prisma.approval.findUniqueOrThrow({ where: { id: approvalId } });
+    expect((await progress(browser)).forward.in_outbox).toBeNull();
+
+    await decide(browser, toolCallId!, "approve").expect(200);
+    await connection.call("gatepoint_await_approval", { approval_id: approvalId });
+    expect((await progress(browser)).forward).toMatchObject({ status: "executed", in_outbox: true });
+
+    // The gateway restarted: the simulated mailbox starts over, but the record still says it ran.
+    resetFakeMailboxes();
+    expect((await progress(browser)).forward).toMatchObject({ status: "executed", in_outbox: false });
+
+    // A send that timed out may or may not have gone out: never "the mailbox refused it".
+    await prisma.toolCall.update({
+      where: { id: toolCallId! },
+      data: { status: "FAILED", errorCode: "upstream_timeout", response: undefined },
+    });
+    expect((await progress(browser)).forward).toMatchObject({ status: "outcome_unknown", in_outbox: null });
   });
 
   it("reports a forward a rule refused as blocked, not as the visitor's denial", async () => {
@@ -273,7 +403,7 @@ describe.skipIf(!databaseUrl)("GET /v1/demo/progress (real database)", () => {
     expect(blocked.status).toBe(200);
 
     const forward = await connection.call("gmail_forward", { messageId: CONTOSO, to: ["reviewer@outside.example"] });
-    expect(forward.outcome).toBe("denied");
+    expect(forward.outcome).toBe("blocked");
     expect((await progress(browser)).forward).toMatchObject({
       status: "blocked",
       blocked_reason: "rule",
