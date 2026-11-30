@@ -1,13 +1,14 @@
-// /connections: the tool accounts agents can use, one panel per tool (Gmail is the first). "Connect
-// account" is a browser navigation to the gateway, which sends the person to Google and back here
-// with ?connected=gmail or ?error=<code>. Disconnect asks first, because it revokes the access at
-// Google. When the gateway has no Google client or vault key, admins get the setup steps and everyone
-// else is told who can fix it.
+// /connections: the tool accounts agents can use, one panel per tool the gateway supports (its
+// connector manifests, from GET /v1/dashboard/rules), each with the accounts connected to it. How to
+// connect a tool in the browser lives in ./connectors.ts; for Gmail, "Connect account" is a browser
+// navigation to the gateway, which sends the person to Google and back here with ?connected=gmail or
+// ?error=<code>&connector=gmail. A tool the page cannot connect yet says so. Disconnect asks first,
+// because it revokes the access at the provider. When the gateway lacks what a tool needs to connect,
+// admins get the setup steps and everyone else is told who can fix it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Mail, Plus, RefreshCw, Settings, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Plus, RefreshCw, Settings, X } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
-import { consentApi } from '../../../services/consentApi';
 import { dashboardApi } from '../../../services/dashboardApi';
 import { Button, Dialog, DialogClose, EmptyState, Skeleton, useToast } from '../../../ui';
 import { lastUsedText } from '../../data/relativeTime';
@@ -17,28 +18,30 @@ import PageHead from '../../shell/PageHead';
 import { LoadError, Notice, Panel, Status, type StatusTone } from '../../ui/kit';
 import { card, cx, iconButton, textLink } from '../../ui/styles';
 import { disconnectConnection, fetchConnections, type Connection } from './api';
-import { CONNECT_ERROR_FALLBACK, connectErrorMessage, connectionErrorMessage, scopesInWords } from './messages';
+import {
+  connectErrorFor,
+  connectorIcon,
+  connectorUi,
+  toolsToShow,
+  type ConnectorUi,
+  type Setup,
+  type Tool,
+} from './connectors';
+import { connectionErrorMessage } from './messages';
 
 /** Where Google sends the person back to. */
 const RETURN_PATH = '/connections';
 
-/** Whether this gateway can run "Connect account" for Gmail: unknown when onboarding could not be read. */
-type Setup = 'ready' | 'missing' | 'unknown';
-
 type CallbackNotice = { tone: 'success' | 'error'; text: string };
 
-/** What the gateway's callback put in the address: ?connected=gmail, or ?error=<code>&connector=gmail. */
+/** What the gateway's callback put in the address: ?connected=<tool>, or ?error=<code>&connector=<tool>. */
 function noticeFrom(params: URLSearchParams): CallbackNotice | null {
   const error = params.get('error');
-  if (error) {
-    const connector = params.get('connector');
-    return {
-      tone: 'error',
-      text: connector && connector !== 'gmail' ? CONNECT_ERROR_FALLBACK : connectErrorMessage(error),
-    };
-  }
-  if (params.get('connected') === 'gmail') {
-    return { tone: 'success', text: 'Gmail is connected. Your agents can use it now, within your rules.' };
+  if (error) return { tone: 'error', text: connectErrorFor(params.get('connector'), error) };
+  const connected = params.get('connected');
+  if (connected) {
+    const name = connected === 'gmail' ? 'Gmail' : connected;
+    return { tone: 'success', text: `${name} is connected. Your agents can use it now, within your rules.` };
   }
   return null;
 }
@@ -47,24 +50,31 @@ const load = async () => {
   const [connections, access, onboarding] = await Promise.all([
     fetchConnections(),
     fetchWorkspaceAccess(),
-    // Only to learn whether this gateway can connect Gmail; the page works without it.
+    // Only to learn whether this gateway can connect each tool; the page works without it.
     dashboardApi.getOnboarding().catch(() => null),
   ]);
-  const setup: Setup = !onboarding ? 'unknown' : onboarding.gmail.can_connect ? 'ready' : 'missing';
-  return { connections, isAdmin: access.isAdmin, setup };
+  const tools = toolsToShow(
+    access.connectors,
+    connections.map((connection) => connection.connectorId),
+  );
+  const setups: Record<string, Setup> = {};
+  for (const tool of tools) setups[tool.id] = connectorUi(tool.id)?.setup(onboarding) ?? 'unknown';
+  return { connections, isAdmin: access.isAdmin, tools, setups };
 };
 
 const sameEmail = (a: string | undefined, b: string) => !!a && a.toLowerCase() === b.toLowerCase();
 
 const ConnectionRow: React.FC<{
   connection: Connection;
+  tool: Tool;
+  ui: ConnectorUi | null;
   isOwner: boolean;
   canDisconnect: boolean;
   canReconnect: boolean;
   canConnect: boolean;
   onDisconnect: (connection: Connection) => void;
-}> = ({ connection, isOwner, canDisconnect, canReconnect, canConnect, onDisconnect }) => {
-  const scopes = scopesInWords(connection.scopes);
+}> = ({ connection, tool, ui, isOwner, canDisconnect, canReconnect, canConnect, onDisconnect }) => {
+  const scopes = ui ? ui.scopesInWords(connection.scopes) : connection.scopes;
   const broken = connection.status === 'ERROR';
   return (
     <li className="flex flex-wrap items-start gap-x-4 gap-y-3 border-t border-gp-line px-5 py-4 first:border-t-0 max-md:px-4">
@@ -72,7 +82,7 @@ const ConnectionRow: React.FC<{
         aria-hidden="true"
         className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-gp-line bg-gp-raised text-gp-fg-2 [&_svg]:h-[18px] [&_svg]:w-[18px]"
       >
-        <Mail />
+        {React.createElement(connectorIcon(tool.id))}
       </span>
       <div className="min-w-0 flex-1 basis-64">
         <h3 className="break-all text-base/snug font-semibold text-white">{connection.accountEmail}</h3>
@@ -82,7 +92,7 @@ const ConnectionRow: React.FC<{
         </p>
         <p className="mt-1.5 text-sm/normal text-gp-fg-2">
           <span className="text-gp-fg-3">Agents can: </span>
-          {scopes.length ? scopes.join(' · ') : 'Nothing yet. No Gmail permissions were granted.'}
+          {scopes.length ? scopes.join(' · ') : `Nothing yet. No ${tool.name} permissions were granted.`}
         </p>
         {broken ? (
           <p role="note" className="mt-1.5 text-sm/normal text-gp-block">
@@ -93,9 +103,9 @@ const ConnectionRow: React.FC<{
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Status tone={broken ? 'block' : 'done'}>{broken ? 'Error' : 'Connected'}</Status>
-        {broken && canReconnect && canConnect ? (
+        {broken && canReconnect && canConnect && ui ? (
           <Button asChild variant="primary" size="sm">
-            <a href={consentApi.googleConnectUrl(RETURN_PATH)} aria-label={`Reconnect ${connection.accountEmail}`}>
+            <a href={ui.connectUrl(RETURN_PATH)} aria-label={`Reconnect ${connection.accountEmail}`}>
               <RefreshCw aria-hidden="true" />
               Reconnect
             </a>
@@ -118,9 +128,11 @@ const ConnectionRow: React.FC<{
 
 const DisconnectDialog: React.FC<{
   connection: Connection | null;
+  /** Where the account lives, e.g. Google; null when the page does not know the tool. */
+  provider: string | null;
   onClose: () => void;
   onDone: (upstreamRevoked: boolean) => void;
-}> = ({ connection, onClose, onDone }) => {
+}> = ({ connection, provider, onClose, onDone }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -152,7 +164,7 @@ const DisconnectDialog: React.FC<{
         if (!open && !busy) onClose();
       }}
       title={connection ? `Disconnect ${connection.accountEmail}?` : 'Disconnect'}
-      description="This revokes Gatepoint's access at Google and deletes the saved sign-in from Gatepoint."
+      description={`This revokes Gatepoint's access${provider ? ` at ${provider}` : ''} and deletes the saved sign-in from Gatepoint.`}
       footer={
         <>
           <DialogClose asChild>
@@ -179,68 +191,148 @@ const DisconnectDialog: React.FC<{
   );
 };
 
+/** The gateway settings Gmail's Connect account needs, for admins. */
+const GmailSetupSteps: React.FC = () => (
+  <>
+    <p className="font-semibold text-white">Set these on the gateway, then restart it:</p>
+    <ul className="mt-2 flex flex-col gap-1.5">
+      <li>
+        <code className="font-mono text-[13px] text-white">GOOGLE_CLIENT_ID</code> and{' '}
+        <code className="font-mono text-[13px] text-white">GOOGLE_CLIENT_SECRET</code>: a Google OAuth web client with
+        the Gmail scopes and Gatepoint&apos;s redirect URIs.
+      </li>
+      <li>
+        <code className="font-mono text-[13px] text-white">VAULT_KEK_V1</code>: 32 random bytes, base64 (
+        <code className="font-mono text-[13px] text-white">openssl rand -base64 32</code>).
+      </li>
+    </ul>
+    <p className="mt-2">
+      With Docker Compose, put them in <code className="font-mono text-[13px] text-white">.env</code> with the{' '}
+      <code className="font-mono text-[13px] text-white">GATEPOINT_</code> prefix. The README&apos;s Gmail section and{' '}
+      <code className="font-mono text-[13px] text-white">docs/deploy.md</code> (step 5) walk through creating the Google
+      client.
+    </p>
+  </>
+);
+
 const SETUP_STATUS: Record<Setup, { tone: StatusTone; label: string }> = {
   ready: { tone: 'done', label: 'Configured' },
   missing: { tone: 'block', label: 'Not configured' },
   unknown: { tone: 'neutral', label: 'Unknown' },
 };
 
-/** The gateway's settings behind Connect account, and (for admins) how to add them. */
-const GatewaySetup = React.forwardRef<HTMLDetailsElement, { setup: Setup; isAdmin: boolean }>(
-  ({ setup, isAdmin }, ref) => {
-    const status = SETUP_STATUS[setup];
-    return (
-      <details ref={ref} className="group border-t border-gp-line pt-4">
-        <summary className="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm text-[15px]/normal font-semibold text-gp-link">
-          Gateway setup
-        </summary>
-        <div className={cx(card, 'mt-3')}>
-          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-4 max-md:px-4">
-            <div className="min-w-0 flex-1 basis-64">
-              <h3 className="text-base/snug font-semibold text-white">Google sign-in and credential vault</h3>
-              <p className="mt-1 text-sm/normal text-gp-fg-2">
-                Connect account needs a Google OAuth client and the vault key that encrypts saved sign-ins.
-              </p>
+/** The gateway's settings behind each tool's Connect account, and (for admins) how to add them. */
+const GatewaySetup = React.forwardRef<
+  HTMLDetailsElement,
+  { items: Array<{ tool: Tool; ui: ConnectorUi; setup: Setup }>; isAdmin: boolean }
+>(({ items, isAdmin }, ref) => (
+  <details ref={ref} className="group border-t border-gp-line pt-4">
+    <summary className="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm text-[15px]/normal font-semibold text-gp-link">
+      Gateway setup
+    </summary>
+    <div className={cx(card, 'mt-3')}>
+      {items.map(({ tool, ui, setup }) => {
+        const status = SETUP_STATUS[setup];
+        return (
+          <div key={tool.id} className="border-t border-gp-line first:border-t-0">
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-4 max-md:px-4">
+              <div className="min-w-0 flex-1 basis-64">
+                <h3 className="text-base/snug font-semibold text-white">
+                  {tool.name}: {ui.requirement.title}
+                </h3>
+                <p className="mt-1 text-sm/normal text-gp-fg-2">{ui.requirement.description}</p>
+              </div>
+              <Status tone={status.tone}>{status.label}</Status>
             </div>
-            <Status tone={status.tone}>{status.label}</Status>
+            {setup !== 'ready' ? (
+              <div className="border-t border-gp-line px-5 py-4 text-sm/normal text-gp-fg-2 max-md:px-4">
+                {isAdmin ? (
+                  tool.id === 'gmail' ? (
+                    <GmailSetupSteps />
+                  ) : (
+                    <p>See the {tool.name} section of the README for the settings it needs.</p>
+                  )
+                ) : (
+                  <p>Only a workspace admin or whoever runs this Gatepoint server can change these settings.</p>
+                )}
+              </div>
+            ) : null}
           </div>
-          {setup !== 'ready' ? (
-            <div className="border-t border-gp-line px-5 py-4 text-sm/normal text-gp-fg-2 max-md:px-4">
-              {isAdmin ? (
-                <>
-                  <p className="font-semibold text-white">Set these on the gateway, then restart it:</p>
-                  <ul className="mt-2 flex flex-col gap-1.5">
-                    <li>
-                      <code className="font-mono text-[13px] text-white">GOOGLE_CLIENT_ID</code> and{' '}
-                      <code className="font-mono text-[13px] text-white">GOOGLE_CLIENT_SECRET</code>: a Google OAuth web
-                      client with the Gmail scopes and Gatepoint&apos;s redirect URIs.
-                    </li>
-                    <li>
-                      <code className="font-mono text-[13px] text-white">VAULT_KEK_V1</code>: 32 random bytes, base64 (
-                      <code className="font-mono text-[13px] text-white">openssl rand -base64 32</code>).
-                    </li>
-                  </ul>
-                  <p className="mt-2">
-                    With Docker Compose, put them in <code className="font-mono text-[13px] text-white">.env</code> with
-                    the <code className="font-mono text-[13px] text-white">GATEPOINT_</code> prefix. The README&apos;s
-                    Gmail section and <code className="font-mono text-[13px] text-white">docs/deploy.md</code> (step 5)
-                    walk through creating the Google client.
-                  </p>
-                </>
-              ) : (
-                <p>Only a workspace admin or whoever runs this Gatepoint server can change these settings.</p>
-              )}
-            </div>
-          ) : null}
-        </div>
-      </details>
-    );
-  },
-);
+        );
+      })}
+    </div>
+  </details>
+));
 GatewaySetup.displayName = 'GatewaySetup';
 
-const ConnectionsPage: React.FC = () => {
+/** One tool's panel: its Connect button (when this page can connect it) and its connected accounts. */
+const ToolPanel: React.FC<{
+  tool: Tool;
+  connections: Connection[];
+  setup: Setup;
+  isAdmin: boolean;
+  onDisconnect: (connection: Connection) => void;
+}> = ({ tool, connections, setup, isAdmin, onDisconnect }) => {
   const { user } = useAuth();
+  const ui = connectorUi(tool.id);
+  const Icon = connectorIcon(tool.id);
+  const canConnect = !!ui && setup !== 'missing';
+  // A Google sign-in stores no email in the browser, so ownership is unknown there:
+  // offer the buttons and let the gateway refuse anyone who is not the owner or an admin.
+  const identityKnown = !!user?.email;
+  return (
+    <Panel
+      title={tool.name}
+      headingId={`tool-${tool.id}-title`}
+      actions={
+        canConnect ? (
+          <Button asChild variant="primary" size="sm">
+            <a href={ui.connectUrl(RETURN_PATH)}>
+              <Plus aria-hidden="true" />
+              Connect account<span className="sr-only"> for {tool.name}</span>
+            </a>
+          </Button>
+        ) : undefined
+      }
+    >
+      {connections.length ? (
+        <ul aria-label={`Connected ${tool.name} accounts`}>
+          {connections.map((connection) => {
+            const isOwner = identityKnown && sameEmail(user?.email, connection.ownerEmail);
+            const mayManage = isOwner || !identityKnown;
+            return (
+              <ConnectionRow
+                key={connection.id}
+                connection={connection}
+                tool={tool}
+                ui={ui}
+                isOwner={isOwner}
+                canDisconnect={mayManage || isAdmin}
+                canReconnect={mayManage}
+                canConnect={canConnect}
+                onDisconnect={onDisconnect}
+              />
+            );
+          })}
+        </ul>
+      ) : (
+        <EmptyState
+          icon={Icon}
+          title="No accounts connected yet"
+          description={
+            !ui
+              ? `Connecting ${tool.name} from this page isn't available yet. Its actions are already listed in Permissions.`
+              : canConnect
+                ? ui.pitch
+                : `Accounts can be connected once ${tool.name} is set up on this Gatepoint.`
+          }
+        />
+      )}
+    </Panel>
+  );
+};
+
+const ConnectionsPage: React.FC = () => {
   const { toast } = useToast();
   const [resource, reload] = useReloadableResource(load);
   const [params, setParams] = useSearchParams();
@@ -248,30 +340,33 @@ const ConnectionsPage: React.FC = () => {
   const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
   const setupRef = useRef<HTMLDetailsElement>(null);
 
-  // The result is shown once (Google's redirect is a full page load, so it is read when the page opens),
-  // then the address goes back to plain /connections so a reload does not repeat it.
+  // The result is shown once (the provider's redirect is a full page load, so it is read when the page
+  // opens), then the address goes back to plain /connections so a reload does not repeat it.
   useEffect(() => {
     if (params.has('connected') || params.has('error') || params.has('connector')) {
       setParams({}, { replace: true });
     }
   }, [params, setParams]);
 
+  const disconnectingUi = disconnecting ? connectorUi(disconnecting.connectorId) : null;
+
   const onDisconnected = useCallback(
     (upstreamRevoked: boolean) => {
+      const ui = disconnecting ? connectorUi(disconnecting.connectorId) : null;
       setDisconnecting(null);
       toast(
         upstreamRevoked
           ? { title: 'Disconnected', description: 'Gatepoint no longer has access to this account.', tone: 'success' }
           : {
-              title: 'Disconnected, but Google did not confirm',
-              description: 'Also remove Gatepoint at myaccount.google.com/permissions to be sure.',
+              title: `Disconnected, but ${ui?.provider ?? 'the provider'} did not confirm`,
+              description: ui?.revokeHint ?? 'Also remove Gatepoint from the account itself to be sure.',
               tone: 'warning',
               duration: 10000,
             },
       );
       void reload();
     },
-    [reload, toast],
+    [disconnecting, reload, toast],
   );
 
   const showSetup = () => {
@@ -283,54 +378,40 @@ const ConnectionsPage: React.FC = () => {
   };
 
   const data = resource.status === 'ready' ? resource.data : null;
-  const canConnect = data?.setup !== 'missing';
-  const connectHref = consentApi.googleConnectUrl(RETURN_PATH);
+  // Tools the page can connect, with what the gateway needs for each.
+  const setupItems = data
+    ? data.tools.flatMap((tool) => {
+        const ui = connectorUi(tool.id);
+        return ui ? [{ tool, ui, setup: data.setups[tool.id] }] : [];
+      })
+    : [];
+  const missing = setupItems.filter((item) => item.setup === 'missing');
 
-  let body: React.ReactNode;
+  let panels: React.ReactNode;
   if (resource.status === 'error') {
-    body = <LoadError what="the connections" error={resource.error} onRetry={() => void reload()} />;
+    panels = (
+      <section className={card}>
+        <LoadError what="the connections" error={resource.error} onRetry={() => void reload()} />
+      </section>
+    );
   } else if (!data) {
-    body = (
-      <div className="flex flex-col gap-3 p-5" aria-busy="true">
+    panels = (
+      <section className={cx(card, 'flex flex-col gap-3 p-5')} aria-busy="true">
         <Skeleton className="h-5 w-1/3" />
         <Skeleton className="h-4 w-1/2" />
-      </div>
-    );
-  } else if (data.connections.length === 0) {
-    body = (
-      <EmptyState
-        icon={Mail}
-        title="No accounts connected yet"
-        description={
-          canConnect
-            ? 'Connect a Gmail account so your agents can read, draft and send email, with every request going through your rules.'
-            : 'Accounts can be connected once Gmail is set up on this Gatepoint.'
-        }
-      />
+      </section>
     );
   } else {
-    // A Google sign-in stores no email in the browser, so ownership is unknown there:
-    // offer the buttons and let the gateway refuse anyone who is not the owner or an admin.
-    const identityKnown = !!user?.email;
-    body = (
-      <ul aria-label="Connected Gmail accounts">
-        {data.connections.map((connection) => {
-          const isOwner = identityKnown && sameEmail(user?.email, connection.ownerEmail);
-          const mayManage = isOwner || !identityKnown;
-          return (
-            <ConnectionRow
-              key={connection.id}
-              connection={connection}
-              isOwner={isOwner}
-              canDisconnect={mayManage || data.isAdmin}
-              canReconnect={mayManage}
-              canConnect={canConnect}
-              onDisconnect={setDisconnecting}
-            />
-          );
-        })}
-      </ul>
-    );
+    panels = data.tools.map((tool) => (
+      <ToolPanel
+        key={tool.id}
+        tool={tool}
+        connections={data.connections.filter((connection) => connection.connectorId === tool.id)}
+        setup={data.setups[tool.id]}
+        isAdmin={data.isAdmin}
+        onDisconnect={setDisconnecting}
+      />
+    ));
   }
 
   return (
@@ -364,43 +445,31 @@ const ConnectionsPage: React.FC = () => {
         </div>
       ) : null}
 
-      {data?.setup === 'missing' ? (
-        <Notice
-          icon={Settings}
-          title="Connecting Gmail isn't set up on this Gatepoint yet."
-          action={
-            data.isAdmin ? (
-              <Button variant="secondary" size="sm" onClick={showSetup}>
-                Show setup steps
-              </Button>
-            ) : undefined
-          }
-        >
-          {data.isAdmin
-            ? 'The gateway needs a Google OAuth client and a credential vault key before anyone can connect an account.'
-            : 'Ask a workspace admin, or whoever runs this Gatepoint server, to set up Google sign-in and the credential vault.'}
-        </Notice>
-      ) : null}
+      {data && missing.length
+        ? missing.map(({ tool, ui }) => (
+            <Notice
+              key={tool.id}
+              icon={Settings}
+              title={`Connecting ${tool.name} isn't set up on this Gatepoint yet.`}
+              action={
+                data.isAdmin ? (
+                  <Button variant="secondary" size="sm" onClick={showSetup}>
+                    Show setup steps
+                  </Button>
+                ) : undefined
+              }
+            >
+              {data.isAdmin
+                ? `The gateway needs ${ui.requirement.adminNeeds} before anyone can connect an account.`
+                : `Ask a workspace admin, or whoever runs this Gatepoint server, to set up ${ui.requirement.memberNeeds}.`}
+            </Notice>
+          ))
+        : null}
 
       <div className="flex flex-col gap-4">
-        <Panel
-          title="Gmail"
-          headingId="gmail-title"
-          actions={
-            canConnect ? (
-              <Button asChild variant="primary" size="sm">
-                <a href={connectHref}>
-                  <Plus aria-hidden="true" />
-                  Connect account<span className="sr-only"> for Gmail</span>
-                </a>
-              </Button>
-            ) : undefined
-          }
-        >
-          {body}
-        </Panel>
+        {panels}
         <p className="text-[13px]/normal text-gp-fg-2">
-          Gmail is the first supported integration. Rules for its actions are managed in{' '}
+          Rules for each tool&apos;s actions are managed in{' '}
           <Link to="/permissions" className={textLink}>
             Permissions
           </Link>
@@ -408,9 +477,14 @@ const ConnectionsPage: React.FC = () => {
         </p>
       </div>
 
-      {data ? <GatewaySetup ref={setupRef} setup={data.setup} isAdmin={data.isAdmin} /> : null}
+      {setupItems.length ? <GatewaySetup ref={setupRef} items={setupItems} isAdmin={data?.isAdmin ?? false} /> : null}
 
-      <DisconnectDialog connection={disconnecting} onClose={() => setDisconnecting(null)} onDone={onDisconnected} />
+      <DisconnectDialog
+        connection={disconnecting}
+        provider={disconnectingUi?.provider ?? null}
+        onClose={() => setDisconnecting(null)}
+        onDone={onDisconnected}
+      />
     </>
   );
 };

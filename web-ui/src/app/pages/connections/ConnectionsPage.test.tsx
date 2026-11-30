@@ -147,12 +147,65 @@ describe('ConnectionsPage', () => {
     expect(screen.getByRole('link', { name: CONNECT })).toHaveAttribute('href', START_URL);
   });
 
-  it('says Gmail is the first integration and that its rules live in Permissions', async () => {
+  it('says rules for each tool live in Permissions', async () => {
     renderPage();
 
     await row('priya@acme.test');
-    expect(screen.getByText(/Gmail is the first supported integration/)).toBeInTheDocument();
+    expect(screen.getByText(/Rules for each tool's actions are managed in/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Permissions' })).toHaveAttribute('href', '/permissions');
+  });
+
+  describe('tools come from the gateway, not from the page', () => {
+    const rules = (connectors: Array<{ id: string; name: string }>) => ({
+      'GET /v1/dashboard/rules': () => json(200, { can_edit: false, agents: [], connectors }),
+    });
+
+    it('shows one panel per tool the gateway supports, in its order', async () => {
+      renderPage({
+        routes: rules([
+          { id: 'gmail', name: 'Gmail' },
+          { id: 'calendar', name: 'Google Calendar' },
+        ]),
+      });
+
+      await row('priya@acme.test');
+      const titles = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+      expect(titles).toEqual(['Gmail', 'Google Calendar']);
+    });
+
+    it('says a tool this page cannot connect yet is not available here, with no Connect button (negative case)', async () => {
+      renderPage({
+        routes: rules([
+          { id: 'gmail', name: 'Gmail' },
+          { id: 'calendar', name: 'Google Calendar' },
+        ]),
+      });
+
+      await row('priya@acme.test');
+      const calendar = screen.getByRole('region', { name: 'Google Calendar' });
+      expect(
+        within(calendar).getByText(/Connecting Google Calendar from this page isn't available yet/),
+      ).toBeInTheDocument();
+      expect(within(calendar).queryByRole('link', { name: /Connect account/ })).not.toBeInTheDocument();
+      // Gmail keeps its own Connect account and its accounts.
+      const gmail = screen.getByRole('region', { name: 'Gmail' });
+      expect(within(gmail).getByRole('link', { name: 'Connect account for Gmail' })).toBeInTheDocument();
+      expect(within(gmail).getByText('priya@acme.test')).toBeInTheDocument();
+    });
+
+    it('lists an account under its own tool, and still shows a tool the gateway no longer lists when an account uses it', async () => {
+      renderPage({
+        connections: [wire(), wire({ id: 'c-cal', connector_id: 'calendar', external_email: 'team@acme.test' })],
+        routes: rules([{ id: 'gmail', name: 'Gmail' }]),
+      });
+
+      await row('priya@acme.test');
+      const calendar = screen.getByRole('region', { name: 'Calendar' });
+      expect(within(calendar).getByText('team@acme.test')).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('region', { name: 'Gmail' })).queryByText('team@acme.test'),
+      ).not.toBeInTheDocument();
+    });
   });
 
   it('shows Gateway setup as configured when Gmail can be connected', async () => {

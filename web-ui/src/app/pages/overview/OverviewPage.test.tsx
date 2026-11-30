@@ -3,7 +3,7 @@
 // decision and execution shown apart, the agent filter, and each row opening the full request. Negative
 // cases: no approval notice when nothing waits; a filter that matches nothing says so and offers to
 // show all agents; a failed load says so with a retry instead of an empty list.
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -111,7 +111,8 @@ describe('OverviewPage', () => {
 
     const summary = await screen.findByLabelText('Last 24 hours');
     expect(summary).toHaveTextContent('8 requests');
-    expect(summary).toHaveTextContent('2 awaiting approval');
+    // The waiting count comes from the approvals inbox, which can answer after the day's numbers.
+    await waitFor(() => expect(summary).toHaveTextContent('2 awaiting approval'));
     expect(summary).toHaveTextContent('1 blocked');
     expect(screen.getByText('2 requests need your approval')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Review requests' })).toHaveAttribute('href', '/approvals');
