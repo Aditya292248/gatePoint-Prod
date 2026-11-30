@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import { GENERATED_SECRETS, parseEnv, parseSetArgs, run as runEnv, updateEnv } from "./env.mjs";
 import { demoRules, gatewayUrl, rpcResult } from "./demo.mjs";
 import net from "node:net";
-import { configuredPorts, portIsFree } from "./preflight.mjs";
+import { configuredPorts, engineExposureWarning, portIsFree } from "./preflight.mjs";
 import { GUIDE, ROOT, SERVED_GUIDE } from "./paths.mjs";
 
 const read = (file) => readFileSync(file, "utf8");
@@ -199,6 +199,26 @@ describe("scripts/setup/demo.mjs and preflight.mjs", () => {
       await new Promise((resolve) => holder.close(resolve));
     }
     assert.equal(await portIsFree(port), true);
+  });
+
+  it("warns on Linux when Docker Engine is older than 28, where 127.0.0.1 ports are not LAN-private", () => {
+    for (const version of ["27.5.1", "24.0.7", "20.10.24", "26.1.0-rc.1"]) {
+      const warning = engineExposureWarning(version, "linux");
+      assert.ok(warning.startsWith(`Docker Engine ${version} `), version);
+      assert.match(warning, /28/, version);
+      assert.match(warning, /same network/, version);
+    }
+  });
+
+  it("does not warn for Engine 28 or newer, off Linux, or for a version it cannot read", () => {
+    for (const version of ["28.0.0", "28.3.1", "29.1.0-rc.1", "100.0.0"]) {
+      assert.equal(engineExposureWarning(version, "linux"), null, version);
+    }
+    assert.equal(engineExposureWarning("27.5.1", "win32"), null);
+    assert.equal(engineExposureWarning("27.5.1", "darwin"), null);
+    for (const version of ["", null, undefined, "master-abc123"]) {
+      assert.equal(engineExposureWarning(version, "linux"), null, String(version));
+    }
   });
 
   it("finds the gateway port in .env", () => {

@@ -71,7 +71,7 @@ export const verifyAgentGrantToken: McpTokenVerifier = async (token) => {
       where: { tenantId_userId: { tenantId: grant.tenantId, userId: grant.userId } },
       select: { id: true },
     }),
-    workspaceIsOpen(grant.tenantId),
+    workspaceIsOpen(grant.tenantId, prisma),
   ]);
   if (!agent || !membership || !open) return null;
 
@@ -91,7 +91,7 @@ export const verifyAgentGrantToken: McpTokenVerifier = async (token) => {
 export function createOAuthAccessTokenVerifier(resource: URL): McpTokenVerifier {
   return async (token) => {
     const row = await findLiveAccessToken(token, resource);
-    if (!row || !(await authorizationIsActive(row))) return null;
+    if (!row || !(await authorizationIsActive(row, prisma))) return null;
 
     const grant = await prisma.agentUserGrant.findUnique({
       where: { id: row.grantId },

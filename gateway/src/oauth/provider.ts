@@ -66,18 +66,42 @@ export type FamilyRevocationReason = "auth_code_reuse" | "refresh_token_reuse" |
  * True while the authorization behind a code or token still stands: its grant is not revoked,
  * its agent still exists in the tenant, its user is still a member of the tenant and the
  * workspace's access has not ended (an expired or retired demo).
+ *
+ * `db` is the client to read with, and has no default on purpose: inside a transaction it must be
+ * the transaction's client, or the reads wait for a second pool connection while the transaction
+ * holds one (with a small pool, until they time out). The reads take no locks, so a grant revoked
+ * just after an exchange checked it can still get tokens issued; what keeps those tokens from
+ * working is that every use re-checks this (mcp/auth.ts, verifyAccessToken).
  */
-export async function authorizationIsActive(subject: Omit<OAuthSubject, "clientId">): Promise<boolean> {
+export async function authorizationIsActive(
+  subject: Omit<OAuthSubject, "clientId">,
+  db: Prisma.TransactionClient,
+): Promise<boolean> {
   const [grant, agent, membership, open] = await Promise.all([
-    prisma.agentUserGrant.findUnique({ where: { id: subject.grantId }, select: { revokedAt: true, tenantId: true } }),
-    prisma.agent.findFirst({ where: { id: subject.agentId, tenantId: subject.tenantId }, select: { id: true } }),
-    prisma.tenantMembership.findUnique({
+    db.agentUserGrant.findUnique({ where: { id: subject.grantId }, select: { revokedAt: true, tenantId: true } }),
+    db.agent.findFirst({ where: { id: subject.agentId, tenantId: subject.tenantId }, select: { id: true } }),
+    db.tenantMembership.findUnique({
       where: { tenantId_userId: { tenantId: subject.tenantId, userId: subject.userId } },
       select: { id: true },
     }),
-    workspaceIsOpen(subject.tenantId),
+    workspaceIsOpen(subject.tenantId, db),
   ]);
   return Boolean(grant && !grant.revokedAt && grant.tenantId === subject.tenantId && agent && membership && open);
+}
+
+// The key space of the token family locks, so they never share a lock with the one-key advisory
+// locks used elsewhere (audit/chain.ts).
+const TOKEN_FAMILY_LOCK_SPACE = 0x4f415446; // "OATF"
+
+/**
+ * Takes the token family's lock: a transaction-scoped advisory lock, released at commit or
+ * rollback. Everything that issues tokens into a family (code exchange, refresh) or revokes it
+ * takes it first, so a revocation never misses tokens a rotation is about to commit: under Read
+ * Committed, its UPDATE would not see rows inserted by a transaction still in flight.
+ */
+async function lockTokenFamily(tx: Prisma.TransactionClient, familyId: string): Promise<void> {
+  // hashtext() is int4; collisions between families only make them share a lock.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${TOKEN_FAMILY_LOCK_SPACE}::int4, hashtext(${familyId}))`;
 }
 
 /** The stored access token for `token`, if it is a live access token for `resource`. */
@@ -195,6 +219,7 @@ export class GatepointOAuthProvider implements OAuthServerProvider {
 
     return prisma
       .$transaction(async (tx) => {
+        await lockTokenFamily(tx, row.familyId);
         const consumed = await tx.oAuthAuthCode.updateMany({
           where: { codeHash: row.codeHash, usedAt: null },
           data: { usedAt: new Date() },
@@ -203,7 +228,7 @@ export class GatepointOAuthProvider implements OAuthServerProvider {
           // Exchanged concurrently: treat it like any other reuse (after this transaction).
           throw new CodeRaceError(row);
         }
-        if (!(await authorizationIsActive(row))) {
+        if (!(await authorizationIsActive(row, tx))) {
           throw new InvalidGrantError("The authorization was revoked.");
         }
         return this.issueTokens(tx, row, row.familyId, row.scopes);
@@ -250,12 +275,20 @@ export class GatepointOAuthProvider implements OAuthServerProvider {
 
     return prisma
       .$transaction(async (tx) => {
+        await lockTokenFamily(tx, row.familyId);
         const rotated = await tx.oAuthToken.updateMany({
           where: { id: row.id, usedAt: null, revokedAt: null },
           data: { usedAt: new Date() },
         });
-        if (rotated.count === 0) throw new RefreshRaceError(row);
-        if (!(await authorizationIsActive(row))) {
+        if (rotated.count === 0) {
+          // Revoked since it was read (the client logged out, or the family was revoked): the
+          // family is already revoked, and this is not a reuse.
+          const current = await tx.oAuthToken.findUnique({ where: { id: row.id }, select: { revokedAt: true } });
+          if (!current || current.revokedAt) throw new InvalidGrantError("The refresh token was revoked.");
+          // Rotated concurrently: treat it like any other reuse (after this transaction).
+          throw new RefreshRaceError(row);
+        }
+        if (!(await authorizationIsActive(row, tx))) {
           throw new InvalidGrantError("The authorization was revoked.");
         }
         return this.issueTokens(tx, row, row.familyId, requestedScopes.length > 0 ? requestedScopes : row.scopes);
@@ -312,13 +345,21 @@ export class GatepointOAuthProvider implements OAuthServerProvider {
     };
   }
 
-  /** Revokes every token (and any unused code) of a family, and records why. */
+  /**
+   * Revokes every token (and any unused code) of a family, and records why. Holds the family's
+   * lock, so an exchange issuing into the family finishes first and its tokens are revoked too.
+   */
   async revokeFamily(familyId: string, reason: FamilyRevocationReason, subject: OAuthSubject): Promise<void> {
     const now = new Date();
-    const [tokens] = await prisma.$transaction([
-      prisma.oAuthToken.updateMany({ where: { familyId, revokedAt: null }, data: { revokedAt: now } }),
-      prisma.oAuthAuthCode.updateMany({ where: { familyId, usedAt: null }, data: { usedAt: now } }),
-    ]);
+    const tokens = await prisma.$transaction(async (tx) => {
+      await lockTokenFamily(tx, familyId);
+      const revoked = await tx.oAuthToken.updateMany({
+        where: { familyId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.oAuthAuthCode.updateMany({ where: { familyId, usedAt: null }, data: { usedAt: now } });
+      return revoked;
+    });
     if (reason !== "revoked_by_client") {
       this.options.log.warn(
         { clientId: subject.clientId, tenantId: subject.tenantId, familyId, reason, revokedCount: tokens.count },
@@ -347,7 +388,7 @@ export class GatepointOAuthProvider implements OAuthServerProvider {
   /** For the SDK's requireBearerAuth; /mcp uses findLiveAccessToken through mcp/auth.ts instead. */
   async verifyAccessToken(token: string): Promise<AuthInfo> {
     const row = await findLiveAccessToken(token, this.options.urls.resource);
-    if (!row || !(await authorizationIsActive(row))) {
+    if (!row || !(await authorizationIsActive(row, prisma))) {
       throw new InvalidTokenError("The access token is invalid, expired or revoked.");
     }
     return {

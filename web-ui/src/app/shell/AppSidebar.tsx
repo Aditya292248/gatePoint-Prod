@@ -49,17 +49,40 @@ const NavEntry: React.FC<{ item: NavItem; count?: number; onNavigate: () => void
 
 const AccountMenu: React.FC = () => {
   const [open, setOpen] = useState(false);
+  // Signing out waits for the gateway; if it does not confirm, the user is still signed in and can retry.
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const { signOut } = useAuth();
   const navigate = useNavigate();
 
+  const close = () => {
+    setOpen(false);
+    setSignOutFailed(false);
+  };
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutFailed(false);
+    try {
+      await signOut();
+    } catch {
+      setSignOutFailed(true);
+      setSigningOut(false);
+      return;
+    }
+    setOpen(false);
+    navigate('/dashboard', { replace: true });
+  };
+
   useEffect(() => {
     if (!open) return undefined;
     const onDown = (event: MouseEvent) => {
-      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
+      if (!wrap.current?.contains(event.target as Node)) close();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') close();
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -77,7 +100,7 @@ const AccountMenu: React.FC = () => {
         aria-label="Account menu"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => (open ? close() : setOpen(true))}
       >
         <MoreHorizontal aria-hidden="true" />
       </button>
@@ -89,18 +112,20 @@ const AccountMenu: React.FC = () => {
             popShadow,
           )}
         >
+          {signOutFailed ? (
+            <p role="alert" className="px-2.5 pb-1.5 pt-1 text-xs/normal text-gp-block">
+              Could not sign out. You are still signed in.
+            </p>
+          ) : null}
           <button
             type="button"
             role="menuitem"
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px]/normal text-gray-300 transition hover:bg-white/[0.06] hover:text-white"
-            onClick={async () => {
-              setOpen(false);
-              await signOut();
-              navigate('/dashboard', { replace: true });
-            }}
+            disabled={signingOut}
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px]/normal text-gray-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-wait disabled:opacity-60"
+            onClick={() => void handleSignOut()}
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
-            Sign out
+            {signingOut ? 'Signing out…' : signOutFailed ? 'Try again' : 'Sign out'}
           </button>
         </div>
       ) : null}
