@@ -682,6 +682,15 @@ describe('PermissionsPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Your session has expired. Sign in again.');
   });
 
+  it('says the user was removed when the gateway answers not_a_member', async () => {
+    stubFetch({
+      'GET /v1/dashboard/rules': () => apiError(401, 'not_a_member', 'You are no longer a member of this workspace.'),
+    });
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You were removed from this workspace.');
+  });
+
   describe('review fixes', () => {
     it('warns when an All agents condition is looser than the agent’s own Block', async () => {
       const cells = {
