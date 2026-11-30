@@ -1,8 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Download, FileCheck2 } from 'lucide-react';
 import { fetchCheckpoint, verifyCheckpointFile, type CheckpointFailure, type CheckpointResult } from '../../data/audit';
 import { GatewayError } from '../../data/api';
-import { Button, Dialog, DialogClose, cx } from '../../../ui';
+import { Button, cx } from '../../../ui';
+import { Status } from '../../ui/kit';
+import { fieldControl } from '../../ui/styles';
 
 /** What each way of failing means, in plain words. */
 const FAILURE: Record<CheckpointFailure, { title: string; body: string }> = {
@@ -16,7 +18,7 @@ const FAILURE: Record<CheckpointFailure, { title: string; body: string }> = {
   },
   chain_broken: {
     title: 'The log is broken before this checkpoint',
-    body: 'An entry at or before the checkpoint does not match its own fingerprint, so it was changed or removed. The Activity page shows where.',
+    body: 'An entry at or before the checkpoint does not match its own fingerprint, so it was changed or removed. "Log integrity" above shows where.',
   },
   bad_signature: {
     title: 'This file was edited',
@@ -50,11 +52,11 @@ const readText = (file: Blob) =>
 const errorMessage = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
 /**
- * "Download checkpoint" saves a signed statement of the log's current end; "Verify a checkpoint"
- * (a dialog) takes a saved file, chosen or pasted, and checks it against the log as it is now.
- * The dialog's results sit in a status region that stays mounted, so each answer is announced once.
- * An answer is shown only for the text it was asked about: editing the text, choosing another file or
- * closing the dialog drops any answer still on its way.
+ * In the Audit tools drawer: "Download checkpoint" saves a signed statement of the log's current end;
+ * the form below takes a saved file, chosen or pasted, and checks it against the log as it is now.
+ * Results sit in a status region that stays mounted, so each answer is announced once. An answer is
+ * shown only for the text it was asked about: editing the text, choosing another file or closing the
+ * drawer (which unmounts this) drops any answer still on its way.
  */
 const CheckpointControls: React.FC = () => {
   const [downloading, setDownloading] = useState(false);
@@ -62,12 +64,19 @@ const CheckpointControls: React.FC = () => {
   const [text, setText] = useState('');
   const [verification, setVerification] = useState<Verification>({ status: 'idle' });
   const fileInput = useRef<HTMLInputElement>(null);
-  // Bumped whenever the text or the dialog changes; a verification answers only if it is still current.
+  // Bumped whenever the text changes or the controls close; a check answers only if it is still current.
   const attempt = useRef(0);
   const reset = () => {
     attempt.current += 1;
     setVerification({ status: 'idle' });
   };
+
+  useEffect(() => {
+    const current = attempt;
+    return () => {
+      current.current += 1;
+    };
+  }, []);
 
   const download = async () => {
     setDownloading(true);
@@ -125,7 +134,7 @@ const CheckpointControls: React.FC = () => {
         status: 'error',
         message: invalid
           ? 'That does not look like a Gatepoint checkpoint file.'
-          : errorMessage(error, 'Could not verify the checkpoint.'),
+          : errorMessage(error, 'Could not check the checkpoint.'),
       });
     }
   };
@@ -134,113 +143,100 @@ const CheckpointControls: React.FC = () => {
   const failure = result && !result.ok ? FAILURE[result.reason] : null;
 
   return (
-    <div className="flex flex-col items-start gap-2">
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" size="sm" loading={downloading} onClick={() => void download()}>
-          <Download aria-hidden="true" />
-          Download checkpoint
-        </Button>
-        <Dialog
-          title="Verify a checkpoint"
-          description="A checkpoint is a signed note of where the log stood when you downloaded it. Check a saved one against the log as it is now."
-          onOpenChange={(open) => {
-            if (!open) {
-              setText('');
-              reset();
-            }
-          }}
-          trigger={
-            <Button variant="secondary" size="sm">
-              <FileCheck2 aria-hidden="true" />
-              Verify a checkpoint
-            </Button>
-          }
-          footer={
-            <>
-              <DialogClose asChild>
-                <Button variant="ghost">Close</Button>
-              </DialogClose>
-              <Button
-                loading={verification.status === 'checking'}
-                disabled={text.trim() === ''}
-                onClick={() => void verify()}
-              >
-                Verify
-              </Button>
-            </>
-          }
-        >
-          <div className="space-y-3">
-            <div>
-              <label htmlFor="checkpoint-text" className="mb-1.5 block text-sm font-medium text-gray-200">
-                Checkpoint file
-              </label>
-              <textarea
-                id="checkpoint-text"
-                value={text}
-                onChange={(event) => {
-                  setText(event.target.value);
-                  reset();
-                }}
-                rows={6}
-                spellCheck={false}
-                placeholder="Paste the contents of a checkpoint .json file, or choose the file."
-                className="w-full rounded-lg border border-gp-muted/60 bg-gp-well p-3 font-mono text-xs text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gp-focus"
-              />
-              <input
-                ref={fileInput}
-                type="file"
-                accept="application/json,.json"
-                aria-label="Choose a checkpoint file"
-                className="sr-only"
-                onChange={(event) => void chooseFile(event)}
-              />
-              <Button variant="ghost" size="sm" className="mt-1.5" onClick={() => fileInput.current?.click()}>
-                Choose a file…
-              </Button>
-            </div>
-
-            <div role="status" aria-live="polite">
-              {result?.ok ? (
-                <p
-                  className="rounded-xl border border-gp-allow-tint/30 bg-gp-allow-tint/10 p-3.5 text-sm text-gp-allow"
-                  data-testid="checkpoint-ok"
-                >
-                  <b className="block font-semibold">Checkpoint verified ✓</b>
-                  The log up to entry #{result.seq} is exactly as it was when this checkpoint was saved (
-                  {result.checked} {result.checked === 1 ? 'entry' : 'entries'} checked). Anything added since is not
-                  covered.
-                </p>
-              ) : null}
-              {verification.status === 'checking' ? <p className="text-sm text-gray-400">Checking…</p> : null}
-            </div>
-            <div role="alert">
-              {failure && result && !result.ok ? (
-                <p
-                  className={cx(
-                    'rounded-xl border p-3.5 text-sm',
-                    'border-gp-block-tint/40 bg-gp-block-tint/10 text-gp-block',
-                  )}
-                  data-testid="checkpoint-failed"
-                >
-                  <b className="block font-semibold">{failure.title}</b>
-                  {failure.body}
-                  {result.firstBadSeq ? ` First bad entry: #${result.firstBadSeq}.` : ''}
-                  {result.reason === 'truncated' && result.lastSeq
-                    ? ` The log now ends at entry #${result.lastSeq}; the checkpoint was of #${result.seq}.`
-                    : ''}
-                </p>
-              ) : null}
-              {verification.status === 'error' ? <p className="text-sm text-gp-block">{verification.message}</p> : null}
-            </div>
-          </div>
-        </Dialog>
-      </div>
-      {downloadError ? (
-        <p role="alert" className="text-xs text-gp-block">
-          {downloadError}
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-2">
+        <p className="text-sm/normal text-gp-fg-2">
+          A checkpoint is a signed note of where the log stood when you saved it. Keep it outside Gatepoint: checking it
+          later proves whether anything up to that point was changed.
         </p>
-      ) : null}
+        <div>
+          <Button variant="secondary" size="sm" loading={downloading} onClick={() => void download()}>
+            <Download aria-hidden="true" />
+            Download checkpoint
+          </Button>
+        </div>
+        {downloadError ? (
+          <p role="alert" className="text-sm/normal text-gp-block">
+            {downloadError}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <label htmlFor="checkpoint-text" className="text-[15px]/normal font-semibold text-white">
+          Checkpoint file
+        </label>
+        <textarea
+          id="checkpoint-text"
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+            reset();
+          }}
+          rows={5}
+          spellCheck={false}
+          placeholder="Paste the contents of a saved checkpoint .json file, or choose the file."
+          className={cx(fieldControl, 'h-auto w-full py-2.5 font-mono text-[13px]/normal')}
+        />
+        <input
+          ref={fileInput}
+          type="file"
+          accept="application/json,.json"
+          aria-label="Choose a checkpoint file"
+          className="sr-only"
+          onChange={(event) => void chooseFile(event)}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" onClick={() => fileInput.current?.click()}>
+            <FileCheck2 aria-hidden="true" />
+            Choose a file…
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            loading={verification.status === 'checking'}
+            disabled={text.trim() === ''}
+            onClick={() => void verify()}
+          >
+            Check checkpoint
+          </Button>
+        </div>
+
+        <div role="status" aria-live="polite">
+          {result?.ok ? (
+            <div className="rounded-md border border-gp-line bg-gp-well px-4 py-3" data-testid="checkpoint-ok">
+              <Status tone="done">Checkpoint verified</Status>
+              <p className="mt-1 text-sm/normal text-gp-fg-2">
+                The log up to entry #{result.seq} is exactly as it was when this checkpoint was saved ({result.checked}{' '}
+                {result.checked === 1 ? 'entry' : 'entries'} checked). Anything added since is not covered.
+              </p>
+            </div>
+          ) : null}
+          {verification.status === 'checking' ? <p className="text-sm/normal text-gp-fg-2">Checking…</p> : null}
+        </div>
+        <div role="alert">
+          {failure && result && !result.ok ? (
+            <div
+              className="rounded-md border border-gp-block-tint/35 bg-[#1c0f12] px-4 py-3"
+              data-testid="checkpoint-failed"
+            >
+              <Status tone="block" className="whitespace-normal">
+                {failure.title}
+              </Status>
+              <p className="mt-1 text-sm/normal text-gp-fg-2">
+                {failure.body}
+                {result.firstBadSeq ? ` First bad entry: #${result.firstBadSeq}.` : ''}
+                {result.reason === 'truncated' && result.lastSeq
+                  ? ` The log now ends at entry #${result.lastSeq}; the checkpoint was of #${result.seq}.`
+                  : ''}
+              </p>
+            </div>
+          ) : null}
+          {verification.status === 'error' ? (
+            <p className="text-sm/normal text-gp-block">{verification.message}</p>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 };

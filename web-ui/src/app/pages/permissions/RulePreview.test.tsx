@@ -1,13 +1,14 @@
-// The drawer's "Preview against recent calls" section against a stubbed gateway: nothing is asked
+// The rule editor's "Preview against recent calls" section against a stubbed gateway: nothing is asked
 // until the user asks, the answer reads in plain words with a short list of changed requests, it
 // re-runs after edits (debounced), and it says so when there is nothing to preview. Negative cases:
-// a rule that cannot be previewed (an unfinished condition row, an agent that follows All agents, a
-// view-only drawer) sends no request. A re-run that fails takes the earlier answer off the screen, so
+// a rule that cannot be previewed (an unfinished condition row, an agent that follows the workspace
+// default, a view-only editor) sends no request. A re-run that fails takes the earlier answer off the screen, so
 // an old preview never sits next to the error as if it were for the rule as edited now.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MotionGlobalConfig } from 'framer-motion';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { apiError, json, stubFetch, type RecordedCall } from '../../../test/fetchStub';
 import { EXTERNAL_ASK, OPENCLAW, rulesResponse } from '../../../test/rulesFixture';
@@ -81,15 +82,19 @@ async function openCell(name: RegExp) {
   return drawer;
 }
 
-const openAllAgentsSend = () => openCell(/^All agents, Gmail Send \/ Share: Ask me$/);
+const openAllAgentsSend = () => openCell(/^Workspace default, Forward email: Ask for approval$/);
 const previewButton = (drawer: HTMLElement) =>
   within(drawer).getByRole('button', { name: 'Preview against recent calls' });
+
+beforeAll(() => {
+  MotionGlobalConfig.skipAnimations = true;
+});
 
 beforeEach(() => {
   document.cookie = 'gp_csrf=csrf-token; path=/';
 });
 
-describe('rule preview in the cell drawer', () => {
+describe('rule preview in the rule editor', () => {
   it('asks nothing until the user asks, then sends the rule as edited (one POST, with the CSRF header)', async () => {
     const { calls } = stubFetch({
       'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
@@ -127,7 +132,7 @@ describe('rule preview in the cell drawer', () => {
     await userEvent.click(previewButton(drawer));
 
     expect(
-      await within(drawer).findByText('2 requests to forward an email that were allowed would now ask you first.'),
+      await within(drawer).findByText('2 requests to forward an email that were allowed would now need approval.'),
     ).toBeInTheDocument();
     expect(within(drawer).getByText('Of the last 3 requests, 1 would stay the same.')).toBeInTheDocument();
 
@@ -138,7 +143,7 @@ describe('rule preview in the cell drawer', () => {
     expect(items[0]).toHaveTextContent('Forward to 1 recipient at evil-payments.com · outside your organization');
     expect(items[0]).toHaveTextContent('ChatGPT · Priya');
     expect(items[0]).toHaveTextContent('Was Allow');
-    expect(items[0]).toHaveTextContent('now Ask me');
+    expect(items[0]).toHaveTextContent('now Ask for approval');
     expect(within(list).queryByText(/at acme\.com$/)).toBeNull();
   });
 
@@ -188,7 +193,7 @@ describe('rule preview in the cell drawer', () => {
     });
     renderPage();
 
-    const drawer = await openCell(/^All agents, Gmail Read: Allow$/);
+    const drawer = await openCell(/^Workspace default, Read email: Allow$/);
     await userEvent.click(within(drawer).getByRole('button', { name: 'Block' }));
     await userEvent.click(previewButton(drawer));
 
@@ -362,31 +367,35 @@ describe('rule preview in the cell drawer', () => {
       expect(previews(calls)).toEqual([]);
     });
 
-    it('explains that an agent following All agents has no rule of its own to preview', async () => {
+    it('explains that an agent following the workspace default has no exception to preview', async () => {
       const { calls } = stubFetch({
         'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
         'POST /v1/dashboard/rules/*/gmail.forward/preview': () => json(200, previewResponse()),
       });
       renderPage();
 
-      const drawer = await openCell(/^OpenClaw · Sam, Gmail Send \/ Share: Ask me, same as All agents$/);
-      expect(drawer).toHaveTextContent('OpenClaw · Sam follows All agents, so it has no rule of its own to preview.');
+      const drawer = await openCell(/^OpenClaw · Sam, Forward email: Inherited: Ask for approval$/);
+      expect(drawer).toHaveTextContent(
+        'OpenClaw · Sam follows the workspace default, so it has no exception to preview.',
+      );
       expect(within(drawer).queryByRole('button', { name: 'Preview against recent calls' })).toBeNull();
 
-      // Editing gives the agent its own rule, which can be previewed (for that agent only).
+      // Editing gives the agent an exception, which can be previewed (for that agent only).
       await userEvent.click(within(drawer).getByRole('button', { name: 'Allow' }));
       await userEvent.click(previewButton(drawer));
       await waitFor(() => expect(previews(calls)).toHaveLength(1));
       expect(previews(calls)[0].path).toBe(`/v1/dashboard/rules/${OPENCLAW}/gmail.forward/preview`);
     });
 
-    it('shows nothing to preview in a view-only drawer', async () => {
+    it('shows nothing to preview in a view-only editor', async () => {
       const { calls } = stubFetch({
         'GET /v1/dashboard/rules': () => json(200, rulesResponse({ canEdit: false })),
       });
       renderPage();
 
-      await userEvent.click(await screen.findByRole('button', { name: /^All agents, Gmail Send \/ Share: Ask me$/ }));
+      await userEvent.click(
+        await screen.findByRole('button', { name: /^Workspace default, Forward email: Ask for approval$/ }),
+      );
       const drawer = await screen.findByRole('dialog');
       expect(drawer).toHaveTextContent('only workspace admins can change it');
       expect(within(drawer).queryByRole('region', { name: 'Preview against recent calls' })).toBeNull();

@@ -1,6 +1,7 @@
-// What the Connect page (and the hosted demo's setup page) says for each AI app: three steps, a
-// link to the app's own settings where one exists, and the commands to copy. Everything that
-// names the /mcp URL is built from the URL the gateway reports, never hardcoded.
+// What the Add agent page (and the hosted demo's setup page) says for each client: the essential
+// steps, a link to the client's own settings where one exists, the commands to copy, and the
+// requirements that go under "Requirements and connection help". Everything that names the /mcp URL
+// is built from the URL the gateway reports, never hardcoded.
 //
 // The ChatGPT and Claude steps follow the providers' own help pages (checked November 2026):
 // - Claude: support.claude.com/en/articles/11175166 (Customize > Connectors > + > Add custom
@@ -8,9 +9,10 @@
 // - ChatGPT: help.openai.com/en/articles/12584461 and developers.openai.com/api/docs/guides/developer-mode
 //   (Plugins > + > Add custom MCP server; Business, Enterprise and Edu on the web; Pro is limited to
 //   read-only servers).
-import { MessageCircle, Sparkle, Terminal, type LucideIcon } from 'lucide-react';
 
 export type ClientId = 'chatgpt' | 'claude' | 'claude-code';
+/** A client on the Add agent page: one of the guided ones, or any other MCP client. */
+export type ConnectChoice = ClientId | 'custom';
 
 export interface ClientCommand {
   label: string;
@@ -20,43 +22,54 @@ export interface ClientCommand {
 export interface ClientStep {
   title: string;
   body: string;
-  /** A button under the step that opens the app's settings in a new tab. */
+  /** A button under the step that opens the client's settings in a new tab. */
   link?: { label: string; href: string };
   /** Commands to copy, shown under the step. */
   commands?: ClientCommand[];
-  /** A link inside the dashboard, e.g. to where grant tokens are made. */
+  /** A link inside the dashboard. */
   internal?: { label: string; to: string };
 }
 
 export interface ClientGuide {
-  id: ClientId;
-  tab: string;
-  tabHint: string;
-  icon: LucideIcon;
-  title: string;
-  lead: string;
-  steps: [ClientStep, ClientStep, ClientStep];
+  id: ConnectChoice;
+  /** The client's name: "Connect <name>". */
+  name: string;
+  /** One line under the panel title. */
+  summary: string;
+  steps: ClientStep[];
+  /** Plans, accounts and limits, for "Requirements and connection help". */
+  requirements: string[];
+  /** A command that sends a token header instead of signing in, for clients that can use one. */
+  tokenCommand?: ClientCommand;
 }
 
 export const CHATGPT_SETTINGS_URL = 'https://chatgpt.com/plugins';
 export const CLAUDE_SETTINGS_URL = 'https://claude.ai/customize/connectors';
-/** Where people create a grant token for an agent that can't sign in. */
-export const GRANT_TOKENS_PATH = '/agents';
+
+/** The guided clients in the order the Add agent page lists them. */
+export const CONNECT_CHOICES: ReadonlyArray<{ id: ClientId; name: string }> = [
+  { id: 'chatgpt', name: 'ChatGPT' },
+  { id: 'claude', name: 'Claude' },
+  { id: 'claude-code', name: 'Claude Code' },
+];
 
 export const claudeCodeCommand = (mcpUrl: string) => `claude mcp add --transport http gatepoint ${mcpUrl}`;
 
 export const claudeCodeTokenCommand = (mcpUrl: string) =>
   `${claudeCodeCommand(mcpUrl)} --header "Authorization: Bearer gp_agt_..."`;
 
+export const TOKEN_HEADER = 'Authorization: Bearer gp_agt_...';
+
 export function clientGuides(mcpUrl: string): ClientGuide[] {
   return [
     {
       id: 'chatgpt',
-      tab: 'ChatGPT',
-      tabHint: 'A custom MCP server plugin',
-      icon: MessageCircle,
-      title: 'Add Gatepoint to ChatGPT',
-      lead: 'On chatgpt.com, with a Business, Enterprise or Edu workspace that lets you create plugins with MCP servers (your admin decides). Pro accounts can only connect read-only servers, which cannot draft or forward mail.',
+      name: 'ChatGPT',
+      summary: 'Add Gatepoint as a custom MCP server plugin on chatgpt.com, then sign in.',
+      requirements: [
+        'ChatGPT on the web, in a Business, Enterprise or Edu workspace that lets you create plugins with MCP servers. Your ChatGPT admin decides.',
+        'Pro accounts can only connect read-only servers, which cannot draft or forward mail.',
+      ],
       steps: [
         {
           title: 'Open Plugins',
@@ -65,7 +78,7 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
         },
         {
           title: 'Add Gatepoint',
-          body: 'Name it “Gatepoint”, paste your Gatepoint link as the server URL and choose OAuth. Accept the warning, create it, then install it.',
+          body: 'Name it “Gatepoint”, paste the server address and choose OAuth. Accept the warning, create it, then install it.',
         },
         {
           title: 'Sign in and allow',
@@ -75,11 +88,13 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
     },
     {
       id: 'claude',
-      tab: 'Claude',
-      tabHint: 'claude.ai and the desktop app',
-      icon: Sparkle,
-      title: 'Add Gatepoint to Claude',
-      lead: 'Works in claude.ai and the Claude desktop app, on any plan (Free allows one custom connector). On Team and Enterprise, an organization owner adds the connector first; then you press Connect.',
+      name: 'Claude',
+      summary: 'Add Gatepoint as a custom connector in claude.ai or the desktop app, then sign in.',
+      requirements: [
+        'Works in claude.ai and the Claude desktop app, on any plan. Free allows one custom connector.',
+        'On Team and Enterprise, an organization owner adds the connector first; then you press Connect.',
+        'Leave the connector’s advanced sign-in settings (client ID and secret) empty.',
+      ],
       steps: [
         {
           title: 'Open connector settings',
@@ -88,7 +103,7 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
         },
         {
           title: 'Add a custom connector',
-          body: 'Press +, then Add custom connector. Name it “Gatepoint”, paste your Gatepoint link and press Add. Leave the sign-in options as they are.',
+          body: 'Press +, then Add custom connector. Name it “Gatepoint”, paste the server address and press Add.',
         },
         {
           title: 'Connect and sign in',
@@ -98,11 +113,9 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
     },
     {
       id: 'claude-code',
-      tab: 'Claude Code',
-      tabHint: 'One command in your terminal',
-      icon: Terminal,
-      title: 'Add Gatepoint to Claude Code',
-      lead: 'One command adds it. You sign in the first time Claude Code uses it.',
+      name: 'Claude Code',
+      summary: 'One command adds it. You sign in the first time Claude Code uses it.',
+      requirements: ['Claude Code with remote MCP server support (HTTP transport).'],
       steps: [
         {
           title: 'Run this command',
@@ -111,15 +124,32 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
         },
         {
           title: 'Sign in',
-          body: 'Start Claude Code, type /mcp, choose gatepoint and pick Authenticate. Your browser opens Gatepoint: sign in and press Allow.',
-        },
-        {
-          title: 'For CI and scripts, use a token',
-          body: 'Where nobody can sign in, create a grant token and send it as a header instead. Keep the token in your secrets manager.',
-          commands: [{ label: 'Copy the command with a token header', value: claudeCodeTokenCommand(mcpUrl) }],
-          internal: { label: 'Create a token', to: GRANT_TOKENS_PATH },
+          body: 'Start Claude Code, type /mcp, choose gatepoint and pick Authenticate. Sign in and press Allow.',
         },
       ],
+      tokenCommand: { label: 'Copy the command with a token header', value: claudeCodeTokenCommand(mcpUrl) },
     },
   ];
 }
+
+/** Any other MCP client: the server address and OAuth, or a token header where it can't sign in. */
+export const customGuide = (): ClientGuide => ({
+  id: 'custom',
+  name: 'a custom client',
+  summary: 'Any MCP client that can add a remote server over HTTP.',
+  requirements: [
+    'The client must support remote MCP servers over HTTP (Streamable HTTP).',
+    'It signs in with OAuth. A client that cannot sign in can send a token header instead.',
+  ],
+  steps: [
+    {
+      title: 'Add a remote MCP server',
+      body: 'In your client’s settings, add an MCP server and paste the server address.',
+    },
+    {
+      title: 'Sign in with OAuth',
+      body: 'When the client opens Gatepoint, sign in and press Allow. It shows up in Agents once it has signed in.',
+    },
+  ],
+  tokenCommand: { label: 'Copy the token header', value: TOKEN_HEADER },
+});

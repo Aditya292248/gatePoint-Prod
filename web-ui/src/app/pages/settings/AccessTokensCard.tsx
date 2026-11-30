@@ -1,134 +1,327 @@
-// Personal access tokens (GET/POST /v1/dashboard/personal-access-tokens, POST .../:id/revoke): for
-// scripts that call the dashboard API. A new token is shown once, right after it is created.
+// Settings > API tokens: personal access tokens (GET/POST /v1/dashboard/personal-access-tokens,
+// POST .../:id/revoke) for scripts that call the dashboard API as you. A token acts with your role in
+// the workspace, lasts at most 24 hours (the gateway's limit) and is shown once, in the dialog that
+// created it. Revoking asks first. Only workspace admins can list or create tokens (the gateway
+// answers 403 to anyone else), and the panel says so instead of showing an error.
 import React, { useState } from 'react';
 import { KeyRound } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import {
   dashboardApi,
   type IssuePersonalAccessTokenResponse,
   type PersonalAccessTokenMetadata,
 } from '../../../services/dashboardApi';
-import { EmptyState, Skeleton } from '../../../ui';
+import { Button, Dialog, DialogClose, EmptyState, Skeleton, useToast } from '../../../ui';
 import { useReloadableResource } from '../../data/useReloadableResource';
 import CopyField from '../../ui/CopyField';
-import { button, card, cardHead, cardPad, cardTitle, cx } from '../../ui/styles';
+import { LoadError, Panel, PanelRow, Select, Status } from '../../ui/kit';
+import { cx, fieldControl, textLink } from '../../ui/styles';
 
-const when = (value: string | null | undefined) => {
-  if (!value) return 'never';
+/** The lifetimes the gateway accepts (5 minutes to 24 hours), in minutes. */
+const EXPIRY_OPTIONS = [
+  { minutes: 60, label: '1 hour' },
+  { minutes: 8 * 60, label: '8 hours' },
+  { minutes: 24 * 60, label: '24 hours' },
+];
+
+const dateTime = (value: string) => {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
 
 const messageOf = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
+/** The gateway answers 403 to members who are not admins. */
+const isForbidden = (error: unknown) => error instanceof Error && /\b403\b/.test(error.message);
+
+const ADMINS_ONLY = 'Only workspace admins can create and use personal API tokens.';
+
+/** "read approvals" from "approvals:read". */
+const scopeWords = (scope: string) => {
+  const [resource, verb] = scope.split(':');
+  return verb ? `${verb.replace(/_/g, ' ')} ${resource.replace(/_/g, ' ')}` : scope.replace(/[_:]/g, ' ');
+};
+
+/** What a token can do, in words. Tokens carry no scopes now: they act with their user's role. */
+const scopeText = (scopes: string[]) =>
+  scopes.length === 0 ? 'Same access as you in this workspace' : `Limited to: ${scopes.map(scopeWords).join(', ')}`;
+
 // Module-level so the hook loads once, not on every render. Revoked tokens are not worth listing.
 const loadTokens = async () =>
   (await dashboardApi.listPersonalAccessTokens()).tokens.filter((token) => !token.revoked_at);
 
-const AccessTokensCard: React.FC = () => {
-  const [list, load] = useReloadableResource(loadTokens);
-  const [issued, setIssued] = useState<IssuePersonalAccessTokenResponse | null>(null);
+/** Name and lifetime, then the new token, shown once, with what to do with it. */
+const CreateTokenDialog: React.FC<{ onCreated: () => Promise<void> }> = ({ onCreated }) => {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [minutes, setMinutes] = useState(EXPIRY_OPTIONS[0].minutes);
   const [creating, setCreating] = useState(false);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [issued, setIssued] = useState<IssuePersonalAccessTokenResponse | null>(null);
 
-  const create = async () => {
+  const reset = () => {
+    setName('');
+    setMinutes(EXPIRY_OPTIONS[0].minutes);
+    setError(null);
+    setIssued(null);
+  };
+
+  const create = async (event?: React.FormEvent) => {
+    event?.preventDefault();
     setCreating(true);
-    setActionError(null);
+    setError(null);
     try {
-      setIssued(await dashboardApi.createPersonalAccessToken());
-      await load();
-    } catch (error) {
-      setActionError(messageOf(error, 'Could not create a token.'));
+      setIssued(
+        await dashboardApi.createPersonalAccessToken({
+          label: name.trim() || undefined,
+          expires_in_minutes: minutes,
+        }),
+      );
+      await onCreated();
+    } catch (failure) {
+      setError(isForbidden(failure) ? ADMINS_ONLY : messageOf(failure, 'Could not create a token.'));
     } finally {
       setCreating(false);
     }
   };
 
-  const revoke = async (token: PersonalAccessTokenMetadata) => {
-    setRevokingId(token.id);
-    setActionError(null);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        // The token is shown once: closing the dialog forgets it.
+        if (!next) reset();
+      }}
+      trigger={
+        <Button variant="primary" size="sm">
+          Create token
+        </Button>
+      }
+      title={issued ? 'Copy your new token' : 'Create token'}
+      description={
+        issued
+          ? `${issued.name} · expires ${dateTime(issued.expires_at)}`
+          : 'For a script that calls the Gatepoint dashboard API as you.'
+      }
+      footer={
+        issued ? (
+          <DialogClose asChild>
+            <Button variant="primary">Done</Button>
+          </DialogClose>
+        ) : (
+          <>
+            <DialogClose asChild>
+              <Button variant="ghost">Cancel</Button>
+            </DialogClose>
+            <Button variant="primary" type="submit" form="create-token" loading={creating}>
+              Create token
+            </Button>
+          </>
+        )
+      }
+    >
+      {issued ? (
+        <div className="flex flex-col gap-3">
+          <CopyField value={issued.personal_access_token} label="Copy the new token" />
+          <p className="text-sm/normal text-white" data-testid="token-guidance">
+            <b className="font-semibold">Shown once.</b> Store it in a secret manager; anyone with it acts as you.
+          </p>
+          <p className="text-sm/normal text-gp-fg-2">
+            Scripts send it in the <code className="font-mono text-[13px] text-white">X-Root-Admin-Token</code> header.
+            If it leaks, revoke it here.
+          </p>
+        </div>
+      ) : (
+        <form id="create-token" className="flex flex-col gap-4" onSubmit={(event) => void create(event)}>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="token-name" className="text-[15px]/normal font-semibold text-white">
+              Token name
+            </label>
+            <input
+              id="token-name"
+              value={name}
+              maxLength={64}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Reporting script"
+              aria-describedby="token-name-help"
+              className={cx(fieldControl, 'w-full')}
+            />
+            <p id="token-name-help" className="text-[13px]/normal text-gp-fg-2">
+              So you can tell your tokens apart. Optional.
+            </p>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="token-expiry" className="text-[15px]/normal font-semibold text-white">
+              Expires after
+            </label>
+            <Select
+              id="token-expiry"
+              value={String(minutes)}
+              onChange={(event) => setMinutes(Number(event.target.value))}
+              aria-describedby="token-expiry-help"
+            >
+              {EXPIRY_OPTIONS.map((option) => (
+                <option key={option.minutes} value={option.minutes}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+            <p id="token-expiry-help" className="text-[13px]/normal text-gp-fg-2">
+              Tokens last at most 24 hours. Create a new one when it runs out.
+            </p>
+          </div>
+          {error ? (
+            <p role="alert" className="text-sm/normal text-gp-block">
+              {error}
+            </p>
+          ) : null}
+        </form>
+      )}
+    </Dialog>
+  );
+};
+
+/** One token: what it is, what it can do, when it expires and was last used; revoke asks first. */
+const TokenRow: React.FC<{ token: PersonalAccessTokenMetadata; now: number; onRevoked: () => Promise<void> }> = ({
+  token,
+  now,
+  onRevoked,
+}) => {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const name = token.name || 'Untitled token';
+  const expired = Date.parse(token.expires_at) <= now;
+
+  const revoke = async () => {
+    setRevoking(true);
+    setError(null);
     try {
       await dashboardApi.revokePersonalAccessToken(token.id);
-      if (issued?.prefix === token.prefix) setIssued(null);
-      await load();
-    } catch (error) {
-      setActionError(messageOf(error, 'Could not revoke the token.'));
+      setOpen(false);
+      toast({ title: `${name} revoked`, description: 'Scripts using it can no longer call the API.', tone: 'success' });
+      await onRevoked();
+    } catch (failure) {
+      setError(messageOf(failure, 'Could not revoke the token.'));
     } finally {
-      setRevokingId(null);
+      setRevoking(false);
     }
   };
 
   return (
-    <section className={card} aria-labelledby="pat-title">
-      <div className={cardHead}>
-        <h2 id="pat-title" className={cardTitle}>
-          Personal access tokens
-        </h2>
-        <button type="button" className={button('primary', 'sm')} onClick={() => void create()} disabled={creating}>
-          {creating ? 'Creating…' : 'Create token'}
-        </button>
+    <PanelRow
+      title={
+        <>
+          {name} <span className="font-mono text-[13px] font-normal text-gp-fg-2">{token.prefix}…</span>
+        </>
+      }
+      description={
+        <>
+          <span className="block">{scopeText(token.scopes)}</span>
+          <span className="block">
+            {expired ? 'Expired' : 'Expires'} {dateTime(token.expires_at)} · Last used{' '}
+            {token.last_used_at ? dateTime(token.last_used_at) : 'never'}
+          </span>
+        </>
+      }
+    >
+      {expired ? <Status tone="neutral">Expired</Status> : null}
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setError(null);
+        }}
+        trigger={
+          <Button variant="secondary" size="sm" aria-label={`Revoke ${name}`}>
+            Revoke
+          </Button>
+        }
+        title={`Revoke ${name}?`}
+        description="Scripts using this token stop working at once. This can't be undone."
+        footer={
+          <>
+            <DialogClose asChild>
+              <Button variant="ghost">Cancel</Button>
+            </DialogClose>
+            <Button variant="danger" loading={revoking} onClick={() => void revoke()}>
+              Revoke token
+            </Button>
+          </>
+        }
+      >
+        {error ? (
+          <p role="alert" className="text-sm/normal text-gp-block">
+            {error}
+          </p>
+        ) : null}
+      </Dialog>
+    </PanelRow>
+  );
+};
+
+const AccessTokensCard: React.FC = () => {
+  const [list, load] = useReloadableResource(loadTokens);
+  const forbidden = list.status === 'error' && isForbidden(list.error);
+  // When the page opened: enough to mark a token that had already expired.
+  const [now] = useState(() => Date.now());
+
+  let body: React.ReactNode;
+  if (list.status === 'loading') {
+    body = (
+      <div aria-busy="true" aria-label="Loading your tokens" className="flex flex-col gap-2 px-5 py-4">
+        <Skeleton className="h-4 w-48" />
+        <Skeleton className="h-3.5 w-72" />
       </div>
-      <div className={cx(cardPad, 'flex flex-col gap-4 pt-2')}>
-        <p className="text-sm/normal text-gray-400">
-          For scripts that call the Gatepoint dashboard API as you. Agents do not use these: they connect from the
-          Connect AI page or with a grant token from Agents.
+    );
+  } else if (forbidden) {
+    body = <p className="px-5 py-4 text-sm/normal text-gp-fg-2 max-md:px-4">{ADMINS_ONLY}</p>;
+  } else if (list.status === 'error') {
+    body = <LoadError what="your tokens" error={list.error} onRetry={() => void load()} />;
+  } else if (list.data.length === 0) {
+    body = (
+      <EmptyState
+        icon={KeyRound}
+        title="No API tokens"
+        description="Create one when a script needs to call the dashboard API as you."
+      />
+    );
+  } else {
+    body = (
+      <div>
+        {list.data.map((token) => (
+          <TokenRow key={token.id} token={token} now={now} onRevoked={load} />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <Panel
+        title="Personal API tokens"
+        headingId="pat-title"
+        actions={forbidden ? null : <CreateTokenDialog onCreated={load} />}
+      >
+        <p className="border-b border-gp-line px-5 py-3 text-sm/normal text-gp-fg-2 max-md:px-4">
+          For scripts that call the Gatepoint dashboard API as you. A token has your access in this workspace and stops
+          working when it expires or you revoke it.
         </p>
-
-        {actionError ? (
-          <p role="alert" className="text-sm/normal text-gp-block">
-            {actionError}
-          </p>
-        ) : null}
-
-        {issued ? (
-          <div className="flex flex-col gap-2 rounded-xl border border-gp-allow-tint/30 bg-gp-allow-tint/10 p-4">
-            <b className="text-sm/normal">New token</b>
-            <CopyField value={issued.personal_access_token} label="Copy the new token" />
-            <p className="text-xs/normal text-gray-400">Copy it now. Gatepoint does not show it again.</p>
-          </div>
-        ) : null}
-
-        {list.status === 'loading' ? (
-          <div aria-busy="true" aria-label="Loading your tokens" className="flex flex-col gap-2">
-            <Skeleton className="h-12 w-full" />
-          </div>
-        ) : null}
-        {list.status === 'error' ? (
-          <p role="alert" className="text-sm/normal text-gp-block">
-            Could not load your tokens: {list.error.message}
-          </p>
-        ) : null}
-        {list.status === 'ready' && list.data.length === 0 ? (
-          <EmptyState icon={KeyRound} title="No tokens" description="Create one when a script needs API access." />
-        ) : null}
-        {list.status === 'ready' && list.data.length > 0 ? (
-          <ul className="flex flex-col divide-y divide-gp-muted/60 rounded-xl border border-gp-muted/60 bg-gp-well">
-            {list.data.map((token) => (
-              <li key={token.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <span className="min-w-0 flex-1 text-sm/normal">
-                  <b className="font-semibold">{token.name || 'Untitled token'}</b>{' '}
-                  <span className="font-mono text-xs text-gray-500">{token.prefix}…</span>
-                  <span className="mt-0.5 block text-xs/normal text-gray-500">
-                    Created {when(token.created_at)} · expires {when(token.expires_at)} · last used{' '}
-                    {when(token.last_used_at)}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  className={button('default', 'sm')}
-                  onClick={() => void revoke(token)}
-                  disabled={revokingId === token.id}
-                  aria-label={`Revoke ${token.name || token.prefix}`}
-                >
-                  {revokingId === token.id ? 'Revoking…' : 'Revoke'}
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-    </section>
+        {body}
+      </Panel>
+      <p className="text-sm/normal text-gp-fg-2">
+        Connecting an AI client?{' '}
+        <Link to="/connect" className={textLink}>
+          Add an agent
+        </Link>
+        .
+      </p>
+    </>
   );
 };
 

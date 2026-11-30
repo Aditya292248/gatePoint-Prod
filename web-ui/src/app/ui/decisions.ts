@@ -5,6 +5,6 @@ export const DECISIONS: Decision[] = ['allow', 'ask', 'block'];
 
 export const DECISION_META: Record<Decision, { label: string; icon: LucideIcon }> = {
   allow: { label: 'Allow', icon: Check },
-  ask: { label: 'Ask me', icon: Hand },
+  ask: { label: 'Ask for approval', icon: Hand },
   block: { label: 'Block', icon: Ban },
 };

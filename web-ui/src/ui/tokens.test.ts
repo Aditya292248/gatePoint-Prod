@@ -68,6 +68,26 @@ describe('status tokens', () => {
     });
   }
 
+  it("the app's text, link and primary colors are AA on every app surface", () => {
+    const surfaces = ['gp-background', 'gp-surface', 'gp-card', 'gp-well', 'gp-raised'].map((name) =>
+      token(name, 'app'),
+    );
+    for (const name of ['gp-fg-2', 'gp-fg-3', 'gp-link']) {
+      for (const surface of surfaces) expect(contrast(token(name, 'app'), surface)).toBeGreaterThanOrEqual(AA);
+    }
+    // White text on the primary blue, and on its hover shade.
+    expect(contrast(WHITE, token('gp-primary', 'app'))).toBeGreaterThanOrEqual(AA);
+    expect(contrast(WHITE, token('gp-primary-hover', 'app'))).toBeGreaterThanOrEqual(AA);
+    // The selected nav item: white on the primary blue at 18% over the sidebar.
+    expect(contrast(WHITE, over(token('gp-primary', 'app'), 0.18, token('gp-surface', 'app')))).toBeGreaterThanOrEqual(
+      AA,
+    );
+  });
+
+  it('the app canvas is true black', () => {
+    expect(token('gp-background', 'app')).toEqual([0, 0, 0]);
+  });
+
   it('the dashboard palette is actually read (not the :root values)', () => {
     expect(token('gp-card', 'app')).not.toEqual(token('gp-card'));
   });

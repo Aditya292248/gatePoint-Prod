@@ -1,4 +1,4 @@
-// Groups decision log entries by tool call for the Activity timeline: each group runs in chain
+// Groups decision log entries by tool call for the Activity page (and requests.ts): each group runs in chain
 // order (requested → decided → approval → executed), and groups are newest first by their latest
 // entry. Entries without a tool call (rule and connection changes) are groups of one.
 import type { AuditEntry, AuditTone } from '../../data/audit';
@@ -95,4 +95,44 @@ export function checkedAgo(iso: string, now: number): string {
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes} min ago`;
   return `${Math.round(minutes / 60)} h ago`;
+}
+
+/** What one entry records, in a few words: "Policy decision", "Rule change". */
+const EVENT_LABEL: Record<string, string> = {
+  'chain.genesis': 'Log started',
+  'call.requested': 'Request',
+  'policy.decided': 'Policy decision',
+  'approval.requested': 'Approval requested',
+  'approval.decided': 'Approval decision',
+  'call.executed': 'Execution result',
+  'call.outcome_unknown': 'Outcome unknown',
+  'rule.changed': 'Rule change',
+  'connection.added': 'Connection added',
+  'connection.revoked': 'Connection removed',
+};
+
+export const eventLabel = (kind: string): string => EVENT_LABEL[kind] ?? kind;
+
+/** The exact local date and time, to the second: "Nov 15, 2026, 10:42:05". */
+export const exactTime = (iso: string): string =>
+  new Date(iso).toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+
+/** "just now", "4 min ago", "2 h ago", "3 days ago", then the date. */
+export function timeAgo(iso: string, now: number): string {
+  const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  if (seconds < 45) return 'just now';
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 7) return `${days} ${days === 1 ? 'day' : 'days'} ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }

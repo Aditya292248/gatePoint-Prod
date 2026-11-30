@@ -1,6 +1,6 @@
-// The grid logic on its own: a verb cell stands for every action of the verb, a change to the All
-// agents row shows on agents that follow it (not on those with their own rule), and saving keeps
-// conditions set through the API.
+// The rules logic on its own: a verb cell stands for every action of the verb, a change to the
+// workspace default row shows on agents that follow it (not on those with an exception), and saving
+// keeps conditions set through the API.
 import { describe, expect, it } from 'vitest';
 
 import { toPermissionsData } from '../../data/api';
@@ -30,7 +30,7 @@ import {
 } from './rules';
 import type { ConditionField, Decision, RuleCondition } from '../../data/types';
 
-describe('permission grid rules', () => {
+describe('permission rules', () => {
   it('groups actions by tool and verb, and shows the strictest decision when they differ', () => {
     const data = toPermissionsData(
       rulesResponse({ cells: { [`${OPENCLAW} gmail.get_message`]: { effect: 'ASK', source: 'cell' } } }),
@@ -52,7 +52,7 @@ describe('permission grid rules', () => {
     ]);
   });
 
-  it('shows a change to All agents on agents that follow it, not on agents with their own rule', () => {
+  it('shows a change to the workspace default on agents that follow it, not on agents with an exception', () => {
     const data = toPermissionsData(rulesResponse());
     const rules = applyUpdates(data.rules, ALL_AGENTS, [
       { actionId: 'gmail.forward', decision: 'block', conditions: [] },
@@ -90,27 +90,27 @@ describe('condition builder', () => {
   it.each([
     [
       { field: 'derived.external_recipients', operator: 'equals', value: true },
-      'Ask me when any recipient is outside my organization',
+      'Ask for approval when any recipient is outside my organization',
     ],
     [
       { field: 'derived.external_recipients', operator: 'equals', value: false },
-      'Ask me when every recipient is in my organization',
+      'Ask for approval when every recipient is in my organization',
     ],
     [
       { field: 'derived.recipient_domains', operator: 'any_domain_not_in', value: ['acme.com'] },
-      'Ask me when any recipient is outside acme.com',
+      'Ask for approval when any recipient is outside acme.com',
     ],
     [
       { field: 'derived.recipient_domains', operator: 'any_domain_in', value: ['a.com', 'b.com'] },
-      'Ask me when any recipient is at a.com or b.com',
+      'Ask for approval when any recipient is at a.com or b.com',
     ],
     [
       { field: 'derived.recipient_count', operator: 'greater_than', value: 10 },
-      'Ask me when number of recipients is more than 10',
+      'Ask for approval when number of recipients is more than 10',
     ],
     [
       { field: 'args.note', operator: 'contains_any', value: ['wire', 'urgent'] },
-      'Ask me when note contains any of “wire” or “urgent”',
+      'Ask for approval when note contains any of “wire” or “urgent”',
     ],
   ])('reads %j in plain words', (row, sentence) => {
     expect(conditionSentence({ ...row, decision: 'ask' }, field(row.field))).toBe(sentence);
@@ -171,13 +171,13 @@ describe('condition builder', () => {
   it('says a preview change in plain words, singular and plural', () => {
     const change = { actionId: 'gmail.forward', from: 'allow', to: 'ask', count: 3 } as const;
     expect(describePreviewChange(change, 'Forward an email')).toBe(
-      '3 requests to forward an email that were allowed would now ask you first',
+      '3 requests to forward an email that were allowed would now need approval',
     );
     expect(describePreviewChange({ ...change, count: 1 }, 'Forward an email')).toBe(
-      '1 request to forward an email that was allowed would now ask you first',
+      '1 request to forward an email that was allowed would now need approval',
     );
     expect(describePreviewChange({ ...change, from: 'ask', to: 'block' }, 'Read an email')).toBe(
-      '3 requests to read an email that asked you first would now be blocked',
+      '3 requests to read an email that needed approval would now be blocked',
     );
     expect(describePreviewChange({ ...change, from: 'block', to: 'allow', count: 2 }, 'Create a draft')).toBe(
       '2 requests to create a draft that were blocked would now go ahead without asking',

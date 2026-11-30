@@ -1,7 +1,8 @@
-// The Settings page's Slack card against a stubbed gateway: Connect navigates to the gateway's
-// install route, the callback's result is shown once, an ADMIN picks the channel, and a VIEWER
-// gets no install or disconnect controls (negative case). The card never promises approvals in
-// Slack: approval cards are not shipped, so it points to the Approvals inbox instead.
+// The Settings page's Slack approval delivery row against a stubbed gateway: Connect navigates to the
+// gateway's install route, the callback's result is shown once, an ADMIN picks the channel or
+// disconnects, and a VIEWER gets no install, channel or disconnect controls but is told who can use
+// them (negative case). The row never promises approvals in Slack: approval cards are not built, so it
+// says so and points to the Approvals inbox instead.
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -132,5 +133,47 @@ describe('SlackCard', () => {
 
     expect(await screen.findByText(/not configured on this gateway/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /connect slack/i })).toBeNull();
+  });
+
+  it('tells a VIEWER of a connected workspace who can change it', async () => {
+    stubFetch({
+      'GET /v1/dashboard/slack': () => json(200, status({ can_manage: false, ...installed('C0APPROVAL') })),
+    });
+    renderCard();
+
+    expect(
+      await screen.findByText('Only workspace admins can change the channel or disconnect Slack.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /disconnect/i })).toBeNull();
+  });
+
+  it('lets an ADMIN disconnect Slack', async () => {
+    let connected = true;
+    const { calls } = stubFetch({
+      'GET /v1/dashboard/slack': () => json(200, status(connected ? installed('C0APPROVAL') : {})),
+      'GET /v1/dashboard/slack/channels': () => json(200, { channels }),
+      'DELETE /v1/dashboard/slack': () => {
+        connected = false;
+        return json(200, { uninstalled: true, upstream_revoked: true });
+      },
+    });
+    renderCard();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByText('Slack is disconnected.')).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(true);
+    expect(await screen.findByRole('button', { name: /connect slack/i })).toBeInTheDocument();
+  });
+
+  it('says plainly that Slack delivery is not available, whatever the connection', async () => {
+    stubFetch({
+      'GET /v1/dashboard/slack': () => json(200, status(installed('C0APPROVAL'))),
+      'GET /v1/dashboard/slack/channels': () => json(200, { channels }),
+    });
+    renderCard();
+
+    expect(await screen.findByText('Not available yet')).toBeInTheDocument();
+    expect(screen.getByText(/posts nothing to slack/i)).toBeInTheDocument();
   });
 });

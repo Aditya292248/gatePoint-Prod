@@ -50,7 +50,7 @@ describe('AppShell', () => {
     expect(within(sidebar).getByText('Jo Park')).toBeInTheDocument();
     expect(within(sidebar).getByText('Reviewer')).toBeInTheDocument();
     expect(await within(sidebar).findByLabelText('3 waiting')).toHaveTextContent('3');
-    expect(await screen.findByRole('link', { name: /3\s+waiting for you/ })).toHaveAttribute('href', '/approvals');
+    expect(await screen.findByRole('link', { name: 'Approvals: 3 waiting' })).toHaveAttribute('href', '/approvals');
     expect(screen.getByText('the page')).toBeInTheDocument();
   });
 
@@ -66,7 +66,7 @@ describe('AppShell', () => {
     expect(within(sidebar).queryByText('Admin')).not.toBeInTheDocument();
     expect(within(sidebar).getByRole('group', { name: 'Workspace' })).toHaveTextContent('Initech');
     expect(within(sidebar).queryByLabelText(/waiting$/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /waiting for you/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Approvals: nothing waiting' })).toHaveAttribute('href', '/approvals');
   });
 
   it('keeps nothing of the old sample shell', async () => {

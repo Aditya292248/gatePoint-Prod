@@ -416,6 +416,7 @@ const approvalFromWire = (item: WireApproval): ApprovalItem => ({
   status: item.status,
   actionId: item.action.id,
   actionTitle: item.action.title,
+  agentId: item.agent.id,
   agentName: item.agent.name,
   userEmail: item.user?.email ?? null,
   mailbox: item.mailbox,

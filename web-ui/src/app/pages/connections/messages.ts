@@ -1,5 +1,6 @@
-// Plain words for what the Connections page shows: Gmail scopes, and what to do after a failed
-// "Connect Gmail" (the gateway's callback returns ?error=<code>&connector=gmail).
+// Plain words for what the Connections page shows: Gmail scopes, why a connection stopped working,
+// and what to do after a failed "Connect Gmail" (the gateway's callback returns
+// ?error=<code>&connector=gmail).
 
 const SCOPE_WORDS: Record<string, string> = {
   'gmail.readonly': 'Read your email',
@@ -44,3 +45,9 @@ export const CONNECT_ERROR_FALLBACK = "Gmail couldn't be connected. Try again.";
 // The code comes from the address bar, so only own keys count ("constructor" is not a code).
 export const connectErrorMessage = (code: string): string =>
   Object.prototype.hasOwnProperty.call(CONNECT_ERRORS, code) ? CONNECT_ERRORS[code] : CONNECT_ERROR_FALLBACK;
+
+/** Why a connection in ERROR can't be used, from its last_error code. Codes are never shown as such. */
+export const connectionErrorMessage = (code: string | null): string =>
+  code === 'invalid_grant'
+    ? "Google's sign-in for this account expired or was revoked, so agents can't use it."
+    : "Google stopped accepting this connection, so agents can't use it.";

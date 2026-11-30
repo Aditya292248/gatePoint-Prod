@@ -1,5 +1,5 @@
-// How the page reads and writes the grid. The gateway keeps one rule per agent and action; a cell
-// on this page is one tool and verb, so it stands for every action of that verb (Gmail "Read" is
+// How the page reads and writes the rules table. The gateway keeps one rule per agent and action; a
+// cell on this page is one tool and verb, so it stands for every action of that verb (Gmail "Read" is
 // gmail.search_messages and gmail.get_message). A cell shows one decision and saving it applies
 // that decision to all of its actions.
 import {
@@ -47,13 +47,13 @@ export interface ResolvedCell {
   decision: Decision | null;
   /** The actions do not all have the same decision. */
   mixed: boolean;
-  /** An agent row with no rule of its own for any of these actions: it follows All agents. */
+  /** An agent row with no rule of its own for any of these actions: it follows the workspace default. */
   inherit: boolean;
   /** Some action's rule was edited as JSON, so the cell is read-only. */
   custom: boolean;
-  /** Hand-written policies that decide some of these actions instead of the grid. */
+  /** Hand-written policies that decide some of these actions instead of the rules table. */
   overriddenBy: string[];
-  /** Condition rows across the actions (own, then inherited from All agents). */
+  /** Condition rows across the actions (own, then inherited from the workspace default). */
   conditionCount: number;
   /** Condition rows this row has of its own, across the actions. */
   ownConditionCount: number;
@@ -94,16 +94,16 @@ export const cellPhrase = (actions: PermissionAction[], fallback: string) => {
   return `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]}`;
 };
 
-/** One sentence describing a decision, e.g. "Asks you before it can forward an email". */
+/** One sentence describing a decision, e.g. "Needs approval before it can forward an email". */
 export function describeDecision(decision: Decision, phrase: string): string {
   if (decision === 'allow') return `Can ${phrase} without asking`;
-  if (decision === 'ask') return `Asks you before it can ${phrase}`;
+  if (decision === 'ask') return `Needs approval before it can ${phrase}`;
   return `Can't ${phrase}`;
 }
 
 const NEXT: Record<Decision, Decision> = { allow: 'ask', ask: 'block', block: 'allow' };
 
-export const nextDecision = (decision: Decision) => NEXT[decision];
+const nextDecision = (decision: Decision) => NEXT[decision];
 
 const conditionKey = (condition: RuleCondition) =>
   JSON.stringify([condition.field, condition.operator, condition.value ?? null, condition.decision]);
@@ -149,12 +149,16 @@ export const OPERATOR_WORDS: Record<ConditionFieldKind, Record<string, string>> 
 export const operatorsFor = (field: ConditionField) =>
   field.operators.filter((operator) => operator in OPERATOR_WORDS[field.kind]);
 
-/** How a row's effect starts its sentence: "Ask me when any recipient is outside acme.com". */
-export const EFFECT_LEAD: Record<Decision, string> = { ask: 'Ask me when', block: 'Block when', allow: 'Allow when' };
+/** How a row's effect starts its sentence: "Ask for approval when any recipient is outside acme.com". */
+export const EFFECT_LEAD: Record<Decision, string> = {
+  ask: 'Ask for approval when',
+  block: 'Block when',
+  allow: 'Allow when',
+};
 
 /**
  * The one fact that depends on the workspace's verified domains (the gateway's
- * $.derived.external_recipients). The drawer explains what "my organization" means next to it.
+ * $.derived.external_recipients). The editor explains what "my organization" means next to it.
  */
 export const ORGANIZATION_FIELD = 'derived.external_recipients';
 
@@ -211,11 +215,11 @@ export function conditionPhrase(condition: RuleCondition, field: ConditionField 
 export const fieldOf = (actions: readonly PermissionAction[], condition: RuleCondition) =>
   actions.flatMap((action) => action.conditionFields).find((field) => field.field === condition.field);
 
-/** A row as one sentence, e.g. "Ask me when any recipient is outside my organization". */
+/** A row as one sentence, e.g. "Ask for approval when any recipient is outside my organization". */
 export const conditionSentence = (condition: RuleCondition, field: ConditionField | undefined) =>
   `${EFFECT_LEAD[condition.decision]} ${conditionPhrase(condition, field)}`;
 
-/** Every distinct condition row on a cell (own, then those from All agents), each as a sentence. */
+/** Every distinct condition row on a cell (own, then those from the workspace default), each as a sentence. */
 export function cellConditionSentences(cell: Pick<ResolvedCell, 'actions' | 'perAction'>): string[] {
   const seen = new Map<string, string>();
   for (const rule of cell.perAction) {
@@ -260,7 +264,7 @@ const LIST_OPERATORS: ReadonlySet<string> = new Set(['contains_any', 'any_domain
 
 export const isListOperator = (operator: string) => LIST_OPERATORS.has(operator);
 
-/** One row being edited in the drawer: what the user typed, not yet a condition. */
+/** One row being edited in the rule editor: what the user typed, not yet a condition. */
 export interface DraftRow {
   key: number;
   field: string;
@@ -542,22 +546,17 @@ export const sameAsSaved = (cell: Pick<ResolvedCell, 'perAction'>, updates: read
 /**
  * The saves when Space moves a cell to its next decision. Only for cells with no condition rows of
  * their own: a condition is written for one decision (an Allow that asks for outside recipients),
- * so cycling past it could loosen the rule. The page opens the drawer for those instead.
+ * so cycling past it could loosen the rule. The page opens the editor for those instead.
  */
 export function cycledUpdates(cell: ResolvedCell): ActionRuleUpdate[] {
-  if (cell.ownConditionCount > 0) throw new Error('A cell with conditions of its own is changed in the drawer.');
+  if (cell.ownConditionCount > 0) throw new Error('A cell with conditions of its own is changed in the editor.');
   return cellUpdates(cell, nextDecision(cell.decision ?? 'allow'), []);
 }
 
 /**
- * The grid as it will look once these saves land, for showing them before the gateway answers.
- * The gateway's answer replaces it. Clearing (decision null) makes the agent follow All agents;
- * a change to the All agents row shows on every agent that follows it.
- */
-/**
  * The rules after hand-written policies were removed: a custom rule the gateway replaced is that
  * row's own Block now, and a removed policy no longer overrides anything. What a removed overriding
- * policy leaves behind (the grid's own decision) is only known once the grid reloads.
+ * policy leaves behind (the table's own decision) is only known once the rules reload.
  */
 export function applyRemoval(rules: RuleSet, removed: RemovedPolicy): RuleSet {
   const next: RuleSet = Object.fromEntries(
@@ -585,6 +584,11 @@ export function applyRemoval(rules: RuleSet, removed: RemovedPolicy): RuleSet {
   return next;
 }
 
+/**
+ * The rules as they will look once these saves land, for showing them before the gateway answers.
+ * The gateway's answer replaces it. Clearing (decision null) makes the agent follow the workspace
+ * default; a change to the workspace default row shows on every agent that follows it.
+ */
 export function applyUpdates(
   rules: RuleSet,
   agentId: string,
@@ -620,19 +624,19 @@ export function applyUpdates(
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
-/** What a request got, as it reads after "that": "was allowed", "asked you first", "was blocked". */
+/** What a request got, as it reads after "that": "was allowed", "needed approval", "was blocked". */
 const WAS: Record<Decision, (many: boolean) => string> = {
   allow: (many) => (many ? 'were allowed' : 'was allowed'),
-  ask: () => 'asked you first',
+  ask: () => 'needed approval',
   block: (many) => (many ? 'were blocked' : 'was blocked'),
 };
 
-/** What it would get now, as it reads after "would now": "ask you first". */
-const WOULD: Record<Decision, string> = { allow: 'go ahead without asking', ask: 'ask you first', block: 'be blocked' };
+/** What it would get now, as it reads after "would now": "need approval". */
+const WOULD: Record<Decision, string> = { allow: 'go ahead without asking', ask: 'need approval', block: 'be blocked' };
 
 /**
- * One kind of change in words: "3 requests to forward an email that were allowed would now ask you
- * first". The count is requests, not emails or people, because a preview re-decides stored requests.
+ * One kind of change in words: "3 requests to forward an email that were allowed would now need
+ * approval". The count is requests, not emails or people, because a preview re-decides stored requests.
  */
 export function describePreviewChange(change: PreviewChange, actionTitle: string): string {
   const many = change.count !== 1;

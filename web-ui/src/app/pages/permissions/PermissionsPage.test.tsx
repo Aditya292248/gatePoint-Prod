@@ -1,12 +1,15 @@
-// The Permissions page against a stubbed gateway: the grid shows GET /v1/dashboard/rules grouped by
-// tool and verb, a cell change sends one PUT per action of its verb (with the CSRF header), an agent
-// can follow All agents again (DELETE) or get its own rule (PUT), a custom cell is read-only, and an
-// API error shows a toast. Negative case: a VIEWER cannot change a cell (the UI is disabled and the
-// gateway's 403 is shown, with the grid back to what the gateway has).
+// The Permissions page against a stubbed gateway: a table of the workspace default and each agent,
+// one column per action the selected tool has, built from GET /v1/dashboard/rules. A cell change
+// sends one PUT per action of its verb (with the CSRF header) to the scope it was opened for (the
+// workspace default "*" or one agent), an agent can follow the workspace default again (DELETE) or
+// get an exception (PUT), a custom cell is read-only, and an API error shows a toast. Negative case:
+// a VIEWER cannot change a cell (the UI is disabled and the gateway's 403 is shown, with the table
+// back to what the gateway has).
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MotionGlobalConfig } from 'framer-motion';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiError, json, stubFetch } from '../../../test/fetchStub';
 import { CHATGPT, EXTERNAL_ASK, OPENCLAW, rulesResponse } from '../../../test/rulesFixture';
@@ -25,6 +28,10 @@ const renderPage = (path = '/permissions') =>
 const cell = (name: RegExp) => screen.findByRole('button', { name });
 const toast = () => screen.getByRole('status');
 const ok = () => json(200, {});
+
+beforeAll(() => {
+  MotionGlobalConfig.skipAnimations = true;
+});
 
 beforeEach(() => {
   document.cookie = 'gp_csrf=csrf-token; path=/';
@@ -48,29 +55,197 @@ describe('PermissionsPage', () => {
     expect(document.getElementById(`agent-${OPENCLAW}`)).toHaveTextContent('OpenClaw · Sam');
   });
 
-  it('shows the gateway grid as tools x verbs, one row per agent', async () => {
+  it('shows the workspace default and each agent, one column per action the tool has', async () => {
     stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
     renderPage();
 
     expect(await screen.findByRole('heading', { name: 'Permissions' })).toBeInTheDocument();
-    expect(screen.getByText('ChatGPT · Priya')).toBeInTheDocument();
-    expect(screen.getByText('OpenClaw · Sam')).toBeInTheDocument();
-    // Read covers gmail.search_messages and gmail.get_message, both ALLOW on the All agents row.
-    expect(await cell(/^All agents, Gmail Read: Allow$/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^All agents, Gmail Send \/ Share: Ask me$/ })).toBeInTheDocument();
-    // ChatGPT's own forward rule, with its external-recipient condition.
+    expect(screen.getByText('Set workspace defaults and agent-specific exceptions.')).toBeInTheDocument();
+    const table = await screen.findByRole('table');
+    // Gmail has no update or delete actions, so those columns are not shown.
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((th) => th.textContent),
+    ).toEqual(['Applies to', 'Read email', 'Create draft', 'Forward email']);
+    expect(
+      within(table)
+        .getAllByRole('rowheader')
+        .map((th) => th.textContent),
+    ).toEqual([
+      'Workspace defaultEvery agent unless overridden',
+      'ChatGPT · PriyaAI app connected through MCP',
+      'OpenClaw · SamAgent using the SDK',
+    ]);
+    // Read covers gmail.search_messages and gmail.get_message, both ALLOW on the workspace default row.
+    expect(screen.getByRole('button', { name: /^Workspace default, Read email: Allow$/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /^Workspace default, Forward email: Ask for approval$/ }),
+    ).toBeInTheDocument();
+    // ChatGPT's own forward rule, with its external-recipient condition: an exception.
     expect(
       screen.getByRole('button', {
-        name: /^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition: Ask me when any recipient is outside my organization$/,
+        name: /^ChatGPT · Priya, Forward email: Allow, exception, 1 condition: Ask for approval when any recipient is outside my organization$/,
       }),
     ).toBeInTheDocument();
-    // Agents without a rule of their own follow All agents.
-    expect(
-      screen.getByRole('button', { name: /^OpenClaw · Sam, Gmail Read: Allow, same as All agents$/ }),
-    ).toBeInTheDocument();
-    // Gmail has no update or delete actions yet.
-    expect(screen.getByRole('button', { name: /^All agents, Gmail Delete: no actions yet$/ })).toBeInTheDocument();
+    // Agents without an exception follow the workspace default, and say so.
+    expect(screen.getByRole('button', { name: /^OpenClaw · Sam, Read email: Inherited: Allow$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Tool' })).toHaveDisplayValue('Gmail');
     expect(screen.queryByText('Sample data')).toBeNull();
+  });
+
+  it('shows "Inherited" on an agent that follows the default, and the editor says which scope it changes', async () => {
+    stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
+    renderPage();
+
+    const inherited = await cell(/^OpenClaw · Sam, Forward email: Inherited: Ask for approval$/);
+    expect(inherited).toHaveTextContent(/^Inherited$/);
+    const exception = screen.getByRole('button', { name: /^ChatGPT · Priya, Forward email: Allow, exception/ });
+    expect(exception).toHaveTextContent('Allow');
+    expect(exception).toHaveTextContent('Exception · 1 condition');
+
+    await userEvent.click(inherited);
+    let drawer = await screen.findByRole('dialog', { name: 'Forward email' });
+    expect(within(drawer).getByTestId('rule-scope')).toHaveTextContent('Exception for OpenClaw · Sam');
+    expect(drawer).toHaveAccessibleDescription('Exception for OpenClaw · Sam · Gmail');
+    expect(within(drawer).getByRole('switch', { name: 'Same as workspace default' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await userEvent.click(await cell(/^Workspace default, Forward email: Ask for approval$/));
+    drawer = await screen.findByRole('dialog', { name: 'Forward email' });
+    expect(within(drawer).getByTestId('rule-scope')).toHaveTextContent(/^Workspace default$/);
+    // The default row has no "same as" switch: it is what the others inherit.
+    expect(within(drawer).queryByRole('switch')).toBeNull();
+  });
+
+  describe('permission scope is preserved on save', () => {
+    const writes = (calls: Array<{ method: string; path: string }>) =>
+      calls.filter((call) => call.method !== 'GET').map((call) => `${call.method} ${call.path}`);
+
+    it("saves an agent's exception to that agent only, never to the workspace default", async () => {
+      const { calls } = stubFetch({
+        'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
+        [`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]: ok,
+      });
+      renderPage();
+
+      await userEvent.click(await cell(/^ChatGPT · Priya, Forward email: Allow, exception/));
+      const drawer = await screen.findByRole('dialog');
+      expect(within(drawer).getByTestId('rule-scope')).toHaveTextContent('Exception for ChatGPT · Priya');
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Block' }));
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+
+      await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(2));
+      expect(writes(calls)).toEqual([`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]);
+      expect(calls.some((call) => call.path.startsWith('/v1/dashboard/rules/*/'))).toBe(false);
+      // Its own condition rows survive the decision change.
+      expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
+        effect: 'BLOCK',
+        conditions: [EXTERNAL_ASK],
+      });
+    });
+
+    it('saves the workspace default to "*" only, never to an agent', async () => {
+      const { calls } = stubFetch({
+        'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
+        'PUT /v1/dashboard/rules/*/gmail.forward': ok,
+      });
+      renderPage();
+
+      await userEvent.click(await cell(/^Workspace default, Forward email: Ask for approval$/));
+      const drawer = await screen.findByRole('dialog');
+      expect(within(drawer).getByTestId('rule-scope')).toHaveTextContent('Workspace default');
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Block' }));
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+
+      await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(2));
+      expect(writes(calls)).toEqual(['PUT /v1/dashboard/rules/*/gmail.forward']);
+      expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ effect: 'BLOCK', conditions: [] });
+    });
+
+    it('shows a new default on agents that inherit it, not on an exception, before the gateway answers', async () => {
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      stubFetch({
+        'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
+        'PUT /v1/dashboard/rules/*/gmail.forward': async () => {
+          await held;
+          return ok();
+        },
+      });
+      renderPage();
+
+      (await cell(/^Workspace default, Forward email: Ask for approval$/)).focus();
+      await userEvent.keyboard(' ');
+      expect(await cell(/^Workspace default, Forward email: Block$/)).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /^OpenClaw · Sam, Forward email: Inherited: Block$/ }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /^ChatGPT · Priya, Forward email: Allow, exception/ }),
+      ).toBeInTheDocument();
+      release();
+    });
+
+    it('cycles an inherited agent cell into an exception for that agent only', async () => {
+      const { calls } = stubFetch({
+        'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
+        [`PUT /v1/dashboard/rules/${OPENCLAW}/gmail.search_messages`]: ok,
+        [`PUT /v1/dashboard/rules/${OPENCLAW}/gmail.get_message`]: ok,
+      });
+      renderPage();
+
+      (await cell(/^OpenClaw · Sam, Read email: Inherited: Allow$/)).focus();
+      await userEvent.keyboard(' ');
+
+      await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(2));
+      expect(writes(calls)).toEqual([
+        `PUT /v1/dashboard/rules/${OPENCLAW}/gmail.search_messages`,
+        `PUT /v1/dashboard/rules/${OPENCLAW}/gmail.get_message`,
+      ]);
+    });
+  });
+
+  it('shows only the workspace default row for the Workspace defaults scope', async () => {
+    stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
+    renderPage();
+
+    await cell(/^OpenClaw · Sam, Read email: Inherited: Allow$/);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Scope' }), 'Workspace defaults');
+    expect(screen.queryByText('OpenClaw · Sam')).toBeNull();
+    expect(screen.queryByText('ChatGPT · Priya')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Workspace default, Read email: Allow$/ })).toBeInTheDocument();
+  });
+
+  it('explains Allow, Ask for approval, Block and inheritance in "How rules work"', async () => {
+    stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
+    renderPage();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'How rules work' }));
+    const dialog = await screen.findByRole('dialog', { name: 'How rules work' });
+    for (const name of ['Allow', 'Ask for approval', 'Block', 'Workspace default and exceptions']) {
+      expect(within(dialog).getByRole('heading', { name })).toBeInTheDocument();
+    }
+  });
+
+  it('moves between cells with the arrow keys', async () => {
+    stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
+    renderPage();
+
+    (await cell(/^Workspace default, Read email: Allow$/)).focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('button', { name: /^Workspace default, Create draft:/ })).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByRole('button', { name: /^ChatGPT · Priya, Create draft:/ })).toHaveFocus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('button', { name: /^ChatGPT · Priya, Read email:/ })).toHaveFocus();
   });
 
   it('cycles a verb cell with Space: one PUT per action of the verb, with the CSRF header', async () => {
@@ -81,10 +256,10 @@ describe('PermissionsPage', () => {
     });
     renderPage();
 
-    (await cell(/^All agents, Gmail Read: Allow$/)).focus();
+    (await cell(/^Workspace default, Read email: Allow$/)).focus();
     await userEvent.keyboard(' ');
 
-    await waitFor(() => expect(toast()).toHaveTextContent('Ask me · saved'));
+    await waitFor(() => expect(toast()).toHaveTextContent('Ask for approval · saved'));
     const puts = calls.filter((call) => call.method === 'PUT');
     expect(puts.map((call) => call.path)).toEqual([
       '/v1/dashboard/rules/*/gmail.search_messages',
@@ -98,7 +273,7 @@ describe('PermissionsPage', () => {
     await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(2));
   });
 
-  it('gives an agent its own rule, and drops it so the agent follows All agents again', async () => {
+  it('gives an agent an exception, and drops it so the agent follows the workspace default again', async () => {
     const { calls, routes } = stubFetch({
       'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
       [`PUT /v1/dashboard/rules/${OPENCLAW}/gmail.forward`]: ok,
@@ -106,12 +281,18 @@ describe('PermissionsPage', () => {
     });
     renderPage();
 
-    // Override: OpenClaw follows All agents (Ask me) for sending; give it Allow.
-    await userEvent.click(await cell(/^OpenClaw · Sam, Gmail Send \/ Share: Ask me, same as All agents$/));
+    // Exception: OpenClaw follows the workspace default (Ask for approval) for forwarding; give it Allow.
+    await userEvent.click(await cell(/^OpenClaw · Sam, Forward email: Inherited: Ask for approval$/));
     const drawer = await screen.findByRole('dialog');
-    expect(within(drawer).getByRole('switch', { name: 'Same as All agents' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(drawer).getByRole('switch', { name: 'Same as workspace default' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     await userEvent.click(within(drawer).getByRole('button', { name: /allow/i }));
-    expect(within(drawer).getByRole('switch', { name: 'Same as All agents' })).toHaveAttribute('aria-checked', 'false');
+    expect(within(drawer).getByRole('switch', { name: 'Same as workspace default' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
     await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
 
     await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
@@ -121,7 +302,7 @@ describe('PermissionsPage', () => {
     });
     await waitFor(() => expect(toast()).toHaveTextContent('Saved. New requests use this rule now.'));
 
-    // Inherit: ChatGPT has its own forward rule; turn "Same as All agents" back on.
+    // Inherit: ChatGPT has its own forward rule; turn "Same as workspace default" back on.
     routes['GET /v1/dashboard/rules'] = () =>
       json(
         200,
@@ -129,9 +310,9 @@ describe('PermissionsPage', () => {
           cells: { [`${CHATGPT} gmail.forward`]: { effect: 'ASK', source: 'inherited', conditions: [] } },
         }),
       );
-    await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition:/));
+    await userEvent.click(await cell(/^ChatGPT · Priya, Forward email: Allow, exception, 1 condition:/));
     const second = await screen.findByRole('dialog');
-    await userEvent.click(within(second).getByRole('switch', { name: 'Same as All agents' }));
+    await userEvent.click(within(second).getByRole('switch', { name: 'Same as workspace default' }));
     await userEvent.click(within(second).getByRole('button', { name: 'Save rule' }));
 
     await waitFor(() => expect(calls.some((call) => call.method === 'DELETE')).toBe(true));
@@ -139,23 +320,23 @@ describe('PermissionsPage', () => {
       path: `/v1/dashboard/rules/${CHATGPT}/gmail.forward`,
       headers: expect.objectContaining({ 'x-csrf-token': 'csrf-token' }),
     });
-    expect(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Ask me, same as All agents$/)).toBeInTheDocument();
+    expect(await cell(/^ChatGPT · Priya, Forward email: Inherited: Ask for approval$/)).toBeInTheDocument();
   });
 
   it('opens the drawer instead of cycling a cell that has conditions of its own', async () => {
     const { calls } = stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
     renderPage();
 
-    (await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition:/)).focus();
+    (await cell(/^ChatGPT · Priya, Forward email: Allow, exception, 1 condition:/)).focus();
     await userEvent.keyboard(' ');
 
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Send / Share in Gmail');
+    expect(await screen.findByRole('dialog', { name: 'Forward email' })).toBeInTheDocument();
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
   });
 
   describe('condition builder', () => {
     const openAllAgentsSend = async () => {
-      await userEvent.click(await cell(/^All agents, Gmail Send \/ Share: Ask me$/));
+      await userEvent.click(await cell(/^Workspace default, Forward email: Ask for approval$/));
       const drawer = await screen.findByRole('dialog');
       // The drawer puts focus on its first button once it opens; wait for it, as a person would.
       await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus());
@@ -164,7 +345,7 @@ describe('PermissionsPage', () => {
     const putBody = (calls: Array<{ method: string; body?: unknown }>) =>
       calls.find((call) => call.method === 'PUT')?.body;
 
-    it('builds the demo rule without typing: Allow, but Ask me when any recipient is outside my organization', async () => {
+    it('builds the demo rule without typing: Allow, but Ask for approval when any recipient is outside my organization', async () => {
       const { calls } = stubFetch({
         'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
         'PUT /v1/dashboard/rules/*/gmail.forward': ok,
@@ -180,10 +361,10 @@ describe('PermissionsPage', () => {
       expect(effect).toHaveFocus();
       expect(effect).toHaveValue('ask');
       const row = within(drawer).getByRole('listitem', { name: 'Condition 1' });
-      expect(row).toHaveTextContent('Ask me when any recipient is outside my organization');
+      expect(row).toHaveTextContent('Ask for approval when any recipient is outside my organization');
       expect(row).toHaveTextContent('My organization means your verified domains: acme.com.');
       expect(drawer).toHaveTextContent(
-        'Can forward an email without asking, but asks you first when any recipient is outside my organization.',
+        'Can forward an email without asking, but needs approval when any recipient is outside my organization.',
       );
 
       await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
@@ -191,7 +372,7 @@ describe('PermissionsPage', () => {
       expect(putBody(calls)).toEqual({ effect: 'ALLOW', conditions: [EXTERNAL_ASK] });
     });
 
-    it('names the domains: Ask me when any recipient is outside acme.com and partner.com', async () => {
+    it('names the domains: Ask for approval when any recipient is outside acme.com and partner.com', async () => {
       const { calls } = stubFetch({
         'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
         'PUT /v1/dashboard/rules/*/gmail.forward': ok,
@@ -229,7 +410,7 @@ describe('PermissionsPage', () => {
           .map((item) => item.textContent),
       ).toEqual(['acme.com', 'partner.com']);
       expect(within(drawer).getByRole('listitem', { name: 'Condition 1' })).toHaveTextContent(
-        'Ask me when any recipient is outside acme.com and partner.com',
+        'Ask for approval when any recipient is outside acme.com and partner.com',
       );
 
       await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
@@ -254,7 +435,7 @@ describe('PermissionsPage', () => {
       });
       renderPage();
 
-      await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition:/));
+      await userEvent.click(await cell(/^ChatGPT · Priya, Forward email: Allow, exception, 1 condition:/));
       const drawer = await screen.findByRole('dialog');
       const what = within(drawer).getByRole('combobox', { name: 'Condition 1: what to check' });
       expect(what).toHaveDisplayValue('Any recipient is outside my organization');
@@ -311,15 +492,15 @@ describe('PermissionsPage', () => {
         });
         renderPage();
 
-        await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Block, 2 conditions:/));
+        await userEvent.click(await cell(/^ChatGPT · Priya, Forward email: Block, exception, 2 conditions:/));
         const drawer = await screen.findByRole('dialog');
         expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye']);
         expect(within(drawer).getByRole('listitem', { name: 'Condition 1' })).toHaveTextContent(
           'Allow when note contains any of “Acme, Inc.” or “say "hi"; then bye”',
         );
 
-        // The rule Block -> Ask me, and the other row's effect Ask me -> Allow.
-        await userEvent.click(within(drawer).getByRole('button', { name: 'Ask me' }));
+        // The rule Block -> Ask for approval, and the other row's effect Ask for approval -> Allow.
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Ask for approval' }));
         await userEvent.selectOptions(
           within(drawer).getByRole('combobox', { name: 'Condition 2: what happens' }),
           'Allow',
@@ -340,7 +521,7 @@ describe('PermissionsPage', () => {
         });
         renderPage();
 
-        await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Block, 2 conditions:/));
+        await userEvent.click(await cell(/^ChatGPT · Priya, Forward email: Block, exception, 2 conditions:/));
         const drawer = await screen.findByRole('dialog');
         // The drawer puts focus on its first button once it opens.
         await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus());
@@ -365,7 +546,7 @@ describe('PermissionsPage', () => {
       });
 
       const openAcme = async () => {
-        await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Block, 2 conditions:/));
+        await userEvent.click(await cell(/^ChatGPT · Priya, Forward email: Block, exception, 2 conditions:/));
         const drawer = await screen.findByRole('dialog');
         await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus());
         return drawer;
@@ -473,7 +654,7 @@ describe('PermissionsPage', () => {
       });
       renderPage();
 
-      await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition:/));
+      await userEvent.click(await cell(/^ChatGPT · Priya, Forward email: Allow, exception, 1 condition:/));
       const drawer = await screen.findByRole('dialog');
       // The drawer puts focus on its first button once it opens.
       await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus());
@@ -525,7 +706,7 @@ describe('PermissionsPage', () => {
       stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
       renderPage();
 
-      await userEvent.click(await cell(/^All agents, Gmail Create: Ask me$/));
+      await userEvent.click(await cell(/^Workspace default, Create draft: Ask for approval$/));
       let drawer = await screen.findByRole('dialog');
       await userEvent.click(within(drawer).getByRole('button', { name: 'Add condition' }));
       const options = within(within(drawer).getByRole('combobox', { name: 'Condition 1: what to check' }))
@@ -545,7 +726,7 @@ describe('PermissionsPage', () => {
       await userEvent.click(within(drawer).getByRole('button', { name: 'Cancel' }));
 
       // Read is search + read an email: read an email has no condition fields, so neither does the cell.
-      await userEvent.click(await cell(/^All agents, Gmail Read: Allow$/));
+      await userEvent.click(await cell(/^Workspace default, Read email: Allow$/));
       drawer = await screen.findByRole('dialog');
       expect(within(drawer).queryByRole('button', { name: 'Add condition' })).toBeNull();
     });
@@ -573,11 +754,11 @@ describe('PermissionsPage', () => {
       });
       renderPage();
 
-      await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 2 conditions:/));
+      await userEvent.click(await cell(/^ChatGPT · Priya, Forward email: Allow, exception, 2 conditions:/));
       const drawer = await screen.findByRole('dialog');
       expect(within(drawer).getByRole('listitem', { name: 'Condition 1' })).toBeInTheDocument();
       expect(within(drawer).getByRole('list', { name: 'Other conditions' })).toHaveTextContent('args.note exists');
-      await userEvent.click(within(drawer).getByRole('button', { name: 'Ask me' }));
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Ask for approval' }));
       await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
 
       await waitFor(() => expect(putBody(calls)).toBeDefined());
@@ -589,13 +770,13 @@ describe('PermissionsPage', () => {
     stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
     renderPage();
 
-    const withConditions = await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Allow, 1 condition:/);
+    const withConditions = await cell(/^ChatGPT · Priya, Forward email: Allow, exception, 1 condition:/);
     expect(within(withConditions).getByTestId('condition-badge')).toHaveTextContent('1 condition');
     expect(withConditions).toHaveAttribute(
       'title',
-      'Can forward an email without asking. Ask me when any recipient is outside my organization.',
+      'Can forward an email without asking. Ask for approval when any recipient is outside my organization.',
     );
-    const plain = screen.getByRole('button', { name: /^All agents, Gmail Send \/ Share: Ask me$/ });
+    const plain = screen.getByRole('button', { name: /^Workspace default, Forward email: Ask for approval$/ });
     expect(within(plain).queryByTestId('condition-badge')).toBeNull();
   });
 
@@ -603,7 +784,7 @@ describe('PermissionsPage', () => {
     const { calls } = stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse()) });
     renderPage();
 
-    const custom = await cell(/^OpenClaw · Sam, Gmail Create: Block, edited as JSON$/);
+    const custom = await cell(/^OpenClaw · Sam, Create draft: Block, exception, custom policy$/);
     custom.focus();
     await userEvent.keyboard(' ');
     expect(toast()).toHaveTextContent(/edited as JSON/i);
@@ -611,10 +792,10 @@ describe('PermissionsPage', () => {
     await userEvent.click(custom);
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByRole('note')).toHaveTextContent(`grid:${OPENCLAW}:gmail.create_draft`);
-    for (const name of ['Allow', 'Ask me', 'Block']) {
+    for (const name of ['Allow', 'Ask for approval', 'Block']) {
       expect(within(drawer).getByRole('button', { name })).toBeDisabled();
     }
-    expect(within(drawer).getByRole('switch', { name: 'Same as All agents' })).toBeDisabled();
+    expect(within(drawer).getByRole('switch', { name: 'Same as workspace default' })).toBeDisabled();
     expect(within(drawer).queryByRole('button', { name: 'Save rule' })).toBeNull();
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
   });
@@ -627,9 +808,9 @@ describe('PermissionsPage', () => {
     });
     renderPage();
 
-    await userEvent.click(await cell(/^OpenClaw · Sam, Gmail Create: Block, edited as JSON$/));
+    await userEvent.click(await cell(/^OpenClaw · Sam, Create draft: Block, exception, custom policy$/));
     const drawer = await screen.findByRole('dialog');
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Remove custom rule' }));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Remove custom policy' }));
     // Nothing is sent until the admin confirms; Keep it backs out.
     expect(
       within(drawer).getByText(/OpenClaw · Sam then can't create a draft until you choose another rule here/),
@@ -637,8 +818,8 @@ describe('PermissionsPage', () => {
     await userEvent.click(within(drawer).getByRole('button', { name: 'Keep it' }));
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
 
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Remove custom rule' }));
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Yes, remove custom rule' }));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Remove custom policy' }));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Yes, remove custom policy' }));
 
     await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(2));
     const writes = calls.filter((call) => call.method !== 'GET');
@@ -667,13 +848,13 @@ describe('PermissionsPage', () => {
     });
     renderPage();
 
-    await userEvent.click(await cell(/^OpenClaw · Sam, Gmail Create: Block, edited as JSON$/));
+    await userEvent.click(await cell(/^OpenClaw · Sam, Create draft: Block, exception, custom policy$/));
     const drawer = await screen.findByRole('dialog');
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Remove custom rule' }));
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Yes, remove custom rule' }));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Remove custom policy' }));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Yes, remove custom policy' }));
 
     await waitFor(() => expect(toast()).toHaveTextContent('Could not reload the rules'));
-    expect(await cell(/^OpenClaw · Sam, Gmail Create: Block$/)).toBeInTheDocument();
+    expect(await cell(/^OpenClaw · Sam, Create draft: Block, exception$/)).toBeInTheDocument();
   });
 
   it('lets an admin remove a hand-written policy that decides a cell', async () => {
@@ -684,7 +865,7 @@ describe('PermissionsPage', () => {
     });
     renderPage();
 
-    await userEvent.click(await cell(/^OpenClaw · Sam, Gmail Send \/ Share: Ask me, set by a policy/));
+    await userEvent.click(await cell(/^OpenClaw · Sam, Forward email: Inherited: Ask for approval, set by a policy/));
     const drawer = await screen.findByRole('dialog');
     await userEvent.click(within(drawer).getByRole('button', { name: 'Remove that policy' }));
     expect(within(drawer).getByText(/stops applying to every agent and action it covers/)).toBeInTheDocument();
@@ -704,14 +885,14 @@ describe('PermissionsPage', () => {
     });
     renderPage();
 
-    (await cell(/^All agents, Gmail Send \/ Share: Ask me$/)).focus();
+    (await cell(/^Workspace default, Forward email: Ask for approval$/)).focus();
     await userEvent.keyboard(' ');
 
     await waitFor(() => expect(toast()).toHaveTextContent('The database is not reachable.'));
     expect(toast()).toHaveAttribute('data-tone', 'error');
     // Back to what the gateway has, not the unsaved Block.
     await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(2));
-    expect(await cell(/^All agents, Gmail Send \/ Share: Ask me$/)).toBeInTheDocument();
+    expect(await cell(/^Workspace default, Forward email: Ask for approval$/)).toBeInTheDocument();
   });
 
   describe('a VIEWER (negative case)', () => {
@@ -720,7 +901,7 @@ describe('PermissionsPage', () => {
       renderPage();
 
       expect(await screen.findByText('View only')).toBeInTheDocument();
-      const target = await cell(/^All agents, Gmail Read: Allow$/);
+      const target = await cell(/^Workspace default, Read email: Allow$/);
       target.focus();
       await userEvent.keyboard(' ');
       expect(toast()).toHaveTextContent('Only workspace admins can change rules.');
@@ -728,7 +909,7 @@ describe('PermissionsPage', () => {
       await userEvent.click(target);
       const drawer = await screen.findByRole('dialog');
       expect(within(drawer).getByRole('note')).toHaveTextContent(/only workspace admins can change it/i);
-      for (const name of ['Allow', 'Ask me', 'Block']) {
+      for (const name of ['Allow', 'Ask for approval', 'Block']) {
         expect(within(drawer).getByRole('button', { name })).toBeDisabled();
       }
       expect(within(drawer).queryByRole('button', { name: 'Save rule' })).toBeNull();
@@ -748,12 +929,12 @@ describe('PermissionsPage', () => {
       });
       renderPage();
 
-      await userEvent.click(await cell(/^OpenClaw · Sam, Gmail Create: Block, edited as JSON$/));
+      await userEvent.click(await cell(/^OpenClaw · Sam, Create draft: Block, exception, custom policy$/));
       let drawer = await screen.findByRole('dialog');
       expect(within(drawer).queryByRole('button', { name: /remove/i })).toBeNull();
       await userEvent.click(within(drawer).getAllByRole('button', { name: 'Close' })[0]);
 
-      await userEvent.click(await cell(/^OpenClaw · Sam, Gmail Send \/ Share: Ask me, set by a policy/));
+      await userEvent.click(await cell(/^OpenClaw · Sam, Forward email: Inherited: Ask for approval, set by a policy/));
       drawer = await screen.findByRole('dialog');
       expect(within(drawer).queryByRole('button', { name: /remove/i })).toBeNull();
       expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
@@ -768,13 +949,13 @@ describe('PermissionsPage', () => {
       });
       renderPage();
 
-      (await cell(/^All agents, Gmail Create: Ask me$/)).focus();
+      (await cell(/^Workspace default, Create draft: Ask for approval$/)).focus();
       await userEvent.keyboard(' ');
 
       await waitFor(() => expect(toast()).toHaveTextContent('Only workspace admins can change rules.'));
       expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(1);
       await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(2));
-      expect(await cell(/^All agents, Gmail Create: Ask me$/)).toBeInTheDocument();
+      expect(await cell(/^Workspace default, Create draft: Ask for approval$/)).toBeInTheDocument();
     });
   });
 
@@ -795,7 +976,7 @@ describe('PermissionsPage', () => {
   });
 
   describe('review fixes', () => {
-    it('warns when an All agents condition is looser than the agent’s own Block', async () => {
+    it('warns when a workspace default condition is looser than the agent’s own Block', async () => {
       const cells = {
         '* gmail.forward': { effect: 'ALLOW' as const, conditions: [EXTERNAL_ASK] },
         [`${OPENCLAW} gmail.forward`]: { effect: 'ALLOW' as const, inherited_conditions: [EXTERNAL_ASK] },
@@ -803,17 +984,15 @@ describe('PermissionsPage', () => {
       stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse({ cells })) });
       renderPage();
 
-      await userEvent.click(
-        await cell(/^OpenClaw · Sam, Gmail Send \/ Share: Allow, 1 condition: .*, same as All agents$/),
-      );
+      await userEvent.click(await cell(/^OpenClaw · Sam, Forward email: Inherited: Allow, 1 condition: .*$/));
       const drawer = await screen.findByRole('dialog');
-      // While it follows All agents, the condition is part of the rule it follows: no warning.
+      // While it follows the workspace default, the condition is part of the rule it follows: no warning.
       expect(within(drawer).queryByText(/not every request gets/i)).toBeNull();
 
       await userEvent.click(within(drawer).getByRole('button', { name: 'Block' }));
       expect(within(drawer).getByRole('note')).toHaveTextContent(/not every request gets block/i);
-      expect(within(drawer).getByRole('note')).toHaveTextContent(/only be changed on the All agents row/i);
-      expect(within(drawer).getByRole('list', { name: 'Conditions from All agents' })).toHaveTextContent(
+      expect(within(drawer).getByRole('note')).toHaveTextContent(/only be changed on the workspace default row/i);
+      expect(within(drawer).getByRole('list', { name: 'Conditions from the workspace default' })).toHaveTextContent(
         'Looser than this rule',
       );
     });
@@ -827,7 +1006,7 @@ describe('PermissionsPage', () => {
       });
       renderPage();
 
-      await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Ask me, 1 condition:/));
+      await userEvent.click(await cell(/^ChatGPT · Priya, Forward email: Ask for approval, exception, 1 condition:/));
       const drawer = await screen.findByRole('dialog');
       await userEvent.click(within(drawer).getByRole('button', { name: 'Block' }));
       expect(within(drawer).getByRole('note')).toHaveTextContent(/change or remove those conditions/i);
@@ -852,14 +1031,14 @@ describe('PermissionsPage', () => {
       });
       renderPage();
 
-      (await cell(/^All agents, Gmail Read: Allow$/)).focus();
+      (await cell(/^Workspace default, Read email: Allow$/)).focus();
       await userEvent.keyboard(' ');
 
       await waitFor(() =>
         expect(toast()).toHaveTextContent(/the save failed\. the rules could not be reloaded either/i),
       );
-      // search_messages was saved (Ask me), get_message was not (still Allow): not the all-Ask optimistic grid.
-      expect(await cell(/^All agents, Gmail Read: Ask me, varies by action$/)).toBeInTheDocument();
+      // search_messages was saved (Ask for approval), get_message was not (still Allow): not the all-Ask optimistic view.
+      expect(await cell(/^Workspace default, Read email: Ask for approval, varies by action$/)).toBeInTheDocument();
     });
 
     it('keeps an earlier error on screen when a later save succeeds', async () => {
@@ -877,9 +1056,9 @@ describe('PermissionsPage', () => {
       });
       renderPage();
 
-      (await cell(/^All agents, Gmail Send \/ Share: Ask me$/)).focus();
+      (await cell(/^Workspace default, Forward email: Ask for approval$/)).focus();
       await userEvent.keyboard(' ');
-      (await cell(/^All agents, Gmail Create: Ask me$/)).focus();
+      (await cell(/^Workspace default, Create draft: Ask for approval$/)).focus();
       await userEvent.keyboard(' ');
       release();
 
@@ -898,12 +1077,12 @@ describe('PermissionsPage', () => {
       [
         'whose actions differ',
         { [`${OPENCLAW} gmail.get_message`]: { effect: 'ASK' as const, source: 'cell' as const } },
-        /^OpenClaw · Sam, Gmail Read: Ask me, varies by action$/,
+        /^OpenClaw · Sam, Read email: Ask for approval, exception, varies by action$/,
       ],
       [
         'decided by a hand-written policy',
         { [`${OPENCLAW} gmail.forward`]: { overridden_by: 'hand-written' } },
-        /^OpenClaw · Sam, Gmail Send \/ Share: Ask me, set by a policy, same as All agents$/,
+        /^OpenClaw · Sam, Forward email: Inherited: Ask for approval, set by a policy$/,
       ],
     ])('opens the drawer instead of cycling a cell %s', async (_label, cells, name) => {
       const { calls } = stubFetch({ 'GET /v1/dashboard/rules': () => json(200, rulesResponse({ cells })) });

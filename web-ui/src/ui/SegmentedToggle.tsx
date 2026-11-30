@@ -9,7 +9,7 @@ import { focusRing } from './styles';
 interface SegmentedToggleBaseProps<T extends string> {
   value: T;
   onValueChange: (value: T) => void;
-  /** Defaults to Allow / Ask me / Block. */
+  /** Defaults to Allow / Ask for approval / Block. */
   options?: SegmentedOption<T>[];
   size?: 'sm' | 'md';
   disabled?: boolean;
@@ -26,7 +26,7 @@ type SegmentedToggleLabel =
 export type SegmentedToggleProps<T extends string> = SegmentedToggleBaseProps<T> & SegmentedToggleLabel;
 
 /**
- * One-of-N choice, Allow / Ask me / Block by default. Tab moves focus to the selected segment,
+ * One-of-N choice, Allow / Ask for approval / Block by default. Tab moves focus to the selected segment,
  * the arrow keys (and Home / End) move between segments, and Space or Enter selects the focused one.
  * A selection can only be changed, never cleared.
  */

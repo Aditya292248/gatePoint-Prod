@@ -24,6 +24,8 @@ export interface Connection {
   accountEmail: string;
   scopes: string[];
   status: ConnectionStatus;
+  /** The provider's error code when status is ERROR, e.g. invalid_grant. */
+  lastError: string | null;
   lastUsedAt: string | null;
 }
 
@@ -39,6 +41,7 @@ export async function fetchConnections(): Promise<Connection[]> {
       accountEmail: connection.external_email,
       scopes: connection.granted_scopes,
       status: connection.status,
+      lastError: connection.last_error,
       lastUsedAt: connection.last_used_at,
     }));
 }

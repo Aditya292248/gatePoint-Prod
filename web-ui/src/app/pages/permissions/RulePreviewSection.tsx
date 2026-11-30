@@ -27,7 +27,7 @@ type Run = { key: string | null; result: RulePreview | null; error: string | nul
  * re-runs (debounced) as the rule is edited. Nothing is saved by it.
  *
  * `updates` is the rule being edited, one entry per action of the cell. `unavailable` says why
- * it cannot be previewed right now (an unfinished condition row, an agent following All agents).
+ * it cannot be previewed right now (an unfinished condition row, an agent following the workspace default).
  */
 const RulePreviewSection: React.FC<{
   agentId: string;
@@ -85,23 +85,20 @@ const RulePreviewSection: React.FC<{
   const settled = result && !loading && !unavailable;
 
   return (
-    <section
-      aria-labelledby="rule-preview-heading"
-      className="flex flex-col gap-3 rounded-xl border border-gp-muted/60 p-4"
-    >
+    <section aria-labelledby="rule-preview-heading" className="flex flex-col gap-3 border-t border-gp-line pt-5">
       <div>
-        <h3 id="rule-preview-heading" className="flex items-center gap-2 text-[13px] font-semibold text-gray-300">
-          <FlaskConical className="h-[15px] w-[15px]" aria-hidden="true" />
+        <h3 id="rule-preview-heading" className="flex items-center gap-2 text-base/snug font-semibold text-white">
+          <FlaskConical className="h-4 w-4 text-gp-fg-2" aria-hidden="true" />
           Preview against recent calls
         </h3>
-        <p className="mt-1.5 text-sm/normal text-gray-400">
+        <p className="mt-1 text-sm/normal text-gp-fg-2">
           See how this rule would have decided the latest requests to {phrase}, before you save it. Nothing is changed
           or sent.
         </p>
       </div>
 
       {unavailable ? (
-        <p className="text-sm/normal text-gray-300" role="note">
+        <p className="text-sm/normal text-gp-fg-2" role="note">
           {unavailable}
         </p>
       ) : !asked ? (
@@ -114,7 +111,7 @@ const RulePreviewSection: React.FC<{
 
       <div aria-live="polite" className="flex flex-col gap-3">
         {loading ? (
-          <p className="text-sm/normal text-gray-400">
+          <p className="text-sm/normal text-gp-fg-2">
             {result ? 'Updating the preview…' : 'Checking recent requests…'}
           </p>
         ) : null}
@@ -131,12 +128,12 @@ const RulePreviewSection: React.FC<{
         {result && !unavailable ? (
           <div className={cx('flex flex-col gap-3', loading && 'opacity-60')}>
             {result.evaluated === 0 ? (
-              <p className="text-sm/normal text-gray-300">
+              <p className="text-sm/normal text-gp-fg-2">
                 No recent requests to check yet. Once agents start to {phrase}, you will see here how this rule would
                 have decided them.
               </p>
             ) : result.changes.length === 0 ? (
-              <p className="text-sm/normal text-gray-200">
+              <p className="text-sm/normal text-white">
                 None of the last {result.evaluated} {result.evaluated === 1 ? 'request' : 'requests'} would have gone
                 differently.
               </p>
@@ -144,12 +141,12 @@ const RulePreviewSection: React.FC<{
               <>
                 <ul className="flex flex-col gap-1" aria-label="What would change">
                   {result.changes.map((change) => (
-                    <li key={`${change.actionId}:${change.from}:${change.to}`} className="text-sm/normal text-gray-100">
+                    <li key={`${change.actionId}:${change.from}:${change.to}`} className="text-sm/normal text-white">
                       {describePreviewChange(change, titleOf(change.actionId))}.
                     </li>
                   ))}
                 </ul>
-                <p className="text-xs/normal text-gray-500">
+                <p className="text-[13px]/normal text-gp-fg-2">
                   Of the last {result.evaluated} {result.evaluated === 1 ? 'request' : 'requests'}, {result.unchanged}{' '}
                   would stay the same.
                 </p>
@@ -157,18 +154,18 @@ const RulePreviewSection: React.FC<{
                   {result.calls.slice(0, MAX_LISTED).map((call) => (
                     <li
                       key={call.id}
-                      className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-lg border border-gp-muted/60 bg-gp-well px-3 py-2"
+                      className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-md border border-gp-line bg-gp-well px-3 py-2"
                     >
-                      <span className="min-w-0 text-sm/normal text-gray-200">
+                      <span className="min-w-0 text-sm/normal text-white">
                         {call.summary}
-                        <span className="block text-xs/normal text-gray-500">
+                        <span className="block text-[13px]/normal text-gp-fg-2">
                           {call.agentName} · {when(call.at)}
                         </span>
                       </span>
-                      <span className="flex shrink-0 items-center gap-1.5 text-xs/normal font-semibold">
+                      <span className="flex shrink-0 items-center gap-1.5 text-[13px]/normal font-semibold">
                         <span className="sr-only">Was </span>
                         <span className={toneText[call.then]}>{DECISION_META[call.then].label}</span>
-                        <ArrowRight className="h-3 w-3 text-gray-500" aria-hidden="true" />
+                        <ArrowRight className="h-3.5 w-3.5 text-gp-fg-2" aria-hidden="true" />
                         <span className="sr-only">now </span>
                         <span className={toneText[call.now]}>{DECISION_META[call.now].label}</span>
                       </span>
@@ -176,13 +173,13 @@ const RulePreviewSection: React.FC<{
                   ))}
                 </ul>
                 {result.calls.length > MAX_LISTED ? (
-                  <p className="text-xs/normal text-gray-500">and {result.calls.length - MAX_LISTED} more</p>
+                  <p className="text-[13px]/normal text-gp-fg-2">and {result.calls.length - MAX_LISTED} more</p>
                 ) : null}
               </>
             )}
 
             {result.skipped > 0 ? (
-              <p className="text-xs/normal text-gray-500">
+              <p className="text-[13px]/normal text-gp-fg-2">
                 {result.skipped} older {result.skipped === 1 ? 'request was' : 'requests were'} left out: nothing was
                 stored that lets them be checked again.
               </p>
@@ -192,8 +189,8 @@ const RulePreviewSection: React.FC<{
       </div>
 
       {settled ? (
-        <details className="text-xs/normal text-gray-500">
-          <summary className="w-fit cursor-pointer rounded text-gray-400 hover:text-gray-200">
+        <details className="text-[13px]/normal text-gp-fg-2">
+          <summary className="w-fit cursor-pointer rounded text-gp-link hover:underline">
             What this preview can&apos;t tell you
           </summary>
           <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-4">

@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Info, Lock, Plus, X } from 'lucide-react';
+import { Drawer } from '../../../ui';
+import { actionLabel } from '../../data/actionLabels';
 import {
   ALL_AGENTS,
   type ConditionField,
@@ -9,8 +11,8 @@ import {
   type VerbId,
 } from '../../data/types';
 import { DECISIONS, DECISION_META } from '../../ui/decisions';
-import { DecisionToggle, Switch, Tile } from '../../ui/primitives';
-import { button, cx, fieldControl, iconButton, toneText } from '../../ui/styles';
+import { Switch } from '../../ui/primitives';
+import { button, cx, fieldControl, iconButton, tone, toneText } from '../../ui/styles';
 import {
   EFFECT_LEAD,
   OPERATOR_WORDS,
@@ -53,7 +55,7 @@ export interface CellTarget {
   verb: VerbId;
 }
 
-/** What the drawer asks the page to save. */
+/** What the editor asks the page to save. */
 export type CellSave =
   | { kind: 'save'; updates: ReturnType<typeof cellUpdates> }
   | { kind: 'clear'; actionIds: string[] }
@@ -62,16 +64,56 @@ export type CellSave =
 /** The gateway keeps at most this many condition rows per rule. */
 const MAX_ROWS = 25;
 
-const note = 'flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm/normal';
+const note = 'flex items-start gap-3 rounded-md border px-4 py-3 text-sm/normal [&>svg]:mt-0.5 [&>svg]:h-4 [&>svg]:w-4';
+const noteNeutral = 'border-gp-line bg-gp-well text-gp-fg-2';
+const noteWarning = 'border-gp-ask-tint/30 bg-[#1a1609] text-white';
+const sectionTitle = 'text-base/snug font-semibold text-white';
+const secondary = 'text-[13px]/normal text-gp-fg-2';
 
-/** How each row's effect continues the rule's sentence: "..., but asks you first when ...". */
+/** How each row's effect continues the rule's sentence: "..., but needs approval when ...". */
 const CLAUSE: Record<Decision, string> = {
-  ask: 'asks you first when',
+  ask: 'needs approval when',
   block: 'is blocked when',
   allow: 'goes ahead without asking when',
 };
 
-/** A condition row the builder does not edit (from All agents, or saved some other way), in words. */
+/** Allow / Ask for approval / Block, as three pressed-or-not buttons. */
+const DecisionChoice: React.FC<{
+  value: Decision;
+  onChange: (value: Decision) => void;
+  disabled: boolean;
+  labelledBy: string;
+}> = ({ value, onChange, disabled, labelledBy }) => (
+  <div
+    role="group"
+    aria-labelledby={labelledBy}
+    className="grid grid-cols-3 gap-1 rounded-md border border-gp-line bg-gp-well p-1"
+  >
+    {DECISIONS.map((decision) => {
+      const pressed = decision === value;
+      return (
+        <button
+          key={decision}
+          type="button"
+          aria-pressed={pressed}
+          disabled={disabled}
+          onClick={() => onChange(decision)}
+          className={cx(
+            'min-h-[40px] rounded border px-2 py-1.5 text-[15px]/tight font-semibold transition-colors duration-gp-fast disabled:cursor-not-allowed max-md:min-h-[44px]',
+            pressed
+              ? tone[decision]
+              : 'border-transparent text-gp-fg-2 enabled:hover:bg-white/[0.05] enabled:hover:text-white',
+            disabled && !pressed && 'opacity-60',
+          )}
+        >
+          {DECISION_META[decision].label}
+        </button>
+      );
+    })}
+  </div>
+);
+
+/** A condition row the builder does not edit (from the workspace default, or saved some other way), in words. */
 const ConditionLine: React.FC<{
   condition: RuleCondition;
   field: ConditionField | undefined;
@@ -83,27 +125,22 @@ const ConditionLine: React.FC<{
   return (
     <li
       className={cx(
-        'flex items-start justify-between gap-3 rounded-lg border bg-gp-well px-3 py-2',
-        looser ? 'border-gp-ask-tint/40' : 'border-gp-muted/60',
+        'flex items-start justify-between gap-3 rounded-md border bg-gp-well px-3 py-2',
+        looser ? 'border-gp-ask-tint/40' : 'border-gp-line',
       )}
     >
-      <span className={cx('text-sm/normal', known ? 'text-gray-200' : 'font-mono text-xs/normal text-gray-300')}>
+      <span className={cx('text-sm/normal', known ? 'text-white' : 'font-mono text-[13px]/normal text-gp-fg-2')}>
         {text}
         {looser ? (
-          <span className="mt-0.5 block font-sans text-xs/normal text-gp-ask">Looser than this rule</span>
+          <span className="mt-0.5 block font-sans text-[13px]/normal text-gp-ask">Looser than this rule</span>
         ) : null}
       </span>
       <span className="flex shrink-0 items-center gap-2">
-        <span className={cx('text-xs/normal font-semibold', toneText[condition.decision])}>
+        <span className={cx('text-[13px]/normal font-semibold', toneText[condition.decision])}>
           {DECISION_META[condition.decision].label}
         </span>
         {onRemove ? (
-          <button
-            type="button"
-            className={cx(iconButton, '!h-[26px] !w-[26px]')}
-            aria-label={`Remove condition ${text}`}
-            onClick={onRemove}
-          >
+          <button type="button" className={iconButton} aria-label={`Remove condition ${text}`} onClick={onRemove}>
             <X aria-hidden="true" />
           </button>
         ) : null}
@@ -123,9 +160,9 @@ const placeholderFor = (field: ConditionField, operator: string, entries: number
 };
 
 /**
- * One condition row in the builder: "[Ask me] when [Recipient domains] [include one outside]
- * [acme.com]", with the row as a sentence underneath. Native selects and inputs, so it works with
- * the keyboard and screen readers as they are.
+ * One condition row in the builder: "[Ask for approval] when [Recipient domains] [include one
+ * outside] [acme.com]", with the row as a sentence underneath. Native selects and inputs, so it
+ * works with the keyboard and screen readers as they are.
  */
 const ConditionRowEditor: React.FC<{
   index: number;
@@ -215,8 +252,8 @@ const ConditionRowEditor: React.FC<{
       data-row-key={row.key}
       aria-label={`Condition ${n}`}
       className={cx(
-        'flex flex-col gap-2 rounded-xl border bg-gp-well p-3',
-        error ? 'border-gp-block-tint/50' : 'border-gp-muted/60',
+        'flex flex-col gap-2.5 rounded-md border bg-gp-well p-3',
+        error ? 'border-gp-block-tint/50' : 'border-gp-line',
       )}
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -233,10 +270,10 @@ const ConditionRowEditor: React.FC<{
             </option>
           ))}
         </select>
-        <span className="text-sm/normal text-gray-400">when</span>
+        <span className="text-sm/normal text-gp-fg-2">when</span>
         <select
           aria-label={`Condition ${n}: what to check`}
-          className={cx(fieldControl, 'min-w-0 max-w-full flex-1')}
+          className={cx(fieldControl, 'min-w-0 flex-1 basis-48')}
           value={fieldOption(field.field, field.kind === 'boolean' ? row.truth : true)}
           disabled={readOnly}
           onChange={(e) => chooseField(e.target.value)}
@@ -259,12 +296,7 @@ const ConditionRowEditor: React.FC<{
           )}
         </select>
         {readOnly ? null : (
-          <button
-            type="button"
-            className={cx(iconButton, 'ml-auto !h-[30px] !w-[30px]')}
-            aria-label={`Remove condition ${n}`}
-            onClick={onRemove}
-          >
+          <button type="button" className={iconButton} aria-label={`Remove condition ${n}`} onClick={onRemove}>
             <X aria-hidden="true" />
           </button>
         )}
@@ -273,7 +305,7 @@ const ConditionRowEditor: React.FC<{
         <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label={`Condition ${n}: how to compare`}
-            className={fieldControl}
+            className={cx(fieldControl, 'max-md:w-full')}
             value={row.operator}
             disabled={readOnly}
             onChange={(e) => onChange(withOperator(row, e.target.value))}
@@ -312,7 +344,7 @@ const ConditionRowEditor: React.FC<{
         </>
       ) : null}
       {parts && !readOnly ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm/normal text-gray-300">
+        <div className="flex flex-wrap items-center gap-2 text-sm/normal text-gp-fg-2">
           <span>
             Is “{row.input.trim()}” one entry or {parts.length}?
           </span>
@@ -337,18 +369,18 @@ const ConditionRowEditor: React.FC<{
           {row.entries.map((entry, i) => (
             <li
               key={entryKeys[i]}
-              className="flex max-w-full items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] py-0.5 pl-2 pr-0.5 text-sm/normal text-gray-200"
+              className="flex max-w-full items-center gap-1 rounded border border-white/[0.14] bg-gp-raised py-0.5 pl-2 pr-0.5 text-sm/normal text-white"
             >
               <span className="min-w-0 whitespace-pre-wrap break-words">
                 {entry}
                 {field.kind === 'domains' && isAddress(entry) ? (
-                  <span className="text-gray-500"> · all of {entryDomain(entry)}</span>
+                  <span className="text-gp-fg-2"> · all of {entryDomain(entry)}</span>
                 ) : null}
               </span>
               {readOnly ? null : (
                 <button
                   type="button"
-                  className={cx(iconButton, '!h-[22px] !w-[22px] shrink-0')}
+                  className={cx(iconButton, '!h-7 !w-7 max-md:!h-9 max-md:!w-9')}
                   aria-label={`Remove “${entry}” from condition ${n}`}
                   onClick={() => removeEntry(i)}
                 >
@@ -359,14 +391,14 @@ const ConditionRowEditor: React.FC<{
           ))}
         </ul>
       ) : null}
-      <p className="text-sm/normal text-gray-200">{sentence}</p>
+      <p className="text-sm/normal text-white">{sentence}</p>
       {error ? (
-        <p id={errorId} className="text-xs/normal text-gp-block">
+        <p id={errorId} className="text-[13px]/normal text-gp-block">
           {error}
         </p>
       ) : null}
       {notes.map((text) => (
-        <p key={text} className="text-xs/normal text-gray-400">
+        <p key={text} className={secondary}>
           {text}
         </p>
       ))}
@@ -384,32 +416,37 @@ const RemoveAction: React.FC<{
   onConfirm: () => void;
 }> = ({ label, consequence, confirming, onAsk, onCancel, onConfirm }) =>
   confirming ? (
-    <span className="flex flex-col gap-2 pl-[26px]">
-      <span className="text-sm/normal text-gray-200">{consequence} The change is recorded in the decision log.</span>
-      <span className="flex gap-2">
-        <button type="button" className={button('primary')} onClick={onConfirm}>
+    <span className="flex flex-col gap-2 pl-7">
+      <span className="text-sm/normal text-white">{consequence} The change is recorded in the decision log.</span>
+      <span className="flex flex-wrap gap-2">
+        <button type="button" className={button('danger', 'sm')} onClick={onConfirm}>
           Yes, {label.charAt(0).toLowerCase() + label.slice(1)}
         </button>
-        <button type="button" className={button('ghost')} onClick={onCancel}>
+        <button type="button" className={button('ghost', 'sm')} onClick={onCancel}>
           Keep it
         </button>
       </span>
     </span>
   ) : (
-    <span className="pl-[26px]">
-      <button type="button" className={button('ghost')} onClick={onAsk}>
+    <span className="pl-7">
+      <button type="button" className={button('default', 'sm')} onClick={onAsk}>
         {label}
       </button>
     </span>
   );
 
-/** The editor shown for one grid cell: its decision and its condition rows. */
-const CellDrawerBody: React.FC<{
+/**
+ * The editor for one cell of the table: its decision, its conditions, whether an agent follows the
+ * workspace default, and a preview. Its header says which scope it changes: the workspace default
+ * or one agent's exception, and saving writes to that scope only.
+ */
+const CellDrawer: React.FC<{
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   data: PermissionsData;
   target: CellTarget;
-  onClose: () => void;
   onSave: (save: CellSave) => void;
-}> = ({ data, target, onClose, onSave }) => {
+}> = ({ open, onOpenChange, data, target, onSave }) => {
   const tool = data.tools.find((t) => t.id === target.toolId)!;
   const agent = data.agents.find((a) => a.id === target.agentId)!;
   const verb = data.verbs.find((v) => v.id === target.verb)!;
@@ -417,6 +454,9 @@ const CellDrawerBody: React.FC<{
   const fallback = resolveCell(data, data.rules, ALL_AGENTS, target.toolId, target.verb);
   const phrase = cellPhrase(base.actions, verb.label);
   const isDefaultRow = target.agentId === ALL_AGENTS;
+  const named = actionLabel(tool.id, verb.id, verb.label);
+  const title = named === verb.label ? `${verb.label} in ${tool.name}` : named;
+  const scope = isDefaultRow ? 'Workspace default' : `Exception for ${agent.name}`;
   const fields = cellFields(base.actions);
   const fieldFor = (condition: RuleCondition) => fields.find((f) => f.field === condition.field);
   const own = ownConditions(base.perAction);
@@ -434,7 +474,7 @@ const CellDrawerBody: React.FC<{
     base.actions.filter((_, i) => base.perAction[i].custom),
     verb.label,
   );
-  const removeConsequence = `${isDefaultRow ? 'Every agent without its own rule' : agent.name} then can't ${customPhrase} until you choose another rule here.`;
+  const removeConsequence = `${isDefaultRow ? 'Every agent without an exception' : agent.name} then can't ${customPhrase} until you choose another rule here.`;
   // Which hand-written policies the admin asked to remove; nothing is sent until they confirm.
   const [confirmRemove, setConfirmRemove] = useState<'custom' | 'overriding' | null>(null);
 
@@ -467,6 +507,8 @@ const CellDrawerBody: React.FC<{
     else list.current?.querySelector<HTMLElement>(`[data-row-key="${focusTarget.key}"] select`)?.focus();
   });
 
+  const close = () => onOpenChange(false);
+
   const drafts = rows.map((row) => draftToCondition(row, fields));
   const conditions = drafts.flatMap((draft) => ('condition' in draft ? [draft.condition] : []));
   const hasErrors = drafts.some((draft) => 'error' in draft);
@@ -474,14 +516,14 @@ const CellDrawerBody: React.FC<{
   const unchanged = inherit === base.inherit && !base.mixed && (inherit || (!hasErrors && sameAsSaved(base, updates)));
 
   // Rows that give matching requests a looser result than `decision`: a matched condition applies
-  // before the rule's own decision. Inherited rows only count once the agent has its own rule (when
-  // it follows All agents, they are part of that rule). They cannot be changed here.
+  // before the rule's own decision. Inherited rows only count once the agent has an exception (when
+  // it follows the workspace default, they are part of that rule). They cannot be changed here.
   const looserRows = looserThan([...conditions, ...keptOthers], decision);
   const looserInherited = inherit ? [] : looserThan(inheritedConditions, decision);
   const isLooser = (condition: RuleCondition) =>
     [...looserRows, ...looserInherited].some((c) => sameCondition(c, condition));
 
-  // Any edit gives the agent its own rule, so Save keeps it.
+  // Any edit gives the agent an exception of its own, so Save keeps it.
   const chooseDecision = (next: Decision) => {
     setDecision(next);
     setInherit(false);
@@ -521,10 +563,11 @@ const CellDrawerBody: React.FC<{
 
   const save = () => {
     if (unchanged) {
-      onClose();
+      close();
       return;
     }
     if (inherit && !isDefaultRow) {
+      // Back to the workspace default: only this agent's own rules go, the default is untouched.
       const ownActions = base.actions.filter(
         (action) => ruleOf(data.rules, target.agentId, action.id).source === 'own',
       );
@@ -568,41 +611,55 @@ const CellDrawerBody: React.FC<{
   const showConditions =
     fields.length > 0 || rows.length > 0 || keptOthers.length > 0 || inheritedConditions.length > 0;
 
-  return (
+  const footer = readOnly ? (
+    <button type="button" className={button('default')} onClick={close}>
+      Close
+    </button>
+  ) : (
     <>
-      <div className="flex items-start gap-3 border-b border-gp-muted/60 px-6 py-5">
-        <Tile icon={tool.icon} size="md" />
-        <div className="min-w-0 flex-1">
-          <h2 id="cell-drawer-title" className="text-balance text-lg/normal font-semibold leading-tight text-white">
-            {verb.label} in {tool.name}
-          </h2>
-          <p className="text-sm/normal text-gray-500">
-            {isDefaultRow ? 'Default for all agents' : `For ${agent.name}`} · {phrase}
-          </p>
-        </div>
-        <button type="button" className={iconButton} aria-label="Close" onClick={onClose}>
-          <X aria-hidden="true" />
-        </button>
-      </div>
+      <span className="mr-auto text-[13px]/normal text-gp-fg-2">Applies to new requests right away.</span>
+      <button type="button" className={button('default')} onClick={close}>
+        Cancel
+      </button>
+      <button type="button" className={button('primary')} onClick={save}>
+        Save rule
+      </button>
+    </>
+  );
 
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-6">
+  return (
+    <Drawer
+      open={open}
+      onOpenChange={onOpenChange}
+      title={title}
+      description={
+        <>
+          <span className="font-semibold text-white" data-testid="rule-scope">
+            {scope}
+          </span>
+          <span> · {tool.name}</span>
+        </>
+      }
+      footer={footer}
+    >
+      <div className="flex flex-col gap-6">
         {!data.canEdit ? (
-          <p className={cx(note, 'border-gp-muted/60 text-gray-300')} role="note">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
+          <p className={cx(note, noteNeutral)} role="note">
+            <Lock className="text-gp-fg-2" aria-hidden="true" />
             You can see this rule, but only workspace admins can change it.
           </p>
         ) : base.custom ? (
-          <div className={cx(note, 'flex-col border-gp-ask-tint/30 bg-gp-ask-tint/5 text-gray-200')} role="note">
-            <span className="flex items-start gap-2.5">
+          <div className={cx(note, noteWarning, 'flex-col')} role="note">
+            <span className="flex items-start gap-3">
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-gp-ask" aria-hidden="true" />
               <span>
-                This rule was written as a JSON policy (
-                <code className="font-mono text-xs/normal">{customPolicyIds.join(', ')}</code>), which the grid cannot
-                edit. It stays in force until you remove it.
+                This rule is a custom policy written as JSON (
+                <code className="font-mono text-[13px]/normal">{customPolicyIds.join(', ')}</code>), which this page
+                can&apos;t edit. It stays in force until you remove it.
               </span>
             </span>
             <RemoveAction
-              label="Remove custom rule"
+              label="Remove custom policy"
               consequence={removeConsequence}
               confirming={confirmRemove === 'custom'}
               onAsk={() => setConfirmRemove('custom')}
@@ -613,18 +670,19 @@ const CellDrawerBody: React.FC<{
         ) : null}
 
         {base.overriddenBy.length ? (
-          <div className={cx(note, 'flex-col border-gp-muted/60 text-gray-300')} role="note">
-            <span className="flex items-start gap-2.5">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
+          <div className={cx(note, noteNeutral, 'flex-col')} role="note">
+            <span className="flex items-start gap-3">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-gp-link" aria-hidden="true" />
               <span>
-                A hand-written policy (<code className="font-mono text-xs/normal">{base.overriddenBy.join(', ')}</code>)
-                decides this today, so a change here only takes effect once that policy no longer applies.
+                A hand-written policy (
+                <code className="font-mono text-[13px]/normal">{base.overriddenBy.join(', ')}</code>) decides this
+                today, so a change here only takes effect once that policy no longer applies.
               </span>
             </span>
             {data.canEdit ? (
               <RemoveAction
                 label={base.overriddenBy.length === 1 ? 'Remove that policy' : 'Remove those policies'}
-                consequence="It stops applying to every agent and action it covers, and the grid's rules decide them instead."
+                consequence="It stops applying to every agent and action it covers, and the rules on this page decide them instead."
                 confirming={confirmRemove === 'overriding'}
                 onAsk={() => setConfirmRemove('overriding')}
                 onCancel={() => setConfirmRemove(null)}
@@ -636,61 +694,70 @@ const CellDrawerBody: React.FC<{
 
         {base.actions.length > 1 ? (
           <div className="flex flex-col gap-2">
-            <span className="text-sm/normal text-gray-300">This rule covers</span>
+            <h3 className={sectionTitle}>This rule covers</h3>
             <ul className="flex flex-col gap-1.5">
               {base.actions.map((action, i) => (
-                <li key={action.id} className="flex items-center justify-between gap-3 text-sm/normal">
-                  <span className="text-gray-200">{action.title}</span>
+                <li key={action.id} className="flex items-center justify-between gap-3 text-[15px]/normal">
+                  <span className="text-white">{action.title}</span>
                   {base.mixed ? (
-                    <span className={cx('text-xs/normal font-semibold', toneText[base.perAction[i].decision])}>
+                    <span className={cx('text-sm/normal font-semibold', toneText[base.perAction[i].decision])}>
                       {DECISION_META[base.perAction[i].decision].label} now
                     </span>
                   ) : null}
                 </li>
               ))}
             </ul>
-            {base.mixed ? (
-              <p className="text-xs/normal text-gray-500">These differ today. Saving gives them all the same rule.</p>
-            ) : null}
+            {base.mixed ? <p className={secondary}>These differ today. Saving gives them all the same rule.</p> : null}
           </div>
         ) : null}
 
         {!isDefaultRow ? (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-gp-muted/60 px-3.5 py-3">
-            <span className="text-sm/normal">
-              <b>Same as All agents</b>
-              <span className="block text-xs/normal text-gray-500">Turn off to give {agent.name} its own rule.</span>
+          <div className="flex items-center justify-between gap-4 rounded-md border border-gp-line bg-gp-well px-4 py-3">
+            <span className="min-w-0">
+              <span className="block text-[15px]/snug font-semibold text-white">Same as workspace default</span>
+              <span className={cx('mt-0.5 block', secondary)}>
+                {inherit
+                  ? `${agent.name} follows the workspace default. Turn off to give it an exception.`
+                  : `${agent.name} has its own exception. Turn on to follow the workspace default again.`}
+              </span>
             </span>
-            <Switch checked={inherit} onChange={toggleInherit} label="Same as All agents" disabled={readOnly} />
+            <Switch checked={inherit} onChange={toggleInherit} label="Same as workspace default" disabled={readOnly} />
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-2">
-          <span className="text-sm/normal text-gray-300">
+        <div className="flex flex-col gap-2.5">
+          <h3 id="rule-decision-heading" className={sectionTitle}>
             When {isDefaultRow ? 'an agent' : 'this agent'} tries to {phrase}
-          </span>
-          <DecisionToggle value={decision} onChange={chooseDecision} large disabled={readOnly} />
-          <p className="mt-1 text-sm/normal text-gray-400" aria-live="polite">
+          </h3>
+          <DecisionChoice
+            value={decision}
+            onChange={chooseDecision}
+            disabled={readOnly}
+            labelledBy="rule-decision-heading"
+          />
+          <p className="text-sm/normal text-gp-fg-2" aria-live="polite">
             {sentence}.
           </p>
           {looserRows.length || looserInherited.length ? (
-            <p className={cx(note, 'mt-1 border-gp-ask-tint/30 bg-gp-ask-tint/5 text-gray-200')} role="note">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-gp-ask" aria-hidden="true" />
+            <p className={cx(note, noteWarning)} role="note">
+              <AlertTriangle className="text-gp-ask" aria-hidden="true" />
               <span>
                 Not every request gets {DECISION_META[decision].label}: a request that matches a condition marked looser
                 below gets that condition&apos;s result instead.
                 {looserRows.length ? ' Change or remove those conditions to apply this rule to every request.' : ''}
-                {looserInherited.length ? ' Conditions from All agents can only be changed on the All agents row.' : ''}
+                {looserInherited.length
+                  ? ' Conditions from the workspace default can only be changed on the workspace default row.'
+                  : ''}
               </span>
             </p>
           ) : null}
         </div>
 
         {showConditions ? (
-          <div className="flex flex-col gap-2">
-            <span id="conditions-heading" className="text-sm/normal text-gray-300">
+          <div className="flex flex-col gap-2.5">
+            <h3 id="conditions-heading" className={sectionTitle}>
               Conditions
-            </span>
+            </h3>
             {rows.length ? (
               <ul ref={list} className="flex flex-col gap-2" aria-labelledby="conditions-heading">
                 {rows.map((row, i) => (
@@ -708,10 +775,12 @@ const CellDrawerBody: React.FC<{
                   />
                 ))}
               </ul>
-            ) : fields.length && !readOnly ? (
-              <p className="text-xs/normal text-gray-500">
-                Add a condition to give some requests a different result, such as asking you when a recipient is outside
-                your organization.
+            ) : fields.length ? (
+              <p className="text-sm/normal text-gp-fg-2">
+                No conditions: this rule applies to every request.
+                {readOnly
+                  ? ''
+                  : ' Add one to give some requests a different result, such as asking for approval when a recipient is outside your organization.'}
               </p>
             ) : null}
             {fields.length && !readOnly && rows.length < MAX_ROWS ? (
@@ -724,7 +793,7 @@ const CellDrawerBody: React.FC<{
             ) : null}
             {keptOthers.length ? (
               <>
-                <span className="mt-1 text-xs/normal text-gray-500">
+                <span className={cx('mt-1', secondary)}>
                   Set through the API in a form this page can&apos;t edit. Saving keeps them unless you remove them.
                 </span>
                 <ul className="flex flex-col gap-1.5" aria-label="Other conditions">
@@ -742,10 +811,10 @@ const CellDrawerBody: React.FC<{
             ) : null}
             {inheritedConditions.length ? (
               <>
-                <span className="mt-1 text-xs/normal text-gray-500">
-                  From All agents, these apply to {agent.name} too:
+                <span className={cx('mt-1', secondary)}>
+                  From the workspace default, these apply to {agent.name} too:
                 </span>
-                <ul className="flex flex-col gap-1.5" aria-label="Conditions from All agents">
+                <ul className="flex flex-col gap-1.5" aria-label="Conditions from the workspace default">
                   {inheritedConditions.map((condition) => (
                     <ConditionLine
                       key={describeCondition(condition) + condition.decision}
@@ -768,7 +837,7 @@ const CellDrawerBody: React.FC<{
             phrase={phrase}
             unavailable={
               inherit && !isDefaultRow
-                ? `${agent.name} follows All agents, so it has no rule of its own to preview. Change the rule above to try one out.`
+                ? `${agent.name} follows the workspace default, so it has no exception to preview. Change the rule above to try one out.`
                 : hasErrors
                   ? 'Finish the condition rows above to preview this rule.'
                   : null
@@ -776,26 +845,8 @@ const CellDrawerBody: React.FC<{
           />
         )}
       </div>
-
-      <div className="flex items-center gap-3 border-t border-gp-muted/60 px-6 pb-[max(16px,env(safe-area-inset-bottom,0px))] pt-4">
-        {readOnly ? (
-          <button type="button" className={cx(button('ghost'), 'ml-auto')} onClick={onClose}>
-            Close
-          </button>
-        ) : (
-          <>
-            <span className="mr-auto text-xs/normal text-gray-500">Applies to new requests right away.</span>
-            <button type="button" className={button('ghost')} onClick={onClose}>
-              Cancel
-            </button>
-            <button type="button" className={button('primary')} onClick={save}>
-              Save rule
-            </button>
-          </>
-        )}
-      </div>
-    </>
+    </Drawer>
   );
 };
 
-export default CellDrawerBody;
+export default CellDrawer;

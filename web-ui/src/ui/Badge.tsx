@@ -7,11 +7,11 @@ export type BadgeTone = Decision | 'info' | 'neutral';
 
 const TONE: Record<BadgeTone, string> = {
   ...DECISION_TONE,
-  info: 'border-gp-highlight/30 bg-gp-highlight/10 text-gp-highlight',
-  neutral: 'border-white/10 bg-white/[0.04] text-gray-300',
+  info: 'border-gp-link/30 bg-gp-link/10 text-gp-link',
+  neutral: 'border-white/10 bg-white/[0.05] text-gp-fg-2',
 };
 
-const DOT: Record<BadgeTone, string> = { ...DECISION_DOT, info: 'bg-gp-highlight', neutral: 'bg-gray-400' };
+const DOT: Record<BadgeTone, string> = { ...DECISION_DOT, info: 'bg-gp-link', neutral: 'bg-gp-fg-3' };
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   tone?: BadgeTone;
@@ -31,7 +31,7 @@ export const Badge: React.FC<BadgeProps> = ({
 }) => (
   <span
     className={cx(
-      'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs/5 font-medium',
+      'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-0.5 text-[13px]/5 font-medium',
       '[&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0',
       TONE[tone],
       className,

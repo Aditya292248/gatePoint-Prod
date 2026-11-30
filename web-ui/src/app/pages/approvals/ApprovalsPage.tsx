@@ -1,47 +1,30 @@
-// The approvals inbox: requests waiting for an answer (newest first, with a countdown and warning
-// badges) and the ones already decided. Reloads every POLL_MS. Approve and Deny update the list at
-// once and put the request back, with a toast, if the gateway refuses (409: someone else answered).
-// It says when the lists were last refreshed, and when a refresh fails it keeps them and says so.
-// Approved requests say whether the call has run yet: approving is not running.
+// The Approvals workbench (/approvals and /approvals/:approvalId): Pending and History views, the
+// list on the left and the selected request's detail on the right when the width allows (on a phone,
+// the list, then the request on its own page). The selected request comes from the address only, so
+// a reload, a poll that reorders the list or a slow answer never swaps what is on screen; the detail
+// (./ApprovalDetail.tsx) is keyed by that id and acts only on the request it shows.
+//
+// The lists reload every POLL_MS. They say when they were last refreshed, and when a refresh fails
+// they keep what they have and say so. Decided requests say whether the call has run yet.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Check, Inbox, MessageCircle, X } from 'lucide-react';
-import {
-  Badge,
-  Button,
-  Card,
-  CardBody,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  EmptyState,
-  Skeleton,
-  useToast,
-} from '../../../ui';
-import { decideApproval, fetchApprovals } from '../../data/api';
-import type { ApprovalDecision, ApprovalItem, ApprovalStatus } from '../../data/types';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Inbox } from 'lucide-react';
+import { EmptyState, Skeleton } from '../../../ui';
+import { fetchApprovals } from '../../data/api';
+import { EXECUTION_STATUS, approvalExecution } from '../../data/requests';
+import type { ApprovalItem } from '../../data/types';
 import PageHead from '../../shell/PageHead';
 import { usePendingApprovals } from '../../shell/pendingApprovals';
-import { Tile } from '../../ui/primitives';
-import {
-  ExpiresIn,
-  Flags,
-  NOT_A_REVIEWER,
-  POLL_MS,
-  StatusBadge,
-  actingFor,
-  decidedLine,
-  decidedToast,
-  failedToast,
-  isExpired,
-  timeAgo,
-  useNow,
-} from './approvalView';
-import { execution } from './approvalExecution';
+import { Count, Status, Tabs } from '../../ui/kit';
+import { button, card, cx } from '../../ui/styles';
+import ApprovalDetail from './ApprovalDetail';
+import { NOT_A_REVIEWER, POLL_MS, isExpired, timeAgo, timeLeft, useNow } from './approvalView';
 
 const DECIDED_SHOWN = 20;
 
-interface Inbox {
+type View = 'pending' | 'history';
+
+interface InboxData {
   canDecide: boolean;
   /** Every request waiting, which can be more than the rows in `pending` (one page). */
   pendingCount: number;
@@ -55,7 +38,7 @@ interface Inbox {
  * otherwise a slow poll could bring back a request that was just answered.
  */
 function useInbox() {
-  const [inbox, setInbox] = useState<Inbox | null>(null);
+  const [inbox, setInbox] = useState<InboxData | null>(null);
   const [error, setError] = useState<Error | null>(null);
   // When the lists on screen were loaded.
   const [refreshedAt, setRefreshedAt] = useState<number | null>(null);
@@ -100,258 +83,234 @@ function useInbox() {
   return { inbox, error, refreshedAt, refresh };
 }
 
-const ApprovalsPage: React.FC = () => {
-  const { inbox, error, refreshedAt, refresh } = useInbox();
-  const now = useNow(POLL_MS);
-  const { toast } = useToast();
-  const { setCount } = usePendingApprovals();
-  // Answers sent but not yet confirmed by a reload: shown as decided right away.
-  const [answered, setAnswered] = useState<Record<string, ApprovalStatus>>({});
+/** Whether the list and the detail fit side by side (the md breakpoint). False where it can't be told. */
+const sideBySide = () =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(min-width: 768px)').matches
+    : false;
 
-  const pending = useMemo(() => inbox?.pending.filter((item) => !answered[item.id]) ?? [], [inbox, answered]);
-  const decided = useMemo(() => {
-    if (!inbox) return [];
-    const optimistic = inbox.pending
-      .filter((item) => answered[item.id])
-      .map((item) => ({ ...item, status: answered[item.id], decidedAt: new Date().toISOString() }));
-    const ids = new Set(optimistic.map((item) => item.id));
-    return [...optimistic, ...inbox.decided.filter((item) => !ids.has(item.id))];
-  }, [inbox, answered]);
-
-  // The gateway's count, less the answers it has not confirmed yet: the list itself is one page.
-  const waitingCount = inbox ? Math.max(0, inbox.pendingCount - (inbox.pending.length - pending.length)) : 0;
-  useEffect(() => {
-    if (inbox) setCount(waitingCount);
-  }, [inbox, waitingCount, setCount]);
-
-  // Once a reload no longer lists an answered request as pending, the gateway's list takes over.
-  useEffect(() => {
-    if (!inbox) return;
-    const stillPending = new Set(inbox.pending.map((item) => item.id));
-    setAnswered((current) => {
-      const kept = Object.entries(current).filter(([id]) => stillPending.has(id));
-      return kept.length === Object.keys(current).length ? current : Object.fromEntries(kept);
-    });
-  }, [inbox]);
-
-  const decide = useCallback(
-    async (item: ApprovalItem, decision: ApprovalDecision) => {
-      setAnswered((current) => ({ ...current, [item.id]: decision === 'approve' ? 'approved' : 'denied' }));
-      try {
-        await decideApproval(item.toolCallId, decision);
-        toast(decidedToast(decision, item));
-      } catch (err) {
-        // Put it back where it was, then reload to show what the gateway has.
-        setAnswered(({ [item.id]: _undone, ...rest }) => rest);
-        toast(failedToast(err));
-      }
-      void refresh();
-    },
-    [refresh, toast],
+const ListItem: React.FC<{ item: ApprovalItem; selected: boolean; view: View; now: number }> = ({
+  item,
+  selected,
+  view,
+  now,
+}) => {
+  const left = item.status === 'pending' ? timeLeft(item.expiresAt, now) : null;
+  const state = EXECUTION_STATUS[approvalExecution(item)];
+  return (
+    <li>
+      <Link
+        to={`/approvals/${encodeURIComponent(item.id)}${view === 'history' ? '?view=history' : ''}`}
+        aria-current={selected ? 'page' : undefined}
+        className={cx(
+          'block border-b border-l-[3px] border-b-gp-line px-4 py-3.5 transition-colors',
+          selected ? 'border-l-gp-link bg-gp-primary/[0.14]' : 'border-l-transparent hover:bg-white/[0.03]',
+        )}
+      >
+        <span className="line-clamp-3 break-words text-[15px]/snug font-semibold text-white">{item.summary}</span>
+        <span className="mt-1.5 block text-[13px]/normal text-gp-fg-2">
+          {item.agentName} · {timeAgo(item.createdAt, now)}
+        </span>
+        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {item.status === 'pending' ? (
+            <span className="text-[13px]/normal tabular-nums text-gp-fg-2">
+              {left ? `Expires in ${left}` : 'Expired'}
+            </span>
+          ) : (
+            <Status tone={state.tone} className="!text-[13px]">
+              {item.status === 'approved' ? state.label : item.status === 'denied' ? 'Denied' : 'Expired'}
+            </Status>
+          )}
+          {item.flags.length && item.status === 'pending' ? (
+            <span className="text-[13px]/normal text-gp-fg-2">{item.flags.map((flag) => flag.label).join(', ')}</span>
+          ) : null}
+        </span>
+      </Link>
+    </li>
   );
+};
+
+const ApprovalsPage: React.FC = () => {
+  const { approvalId = '' } = useParams();
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { inbox, error, refreshedAt, refresh } = useInbox();
+  // The view the address asks for; without one, the view that lists the selected request (a link
+  // from search or Overview to a decided request opens History).
+  const asked = params.get('view');
+  const selectedIsDecided =
+    !!approvalId &&
+    !!inbox &&
+    !inbox.pending.some((item) => item.id === approvalId) &&
+    inbox.decided.some((item) => item.id === approvalId);
+  const view: View = asked === 'history' || (asked !== 'pending' && selectedIsDecided) ? 'history' : 'pending';
+  const now = useNow(POLL_MS);
+  const { count: badge, setCount } = usePendingApprovals();
+
+  useEffect(() => {
+    if (inbox) setCount(inbox.pendingCount);
+  }, [inbox, setCount]);
+  // A decision made in the detail refreshes the shell's count; reload the lists when it changes.
+  useEffect(() => {
+    if (inbox && badge !== null && badge !== inbox.pendingCount) void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [badge]);
+
+  const list = useMemo(() => (inbox ? (view === 'pending' ? inbox.pending : inbox.decided) : []), [inbox, view]);
+
+  // With room for both, open the first request of the view once the list is in. The choice goes into
+  // the address, so later polls and reorders never change which request is shown.
+  useEffect(() => {
+    if (approvalId || !list.length || !sideBySide()) return;
+    navigate(`/approvals/${encodeURIComponent(list[0].id)}${view === 'history' ? '?view=history' : ''}`, {
+      replace: true,
+    });
+  }, [approvalId, list, view, navigate]);
+
+  // The next request waiting after the selected one, for "Review next request".
+  const nextId = useMemo(() => {
+    if (!inbox) return null;
+    const waiting = inbox.pending.filter((item) => item.id !== approvalId && !isExpired(item, now));
+    return waiting[0]?.id ?? null;
+  }, [inbox, approvalId, now]);
+
+  const chooseView = (next: View) => {
+    if (approvalId) navigate(`/approvals?view=${next}`);
+    else setParams({ view: next });
+  };
+
+  const waitingCount = inbox?.pendingCount ?? 0;
 
   return (
     <>
-      <PageHead
-        title="Approvals"
-        lede="Your agents paused these actions to check with you. Nothing happens until you answer."
-      />
+      <PageHead title="Approvals" lede="Inspect the action before allowing it to proceed." />
 
-      {error && !inbox ? (
-        <Card padded role="alert">
-          <p className="text-sm/normal text-gp-block">Could not load approvals: {error.message}</p>
-          <Button className="mt-4" size="sm" onClick={() => void refresh()}>
-            Try again
-          </Button>
-        </Card>
-      ) : null}
-
-      {!inbox && !error ? <LoadingCard /> : null}
+      <div className="-mt-1 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b border-gp-line">
+        <Tabs<View>
+          label="Approval views"
+          panelId="approvals-workbench"
+          value={view}
+          onChange={chooseView}
+          items={[
+            {
+              id: 'pending',
+              label: 'Pending',
+              count: inbox ? waitingCount : undefined,
+              countTone: waitingCount ? 'wait' : 'neutral',
+            },
+            { id: 'history', label: 'History' },
+          ]}
+        />
+        {inbox && refreshedAt && !error ? (
+          <p className="pb-2.5 text-[13px]/normal text-gp-fg-3" aria-live="polite">
+            Updated {timeAgo(new Date(refreshedAt).toISOString(), now)}
+          </p>
+        ) : null}
+      </div>
 
       {inbox && error ? (
-        <Card padded role="alert" className="flex flex-wrap items-center gap-3">
-          <p className="min-w-0 flex-1 text-sm/normal text-gp-block">
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 rounded-md border border-gp-block-tint/35 bg-gp-block-tint/10 px-4 py-3"
+        >
+          <p className="min-w-0 flex-1 text-sm/normal text-gray-100">
             Couldn&apos;t refresh approvals: {error.message.replace(/\.$/, '')}. Showing what was loaded at{' '}
             {refreshedAt ? new Date(refreshedAt).toLocaleTimeString() : 'the last refresh'}; it may be out of date.
           </p>
-          <Button size="sm" variant="secondary" onClick={() => void refresh()}>
+          <button type="button" className={button('default', 'sm')} onClick={() => void refresh()}>
             Try again
-          </Button>
-        </Card>
+          </button>
+        </div>
       ) : null}
 
-      {inbox && !error && refreshedAt ? (
-        <p className="-mt-4 text-xs/normal text-gray-500" aria-live="polite">
-          Updated {timeAgo(new Date(refreshedAt).toISOString(), now)}. Checks again every {POLL_MS / 1000} seconds.
-        </p>
-      ) : null}
+      {inbox && !inbox.canDecide ? <p className="text-sm/normal text-gp-fg-2">{NOT_A_REVIEWER}</p> : null}
 
-      {inbox ? (
-        <>
-          <Card>
-            <CardHeader>
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  Waiting for you
-                  {waitingCount ? <Badge tone="ask">{waitingCount}</Badge> : null}
-                </CardTitle>
-                {!inbox.canDecide ? <CardDescription>{NOT_A_REVIEWER}</CardDescription> : null}
-              </div>
-            </CardHeader>
-            {pending.length ? (
-              <div className="pt-3">
-                <ul aria-label="Waiting for you" className={listClass}>
-                  {pending.map((item) => (
-                    <PendingRow key={item.id} item={item} canDecide={inbox.canDecide} onDecide={decide} />
-                  ))}
-                </ul>
-                {waitingCount > pending.length ? (
-                  <p className="border-t border-white/[0.06] px-5 py-3 text-[13px]/normal text-gray-400">
-                    Showing the newest {pending.length} of {waitingCount}. Older ones appear as you answer these.
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <CardBody>
-                <EmptyState
-                  icon={Inbox}
-                  title="Nothing is waiting for you"
-                  description="When an agent tries something your rules say to ask about, it shows up here and waits for your answer."
-                  action={
-                    <Button asChild variant="secondary" size="sm">
-                      <Link to="/permissions">Review your rules</Link>
-                    </Button>
-                  }
-                />
-              </CardBody>
-            )}
-          </Card>
+      <div
+        id="approvals-workbench"
+        role="tabpanel"
+        aria-label={view === 'pending' ? 'Pending approvals' : 'Approval history'}
+        className={cx(card, 'grid overflow-hidden md:min-h-[480px] md:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]')}
+      >
+        <section
+          aria-label={view === 'pending' ? 'Needs a decision' : 'Decisions'}
+          className={cx('min-w-0 border-gp-line md:border-r', approvalId && 'max-md:hidden')}
+        >
+          <div className="flex items-center justify-between border-b border-gp-line px-4 py-3">
+            <h2 className="text-lg/tight font-semibold text-white">
+              {view === 'pending' ? 'Needs a decision' : 'Decisions'}
+            </h2>
+            {inbox ? <Count n={view === 'pending' ? waitingCount : inbox.decided.length} /> : null}
+          </div>
+          {!inbox && error ? (
+            <div role="alert" className="flex flex-col items-start gap-3 px-4 py-5">
+              <p className="text-sm/normal text-gp-block">Could not load approvals: {error.message}</p>
+              <button type="button" className={button('default', 'sm')} onClick={() => void refresh()}>
+                Try again
+              </button>
+            </div>
+          ) : null}
+          {!inbox && !error ? (
+            <div aria-busy="true" aria-label="Loading approvals" className="flex flex-col gap-3 p-4">
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+          ) : null}
+          {inbox && list.length ? (
+            <ul aria-label={view === 'pending' ? 'Waiting for a decision' : 'Decided'}>
+              {list.map((item) => (
+                <ListItem key={item.id} item={item} view={view} selected={item.id === approvalId} now={now} />
+              ))}
+            </ul>
+          ) : null}
+          {inbox && view === 'pending' && waitingCount > inbox.pending.length ? (
+            <p className="px-4 py-3 text-[13px]/normal text-gp-fg-2">
+              Showing the newest {inbox.pending.length} of {waitingCount}. Older ones appear as you answer these.
+            </p>
+          ) : null}
+          {inbox && !list.length ? (
+            <EmptyState
+              icon={Inbox}
+              title={view === 'pending' ? 'Nothing is waiting' : 'No decisions yet'}
+              description={
+                view === 'pending'
+                  ? 'When a rule asks for approval, the request waits here until someone decides.'
+                  : 'Requests you approve or deny, and ones that run out of time, appear here.'
+              }
+              action={
+                view === 'pending' ? (
+                  <Link to="/permissions" className={button('default', 'sm')}>
+                    Review rules
+                  </Link>
+                ) : null
+              }
+            />
+          ) : null}
+        </section>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Decided</CardTitle>
-            </CardHeader>
-            {decided.length ? (
-              <div className="pt-3">
-                <ul aria-label="Decided" className={listClass}>
-                  {decided.map((item) => (
-                    <DecidedRow key={item.id} item={item} />
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <CardBody>
-                <p className="text-sm/normal text-gray-400">Requests you answer, or that run out of time, move here.</p>
-              </CardBody>
-            )}
-          </Card>
-        </>
-      ) : null}
+        <div className={cx('min-w-0 p-6 max-md:p-4', !approvalId && 'max-md:hidden')}>
+          {approvalId ? (
+            <ApprovalDetail
+              key={approvalId}
+              approvalId={approvalId}
+              nextId={nextId}
+              view={view}
+              onDecided={() => void refresh()}
+            />
+          ) : (
+            <div className="grid h-full place-items-center text-center">
+              <p className="max-w-xs text-[15px]/normal text-gp-fg-2">
+                {inbox && list.length
+                  ? 'Select a request to review it.'
+                  : view === 'pending'
+                    ? 'Requests that need a decision open here.'
+                    : 'Decided requests open here.'}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
     </>
   );
 };
-
-// Rows sit straight on the card, divided by hairlines, instead of a box inside a box.
-const rowClass =
-  'flex flex-wrap items-start gap-3 px-5 py-4 transition-colors hover:bg-white/[0.02] max-[640px]:px-4 max-[640px]:py-3';
-const listClass = 'divide-y divide-white/[0.06] border-t border-white/[0.06]';
-
-const PendingRow: React.FC<{
-  item: ApprovalItem;
-  canDecide: boolean;
-  onDecide: (item: ApprovalItem, decision: ApprovalDecision) => void;
-}> = ({ item, canDecide, onDecide }) => {
-  const now = useNow(POLL_MS);
-  const expired = isExpired(item, now);
-  const blocked = !canDecide || expired;
-  const why = !canDecide ? NOT_A_REVIEWER : expired ? 'This request expired.' : undefined;
-  return (
-    <li className={rowClass}>
-      <Tile icon={MessageCircle} />
-      <div className="min-w-0 flex-1">
-        <Link
-          to={`/approvals/${encodeURIComponent(item.id)}`}
-          className="block break-words text-sm/normal font-semibold text-white hover:text-gp-highlight"
-        >
-          {item.summary}
-        </Link>
-        <p className="mt-1 text-xs/normal text-gray-400">
-          {item.agentName}
-          {actingFor(item)} · asked {timeAgo(item.createdAt, now)}
-        </p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <ExpiresIn expiresAt={item.expiresAt} />
-          <Flags item={item} />
-        </div>
-      </div>
-      <div className="flex gap-2 max-[640px]:w-full">
-        <Button
-          variant="danger"
-          size="sm"
-          className="max-[640px]:flex-1"
-          disabled={blocked}
-          title={why}
-          aria-label={`Deny: ${item.summary}`}
-          onClick={() => onDecide(item, 'deny')}
-        >
-          <X aria-hidden="true" />
-          Deny
-        </Button>
-        <Button
-          variant="approve"
-          size="sm"
-          className="max-[640px]:flex-1"
-          disabled={blocked}
-          title={why}
-          aria-label={`Approve: ${item.summary}`}
-          onClick={() => onDecide(item, 'approve')}
-        >
-          <Check aria-hidden="true" />
-          Approve
-        </Button>
-      </div>
-    </li>
-  );
-};
-
-const DecidedRow: React.FC<{ item: ApprovalItem }> = ({ item }) => {
-  const now = useNow(30_000);
-  const ran = execution(item);
-  return (
-    <li className={rowClass}>
-      <Tile icon={MessageCircle} />
-      <div className="min-w-0 flex-1">
-        <Link
-          to={`/approvals/${encodeURIComponent(item.id)}`}
-          className="block break-words text-sm/normal font-semibold text-white hover:text-gp-highlight"
-        >
-          {item.summary}
-        </Link>
-        <p className="mt-1 text-xs/normal text-gray-400">
-          {item.agentName} · {decidedLine(item, now)}
-          {ran ? (
-            <span
-              className={ran.tone === 'bad' ? 'text-gp-block' : ran.tone === 'ok' ? 'text-gp-allow' : 'text-gp-ask'}
-            >
-              {' · '}
-              {ran.short}
-            </span>
-          ) : null}
-        </p>
-      </div>
-      <StatusBadge status={item.status} />
-    </li>
-  );
-};
-
-const LoadingCard: React.FC = () => (
-  <Card padded aria-busy="true" aria-label="Loading approvals">
-    <Skeleton className="h-5 w-40" />
-    <div className="mt-5 flex flex-col gap-3">
-      <Skeleton className="h-20 w-full" />
-      <Skeleton className="h-20 w-full" />
-    </div>
-  </Card>
-);
 
 export default ApprovalsPage;

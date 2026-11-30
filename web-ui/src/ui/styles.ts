@@ -1,5 +1,5 @@
-// Class sets shared by kit components: 8px-radius controls, hairline borders, solid fill only for
-// the primary action and Approve.
+// Class sets shared by kit components: 6px-radius controls, hairline borders, a solid blue fill only
+// for the primary action (Approve included), and 44px touch targets below the md breakpoint.
 import { cx } from './cx';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'approve';
@@ -8,27 +8,28 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
 export const focusRing =
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gp-focus';
 
+const primary = 'border-transparent bg-gp-primary text-white hover:bg-gp-primary-hover';
+
 const VARIANT: Record<ButtonVariant, string> = {
-  primary:
-    'rounded-lg border-transparent bg-gp-primary text-white shadow-[inset_0_1px_0_0_rgba(255,255,255,0.18)] hover:bg-[#5a9dff]',
+  primary,
   secondary:
-    'rounded-lg border-white/10 bg-white/[0.04] text-gray-200 hover:border-white/15 hover:bg-white/[0.08] hover:text-white',
-  ghost: 'rounded-lg border-transparent bg-transparent text-gp-primary hover:bg-white/[0.05] hover:text-[#7cb3ff]',
-  danger: 'rounded-lg border-gp-block-tint/35 bg-gp-block-tint/10 text-gp-block hover:bg-gp-block-tint/20',
-  approve:
-    'rounded-lg border-transparent bg-gp-allow-solid text-white shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15)] hover:bg-gp-allow-solid/90',
+    'border-white/[0.14] bg-white/[0.05] text-gray-100 hover:border-white/20 hover:bg-white/[0.09] hover:text-white',
+  ghost: 'border-transparent bg-transparent text-gp-link hover:bg-white/[0.06]',
+  danger: 'border-gp-block-tint/45 bg-transparent text-gp-block hover:bg-gp-block-tint/10',
+  // Approving is the primary decision: the same blue as every other primary action.
+  approve: primary,
 };
 
 const SIZE: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3 text-[13px]/normal',
-  md: 'h-9 px-4 text-sm/normal',
-  lg: 'h-11 px-5 text-[15px]/normal',
+  sm: 'h-8 px-3 text-sm/normal max-md:min-h-[44px]',
+  md: 'h-10 px-4 text-[15px]/normal max-md:min-h-[44px]',
+  lg: 'h-11 px-5 text-base/normal',
 };
 
 /** Classes for a Button; also usable on an element that cannot take `asChild`. */
 export const buttonClasses = (variant: ButtonVariant = 'secondary', size: ButtonSize = 'md', className?: string) =>
   cx(
-    'inline-flex items-center justify-center gap-2 whitespace-nowrap border font-medium',
+    'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md border font-semibold',
     'transition-colors duration-gp-base ease-gp-out disabled:cursor-not-allowed disabled:opacity-50',
     'aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0',
     focusRing,
@@ -38,7 +39,7 @@ export const buttonClasses = (variant: ButtonVariant = 'secondary', size: Button
   );
 
 export const iconButtonClasses = cx(
-  'inline-grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.03] text-gray-300',
-  'transition-colors duration-gp-base hover:bg-white/[0.08] hover:text-white [&_svg]:h-4 [&_svg]:w-4',
+  'inline-grid h-9 w-9 shrink-0 place-items-center rounded-md border border-transparent bg-transparent text-gp-fg-2',
+  'transition-colors duration-gp-base hover:bg-white/[0.07] hover:text-white max-md:h-11 max-md:w-11 [&_svg]:h-[18px] [&_svg]:w-[18px]',
   focusRing,
 );

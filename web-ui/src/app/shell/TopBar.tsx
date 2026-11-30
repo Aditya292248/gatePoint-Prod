@@ -1,48 +1,92 @@
 import React from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronRight, Menu } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { Inbox, Menu, Search } from 'lucide-react';
+import logo from '../../assets/gatepoint-logo.png';
 import type { ShellData } from '../data/types';
-import { Dot } from '../ui/primitives';
-import { cx, iconButton, pillBase, tone } from '../ui/styles';
+import { cx, iconButton, kbd } from '../ui/styles';
 import { pageLabel } from './nav';
 
-const TopBar: React.FC<{ shell: ShellData; onMenu: () => void }> = ({ shell, onMenu }) => {
+const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/**
+ * The compact header: where you are (workspace / page) and request search on large screens; the menu
+ * button, the brand and a search button on small ones. Both show the approvals waiting.
+ */
+const TopBar = React.forwardRef<
+  HTMLButtonElement,
+  { shell: ShellData; menuOpen: boolean; onMenu: () => void; onSearch: () => void }
+>(({ shell, menuOpen, onMenu, onSearch }, menuButton) => {
   const { pathname } = useLocation();
-  const navigate = useNavigate();
-  const onApprovals = pathname.startsWith('/approvals');
   const pending = shell.pendingApprovals;
+  const label = pageLabel(pathname);
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-4 border-b border-white/[0.06] bg-gp-background/80 px-8 backdrop-blur-md max-[640px]:px-4">
-      <button type="button" className={cx(iconButton, 'lg:hidden')} aria-label="Open menu" onClick={onMenu}>
+    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-gp-line bg-gp-surface px-8 max-lg:px-4">
+      <button
+        ref={menuButton}
+        type="button"
+        className={cx(iconButton, 'lg:hidden')}
+        aria-label="Open menu"
+        aria-expanded={menuOpen}
+        aria-controls="app-sidebar"
+        onClick={onMenu}
+      >
         <Menu aria-hidden="true" />
       </button>
-      <nav
-        aria-label="Breadcrumb"
-        className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[13px]/normal text-gray-500"
+      <Link
+        to="/overview"
+        className="flex items-center gap-2 rounded-md text-lg/none font-semibold text-white lg:hidden"
+        aria-label="Gatepoint overview"
       >
-        <span className="max-[640px]:hidden">{shell.workspace.name}</span>
-        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-gray-600 max-[640px]:hidden" aria-hidden="true" />
-        <b className="font-medium text-gray-100">{pageLabel(pathname)}</b>
+        <img src={logo} alt="" className="h-6 w-6 object-contain" />
+        <span className="max-[340px]:sr-only">Gatepoint</span>
+      </Link>
+
+      <nav aria-label="Location" className="flex min-w-0 items-center gap-3 text-sm/normal max-lg:hidden">
+        <span className="truncate text-gp-fg-2">{shell.workspace.name}</span>
+        <span aria-hidden="true" className="text-gp-fg-3">
+          /
+        </span>
+        <span aria-current="page" className="truncate font-semibold text-white">
+          {label}
+        </span>
       </nav>
+
       <span className="flex-1" />
-      {!onApprovals && pending > 0 ? (
-        <Link to="/approvals" className={cx(pillBase, tone.ask)}>
-          <Dot decision="ask" />
-          {pending}
-          <span className="max-[640px]:hidden"> waiting for you</span>
-        </Link>
-      ) : null}
+
       <button
         type="button"
-        onClick={() => navigate('/workspace/settings')}
-        className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/[0.08] text-[13px]/normal font-semibold text-white transition-colors hover:bg-white/[0.12]"
-        aria-label="Open settings"
+        onClick={onSearch}
+        aria-keyshortcuts={isMac() ? 'Meta+K' : 'Control+K'}
+        className="flex h-9 w-[260px] items-center gap-2.5 rounded-md border border-white/[0.14] bg-gp-well px-3 text-left text-sm/normal text-gp-fg-2 transition-colors hover:border-white/25 hover:text-white max-xl:w-[210px] max-lg:hidden"
       >
-        {shell.user.initial}
+        <Search aria-hidden="true" className="h-4 w-4 shrink-0" />
+        <span className="flex-1">Search requests</span>
+        <kbd className={kbd}>{isMac() ? '⌘ K' : 'Ctrl K'}</kbd>
       </button>
+      <button type="button" className={cx(iconButton, 'lg:hidden')} aria-label="Search requests" onClick={onSearch}>
+        <Search aria-hidden="true" />
+      </button>
+
+      <Link
+        to="/approvals"
+        className={cx(iconButton, 'relative')}
+        aria-label={pending ? `Approvals: ${pending} waiting` : 'Approvals: nothing waiting'}
+        title="Approvals"
+      >
+        <Inbox aria-hidden="true" />
+        {pending ? (
+          <span
+            aria-hidden="true"
+            className="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-gp-ask-dot px-1 text-[11px] font-bold tabular-nums text-black"
+          >
+            {pending > 99 ? '99+' : pending}
+          </span>
+        ) : null}
+      </Link>
     </header>
   );
-};
+});
+TopBar.displayName = 'TopBar';
 
 export default TopBar;

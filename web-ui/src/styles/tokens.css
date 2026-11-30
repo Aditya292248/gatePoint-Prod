@@ -45,6 +45,13 @@
   /* Focus ring: 2px highlight with a 2px offset. */
   --gp-focus: var(--gp-highlight);
 
+  /* Signed-in app roles (redefined under .gp-app): primary hover, links, text and hairlines. */
+  --gp-primary-hover: 90 157 255; /* #5a9dff */
+  --gp-link: 58 140 255; /* #3a8cff */
+  --gp-fg-2: 156 163 175; /* #9ca3af secondary text */
+  --gp-fg-3: 156 163 175; /* #9ca3af tertiary text */
+  --gp-line: 38 38 38; /* #262626 hairlines */
+
   /* Type */
   --gp-font-sans: 'Inter', ui-sans-serif, system-ui, 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
   --gp-font-mono:
@@ -68,18 +75,32 @@
 }
 
 /*
- * The signed-in dashboard (AppShell's .gp-app root): the landing page's black and 120px grid behind
- * everything, with cards and the sidebar lifted just above it in neutral greys so they do not blend
- * into the page. tokens.test.ts checks the status colors against these too.
+ * The signed-in app (AppShell puts .gp-app on <body>, so dialogs rendered in portals get it too):
+ * a true black canvas under the quiet 120px neutral grid, solid charcoal surfaces for panels, tables,
+ * dialogs and controls, Source Sans 3, a #4263EB primary with white text, and #719BFF for links,
+ * focus rings and selected details. tokens.test.ts checks text and status contrast on these surfaces.
  */
 .gp-app {
-  --gp-background: 7 7 7; /* #070707 page, under the grid */
-  --gp-surface: 11 11 12; /* #0b0b0c sidebar */
-  --gp-card: 17 17 19; /* #111113 cards */
-  --gp-well: 10 10 11; /* #0a0a0b inputs, inner wells */
-  --gp-raised: 26 26 29; /* #1a1a1d hover rows, menus */
-  --gp-muted: 46 46 51; /* #2e2e33 borders (used at /60) */
-  --gp-neutral-border: rgb(255 255 255 / 0.07);
-  --gp-shadow-pop: 0 24px 60px -24px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.06);
-  --gp-glow: 0 0 0 1px rgb(58 140 255 / 0.25), 0 12px 40px -12px rgb(58 140 255 / 0.25);
+  --gp-background: 0 0 0; /* #000000 page, under the grid */
+  --gp-surface: 10 10 12; /* #0a0a0c sidebar and header */
+  --gp-card: 20 21 24; /* #141518 panels, tables, dialogs */
+  --gp-well: 13 14 16; /* #0d0e10 inputs, inner wells */
+  --gp-raised: 30 31 35; /* #1e1f23 table headers, hover rows, menus */
+  --gp-muted: 52 54 60; /* #34363c borders (used at /60) */
+  --gp-line: 44 46 52; /* #2c2e34 hairlines between rows and around panels */
+  --gp-primary: 66 99 235; /* #4263eb primary buttons; white text on it is 5.0:1 */
+  --gp-primary-hover: 54 83 212; /* #3653d4 darker on hover, so white text stays AA */
+  --gp-link: 113 155 255; /* #719bff links, focus rings, selected details */
+  --gp-focus: 113 155 255;
+  --gp-fg-2: 170 174 184; /* #aaaeb8 secondary text */
+  --gp-fg-3: 142 146 156; /* #8e929c tertiary text, still AA on every surface */
+  --gp-neutral-border: rgb(255 255 255 / 0.08);
+  --gp-font-sans: 'Source Sans 3', ui-sans-serif, system-ui, 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
+  --gp-shadow-pop: 0 24px 64px -20px rgb(0 0 0 / 0.9), 0 0 0 1px rgb(255 255 255 / 0.08);
+  --gp-glow: 0 0 0 1px rgb(113 155 255 / 0.3);
+  --gp-grid:
+    linear-gradient(90deg, rgb(52 52 56 / 0.26) 1px, transparent 0),
+    linear-gradient(180deg, rgb(52 52 56 / 0.26) 1px, transparent 0);
+  font-family: var(--gp-font-sans);
+  background-color: rgb(var(--gp-background));
 }

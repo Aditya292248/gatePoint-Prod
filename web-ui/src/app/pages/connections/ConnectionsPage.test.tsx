@@ -1,10 +1,13 @@
-// The Connections page against a stubbed gateway: it lists the workspace's connections (account,
-// plain-word permissions, status, last used, owner); Connect Gmail and Reconnect go to the gateway's
-// start URL with return_to=/connections; each error code from the callback shows its own message;
-// Disconnect asks first, says it revokes at Google, then calls DELETE /v1/dashboard/connections/:id.
+// The Connections page against a stubbed gateway: a Gmail panel listing the workspace's connections
+// (account, plain-word permissions, status, last used, owner); Connect account and Reconnect go to the
+// gateway's start URL with return_to=/connections; each error code from the callback shows its own
+// message; Disconnect asks first, says it revokes at Google, then calls DELETE
+// /v1/dashboard/connections/:id. When the gateway can't connect Gmail, admins get the setup steps and
+// members are told who can fix it.
 // Negative cases: Cancel sends nothing; a member who is neither the owner nor an admin sees no
 // Disconnect (and only the owner gets Reconnect); a refused disconnect keeps the row and says why;
-// an unknown or inherited error code (?error=constructor) gets the generic message, not a crash.
+// an unknown or inherited error code (?error=constructor) gets the generic message, not a crash; a
+// member never sees the admin setup action.
 import type React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -88,6 +91,8 @@ function renderPage({
   return api;
 }
 
+const CONNECT = 'Connect account for Gmail';
+
 const row = async (email: string) =>
   (await screen.findByRole('heading', { name: email, level: 3 })).closest('li') as HTMLElement;
 
@@ -105,7 +110,7 @@ describe('ConnectionsPage', () => {
     renderPage();
 
     const mine = within(await row('priya@acme.test'));
-    expect(mine.getByText('Active')).toBeInTheDocument();
+    expect(mine.getByText('Connected')).toBeInTheDocument();
     expect(mine.getByText(/Read your email · Send email/)).toBeInTheDocument();
     expect(mine.getByText(/Connected by me@acme\.test \(you\)/)).toBeInTheDocument();
     expect(mine.getByText(/Last used 2 h ago/)).toBeInTheDocument();
@@ -126,27 +131,48 @@ describe('ConnectionsPage', () => {
     expect(screen.queryByText('old@acme.test')).not.toBeInTheDocument();
   });
 
-  it('shows an empty state with Connect Gmail', async () => {
+  it('shows an empty state inside the Gmail panel, with Connect account in its title row', async () => {
     renderPage({ connections: [] });
 
-    expect(await screen.findByText('No accounts connected yet')).toBeInTheDocument();
-    for (const link of screen.getAllByRole('link', { name: 'Connect Gmail' })) {
-      expect(link).toHaveAttribute('href', START_URL);
-    }
+    const panel = await screen.findByRole('region', { name: 'Gmail' });
+    expect(await within(panel).findByRole('heading', { name: 'No accounts connected yet' })).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: CONNECT })).toHaveAttribute('href', START_URL);
   });
 
-  it('says so when Gmail cannot be connected on this gateway, and offers no link', async () => {
-    renderPage({ connections: [], canConnect: false });
-
-    expect(await screen.findByText(/isn't set up on this Gatepoint yet/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Connect Gmail' })).not.toBeInTheDocument();
-  });
-
-  it('sends Connect Gmail to the gateway start URL, returning to /connections', async () => {
+  it('sends Connect account to the gateway start URL, returning to /connections', async () => {
     renderPage();
 
     await row('priya@acme.test');
-    expect(screen.getByRole('link', { name: 'Connect Gmail' })).toHaveAttribute('href', START_URL);
+    expect(screen.getAllByRole('link', { name: CONNECT })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: CONNECT })).toHaveAttribute('href', START_URL);
+  });
+
+  it('says Gmail is the first integration and that its rules live in Permissions', async () => {
+    renderPage();
+
+    await row('priya@acme.test');
+    expect(screen.getByText(/Gmail is the first supported integration/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Permissions' })).toHaveAttribute('href', '/permissions');
+  });
+
+  it('shows Gateway setup as configured when Gmail can be connected', async () => {
+    renderPage();
+
+    await row('priya@acme.test');
+    const setup = screen.getByText('Gateway setup').closest('details') as HTMLElement;
+    expect(within(setup).getByText('Configured')).toBeInTheDocument();
+    expect(setup).not.toHaveTextContent('GOOGLE_CLIENT_ID');
+  });
+
+  it('shows an ERROR connection with its status and why it stopped working', async () => {
+    renderPage({ connections: [wire({ status: 'ERROR', last_error: 'invalid_grant' })] });
+
+    const mine = within(await row('priya@acme.test'));
+    expect(mine.getByText('Error')).toBeInTheDocument();
+    expect(mine.queryByText('Connected')).not.toBeInTheDocument();
+    expect(mine.getByRole('note')).toHaveTextContent('sign-in for this account expired or was revoked');
+    expect(mine.getByRole('note')).toHaveTextContent('Reconnect to fix it.');
+    expect(mine.getByRole('note')).not.toHaveTextContent('invalid_grant');
   });
 
   it('offers Reconnect for an ERROR connection to its owner only', async () => {
@@ -194,10 +220,64 @@ describe('ConnectionsPage', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/connections$/));
   });
 
-  it('shows a load failure instead of an empty list', async () => {
-    renderPage({ routes: { 'GET /v1/dashboard/connections': () => apiError(500, 'internal_error', 'Server broke') } });
+  it('shows a load failure instead of an empty list, with a retry', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    renderPage({
+      routes: {
+        'GET /v1/dashboard/connections': () =>
+          fail ? apiError(500, 'internal_error', 'Server broke') : json(200, { connections: [wire()] }),
+      },
+    });
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the connections: Server broke');
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load the connections: Server broke");
+    expect(screen.queryByText('No accounts connected yet')).not.toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await row('priya@acme.test')).toBeInTheDocument();
+  });
+});
+
+describe('Missing gateway configuration', () => {
+  it('tells a member who can fix it, with no admin setup action and no Connect account', async () => {
+    renderPage({ connections: [], canConnect: false, admin: false });
+
+    expect(await screen.findByText(/isn't set up on this Gatepoint yet/)).toBeInTheDocument();
+    expect(screen.getByText(/Ask a workspace admin/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show setup steps' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: CONNECT })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('GOOGLE_CLIENT_ID');
+    const setup = screen.getByText('Gateway setup').closest('details') as HTMLElement;
+    expect(within(setup).getByText('Not configured')).toBeInTheDocument();
+  });
+
+  it('gives an admin the setup steps: the Google client and the vault key', async () => {
+    const user = userEvent.setup();
+    renderPage({ connections: [], canConnect: false, admin: true });
+
+    await screen.findByText(/isn't set up on this Gatepoint yet/);
+    expect(screen.queryByText(/Ask a workspace admin/)).not.toBeInTheDocument();
+    const setup = screen.getByText('Gateway setup').closest('details') as HTMLDetailsElement;
+    expect(setup.open).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Show setup steps' }));
+
+    expect(setup.open).toBe(true);
+    expect(within(setup).getByText('Gateway setup')).toHaveFocus();
+    expect(setup).toHaveTextContent('GOOGLE_CLIENT_ID');
+    expect(setup).toHaveTextContent('GOOGLE_CLIENT_SECRET');
+    expect(setup).toHaveTextContent('VAULT_KEK_V1');
+    expect(screen.queryByRole('link', { name: CONNECT })).not.toBeInTheDocument();
+  });
+
+  it('keeps Connect account when the gateway setup cannot be read', async () => {
+    renderPage({ routes: { 'GET /v1/dashboard/onboarding': () => apiError(500, 'internal_error') } });
+
+    await row('priya@acme.test');
+    expect(screen.getByRole('link', { name: CONNECT })).toHaveAttribute('href', START_URL);
+    expect(screen.queryByText(/isn't set up on this Gatepoint yet/)).not.toBeInTheDocument();
+    const setup = screen.getByText('Gateway setup').closest('details') as HTMLElement;
+    expect(within(setup).getByText('Unknown')).toBeInTheDocument();
   });
 });
 
@@ -278,8 +358,9 @@ describe('Disconnect', () => {
     await user.click(await screen.findByRole('button', { name: 'Disconnect priya@acme.test' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disconnect' }));
 
-    expect(await screen.findByText('Disconnected, but Google did not confirm')).toBeInTheDocument();
-    expect(screen.getByText(/myaccount\.google\.com\/permissions to be sure/)).toBeInTheDocument();
+    // Radix briefly renders a second, screen-reader-only copy of a new toast, so allow either count.
+    expect((await screen.findAllByText('Disconnected, but Google did not confirm')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/myaccount\.google\.com\/permissions to be sure/).length).toBeGreaterThan(0);
   });
 
   it('keeps the row and explains a refusal', async () => {

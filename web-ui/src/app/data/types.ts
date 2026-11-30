@@ -230,6 +230,7 @@ export interface ApprovalItem {
   status: ApprovalStatus;
   actionId: string;
   actionTitle: string;
+  agentId: string;
   agentName: string;
   /** The person the agent acts for, and the mailbox it uses. */
   userEmail: string | null;
