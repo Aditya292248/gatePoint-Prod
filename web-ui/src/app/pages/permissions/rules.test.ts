@@ -22,7 +22,9 @@ import {
   ownConditions,
   resolveCell,
   withOperator,
-  withTypedEntries,
+  addInputToEntries,
+  commaParts,
+  withPasted,
   withoutEntry,
   type DraftRow,
 } from './rules';
@@ -240,21 +242,88 @@ describe('condition lists keep their entries', () => {
     expect(row.input).toBe('');
   });
 
-  it('adds what is typed as one entry, commas and all, and removes one entry at a time', () => {
+  it('adds typed text without a comma as one entry, and removes one entry at a time', () => {
     let row = load(saved[0][1]);
-    row = withTypedEntries({ ...row, input: '  Globex, LLC  ' }, 'text');
-    expect(row.entries).toEqual([...PUNCTUATED, 'Globex, LLC']);
+    row = addInputToEntries({ ...row, input: '  Initech; Ltd  ' }, 'text');
+    expect(row.entries).toEqual([...PUNCTUATED, 'Initech; Ltd']);
     expect(row.input).toBe('');
     // Text still in the box when saving counts as one more entry.
-    expect(save({ ...row, input: 'Initech; Ltd' }).value).toEqual([...PUNCTUATED, 'Globex, LLC', 'Initech; Ltd']);
-    // An entry it already has is not added twice.
-    expect(withTypedEntries({ ...row, input: 'Acme, Inc.' }, 'text').entries).toEqual(row.entries);
-    expect(save(withoutEntry(row, 0)).value).toEqual([...PUNCTUATED.slice(1), 'Globex, LLC']);
+    expect(save({ ...row, input: 'wire transfer' }).value).toEqual([...PUNCTUATED, 'Initech; Ltd', 'wire transfer']);
+    expect(save(withoutEntry(row, 0)).value).toEqual([...PUNCTUATED.slice(1), 'Initech; Ltd']);
+  });
+
+  // Review W1: "invoice, wire transfer" may mean one phrase or two. The builder never guesses.
+  describe('typed text with a comma', () => {
+    const row = { ...load(saved[0][1]), entries: [], input: 'invoice, wire transfer' };
+
+    it('asks whether it is one entry or several', () => {
+      expect(commaParts(row, 'text')).toEqual(['invoice', 'wire transfer']);
+      expect(commaParts({ ...row, input: 'invoice' }, 'text')).toBeNull();
+      expect(commaParts({ ...row, input: ', ,' }, 'text')).toBeNull();
+      // Enter alone leaves it in the box until the admin chooses.
+      expect(addInputToEntries(row, 'text')).toEqual(row);
+    });
+
+    it('adds it either way the admin chooses', () => {
+      expect(addInputToEntries(row, 'text', 'commas').entries).toEqual(['invoice', 'wire transfer']);
+      expect(addInputToEntries(row, 'text', 'whole').entries).toEqual(['invoice, wire transfer']);
+    });
+
+    it('cannot be saved until the admin chooses', () => {
+      expect(draftToCondition(row, send)).toEqual({
+        error: '“invoice, wire transfer” has a comma. Choose whether to add it as 2 entries or as one.',
+      });
+    });
+  });
+
+  it('adds each line of pasted text as its own entry, commas and all', () => {
+    const row = { ...load(saved[0][1]), entries: ['a'], input: 'typed' };
+    expect(withPasted(row, 'text', 'invoice\r\n  Acme, Inc.\n\nwire transfer \n')).toEqual({
+      ...row,
+      entries: ['a', 'invoice', 'Acme, Inc.', 'wire transfer'],
+    });
+    // One line: an ordinary paste into the box.
+    expect(withPasted(row, 'text', 'Acme, Inc.')).toBeNull();
+    const domains = { ...load(saved[4][1]), input: '' };
+    expect(withPasted(domains, 'domains', 'b.io\nc.io, d.io')?.entries).toEqual(['acme.com', 'b.io', 'c.io', 'd.io']);
+  });
+
+  it('skips text it already has, but keeps entries that differ in case (matching is case-sensitive)', () => {
+    const row = load(saved[0][1]);
+    expect(addInputToEntries({ ...row, input: 'Acme, Inc.' }, 'text', 'whole').entries).toEqual(PUNCTUATED);
+    expect(addInputToEntries({ ...row, input: 'ACME, INC.' }, 'text', 'whole').entries).toEqual([
+      ...PUNCTUATED,
+      'ACME, INC.',
+    ]);
   });
 
   it('separates typed domains, which cannot contain punctuation, but keeps saved ones as they were', () => {
-    const row = withTypedEntries({ ...load(saved[3][1]), input: 'C.io, d.io;e.io f.io' }, 'domains');
+    const row = addInputToEntries({ ...load(saved[3][1]), input: 'C.io, d.io;e.io f.io' }, 'domains');
     expect(row.entries).toEqual(['Acme.com', 'bob@b.io', 'c.io', 'd.io', 'e.io', 'f.io']);
+  });
+
+  it('skips a domain it already has, whatever its case or script', () => {
+    const row = { ...load(saved[3][1]), entries: ['Acme.com', 'bücher.de'] };
+    expect(addInputToEntries({ ...row, input: 'ACME.COM acme.com xn--bcher-kva.de' }, 'domains').entries).toEqual([
+      'Acme.com',
+      'bücher.de',
+    ]);
+  });
+
+  // Review W4: the engine reduces an address to its domain, so a typed address becomes that domain
+  // and the chip and sentence say what the rule really matches.
+  it('turns a typed address into its domain', () => {
+    const row = { ...load(saved[4][1]), entries: [] };
+    expect(addInputToEntries({ ...row, input: 'Bob@Partner.com' }, 'domains').entries).toEqual(['partner.com']);
+    // A full-width at sign is the same address.
+    expect(addInputToEntries({ ...row, input: 'bob＠partner.com' }, 'domains').entries).toEqual(['partner.com']);
+    expect(save({ ...row, input: 'bob@partner.com' }).value).toEqual(['partner.com']);
+  });
+
+  it('says a saved address as the domain it matches', () => {
+    expect(conditionSentence(saved[3][1], fieldFor(saved[3][1]))).toBe(
+      'Allow when any recipient is at Acme.com or b.io',
+    );
   });
 
   it('refuses a typed entry that is not a domain', () => {
@@ -263,11 +332,15 @@ describe('condition lists keep their entries', () => {
     });
   });
 
-  it('keeps the value when switching between one text and a list of them', () => {
-    expect(save(withOperator(load(saved[0][1]), 'contains'))).toMatchObject({
-      operator: 'contains',
-      value: 'Acme, Inc.',
-    });
+  it('keeps the value when switching between one text and a list of them, and hides nothing', () => {
+    const one = withOperator(load(saved[0][1]), 'contains');
+    // The single value starts as the first entry; the other entries are gone, not hidden.
+    expect(one).toMatchObject({ input: 'Acme, Inc.', entries: [] });
+    expect(save(one)).toMatchObject({ operator: 'contains', value: 'Acme, Inc.' });
+    // And back: the single value is one entry, comma and all.
+    const back = withOperator(one, 'contains_any');
+    expect(back).toMatchObject({ input: '', entries: ['Acme, Inc.'] });
+    expect(save(back)).toMatchObject({ operator: 'contains_any', value: ['Acme, Inc.'] });
     expect(save(withOperator(load(saved[2][1]), 'contains_any'))).toMatchObject({
       operator: 'contains_any',
       value: ['Re: "Q3"; final'],
@@ -332,7 +405,7 @@ describe('condition lists keep their entries', () => {
         "another row's domains",
         (rows) => ({
           decision: 'block',
-          rows: rows.map((r, i) => (i === 2 ? withTypedEntries({ ...r, input: 'other.com' }, 'domains') : r)),
+          rows: rows.map((r, i) => (i === 2 ? addInputToEntries({ ...r, input: 'other.com' }, 'domains') : r)),
         }),
       ],
       ['away another row', (rows) => ({ decision: 'block', rows: rows.filter((_, i) => i !== 1) })],

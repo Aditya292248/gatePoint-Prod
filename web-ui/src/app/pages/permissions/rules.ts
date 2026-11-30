@@ -198,7 +198,8 @@ export function conditionPhrase(condition: RuleCondition, field: ConditionField 
       return `${lower(field.label)} ${words} ${joinWords(quoted, 'or')}`;
     }
     case 'domains': {
-      const domains = asList(condition.value);
+      // An address (saved through the API) reads as its domain: that is what the rule matches.
+      const domains = asList(condition.value).map((entry) => (isAddress(entry) ? entryDomain(entry) : entry));
       return condition.operator === 'any_domain_not_in'
         ? `any recipient is outside ${joinWords(domains, 'and')}`
         : `any recipient is at ${joinWords(domains, 'or')}`;
@@ -268,7 +269,7 @@ export interface DraftRow {
   truth: boolean;
   /**
    * For number and text fields: the value as typed. For a list operator: the entry being typed,
-   * which joins `entries` on Enter and on save.
+   * which joins `entries` on Enter and on save (see addInputToEntries).
    */
   input: string;
   /** For a list operator: its entries, each exactly as saved or added. */
@@ -336,35 +337,125 @@ export function withField(
 }
 
 /**
- * A draft switched to another operator of the same field. Its entries stay; going from a list to
- * one value starts the value box with the first entry rather than empty.
+ * A draft switched to another operator of the same field. Between a list and one value, what was
+ * there carries over and nothing stays hidden: a list's first entry becomes the value (the other
+ * entries go, visibly), and a value becomes the list's one entry, punctuation and all.
  */
 export function withOperator(row: DraftRow, operator: string): DraftRow {
-  if (isListOperator(operator) || !isListOperator(row.operator) || row.input.trim() !== '') {
-    return { ...row, operator };
+  const toList = isListOperator(operator);
+  if (toList === isListOperator(row.operator)) return { ...row, operator };
+  if (toList) {
+    const text = row.input.trim();
+    return { ...row, operator, input: '', entries: text ? [text] : [] };
   }
-  return { ...row, operator, input: row.entries[0] ?? '' };
+  return { ...row, operator, input: row.input.trim() ? row.input : (row.entries[0] ?? ''), entries: [] };
 }
 
 /**
- * What the user typed in a list's box, as entries. Text is one entry, punctuation and all. Domains
- * cannot contain commas, semicolons or spaces, so those separate several pasted at once.
+ * The domain a domain entry matches: the engine reduces an address (bob@acme.com) to its domain,
+ * after the same Unicode folding that turns a full-width at sign into "@".
  */
-function typedEntries(input: string, kind: ConditionFieldKind): string[] {
-  if (kind === 'domains') {
-    return input
-      .split(/[\s,;]+/)
-      .filter(Boolean)
-      .map((entry) => entry.toLowerCase());
-  }
-  const text = input.trim();
-  return text ? [text] : [];
+export function entryDomain(entry: string): string {
+  const text = entry.normalize('NFKC').trim();
+  return text.slice(text.lastIndexOf('@') + 1).toLowerCase();
 }
 
-/** The draft with what is typed in its box added to its entries (skipping ones it already has). */
-export function withTypedEntries(row: DraftRow, kind: ConditionFieldKind): DraftRow {
-  const added = typedEntries(row.input, kind).filter((entry, i, all) => all.indexOf(entry) === i);
-  return { ...row, input: '', entries: [...row.entries, ...added.filter((entry) => !row.entries.includes(entry))] };
+/** Whether a domain entry is an address (bob@acme.com), which matches its whole domain. */
+export const isAddress = (entry: string) => entry.normalize('NFKC').includes('@');
+
+// A domain (acme.com) or an address at one (bob@acme.com). The gateway checks them again.
+const DOMAIN_ENTRY = /^(?:[^\s@]+@)?(?:[^\s@.,;:/\\]+\.)+[^\s@.,;:/\\]+$/;
+
+/** How domain entries compare, as the engine does: lowercase ASCII, so bücher.de is xn--bcher-kva.de. */
+function domainKey(entry: string): string {
+  const domain = entryDomain(entry);
+  if (!DOMAIN_ENTRY.test(domain)) return domain;
+  try {
+    return new URL(`http://${domain}`).hostname;
+  } catch {
+    return domain;
+  }
+}
+
+/**
+ * `added` after `entries`, without one the list already has. Text compares exactly, because the
+ * engine's contains-any is case-sensitive ("ACME" and "Acme" match different text); domains compare
+ * as the engine compares them.
+ */
+function mergeEntries(entries: readonly string[], added: readonly string[], kind: ConditionFieldKind): string[] {
+  const key = kind === 'domains' ? domainKey : (entry: string) => entry;
+  const seen = new Set(entries.map(key));
+  const merged = [...entries];
+  for (const entry of added) {
+    if (seen.has(key(entry))) continue;
+    seen.add(key(entry));
+    merged.push(entry);
+  }
+  return merged;
+}
+
+/**
+ * Typed or pasted domains. A domain cannot contain commas, semicolons or spaces, so those separate
+ * several; an address becomes its domain, which is what the rule matches.
+ */
+const typedDomains = (text: string) =>
+  text
+    .normalize('NFKC')
+    .split(/[\s,;]+/)
+    .filter(Boolean)
+    .map(entryDomain);
+
+/**
+ * The parts of a text list's box when its text has a comma between two words, else null. Such text
+ * may be one phrase ("Acme, Inc.") or two ("invoice, payment"), so the admin chooses: the builder
+ * never splits it on its own.
+ */
+export function commaParts(row: Pick<DraftRow, 'input'>, kind: ConditionFieldKind): string[] | null {
+  if (kind !== 'text') return null;
+  const parts = row.input
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.length > 1 ? parts : null;
+}
+
+/**
+ * The draft with the text in its box added to its entries. Enter calls it, and draftToCondition
+ * applies it on save, so text left in the box still counts. For text with a comma (see commaParts),
+ * `split` is the admin's choice; without one ('auto') the draft is returned unchanged.
+ */
+export function addInputToEntries(
+  row: DraftRow,
+  kind: ConditionFieldKind,
+  split: 'auto' | 'commas' | 'whole' = 'auto',
+): DraftRow {
+  let added: string[];
+  if (kind === 'domains') {
+    added = typedDomains(row.input);
+  } else {
+    const parts = commaParts(row, kind);
+    if (parts && split === 'auto') return row;
+    const text = row.input.trim();
+    added = parts && split === 'commas' ? parts : text ? [text] : [];
+  }
+  return { ...row, input: '', entries: mergeEntries(row.entries, added, kind) };
+}
+
+/**
+ * The draft after pasting `text` into its box, when the text has several lines: each line is an
+ * entry (commas and all, since the lines already separate them). Null for a one-line paste, which
+ * goes into the box as usual.
+ */
+export function withPasted(row: DraftRow, kind: ConditionFieldKind, text: string): DraftRow | null {
+  if (!/[\r\n]/.test(text)) return null;
+  const added =
+    kind === 'domains'
+      ? typedDomains(text)
+      : text
+          .split(/\r\n|\r|\n/)
+          .map((line) => line.trim())
+          .filter(Boolean);
+  return { ...row, entries: mergeEntries(row.entries, added, kind) };
 }
 
 /** The draft without its entry at `index`. */
@@ -374,9 +465,6 @@ export const withoutEntry = (row: DraftRow, index: number): DraftRow => ({
 });
 
 const savedEntries = (row: DraftRow) => (Array.isArray(row.saved?.value) ? row.saved.value.map(String) : []);
-
-// A domain (acme.com) or an address at one (bob@acme.com). The gateway checks them again.
-const DOMAIN_ENTRY = /^(?:[^\s@]+@)?(?:[^\s@.,;:/\\]+\.)+[^\s@.,;:/\\]+$/;
 
 /** The condition a draft stands for, or what the user has to fix first. */
 export function draftToCondition(
@@ -397,7 +485,13 @@ export function draftToCondition(
     }
     case 'text': {
       if (row.operator === 'contains_any') {
-        const { entries } = withTypedEntries(row, 'text');
+        const parts = commaParts(row, 'text');
+        if (parts) {
+          return {
+            error: `“${row.input.trim()}” has a comma. Choose whether to add it as ${parts.length} entries or as one.`,
+          };
+        }
+        const { entries } = addInputToEntries(row, 'text');
         return entries.length
           ? { condition: { ...base, value: entries } }
           : { error: 'Enter at least one word or phrase.' };
@@ -407,7 +501,7 @@ export function draftToCondition(
       return value.trim() ? { condition: { ...base, value } } : { error: 'Enter the text to look for.' };
     }
     case 'domains': {
-      const { entries } = withTypedEntries(row, 'domains');
+      const { entries } = addInputToEntries(row, 'domains');
       if (!entries.length) return { error: 'Enter at least one domain, such as acme.com.' };
       const saved = savedEntries(row);
       const bad = entries.find((entry) => !saved.includes(entry) && !DOMAIN_ENTRY.test(entry));

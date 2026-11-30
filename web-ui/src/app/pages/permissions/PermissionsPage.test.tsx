@@ -3,7 +3,7 @@
 // can follow All agents again (DELETE) or get its own rule (PUT), a custom cell is read-only, and an
 // API error shows a toast. Negative case: a VIEWER cannot change a cell (the UI is disabled and the
 // gateway's 403 is shown, with the grid back to what the gateway has).
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -345,12 +345,14 @@ describe('PermissionsPage', () => {
         // The drawer puts focus on its first button once it opens.
         await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus());
         const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
-        await userEvent.type(value, 'Globex, LLC{Enter}');
-        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye', 'Globex, LLC']);
+        await userEvent.type(value, 'Initech{Enter}');
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye', 'Initech']);
+        expect(within(drawer).getByText('Added “Initech”.')).toBeInTheDocument();
         await userEvent.click(
           within(drawer).getByRole('button', { name: 'Remove “say "hi"; then bye” from condition 1' }),
         );
-        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'Globex, LLC']);
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'Initech']);
+        expect(within(drawer).getByText('Removed “say "hi"; then bye”.')).toBeInTheDocument();
         // Enter adds an entry; it does not save the rule.
         expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
 
@@ -358,8 +360,109 @@ describe('PermissionsPage', () => {
         await waitFor(() => expect(putBody(calls)).toBeDefined());
         expect(putBody(calls)).toEqual({
           effect: 'BLOCK',
-          conditions: [{ ...ACME_ALLOW, value: ['Acme, Inc.', 'Globex, LLC'] }, EXTERNAL_ASK],
+          conditions: [{ ...ACME_ALLOW, value: ['Acme, Inc.', 'Initech'] }, EXTERNAL_ASK],
         });
+      });
+
+      const openAcme = async () => {
+        await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Block, 2 conditions:/));
+        const drawer = await screen.findByRole('dialog');
+        await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus());
+        return drawer;
+      };
+
+      // Review W1: the old box split on commas, and its placeholder taught "invoice, payment".
+      it('asks whether typed text with a comma is one entry or several, and saves nothing until it is answered', async () => {
+        const { calls } = stubFetch({
+          'GET /v1/dashboard/rules': blockWithAcme,
+          [`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]: ok,
+        });
+        renderPage();
+        const drawer = await openAcme();
+        const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
+        expect(value).not.toHaveAttribute('placeholder', expect.stringContaining(','));
+
+        await userEvent.type(value, 'invoice, wire transfer{Enter}');
+        expect(value).toHaveValue('invoice, wire transfer');
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye']);
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+        expect(
+          within(drawer).getByText(/has a comma\. Choose whether to add it as 2 entries or as one\./),
+        ).toBeVisible();
+        expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Add as 2 entries' }));
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye', 'invoice', 'wire transfer']);
+        expect(value).toHaveValue('');
+        await userEvent.type(value, 'Globex, LLC');
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Keep as one entry' }));
+        expect(entriesOf(drawer, 1)).toEqual([
+          'Acme, Inc.',
+          'say "hi"; then bye',
+          'invoice',
+          'wire transfer',
+          'Globex, LLC',
+        ]);
+
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+        await waitFor(() => expect(putBody(calls)).toBeDefined());
+        expect(putBody(calls)).toEqual({
+          effect: 'BLOCK',
+          conditions: [
+            { ...ACME_ALLOW, value: ['Acme, Inc.', 'say "hi"; then bye', 'invoice', 'wire transfer', 'Globex, LLC'] },
+            EXTERNAL_ASK,
+          ],
+        });
+      });
+
+      it('adds each line of a multi-line paste as its own entry', async () => {
+        stubFetch({ 'GET /v1/dashboard/rules': blockWithAcme });
+        renderPage();
+        const drawer = await openAcme();
+        const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
+        await userEvent.click(value);
+        await userEvent.paste('invoice\nGlobex, LLC\n');
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye', 'invoice', 'Globex, LLC']);
+        expect(value).toHaveValue('');
+        // A one-line paste goes into the box as usual.
+        await userEvent.paste('wire');
+        expect(value).toHaveValue('wire');
+      });
+
+      it('does not add an entry on the Enter that confirms an input method composition', async () => {
+        stubFetch({ 'GET /v1/dashboard/rules': blockWithAcme });
+        renderPage();
+        const drawer = await openAcme();
+        const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
+        await userEvent.type(value, 'にほん');
+        fireEvent.keyDown(value, { key: 'Enter', isComposing: true });
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye']);
+        fireEvent.keyDown(value, { key: 'Enter' });
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye', 'にほん']);
+      });
+
+      // Review W3: removing a chip used to drop focus to the page.
+      it('keeps keyboard focus in the list when entries are removed', async () => {
+        stubFetch({ 'GET /v1/dashboard/rules': blockWithAcme });
+        renderPage();
+        const drawer = await openAcme();
+        const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
+        await userEvent.type(value, 'Initech{Enter}');
+        const remove = (entry: string) =>
+          within(drawer).getByRole('button', { name: `Remove “${entry}” from condition 1` });
+
+        // The middle one: focus moves to the next entry.
+        remove('say "hi"; then bye').focus();
+        await userEvent.keyboard('{Enter}');
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'Initech']);
+        expect(remove('Initech')).toHaveFocus();
+        // The last one: to the one before it.
+        await userEvent.keyboard('{Enter}');
+        expect(remove('Acme, Inc.')).toHaveFocus();
+        // The only one: to the box.
+        await userEvent.keyboard('{Enter}');
+        expect(within(drawer).queryByRole('list', { name: 'Condition 1: entries' })).toBeNull();
+        expect(value).toHaveFocus();
       });
     });
 

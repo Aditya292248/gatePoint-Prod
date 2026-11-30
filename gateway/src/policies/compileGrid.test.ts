@@ -231,7 +231,7 @@ describe("list conditions keep their entries", () => {
     ["contains_any", "args.note"],
     ["any_domain_in", "derived.recipient_domains"],
   ] as const)("compiles %s to exactly its entries", (operator, field) => {
-    const value = operator === "contains_any" ? PUNCTUATED : ["Acme.com", "bob@partner.com"];
+    const value = operator === "contains_any" ? PUNCTUATED : ["Acme.com", "partner.com"];
     const document = compileGridCell(cell(AGENT, "BLOCK", [{ field, operator, value, effect: "ALLOW" }]));
     expect(document.rules?.[0].match).toEqual([{ jsonpath: `$.${field}`, operator, values: value }]);
   });
