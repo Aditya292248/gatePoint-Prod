@@ -89,28 +89,7 @@ pnpm dev                          # http://localhost:3000
 
 #### Databases created before the baseline migration
 
-`0_init` was added after databases already existed, so on those databases it must be marked as applied rather than run. Otherwise `migrate deploy` fails with `type "ApprovalStatus" already exists` (P3018) or `The database schema is not empty` (P3005). Run these commands once from `gateway/`, with `DATABASE_URL` pointing at that database. Then use `migrate deploy` as usual.
-
-- **The database has migration history** (a `_prisma_migrations` table, from earlier `migrate deploy` runs):
-
-  ```bash
-  pnpm exec prisma migrate resolve --applied 0_init
-  pnpm exec prisma migrate deploy
-  ```
-
-  If `migrate deploy` already failed on `0_init`, nothing was changed, because the first statement failed. Run `pnpm exec prisma migrate resolve --rolled-back 0_init` first, then the two commands above.
-
-- **The database was created with `prisma db push`** (no `_prisma_migrations` table) and is up to date with `schema.prisma`: mark the migrations whose changes `db push` already made as applied, then deploy the rest. `20261103120000_policy_single_enabled_version` is left to run, because `db push` cannot create its partial index:
-
-  ```bash
-  pnpm exec prisma migrate resolve --applied 0_init
-  pnpm exec prisma migrate resolve --applied 20240919120000_policy_metadata
-  pnpm exec prisma migrate resolve --applied 20261102120000_approval_decided_by
-  pnpm exec prisma migrate resolve --applied 20261104120000_drop_dashboard_assistant
-  pnpm exec prisma migrate deploy
-  ```
-
-  If the database is behind `schema.prisma`, run `pnpm exec prisma db push` once first to bring it up to date.
+`0_init` was added after databases already existed (made with `prisma db push`, which records no migration history). On those, `migrate deploy` fails with `type "ApprovalStatus" already exists` (P3018) or `The database schema is not empty` (P3005). Do not work around it with `prisma db push`, and do not mark migrations as applied from a fixed list: which ones the database already has depends on when it was created. Follow [Adopting the migration history on a legacy database](docs/legacy-database-recovery.md): it has a read-only check that prints the right commands for your database, and stops if the database is not one it can baseline.
 
 Check that it is up:
 
