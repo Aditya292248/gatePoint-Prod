@@ -562,6 +562,47 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         conditions: [outside],
       });
     });
+
+    // Audit #7: list entries are stored one by one. An entry with commas, quotes or semicolons comes
+    // back from GET exactly as saved, compiles to exactly those values, and saving the cell again with
+    // another setting changed keeps it.
+    it("keeps list entries with punctuation exactly, through save, load and a second save", async () => {
+      const acme = {
+        field: "args.note",
+        operator: "contains_any",
+        value: ["Acme, Inc.", 'say "hi"; then bye', "a,b;c\nd"],
+        effect: "ALLOW",
+      };
+      const outside = { field: "derived.external_recipients", operator: "equals", value: true, effect: "ASK" };
+      const { randomUUID } = await import("crypto");
+      const agent = randomUUID();
+      await prisma.agent.create({ data: { id: agent, tenantId: a.tenantId, name: "list agent" } });
+      const put = (body: object) =>
+        request(app).put(`/v1/dashboard/rules/${agent}/gmail.forward`).set(as(a.tokens.admin)).send(body);
+      const load = async () => {
+        const grid = await request(app).get("/v1/dashboard/rules").set(as(a.tokens.viewer));
+        return cellOf(grid.body, agent, "gmail.forward") as unknown as CellBody & { conditions: unknown[] };
+      };
+      const compiledValues = async () => {
+        const policies = await gridPolicies(a.tenantId);
+        const enabled = policies.filter((p) => p.policyIdentifier === `grid:${agent}:gmail.forward` && p.isEnabled);
+        expect(enabled).toHaveLength(1);
+        const json = enabled[0].policyJson as { rules: Array<{ match: unknown[]; effect: string }> };
+        return json.rules.map((rule) => [rule.match, rule.effect]);
+      };
+      const acmeRule = [[{ jsonpath: "$.args.note", operator: "contains_any", values: acme.value }], "allow"];
+
+      expect((await put({ effect: "BLOCK", conditions: [acme, outside] })).status).toBe(200);
+      const loaded = await load();
+      expect(loaded.conditions).toEqual([acme, outside]);
+      expect(await compiledValues()).toContainEqual(acmeRule);
+
+      // Save what was loaded with the rule and the other row's effect changed.
+      const again = await put({ effect: "ASK", conditions: [loaded.conditions[0], { ...outside, effect: "ALLOW" }] });
+      expect(again.status, JSON.stringify(again.body)).toBe(200);
+      expect((await load()).conditions).toEqual([acme, { ...outside, effect: "ALLOW" }]);
+      expect(await compiledValues()).toContainEqual(acmeRule);
+    });
   });
 
   describe("DELETE /v1/dashboard/rules/:agentKey/:actionId", () => {

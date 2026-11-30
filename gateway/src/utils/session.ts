@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "crypto";
 import { prisma } from "../prisma";
 import { MembershipRole } from "@prisma/client";
+import { membershipIdFor } from "./membership";
 
 export const DEFAULT_SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
@@ -29,6 +30,7 @@ export const createPortalSession = async ({
   ttlMs = DEFAULT_SESSION_TTL_MS,
   notAfter,
 }: CreatePortalSessionOptions): Promise<PortalSessionResult> => {
+  const membershipId = await membershipIdFor(tenantId, userId);
   const token = generateSessionToken();
   const tokenHash = hashSessionToken(token);
   const end = Date.now() + ttlMs;
@@ -39,6 +41,7 @@ export const createPortalSession = async ({
       tokenHash,
       tenantId,
       userId,
+      membershipId,
       role,
       expiresAt,
     },
@@ -53,7 +56,8 @@ export const findActivePortalSession = async (token: string) => {
   return prisma.portalSession.findUnique({
     where: { tokenHash },
     // accessEndsAt: a session in a workspace whose access has ended is refused (utils/workspaceAccess.ts).
-    include: { tenant: { select: { accessEndsAt: true } } },
+    // membership: the one it was issued under, null once the member was removed (middleware/portalAuth.ts).
+    include: { tenant: { select: { accessEndsAt: true } }, membership: { select: { role: true } } },
   });
 };
 

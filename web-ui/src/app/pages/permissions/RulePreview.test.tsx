@@ -355,7 +355,7 @@ describe('rule preview in the cell drawer', () => {
         within(drawer).getByRole('combobox', { name: 'Condition 1: what to check' }),
         'Recipient domains',
       );
-      await userEvent.clear(within(drawer).getByRole('textbox', { name: 'Condition 1: value' }));
+      await userEvent.click(within(drawer).getByRole('button', { name: 'Remove “acme.com” from condition 1' }));
 
       expect(within(drawer).getByText('Finish the condition rows above to preview this rule.')).toBeInTheDocument();
       expect(within(drawer).queryByRole('button', { name: 'Preview against recent calls' })).toBeNull();

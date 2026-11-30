@@ -123,10 +123,25 @@ jobs:
           docker compose version
           docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile cloudflare-named config --quiet
+      # scripts/setup/compose-exposure.mjs reads the merged config with every profile on, so a service added
+      # under a new profile is checked too. Production publishes only Caddy's 80 and 443.
       - name: only Caddy publishes ports (80 and 443)
         run: |
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format json \
-            | jq -e '([.services | to_entries[] | select(.value.ports != null) | .key] == ["caddy"]) and ([.services.caddy.ports[].published] | sort == ["443","443","80"])'
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile '*' config --format json \
+            | node scripts/setup/compose-exposure.mjs prod
+      - name: dev stack publishes on 127.0.0.1 only (tunnel profile included)
+        run: |
+          docker compose --profile '*' config --format json | node scripts/setup/compose-exposure.mjs dev
+      - name: a dev port published on 0.0.0.0 fails the check, and for that reason
+        run: |
+          printf 'services:\n  gateway:\n    ports:\n      - "0.0.0.0:3001:3000"\n' > "$RUNNER_TEMP/lan.yml"
+          if docker compose -f docker-compose.yml -f "$RUNNER_TEMP/lan.yml" --profile '*' config --format json \
+            | node scripts/setup/compose-exposure.mjs dev 2> exposure-error.txt; then
+            echo "::error::the dev exposure check accepted a port published on 0.0.0.0"
+            exit 1
+          fi
+          grep -q "0.0.0.0:3001->3000/tcp is published beyond loopback" exposure-error.txt \
+            || { cat exposure-error.txt; echo "::error::the dev exposure check failed for another reason"; exit 1; }
       - name: refuses to start without a domain
         run: |
           if env -u GATEPOINT_DOMAIN docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet; then
@@ -151,10 +166,10 @@ jobs:
           GATEPOINT_CONNECTOR_MODE=real GATEPOINT_DEMO_MODE=false GATEPOINT_GOOGLE_CLIENT_ID=x \
             docker compose $DEMO config --format json | jq -e '
               .name == "gatepoint-demo"
-              and ([.services | to_entries[] | select(.value.ports != null) | .key] == ["caddy"])
               and (.services.gateway.environment | .CONNECTOR_MODE == "fake" and .DEMO_MODE == "true"
                 and .GOOGLE_SIGNIN_FAKE == "false" and .GOOGLE_CLIENT_ID == "" and .COOKIE_SECURE == "true"
                 and .PUBLIC_BASE_URL == "https://gatepoint.example.com" and .WEB_APP_URL == "https://gatepoint.example.com")'
+          docker compose $DEMO --profile '*' config --format json | node scripts/setup/compose-exposure.mjs prod
           # It must fail, and fail for the missing domain (not for some other mistake in the files).
           if env -u GATEPOINT_DOMAIN docker compose $DEMO config --quiet 2> missing-domain.txt; then
             echo "::error::the demo override must require GATEPOINT_DOMAIN"

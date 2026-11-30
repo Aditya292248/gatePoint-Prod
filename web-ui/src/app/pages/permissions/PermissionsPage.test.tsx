@@ -3,7 +3,7 @@
 // can follow All agents again (DELETE) or get its own rule (PUT), a custom cell is read-only, and an
 // API error shows a toast. Negative case: a VIEWER cannot change a cell (the UI is disabled and the
 // gateway's 403 is shown, with the grid back to what the gateway has).
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -212,10 +212,22 @@ describe('PermissionsPage', () => {
           .getAllByRole('option')
           .map((o) => o.textContent),
       ).toEqual(['include one outside', 'include one at']);
-      // Starts with the workspace's verified domains.
+      // Starts with the workspace's verified domains, one entry each.
+      const entries = within(drawer).getByRole('list', { name: 'Condition 1: entries' });
+      expect(
+        within(entries)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['acme.com']);
       const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
-      expect(value).toHaveValue('acme.com');
-      await userEvent.type(value, ', Partner.com');
+      expect(value).toHaveValue('');
+      await userEvent.type(value, 'Partner.com{Enter}');
+      expect(value).toHaveValue('');
+      expect(
+        within(entries)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['acme.com', 'partner.com']);
       expect(within(drawer).getByRole('listitem', { name: 'Condition 1' })).toHaveTextContent(
         'Ask me when any recipient is outside acme.com and partner.com',
       );
@@ -266,6 +278,191 @@ describe('PermissionsPage', () => {
       expect(putBody(calls)).toEqual({
         effect: 'ALLOW',
         conditions: [{ field: 'derived.recipient_count', operator: 'greater_than', value: 20, effect: 'BLOCK' }],
+      });
+    });
+
+    // Audit #7: list entries used to be edited as one comma-joined text and split again on save, so
+    // saving anything on this cell turned "Acme, Inc." into "Acme" and "Inc.": an Allow for far more.
+    describe('a list of entries with punctuation', () => {
+      const ACME_ALLOW = {
+        field: 'args.note',
+        operator: 'contains_any',
+        value: ['Acme, Inc.', 'say "hi"; then bye'],
+        effect: 'ALLOW' as const,
+      };
+      const blockWithAcme = () =>
+        json(
+          200,
+          rulesResponse({
+            cells: {
+              [`${CHATGPT} gmail.forward`]: { effect: 'BLOCK', source: 'cell', conditions: [ACME_ALLOW, EXTERNAL_ASK] },
+            },
+          }),
+        );
+      const entriesOf = (drawer: HTMLElement, n: number) =>
+        within(within(drawer).getByRole('list', { name: `Condition ${n}: entries` }))
+          .getAllByRole('listitem')
+          .map((item) => item.textContent);
+
+      it('saves it back entry for entry when another setting changes (negative case)', async () => {
+        const { calls } = stubFetch({
+          'GET /v1/dashboard/rules': blockWithAcme,
+          [`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]: ok,
+        });
+        renderPage();
+
+        await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Block, 2 conditions:/));
+        const drawer = await screen.findByRole('dialog');
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye']);
+        expect(within(drawer).getByRole('listitem', { name: 'Condition 1' })).toHaveTextContent(
+          'Allow when note contains any of “Acme, Inc.” or “say "hi"; then bye”',
+        );
+
+        // The rule Block -> Ask me, and the other row's effect Ask me -> Allow.
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Ask me' }));
+        await userEvent.selectOptions(
+          within(drawer).getByRole('combobox', { name: 'Condition 2: what happens' }),
+          'Allow',
+        );
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+
+        await waitFor(() => expect(putBody(calls)).toBeDefined());
+        expect(putBody(calls)).toEqual({
+          effect: 'ASK',
+          conditions: [ACME_ALLOW, { ...EXTERNAL_ASK, effect: 'ALLOW' }],
+        });
+      });
+
+      it('adds a typed entry whole on Enter and removes one entry at a time', async () => {
+        const { calls } = stubFetch({
+          'GET /v1/dashboard/rules': blockWithAcme,
+          [`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]: ok,
+        });
+        renderPage();
+
+        await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Block, 2 conditions:/));
+        const drawer = await screen.findByRole('dialog');
+        // The drawer puts focus on its first button once it opens.
+        await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus());
+        const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
+        await userEvent.type(value, 'Initech{Enter}');
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye', 'Initech']);
+        expect(within(drawer).getByText('Added “Initech”.')).toBeInTheDocument();
+        await userEvent.click(
+          within(drawer).getByRole('button', { name: 'Remove “say "hi"; then bye” from condition 1' }),
+        );
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'Initech']);
+        expect(within(drawer).getByText('Removed “say "hi"; then bye”.')).toBeInTheDocument();
+        // Enter adds an entry; it does not save the rule.
+        expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+        await waitFor(() => expect(putBody(calls)).toBeDefined());
+        expect(putBody(calls)).toEqual({
+          effect: 'BLOCK',
+          conditions: [{ ...ACME_ALLOW, value: ['Acme, Inc.', 'Initech'] }, EXTERNAL_ASK],
+        });
+      });
+
+      const openAcme = async () => {
+        await userEvent.click(await cell(/^ChatGPT · Priya, Gmail Send \/ Share: Block, 2 conditions:/));
+        const drawer = await screen.findByRole('dialog');
+        await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus());
+        return drawer;
+      };
+
+      // Review W1: the old box split on commas, and its placeholder taught "invoice, payment".
+      it('asks whether typed text with a comma is one entry or several, and saves nothing until it is answered', async () => {
+        const { calls } = stubFetch({
+          'GET /v1/dashboard/rules': blockWithAcme,
+          [`PUT /v1/dashboard/rules/${CHATGPT}/gmail.forward`]: ok,
+        });
+        renderPage();
+        const drawer = await openAcme();
+        const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
+        expect(value).not.toHaveAttribute('placeholder', expect.stringContaining(','));
+
+        await userEvent.type(value, 'invoice, wire transfer{Enter}');
+        expect(value).toHaveValue('invoice, wire transfer');
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye']);
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+        expect(
+          within(drawer).getByText(/has a comma\. Choose whether to add it as 2 entries or as one\./),
+        ).toBeVisible();
+        expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Add as 2 entries' }));
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye', 'invoice', 'wire transfer']);
+        expect(value).toHaveValue('');
+        await userEvent.type(value, 'Globex, LLC');
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Keep as one entry' }));
+        expect(entriesOf(drawer, 1)).toEqual([
+          'Acme, Inc.',
+          'say "hi"; then bye',
+          'invoice',
+          'wire transfer',
+          'Globex, LLC',
+        ]);
+
+        await userEvent.click(within(drawer).getByRole('button', { name: 'Save rule' }));
+        await waitFor(() => expect(putBody(calls)).toBeDefined());
+        expect(putBody(calls)).toEqual({
+          effect: 'BLOCK',
+          conditions: [
+            { ...ACME_ALLOW, value: ['Acme, Inc.', 'say "hi"; then bye', 'invoice', 'wire transfer', 'Globex, LLC'] },
+            EXTERNAL_ASK,
+          ],
+        });
+      });
+
+      it('adds each line of a multi-line paste as its own entry', async () => {
+        stubFetch({ 'GET /v1/dashboard/rules': blockWithAcme });
+        renderPage();
+        const drawer = await openAcme();
+        const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
+        await userEvent.click(value);
+        await userEvent.paste('invoice\nGlobex, LLC\n');
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye', 'invoice', 'Globex, LLC']);
+        expect(value).toHaveValue('');
+        // A one-line paste goes into the box as usual.
+        await userEvent.paste('wire');
+        expect(value).toHaveValue('wire');
+      });
+
+      it('does not add an entry on the Enter that confirms an input method composition', async () => {
+        stubFetch({ 'GET /v1/dashboard/rules': blockWithAcme });
+        renderPage();
+        const drawer = await openAcme();
+        const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
+        await userEvent.type(value, 'にほん');
+        fireEvent.keyDown(value, { key: 'Enter', isComposing: true });
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye']);
+        fireEvent.keyDown(value, { key: 'Enter' });
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'say "hi"; then bye', 'にほん']);
+      });
+
+      // Review W3: removing a chip used to drop focus to the page.
+      it('keeps keyboard focus in the list when entries are removed', async () => {
+        stubFetch({ 'GET /v1/dashboard/rules': blockWithAcme });
+        renderPage();
+        const drawer = await openAcme();
+        const value = within(drawer).getByRole('textbox', { name: 'Condition 1: value' });
+        await userEvent.type(value, 'Initech{Enter}');
+        const remove = (entry: string) =>
+          within(drawer).getByRole('button', { name: `Remove “${entry}” from condition 1` });
+
+        // The middle one: focus moves to the next entry.
+        remove('say "hi"; then bye').focus();
+        await userEvent.keyboard('{Enter}');
+        expect(entriesOf(drawer, 1)).toEqual(['Acme, Inc.', 'Initech']);
+        expect(remove('Initech')).toHaveFocus();
+        // The last one: to the one before it.
+        await userEvent.keyboard('{Enter}');
+        expect(remove('Acme, Inc.')).toHaveFocus();
+        // The only one: to the box.
+        await userEvent.keyboard('{Enter}');
+        expect(within(drawer).queryByRole('list', { name: 'Condition 1: entries' })).toBeNull();
+        expect(value).toHaveFocus();
       });
     });
 
@@ -586,6 +783,15 @@ describe('PermissionsPage', () => {
     renderPage();
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Your session has expired. Sign in again.');
+  });
+
+  it('says the user was removed when the gateway answers not_a_member', async () => {
+    stubFetch({
+      'GET /v1/dashboard/rules': () => apiError(401, 'not_a_member', 'You are no longer a member of this workspace.'),
+    });
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You were removed from this workspace.');
   });
 
   describe('review fixes', () => {

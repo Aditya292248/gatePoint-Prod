@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '../config';
 import { csrfHeaders, hasPortalSession } from '../utils/adminToken';
+import { REMOVED_FROM_WORKSPACE } from '../app/data/api';
 
 const apiRequest = async <T = any>(endpoint: string, options: RequestInit = {}): Promise<T> => {
   if (!hasPortalSession()) {
@@ -18,7 +19,12 @@ const apiRequest = async <T = any>(endpoint: string, options: RequestInit = {}):
 
   if (!response.ok) {
     if (response.status === 401) {
-      throw new Error('Your session has expired. Please log in again.');
+      const body = await response.json().catch(() => null);
+      throw new Error(
+        body?.error?.code === 'not_a_member'
+          ? REMOVED_FROM_WORKSPACE
+          : 'Your session has expired. Please log in again.',
+      );
     }
     throw new Error(`API request failed: ${response.status} ${response.statusText}`);
   }
