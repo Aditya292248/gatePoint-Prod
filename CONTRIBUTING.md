@@ -32,7 +32,7 @@ To run the gateway itself, see the quickstart in the [README](README.md#quicksta
 pnpm exec prisma migrate dev --name <short_description>
 ```
 
-Prisma cannot express partial indexes in `schema.prisma`, so hand-written SQL such as the `Policy_tenantId_policyIdentifier_enabled_key` index from `20261103120000` lives only in migrations. CI builds its test database with `prisma migrate deploy`, so a migration that does not apply to an empty database fails the build.
+Prisma cannot express partial indexes in `schema.prisma`, so hand-written SQL such as the `Policy_tenantId_policyIdentifier_enabled_key` index from `20261103120000` lives only in migrations. CI builds its test database with `prisma migrate deploy`, so a migration that does not apply to an empty database fails the build. A database created before the `0_init` baseline (with `prisma db push`) cannot run `migrate deploy` as it is: see [Adopting the migration history on a legacy database](docs/legacy-database-recovery.md).
 
 ### `packages/policy/`: the policy engine (`@gatepoint/policy`)
 

@@ -33,7 +33,10 @@ type AuthContextValue = {
   loading: boolean;
   setSession: (session: AuthSession) => void;
   refreshUser: () => Promise<void>;
+  /** Ends the session on the gateway, then forgets it here. Rejects, changing nothing, if the gateway did not confirm. */
   signOut: () => Promise<void>;
+  /** Forgets the session here without asking the gateway: only for when the gateway has already said there is none. */
+  forgetSession: () => void;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -142,26 +145,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const signOut = useCallback(async () => {
-    try {
-      if (hasPortalSession()) {
-        await authApi.logout();
-      }
-    } catch (error) {
-      console.error('Failed to sign out', error);
-    } finally {
-      setSignedIn(false);
-      setUser(null);
-      setLoading(false);
+  const forgetSession = useCallback(() => {
+    setSignedIn(false);
+    setUser(null);
+    setLoading(false);
 
-      if (isBrowser) {
-        window.localStorage.removeItem('gatepoint.portalTenantId');
-        window.localStorage.removeItem('gatepoint.portalTenantName');
-        window.localStorage.removeItem('gatepoint.portalEmail');
-        window.localStorage.removeItem('gatepoint.portalUserName');
-      }
+    if (isBrowser) {
+      window.localStorage.removeItem('gatepoint.portalTenantId');
+      window.localStorage.removeItem('gatepoint.portalTenantName');
+      window.localStorage.removeItem('gatepoint.portalEmail');
+      window.localStorage.removeItem('gatepoint.portalUserName');
     }
   }, []);
+
+  const signOut = useCallback(async () => {
+    if (hasPortalSession()) {
+      // Throws when the gateway did not confirm; the user then stays signed in here, as they are there.
+      await authApi.logout();
+    }
+
+    forgetSession();
+  }, [forgetSession]);
 
   const value = useMemo(
     () => ({
@@ -171,8 +175,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSession,
       refreshUser,
       signOut,
+      forgetSession,
     }),
-    [signedIn, user, loading, setSession, refreshUser, signOut],
+    [signedIn, user, loading, setSession, refreshUser, signOut, forgetSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

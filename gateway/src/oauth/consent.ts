@@ -24,6 +24,7 @@ import { availableActionsFor } from "../mcp/tools";
 import { CONNECTOR_MANIFESTS } from "../pipeline/executeAction";
 import { prisma } from "../prisma";
 import { AUDIT_EVENTS, logAuditEventAsync, type AuditLogContext } from "../services/auditLog";
+import { membershipIdFor } from "../utils/membership";
 import { isLoopbackRedirect } from "./clientsStore";
 import { AUTH_CODE_TTL_SECONDS, generateAuthCode, generateTokenFamilyId, secondsFromNow, sha256Hex } from "./secrets";
 
@@ -274,7 +275,13 @@ export async function decideAuthorizationRequest(
         },
       })) ??
       (await tx.agentUserGrant.create({
-        data: { tenantId: actor.tenantId, userId: actor.userId, agentId: agent.id, oauthClientId: request.clientId },
+        data: {
+          tenantId: actor.tenantId,
+          userId: actor.userId,
+          membershipId: await membershipIdFor(actor.tenantId, actor.userId, tx),
+          agentId: agent.id,
+          oauthClientId: request.clientId,
+        },
       }));
 
     await tx.oAuthAuthCode.create({

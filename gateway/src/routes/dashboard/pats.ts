@@ -5,6 +5,7 @@ import { z } from "zod";
 import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { generateApiKey, hashApiKey } from "../../utils/security";
+import { membershipIdFor } from "../../utils/membership";
 import { revokePersonalAccessToken } from "../../utils/personalAccessToken";
 import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "../../services/auditLog";
 import { asyncHandler } from "../../lib/asyncHandler";
@@ -86,6 +87,7 @@ router.post(
       data: {
         tenantId: tenant.id,
         userId: actor.userId,
+        membershipId: await membershipIdFor(tenant.id, actor.userId),
         role: tenant.role,
         name: label,
         tokenHash,
