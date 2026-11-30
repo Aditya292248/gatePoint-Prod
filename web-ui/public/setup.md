@@ -62,7 +62,7 @@ If `git clone` asks for credentials, the human signs in to GitHub themselves (fo
 node scripts/setup/preflight.mjs
 ```
 
-Success: every line starts with `PASS`. It checks Node.js, git, that the Docker daemon answers, Compose v2, and that the host ports for the gateway (3000) and the web UI (5173) are free.
+Success: every line starts with `PASS`. It checks Node.js, git, that the Docker daemon answers, Compose v2, and that the host ports for the gateway (3000) and the web UI (5173) are free. On Linux with Docker Engine older than 28 it also prints a `WARN` (it does not fail the check): see the note on `127.0.0.1` ports in the next paragraphs.
 
 If a port is taken, either stop what is using it or move Gatepoint to another port; the preflight line prints the command, for example:
 
@@ -70,7 +70,7 @@ If a port is taken, either stop what is using it or move Gatepoint to another po
 node scripts/setup/env.mjs --set GATEPOINT_GATEWAY_PORT=3100 --set GATEPOINT_WEB_PORT=5273
 ```
 
-From here on, the guide says `localhost:3000` and `localhost:5173`; use your ports if you changed them. Compose publishes both on `127.0.0.1` only, so the stack answers on this machine and not to other devices on the network, and Postgres is not published at all. Use `localhost`, not the machine's network address.
+From here on, the guide says `localhost:3000` and `localhost:5173`; use your ports if you changed them. Compose publishes both on `127.0.0.1` only, so the stack answers on this machine and, with Docker Engine 28 or newer, not to other devices on the network; Postgres is not published at all. On Linux with an older Engine, a machine on the same network segment can still reach `127.0.0.1` ports (and container IPs, Postgres included), so upgrade Engine or firewall the ports before leaving the stack running on a shared network; Docker Desktop (Windows, macOS) is not affected. Use `localhost`, not the machine's network address. If `http://localhost:3000` shows something that is not Gatepoint, a dev server holds the port on IPv6 (`::1`) while Gatepoint holds it on IPv4: stop that server, or use `http://127.0.0.1:3000`.
 
 ## 4. Create `.env` with generated secrets
 

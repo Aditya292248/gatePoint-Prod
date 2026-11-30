@@ -223,7 +223,7 @@ stops the stack and keeps the database and the certificates. `down -v` also dele
 
 ## No open ports: a Cloudflare named tunnel
 
-If you can't open ports 80 and 443 (a laptop, a home network), run `cloudflared` instead of Caddy. Nothing listens on the host at all (the override drops the base file's ports, including its `127.0.0.1` ones); `cloudflared` connects out to Cloudflare, which terminates TLS. You need a free Cloudflare account with your domain's DNS on it.
+If you can't open ports 80 and 443 (a laptop, a home network), run `cloudflared` instead of Caddy. With the services named in the command below, nothing listens on the host at all (the override drops the base file's ports, including its `127.0.0.1` ones); `--profile cloudflare-named` on its own would start Caddy too, on 80 and 443. `cloudflared` connects out to Cloudflare, which terminates TLS. You need a free Cloudflare account with your domain's DNS on it.
 
 1. In Cloudflare **Zero Trust > Networks > Tunnels**, create a tunnel, copy its token, and add a **public hostname**: `gatepoint.example.com`, service type **HTTP**, URL `web:80`.
 2. Do steps 3 to 5 above. In step 5 use the same two redirect URIs.

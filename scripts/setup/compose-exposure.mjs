@@ -25,8 +25,8 @@ const label = (service, port) =>
  * (`- "5432"`) counts: Docker publishes it on a random port on every interface.
  */
 function published(config) {
-  return Object.entries(config.services ?? {}).flatMap(([service, { ports = [] }]) =>
-    ports.map((port) => ({ service, port })),
+  return Object.entries(config.services ?? {}).flatMap(([service, definition]) =>
+    (definition.ports ?? []).map((port) => ({ service, port })),
   );
 }
 

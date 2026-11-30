@@ -1,9 +1,13 @@
 # Local development stack: Postgres, the gateway and the web UI.
 #   docker compose up --build
 # Gateway: http://localhost:3000   Web UI: http://localhost:5173
-# Both ports are published on 127.0.0.1 only, so other machines on your network cannot reach the stack;
-# Postgres is not published at all. Only the tunnel profile (below) makes it reachable from outside.
+# Both ports are published on 127.0.0.1 only, so other machines on your network cannot reach the stack
+# (Docker Engine 28 or newer on Linux; older engines let a machine on the same network segment reach
+# 127.0.0.1 ports, and `node scripts/setup/preflight.mjs` warns about it). Postgres is not published at
+# all. Only the tunnel profile (below) makes the stack reachable from outside.
 # scripts/setup/compose-exposure.mjs and CI keep it that way.
+# The bind is IPv4: if http://localhost:3000 shows something other than Gatepoint, a dev server holds the
+# port on IPv6 (::1); stop it, or use http://127.0.0.1:3000.
 # Settings come from your shell or from a .env file next to this one (see .env.example;
 # `node scripts/setup/env.mjs` writes one with generated secrets). If 3000 or 5173 is taken,
 # set GATEPOINT_GATEWAY_PORT / GATEPOINT_WEB_PORT; the URLs below follow them.
@@ -43,7 +47,8 @@ services:
     # longer than SHUTDOWN_DRAIN_DELAY_MS + SHUTDOWN_TIMEOUT_MS (0 + 10s by default), or the
     # gateway is killed before its own shutdown timeout can log and exit.
     stop_grace_period: 15s
-    # Loopback only: the dev stack carries placeholder secrets, so it is not reachable from the LAN.
+    # Loopback only: the dev stack carries placeholder secrets, so it is not reachable from the LAN
+    # (given Docker Engine 28+ on Linux, see the top of this file).
     # (The tunnel profile does not use this port: cloudflared reaches the web UI over the compose network.)
     ports:
       - "127.0.0.1:${GATEPOINT_GATEWAY_PORT:-3000}:3000"
