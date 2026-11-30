@@ -74,6 +74,12 @@ export const authApi = {
     const query = safe ? `?${new URLSearchParams({ return_to: safe }).toString()}` : '';
     return `${API_BASE_URL}/v1/portal/google/start${query}`;
   },
+  /**
+   * Ends the session on the gateway. Resolves only when the gateway says the session is gone: a 204
+   * (revoked, cookies cleared) or a 401 (it has no live session for this browser to begin with).
+   * Rejects on anything else (a 5xx, a refused CSRF check, a network error), so the caller does not
+   * show "signed out" while the session is still live.
+   */
   async logout() {
     const response = await fetch(`${API_BASE_URL}/v1/portal/logout`, {
       method: 'POST',
@@ -85,9 +91,10 @@ export const authApi = {
       body: JSON.stringify({}),
     });
 
-    if (!response.ok) {
-      const text = await response.text();
-      throw new Error(text || 'Failed to log out');
+    if (response.status === 401) {
+      return;
     }
+
+    await handleResponse(response);
   },
 };
