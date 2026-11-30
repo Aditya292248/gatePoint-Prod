@@ -29,6 +29,7 @@ const testDatabaseUrl = useTestDatabase();
 const gatewayDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const migrationsDir = path.join(gatewayDir, "prisma", "migrations");
 const checkSql = readFileSync(path.join(gatewayDir, "prisma", "legacy-baseline-check.sql"), "utf8");
+const verifySql = readFileSync(path.join(gatewayDir, "prisma", "legacy-baseline-verify.sql"), "utf8");
 const prismaCli = path.join(gatewayDir, "node_modules", "prisma", "build", "index.js");
 const migrationCount = readdirSync(migrationsDir).filter((n) => n !== "migration_lock.toml").length;
 
@@ -38,11 +39,14 @@ const APPROVAL_DECIDED_BY = "20261102120000_approval_decided_by";
 const SINGLE_ENABLED = "20261103120000_policy_single_enabled_version";
 const DROP_ASSISTANT = "20261104120000_drop_dashboard_assistant";
 
-type Version = "v1" | "v2" | "v3" | "v3docker";
+type Version = "v0" | "v1" | "v2" | "v3" | "v3docker";
 
 const run = randomBytes(3).toString("hex");
 const dbName = (label: string) => `legacy_${label}_${run}`;
 const scratch = [
+  "v0",
+  "pushed",
+  "silentverify",
   "v1",
   "v2",
   "v3",
@@ -94,6 +98,7 @@ function prisma(args: string[], name: string): Promise<{ code: number; out: stri
 
 /** The schema `prisma db push` left at that version: 0_init plus what the later migrations changed. */
 const SCHEMA_AT: Record<Version, string[]> = {
+  v0: [BASELINE],
   v1: [BASELINE, POLICY_METADATA],
   v2: [BASELINE, POLICY_METADATA, APPROVAL_DECIDED_BY],
   v3: [BASELINE, POLICY_METADATA, APPROVAL_DECIDED_BY, DROP_ASSISTANT],
@@ -105,19 +110,29 @@ INSERT INTO "Tenant"(id, name) VALUES ('t1', 'Acme'), ('t2', 'Globex');
 INSERT INTO "PortalUser"(id, email, "passwordHash") VALUES ('u1', 'a@acme.test', 'x'), ('u2', 'b@globex.test', 'x');
 INSERT INTO "TenantMembership"(id, "tenantId", "userId", role) VALUES ('m1', 't1', 'u1', 'ADMIN'), ('m2', 't2', 'u2', 'ADMIN');
 INSERT INTO "Agent"(id, "tenantId", name, slug) VALUES ('a1', 't1', 'Inbox agent', 'inbox'), ('a2', 't2', 'Other', 'other');
--- Two enabled versions of one policy (allowed before 20261103120000), a policy for the removed
--- /v1/call path (disabled by 20261117090000), and another tenant's policy that must not change.
-INSERT INTO "Policy"(id, "tenantId", "agentId", version, "isEnabled", "policyJson", "policyIdentifier", name, "updatedAt") VALUES
-  ('p1', 't1', 'a1', 1, true, '{"scope":{"surface":"connector"},"rules":[]}', 'gmail', 'Gmail v1', now()),
-  ('p3', 't1', 'a1', 3, true, '{"scope":{"surface":"connector"},"rules":[]}', 'gmail', 'Gmail v3', now()),
-  ('p2', 't1', 'a1', 1, true, '{"scope":{"surface":"legacy"},"rules":[]}', 'old-call', 'Old call', now()),
-  ('p4', 't2', 'a2', 1, true, '{"scope":{"surface":"connector"},"rules":[]}', 'gmail', 'Globex Gmail', now());
 INSERT INTO "ToolCall"(id, "tenantId", "agentId", "toolId", args, status) VALUES
   ('c1', 't1', 'a1', 'gmail.send', '{"to":"x"}', 'SUCCEEDED'), ('c2', 't1', 'a1', 'gmail.send', '{}', 'PENDING');
 INSERT INTO "Approval"(id, "tenantId", "agentId", "toolCallId", "toolId", kind, status, "updatedAt")
   VALUES ('ap1', 't1', 'a1', 'c2', 'gmail.send', 'PRE_EXECUTION', 'PENDING', now());
 INSERT INTO "TestScenario"(id, "tenantId", "agentId", name, description, phase, "mockData", "expectedEffect", "updatedAt")
   VALUES ('ts1', 't1', 'a1', 's', 'd', 'pre', '{}', 'allow', now());
+`;
+
+// Two enabled versions of one policy (allowed before 20261103120000), a policy for the removed
+// /v1/call path (disabled by 20261117090000), and another tenant's policy that must not change.
+const POLICY_SEED = `
+INSERT INTO "Policy"(id, "tenantId", "agentId", version, "isEnabled", "policyJson", "policyIdentifier", name, "updatedAt") VALUES
+  ('p1', 't1', 'a1', 1, true, '{"scope":{"surface":"connector"},"rules":[]}', 'gmail', 'Gmail v1', now()),
+  ('p3', 't1', 'a1', 3, true, '{"scope":{"surface":"connector"},"rules":[]}', 'gmail', 'Gmail v3', now()),
+  ('p2', 't1', 'a1', 1, true, '{"scope":{"surface":"legacy"},"rules":[]}', 'old-call', 'Old call', now()),
+  ('p4', 't2', 'a2', 1, true, '{"scope":{"surface":"connector"},"rules":[]}', 'gmail', 'Globex Gmail', now());
+`;
+
+// Before 20240919120000 a policy had none of the metadata columns.
+const POLICY_SEED_V0 = `
+INSERT INTO "Policy"(id, "tenantId", "agentId", version, "isEnabled", "policyJson") VALUES
+  ('p1', 't1', 'a1', 1, true, '{"scope":{"surface":"connector"},"rules":[]}'),
+  ('p4', 't2', 'a2', 1, true, '{"scope":{"surface":"connector"},"rules":[]}');
 `;
 
 const ASSISTANT_SEED = `
@@ -128,10 +143,13 @@ INSERT INTO "DashboardAssistantMessage"(id, "conversationId", role, content) VAL
 async function buildLegacy(name: string, version: Version): Promise<void> {
   await withClient(name, async (c) => {
     for (const migration of SCHEMA_AT[version]) await c.query(sqlOf(migration));
-    // db push never put the database default on "updatedAt" that 20240919120000 did.
-    await c.query('ALTER TABLE "Policy" ALTER COLUMN "updatedAt" DROP DEFAULT');
+    if (version !== "v0") {
+      // db push never put the database default on "updatedAt" that 20240919120000 did.
+      await c.query('ALTER TABLE "Policy" ALTER COLUMN "updatedAt" DROP DEFAULT');
+    }
     await c.query(SEED);
-    if (version === "v1" || version === "v2") await c.query(ASSISTANT_SEED);
+    await c.query(version === "v0" ? POLICY_SEED_V0 : POLICY_SEED);
+    if (version === "v0" || version === "v1" || version === "v2") await c.query(ASSISTANT_SEED);
     // The old Docker image added the partial unique index itself, after db push.
     if (version === "v3docker") await c.query(sqlOf(SINGLE_ENABLED));
   });
@@ -150,6 +168,22 @@ function commands(lines: string[]): string[][] {
 }
 
 const stops = (lines: string[]) => lines.filter((l) => l.startsWith("STOP:"));
+
+/** prisma/legacy-baseline-verify.sql: OK lines when the raw-SQL objects of the migrations are there, MISSING lines otherwise. */
+async function verify(name: string): Promise<string[]> {
+  return withClient(name, async (c) => {
+    const res = await c.query<{ line: string }>(verifySql);
+    return res.rows.map((r) => r.line);
+  });
+}
+
+async function createHistoryTable(name: string): Promise<void> {
+  await withClient(name, (c) =>
+    c.query(`CREATE TABLE _prisma_migrations (
+        id varchar(36) PRIMARY KEY, checksum varchar(64) NOT NULL, finished_at timestamptz, migration_name varchar(255) NOT NULL,
+        logs text, rolled_back_at timestamptz, started_at timestamptz NOT NULL DEFAULT now(), applied_steps_count integer NOT NULL DEFAULT 0)`),
+  );
+}
 
 async function rowChecks(name: string) {
   return withClient(name, async (c) => {
@@ -198,13 +232,14 @@ describe.skipIf(!testDatabaseUrl)("legacy database baseline (docs/legacy-databas
   }, 60_000);
 
   const marked: Record<Version, string[]> = {
+    v0: [BASELINE],
     v1: [BASELINE, POLICY_METADATA],
     v2: [BASELINE, POLICY_METADATA, APPROVAL_DECIDED_BY],
     v3: [BASELINE, POLICY_METADATA, APPROVAL_DECIDED_BY, DROP_ASSISTANT],
     v3docker: [BASELINE, POLICY_METADATA, APPROVAL_DECIDED_BY, SINGLE_ENABLED, DROP_ASSISTANT],
   };
 
-  for (const version of ["v1", "v2", "v3", "v3docker"] as const) {
+  for (const version of ["v0", "v1", "v2", "v3", "v3docker"] as const) {
     it.concurrent(
       `${version}: the printed plan baselines it, keeps the rows and leaves the schema matching schema.prisma`,
       async () => {
@@ -213,6 +248,9 @@ describe.skipIf(!testDatabaseUrl)("legacy database baseline (docs/legacy-databas
 
         const lines = await check(name);
         expect(stops(lines)).toEqual([]);
+        // 20261117090000 disables every enabled policy whose scope.surface is not "connector": the check says how many.
+        const toDisable = version === "v0" ? 0 : 1;
+        expect(lines.join("\n")).toContain(`will run and disable ${toDisable} enabled polic`);
         const plan = commands(lines);
         // Exactly the migrations that version already has are marked, in order, then deploy and status.
         expect(plan).toEqual([
@@ -242,17 +280,26 @@ describe.skipIf(!testDatabaseUrl)("legacy database baseline (docs/legacy-databas
         expect(diff.code, diff.out).toBe(0);
 
         const after = await rowChecks(name);
-        expect(after.counts).toEqual({ tenants: 2, users: 2, agents: 2, policies: 4, tool_calls: 2, approvals: 1 });
+        const policies = version === "v0" ? 2 : 4;
+        expect(after.counts).toEqual({ tenants: 2, users: 2, agents: 2, policies, tool_calls: 2, approvals: 1 });
         // 20261103120000 kept the highest enabled version, 20261117090000 disabled the /v1/call policy.
-        expect(after.enabled).toEqual({ p1: false, p2: false, p3: true, p4: true });
+        expect(after.enabled).toEqual(
+          version === "v0" ? { p1: true, p4: true } : { p1: false, p2: false, p3: true, p4: true },
+        );
+        // The triggers, indexes and constraints that only the migrations create are all there.
+        const verified = await verify(name);
+        expect(verified.length).toBeGreaterThan(0);
+        expect(verified.filter((l) => !l.startsWith("OK:"))).toEqual([]);
         expect(after.approvalStatus).toBe("PENDING");
         expect(after.toolCalls).toEqual(["c1:SUCCEEDED", "c2:PENDING"]);
         expect(after.finished).toBe(migrationCount);
         // The tables the documented migrations drop are gone; nothing else is.
         expect(after.leftovers).toEqual([]);
 
-        // Running the check again on the finished database prints no more marks.
-        expect(commands(await check(name)).filter((a) => a[1] === "resolve")).toEqual([]);
+        // On the finished database the check has nothing to do: its history is already past the baseline.
+        const again = await check(name);
+        expect(commands(again)).toEqual([]);
+        expect(stops(again).join("\n")).toContain("already past the baseline");
       },
       240_000,
     );
@@ -276,6 +323,10 @@ describe.skipIf(!testDatabaseUrl)("legacy database baseline (docs/legacy-databas
       const stopped = await check(second);
       expect(stops(stopped).join("\n")).toContain(SINGLE_ENABLED);
       expect(commands(stopped)).toEqual([]);
+      // Only --rolled-back is offered for a failed migration: --applied would record work that was rolled back
+      // (for 20261123120000 that means the append-only triggers of DecisionLog are never created).
+      expect(stops(stopped).join("\n")).toContain("--rolled-back");
+      expect(stops(stopped).join("\n")).not.toContain("resolve --applied");
       expect((await prisma(["migrate", "resolve", "--rolled-back", SINGLE_ENABLED], second)).code).toBe(0);
 
       const lines = await check(second);
@@ -285,6 +336,7 @@ describe.skipIf(!testDatabaseUrl)("legacy database baseline (docs/legacy-databas
         expect(res.code, `prisma ${args.join(" ")}:\n${res.out}`).toBe(0);
       }
       expect((await rowChecks(second)).counts.policies).toBe(4);
+      expect((await verify(second)).filter((l) => !l.startsWith("OK:"))).toEqual([]);
     },
     240_000,
   );
@@ -316,10 +368,8 @@ describe.skipIf(!testDatabaseUrl)("legacy database baseline (docs/legacy-databas
   it("stops when the history records a migration whose change is not in the database", async () => {
     const name = dbName("recorded");
     await buildLegacy(name, "v1"); // no Approval.decidedByUserId
+    await createHistoryTable(name);
     await withClient(name, async (c) => {
-      await c.query(`CREATE TABLE _prisma_migrations (
-        id varchar(36) PRIMARY KEY, checksum varchar(64) NOT NULL, finished_at timestamptz, migration_name varchar(255) NOT NULL,
-        logs text, rolled_back_at timestamptz, started_at timestamptz NOT NULL DEFAULT now(), applied_steps_count integer NOT NULL DEFAULT 0)`);
       await c.query(
         "INSERT INTO _prisma_migrations (id, checksum, finished_at, migration_name) VALUES ('1', 'x', now(), $1)",
         [APPROVAL_DECIDED_BY],
@@ -335,10 +385,8 @@ describe.skipIf(!testDatabaseUrl)("legacy database baseline (docs/legacy-databas
   it("stops when a migration newer than the baseline is recorded without 0_init (marked by hand, never run)", async () => {
     const name = dbName("extra");
     await buildLegacy(name, "v3");
+    await createHistoryTable(name);
     await withClient(name, async (c) => {
-      await c.query(`CREATE TABLE _prisma_migrations (
-        id varchar(36) PRIMARY KEY, checksum varchar(64) NOT NULL, finished_at timestamptz, migration_name varchar(255) NOT NULL,
-        logs text, rolled_back_at timestamptz, started_at timestamptz NOT NULL DEFAULT now(), applied_steps_count integer NOT NULL DEFAULT 0)`);
       await c.query(
         "INSERT INTO _prisma_migrations (id, checksum, finished_at, migration_name) VALUES ('1', 'x', now(), '20261109120000_vaulted_credential')",
       );
@@ -349,6 +397,45 @@ describe.skipIf(!testDatabaseUrl)("legacy database baseline (docs/legacy-databas
       "20261109120000_vaulted_credential is recorded as applied but 0_init is not",
     );
   });
+
+  it("stops on the database the old README produces: 0_init recorded, then `db push` to catch up (tables with no triggers)", async () => {
+    const name = dbName("pushed");
+    await buildLegacy(name, "v3");
+    // The old README: mark four migrations, "if the database is behind schema.prisma, run db push once first".
+    for (const m of [BASELINE, POLICY_METADATA, APPROVAL_DECIDED_BY, DROP_ASSISTANT]) {
+      expect((await prisma(["migrate", "resolve", "--applied", m], name)).code).toBe(0);
+    }
+    const push = await prisma(["db", "push", "--skip-generate", "--accept-data-loss"], name);
+    expect(push.code, push.out).toBe(0);
+    // db push made the new tables but not what only the migrations create.
+    const triggers = await withClient(name, (c) =>
+      c.query("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'DecisionLog_append_only'"),
+    );
+    expect(triggers.rows[0].n).toBe(0);
+    expect((await verify(name)).filter((l) => l.startsWith("MISSING:")).length).toBeGreaterThan(0);
+
+    const lines = await check(name);
+    expect(commands(lines)).toEqual([]);
+    expect(stops(lines).join("\n")).toContain('the table "DecisionLog" is not in the baseline');
+    // And the migrations cannot be run on it either.
+    expect((await prisma(["migrate", "deploy"], name)).code).not.toBe(0);
+  }, 240_000);
+
+  it("the verify file reports a missing index and a missing trigger", async () => {
+    const name = dbName("silentverify");
+    await buildLegacy(name, "v3");
+    for (const m of marked.v3docker) {
+      expect((await prisma(["migrate", "resolve", "--applied", m], name)).code).toBe(0);
+    }
+    expect((await prisma(["migrate", "deploy"], name)).code).toBe(0);
+    await withClient(name, async (c) => {
+      await c.query('DROP TRIGGER "DecisionLog_append_only" ON "DecisionLog"');
+    });
+    const lines = await verify(name);
+    const missing = lines.filter((l) => l.startsWith("MISSING:")).join("\n");
+    expect(missing).toContain("Policy_tenantId_policyIdentifier_enabled_key");
+    expect(missing).toContain("DecisionLog_append_only");
+  }, 240_000);
 
   it("names only tables of 0_init and migrations that exist (the check cannot drift from them)", () => {
     const created = [...sqlOf(BASELINE).matchAll(/CREATE TABLE "(\w+)"/g)].map((m) => m[1]);

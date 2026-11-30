@@ -82,11 +82,33 @@ assistant AS (
   SELECT count(*) AS n FROM tbl
   WHERE name IN ('DashboardAssistantConversation', 'DashboardAssistantMessage')
 ),
+-- How many enabled policies 20261117090000_remove_advisory_call_path will disable: every enabled
+-- policy with a scope object whose scope.surface is not 'connector' (a missing surface counts as
+-- 'legacy'). Read through query_to_xml so that a database with no "Policy" table does not fail here.
+will_disable AS (
+  SELECT CASE WHEN to_regclass('"Policy"') IS NOT NULL
+    THEN (xpath('//n/text()', query_to_xml(
+      'SELECT count(*) AS n FROM "Policy" WHERE "isEnabled" AND jsonb_typeof("policyJson"->''scope'') = ''object'' AND COALESCE("policyJson"->''scope''->>''surface'', ''legacy'') <> ''connector''',
+      false, false, '')))[1]::text::int
+    ELSE 0
+  END AS n
+),
+-- Recorded migrations that are not 0_init or one of the five that came with or before it
+-- (20261108120000 landed in the same commit as 0_init). A recorded migration after those means the
+-- history has already moved past the baseline.
+post_recorded AS (
+  SELECT count(*) AS n FROM recorded
+  WHERE name NOT IN ('0_init', '20240919120000_policy_metadata', '20261102120000_approval_decided_by',
+    '20261103120000_policy_single_enabled_version', '20261104120000_drop_dashboard_assistant',
+    '20261108120000_policy_updated_at_no_default')
+),
 -- The facts the plan below is built from.
 f AS (
   SELECT
     EXISTS (SELECT 1 FROM tbl WHERE name = 'Tenant')                                   AS has_tenant,
     EXISTS (SELECT 1 FROM recorded WHERE name = '0_init')                              AS baselined,
+    (SELECT n FROM post_recorded)                                                      AS post_recorded,
+    (SELECT n FROM will_disable)                                                       AS will_disable,
     (SELECT n FROM policy_cols)                                                        AS policy_cols,
     (SELECT n FROM decided_cols)                                                       AS decided_cols,
     (SELECT n FROM enabled_index)                                                      AS enabled_index,
@@ -98,18 +120,21 @@ problems(ord, msg) AS (
   SELECT 10, 'STOP: no Gatepoint tables here (there is no "Tenant" table). This is not a legacy database: point DATABASE_URL at the right one, or run `prisma migrate deploy` on an empty database.'
   FROM f WHERE NOT has_tenant
   UNION ALL
-  SELECT 12, 'STOP: Prisma recorded ' || name || ' as started but not finished. Look at what it changed, then `prisma migrate resolve --applied` or `--rolled-back` it (https://pris.ly/d/migrate-resolve) and run this check again.'
+  SELECT 11, 'STOP: ' || (SELECT n FROM post_recorded) || ' migration(s) after the baseline are already recorded as applied, so this database''s history is already past the baseline and there is nothing to baseline. If it is a legacy database that `prisma db push` was run on after 0_init was marked, it does not describe this database: restore the backup. Otherwise run `prisma migrate deploy`.'
+  FROM f WHERE has_tenant AND baselined AND post_recorded > 0
+  UNION ALL
+  SELECT 12, 'STOP: Prisma recorded ' || name || ' as started but not finished. A failed migration changed nothing (each runs as one transaction), so run `prisma migrate resolve --rolled-back ' || name || '` and then this check again. Do not use --applied: it would record work that never happened (its tables, triggers and indexes would never be created).'
   FROM unfinished
   UNION ALL
-  SELECT 13, 'STOP: the "' || name || '" table of the baseline is missing, so this database is older than 0_init and marking 0_init as applied would be false. Restore a backup or recreate the database.'
+  SELECT 13, 'STOP: the "' || name || '" table of the baseline is missing. Either this database is older than 0_init (so marking 0_init as applied would be false) or a newer schema was pushed over it with `prisma db push`. Restore the backup.'
   FROM baseline
-  WHERE name NOT IN (SELECT name FROM tbl) AND EXISTS (SELECT 1 FROM f WHERE has_tenant AND NOT baselined)
+  WHERE name NOT IN (SELECT name FROM tbl) AND EXISTS (SELECT 1 FROM f WHERE has_tenant AND post_recorded = 0)
   UNION ALL
-  SELECT 14, 'STOP: the table "' || name || '" is not in the baseline. This database was changed by a newer schema (for example `prisma db push` from a newer checkout) or holds other tables. This procedure only covers databases from before 0_init; see "Databases that are ahead" in docs/legacy-database-recovery.md.'
+  SELECT 14, 'STOP: the table "' || name || '" is not in the baseline and no migration that creates it is recorded. This database was changed by a newer schema (for example `prisma db push` from a newer checkout, even after 0_init was marked) or holds other tables, and `db push` skips the triggers, indexes and data changes of the migrations. This procedure only covers databases from before 0_init; see "Databases that are ahead" in docs/legacy-database-recovery.md.'
   FROM tbl
   WHERE name NOT IN (SELECT name FROM baseline)
     AND name NOT IN ('_prisma_migrations', 'DashboardAssistantConversation', 'DashboardAssistantMessage')
-    AND EXISTS (SELECT 1 FROM f WHERE NOT baselined)
+    AND EXISTS (SELECT 1 FROM f WHERE post_recorded = 0)
   UNION ALL
   SELECT 15, 'STOP: "Policy" has only ' || policy_cols || ' of the 8 columns that 20240919120000 adds, so it was applied by hand or only in part. Fix the columns first, then run this check again.'
   FROM f WHERE has_tenant AND policy_cols NOT IN (0, 8)
@@ -123,8 +148,9 @@ problems(ord, msg) AS (
   SELECT 18, 'STOP: only one of the two dashboard assistant tables exists (20261104120000 drops both). Fix that first, then run this check again.'
   FROM f WHERE has_tenant AND assistant = 1
   UNION ALL
-  -- Before 0_init is recorded, only the five migrations that existed before it can be in the history.
-  -- Anything later was marked by hand without being run, and `migrate deploy` would skip it.
+  -- Before 0_init is recorded, only the five migrations that came with or before it (20261108120000
+  -- landed in the same commit as 0_init) can be in the history. Anything later was marked by hand
+  -- without being run, and `migrate deploy` would skip it.
   SELECT 20, 'STOP: ' || r.name || ' is recorded as applied but 0_init is not, and it is not one of the migrations that predate 0_init. It was marked by hand without being run, so the database is missing its change. Restore a backup; do not mark anything.'
   FROM recorded r, f
   WHERE f.has_tenant AND NOT f.baselined
@@ -161,8 +187,8 @@ plan(ord, line) AS (
   FROM f WHERE assistant = 2
   UNION ALL SELECT 6, 'NOTE: 20261103120000_policy_single_enabled_version will run: where a policy has several enabled versions it keeps the highest and disables the others.'
   FROM f WHERE enabled_index = 0
-  UNION ALL SELECT 7, 'NOTE: 20261117090000_remove_advisory_call_path will run: it disables policies written for the removed /v1/call path and deletes the stored test scenarios ("TestScenario"). Rows of other policies are untouched.'
-  WHERE NOT EXISTS (SELECT 1 FROM recorded WHERE name = '20261117090000_remove_advisory_call_path')
+  UNION ALL SELECT 7, 'NOTE: 20261117090000_remove_advisory_call_path will run and disable ' || will_disable || ' enabled policies: every enabled policy whose scope.surface is not "connector" (a scope with no surface counts as the removed /v1/call path; a policy with no scope object stays enabled). Databases from before the baseline mostly have policies like that, so expect most or all of your enabled policies to be disabled: list them first (docs/legacy-database-recovery.md) and re-create the ones you still want as connector policies afterwards. It also deletes the stored test scenarios ("TestScenario").'
+  FROM f WHERE NOT EXISTS (SELECT 1 FROM recorded WHERE name = '20261117090000_remove_advisory_call_path')
   UNION ALL SELECT 8, 'NOTE: 20261126120000_remove_agent_keys and 20261127120000_remove_tenant_api_keys will run and permanently delete "AgentKey", "Nonce", "RequestNonce" and "TenantApiKey" (the removed signed-agent API and tenant API keys), with their rows.'
   WHERE NOT EXISTS (SELECT 1 FROM recorded WHERE name = '20261126120000_remove_agent_keys')
   UNION ALL SELECT 4, 'NOTE: 0_init is already recorded as applied (an earlier attempt, or a half-finished one). This only marks what that attempt left unmarked.'
