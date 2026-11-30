@@ -4,8 +4,6 @@
 // tokens (oauth/provider.ts authorizationIsActive).
 import type { Prisma } from "@prisma/client";
 
-import { prisma } from "../prisma";
-
 /** True when the workspace's access has ended. A null or missing end means it has not. */
 export function workspaceAccessEnded(
   tenant: { accessEndsAt: Date | null } | null | undefined,
@@ -15,10 +13,10 @@ export function workspaceAccessEnded(
 }
 
 /**
- * True when the tenant exists and its access has not ended. Inside a transaction, pass its client
- * as `db` so the read is part of it.
+ * True when the tenant exists and its access has not ended. `db` has no default on purpose:
+ * inside a transaction it must be the transaction's client (see authorizationIsActive).
  */
-export async function workspaceIsOpen(tenantId: string, db: Prisma.TransactionClient = prisma): Promise<boolean> {
+export async function workspaceIsOpen(tenantId: string, db: Prisma.TransactionClient): Promise<boolean> {
   const tenant = await db.tenant.findUnique({ where: { id: tenantId }, select: { accessEndsAt: true } });
   return tenant !== null && !workspaceAccessEnded(tenant);
 }
