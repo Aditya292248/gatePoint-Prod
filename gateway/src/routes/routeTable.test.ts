@@ -114,6 +114,8 @@ describe("route table", () => {
         "GET /v1/dashboard/home [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "GET /v1/connections/google/start [requireGoogleOAuth, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/connections/google/callback [requireGoogleOAuth, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "GET /v1/connections/github/start [requireGitHubApp, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "GET /v1/connections/github/callback [requireGitHubApp, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/oauth/consent/:requestId [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "POST /v1/oauth/consent/:requestId [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/audit-logs [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",

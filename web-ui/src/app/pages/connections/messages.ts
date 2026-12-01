@@ -1,4 +1,4 @@
-// Plain words for what the Connections page shows: Google scopes (when the gateway's action list
+// Plain words for what the Connections page shows: Google scopes and GitHub App permissions (when the gateway's action list
 // is not available), why a connection stopped working, and what to do after a failed "Connect
 // account" (the gateway's callback returns ?error=<code>&connector=<tool id>).
 
@@ -26,6 +26,28 @@ export function scopesInWords(scopes: string[]): string[] {
   return words;
 }
 
+// GitHub App permissions, as the gateway stores them ("contents:write"). Reads are implied by writes.
+const GITHUB_PERMISSION_WORDS: Record<string, string> = {
+  'contents:read': 'Read code',
+  'contents:write': 'Change code and branches',
+  'issues:read': 'Read issues',
+  'issues:write': 'Open and comment on issues',
+  'pull_requests:read': 'Read pull requests',
+  'pull_requests:write': 'Open and comment on pull requests',
+};
+
+/** "contents:write" -> "Change code and branches". Metadata and unknown permissions are left out. */
+export function githubPermissionsInWords(scopes: string[]): string[] {
+  const words: string[] = [];
+  for (const scope of scopes) {
+    const text = Object.prototype.hasOwnProperty.call(GITHUB_PERMISSION_WORDS, scope)
+      ? GITHUB_PERMISSION_WORDS[scope]
+      : null;
+    if (text && !words.includes(text)) words.push(text);
+  }
+  return words;
+}
+
 /** A failed connect, worded for the tool ("Gmail") and who signs in to it ("Google"). */
 const CONNECT_ERRORS: Record<string, (tool: string, provider: string) => string> = {
   access_denied: (_tool, provider) =>
@@ -35,13 +57,21 @@ const CONNECT_ERRORS: Record<string, (tool: string, provider: string) => string>
   no_refresh_token: (_tool, provider) =>
     provider === 'Google'
       ? "Google didn't give Gatepoint lasting access. Remove Gatepoint at myaccount.google.com/permissions, then connect again."
-      : `${provider} didn't give Gatepoint lasting access. Remove Gatepoint in your ${provider} account settings, then connect again.`,
+      : provider === 'GitHub'
+        ? 'GitHub didn\'t give Gatepoint lasting access: the GitHub App needs "Expire user authorization tokens" turned on. Ask whoever runs this Gatepoint server.'
+        : `${provider} didn't give Gatepoint lasting access. Remove Gatepoint in your ${provider} account settings, then connect again.`,
   invalid_state: (tool) =>
     `That sign-in was opened twice or came from another window. Start again with Connect ${tool}.`,
   state_expired: (tool) => `That sign-in took too long. Start again with Connect ${tool}.`,
   google_error: (_tool, provider) => `${provider} reported a problem. Try again in a minute.`,
   token_exchange_failed: (_tool, provider) => `${provider} didn't accept the sign-in. Try again.`,
   invalid_id_token: (_tool, provider) => `Gatepoint couldn't confirm which ${provider} account this is. Try again.`,
+  github_error: (_tool, provider) => `${provider} reported a problem. Try again in a minute.`,
+  user_lookup_failed: (_tool, provider) => `Gatepoint couldn't confirm which ${provider} account this is. Try again.`,
+  app_not_installed: (tool) =>
+    `The Gatepoint app wasn't installed on any GitHub account, so nothing was connected. Start again with Connect ${tool} and install it on the repositories agents may use.`,
+  install_requested: () =>
+    'The install is waiting for an owner of that GitHub organization to approve it. Connect again once they have.',
 };
 
 /** "Gmail couldn't be connected. Try again." */
@@ -55,6 +85,6 @@ export const connectErrorMessage = (code: string, tool: string, provider: string
 
 /** Why a connection in ERROR can't be used, from its last_error code. Codes are never shown as such. */
 export const connectionErrorMessage = (code: string | null, provider: string): string =>
-  code === 'invalid_grant'
+  code === 'invalid_grant' || code === 'bad_refresh_token'
     ? `${provider}'s sign-in for this account expired or was revoked, so agents can't use it.`
     : `${provider} stopped accepting this connection, so agents can't use it.`;

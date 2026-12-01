@@ -543,3 +543,72 @@ describe('Disconnect', () => {
     expect(screen.queryByText(/\(you\)/)).not.toBeInTheDocument();
   });
 });
+
+describe('GitHub', () => {
+  const GITHUB_CONNECTOR = (available: boolean) => ({
+    id: 'github',
+    name: 'GitHub',
+    description: 'Agents can read code, open issues and pull requests in the repositories you pick.',
+    verb_labels: {},
+    connect: { provider: 'github', path: '/v1/connections/github/start', available },
+  });
+  const GITHUB_ACCOUNT = wire({
+    id: 'gh1',
+    connector_id: 'github',
+    external_email: 'octo-priya',
+    granted_scopes: ['contents:read', 'contents:write', 'issues:read', 'metadata:read'],
+  });
+  const withGitHub = (available: boolean, admin = false) => ({
+    'GET /v1/dashboard/rules': () =>
+      json(200, rules({ admin, connectors: [GMAIL_CONNECTOR(true), GITHUB_CONNECTOR(available)] })),
+  });
+
+  it('shows Connect account for GitHub and the connected login with what agents can do', async () => {
+    renderPage({ connections: [wire(), GITHUB_ACCOUNT], routes: withGitHub(true) });
+
+    const github = within(await screen.findByRole('region', { name: 'GitHub' }));
+    expect(github.getByRole('link', { name: 'Connect account for GitHub' })).toHaveAttribute(
+      'href',
+      'http://gateway.test/v1/connections/github/start?return_to=%2Fconnections',
+    );
+    const account = within(await row('octo-priya'));
+    expect(account.getByText('Connected')).toBeInTheDocument();
+    expect(account.getByText(/Read code · Change code and branches · Read issues/)).toBeInTheDocument();
+  });
+
+  it('says why a GitHub connection stopped working, without the code', async () => {
+    renderPage({
+      connections: [{ ...GITHUB_ACCOUNT, status: 'ERROR', last_error: 'bad_refresh_token' }],
+      routes: withGitHub(true),
+    });
+
+    const account = within(await row('octo-priya'));
+    expect(account.getByRole('note')).toHaveTextContent("GitHub's sign-in for this account expired or was revoked");
+    expect(account.getByRole('note')).not.toHaveTextContent('bad_refresh_token');
+  });
+
+  it.each([
+    ['app_not_installed', /wasn't installed on any GitHub account/],
+    ['install_requested', /waiting for an owner of that GitHub organization/],
+    ['access_denied', /chose not to allow access on GitHub/],
+    ['no_refresh_token', /Expire user authorization tokens/],
+    ['invalid_state', /Start again with Connect GitHub/],
+  ])('explains ?error=%s&connector=github', async (code, message) => {
+    renderPage({ path: `/connections?error=${code}&connector=github`, routes: withGitHub(true) });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(code);
+  });
+
+  it('gives an admin the GitHub App setup steps when the gateway has no app', async () => {
+    const user = userEvent.setup();
+    renderPage({ connections: [wire()], admin: true, routes: withGitHub(false, true) });
+
+    expect(await screen.findByText("Connecting GitHub isn't set up on this Gatepoint yet.")).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Connect account for GitHub' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show setup steps' }));
+    const setup = screen.getByText('Gateway setup').closest('details') as HTMLElement;
+    expect(setup).toHaveTextContent('GITHUB_APP_CLIENT_SECRET');
+    expect(setup).toHaveTextContent('docs/setup/GITHUB_APP.md');
+  });
+});

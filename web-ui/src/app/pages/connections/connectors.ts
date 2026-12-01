@@ -5,10 +5,10 @@
 // change to this file. The only per-provider knowledge is below (PROVIDERS): who signs the person in,
 // where to remove access by hand, and the gateway settings a provider's connect flow needs. Many
 // connectors share one provider (Gmail, Calendar and Drive would all be "google").
-import { Calendar, HardDrive, Mail, Plug, type LucideIcon } from 'lucide-react';
+import { Calendar, Github, HardDrive, Mail, Plug, type LucideIcon } from 'lucide-react';
 import { API_BASE_URL } from '../../../config';
 import type { PermissionAction, Tool } from '../../data/types';
-import { scopesInWords } from './messages';
+import { githubPermissionsInWords, scopesInWords } from './messages';
 
 /** Whether this gateway can connect accounts for a tool: unknown when it could not be told. */
 export type Setup = 'ready' | 'missing' | 'unknown';
@@ -42,6 +42,17 @@ const PROVIDERS: Record<string, Provider> = {
       memberNeeds: 'Google sign-in and the credential vault',
     },
     scopesInWords,
+  },
+  github: {
+    name: 'GitHub',
+    revokeHint: 'Also remove Gatepoint at github.com/settings/apps/authorizations to be sure.',
+    requirement: {
+      title: 'GitHub App and credential vault',
+      description: 'Connect account needs a GitHub App and the vault key that encrypts saved sign-ins.',
+      adminNeeds: 'a GitHub App and a credential vault key',
+      memberNeeds: 'the GitHub App and the credential vault',
+    },
+    scopesInWords: githubPermissionsInWords,
   },
 };
 
@@ -91,7 +102,7 @@ export function grantedActions(tool: Tool, actions: PermissionAction[] | null, g
   return providerOf(tool)?.scopesInWords(granted) ?? granted;
 }
 
-const ICONS: Record<string, LucideIcon> = { gmail: Mail, calendar: Calendar, drive: HardDrive };
+const ICONS: Record<string, LucideIcon> = { gmail: Mail, calendar: Calendar, drive: HardDrive, github: Github };
 
 export const connectorIcon = (id: string): LucideIcon => ICONS[id] ?? Plug;
 

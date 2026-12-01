@@ -104,6 +104,13 @@ services:
       SLACK_CLIENT_ID: ${GATEPOINT_SLACK_CLIENT_ID:-}
       SLACK_CLIENT_SECRET: ${GATEPOINT_SLACK_CLIENT_SECRET:-}
       SLACK_SIGNING_SECRET: ${GATEPOINT_SLACK_SIGNING_SECRET:-}
+      # Connect GitHub (optional): the GitHub App's settings. Left empty in real mode, GitHub shows
+      # as not configured. The callback is <PUBLIC_BASE_URL>/v1/connections/github/callback.
+      # See docs/setup/GITHUB_APP.md.
+      GITHUB_APP_ID: ${GATEPOINT_GITHUB_APP_ID:-}
+      GITHUB_APP_CLIENT_ID: ${GATEPOINT_GITHUB_APP_CLIENT_ID:-}
+      GITHUB_APP_CLIENT_SECRET: ${GATEPOINT_GITHUB_APP_CLIENT_SECRET:-}
+      GITHUB_APP_SLUG: ${GATEPOINT_GITHUB_APP_SLUG:-}
     # /readyz also checks the database (/health and /healthz only check the process).
     healthcheck:
       test:
