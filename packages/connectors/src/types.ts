@@ -32,10 +32,17 @@ export interface FactDeclaration {
   falseLabel?: string;
 }
 
-// What `derive` may read: the validated arguments plus tenant settings. No upstream calls.
+// Upstream state an action's `lookup` read before `derive` (a repository's real default branch, for
+// example). Opaque here; the action that returns it validates it in `derive`.
+export type UpstreamFacts = Readonly<Record<string, unknown>>;
+
+// What `derive` may read: the validated arguments, tenant settings, and what `lookup` returned. derive
+// itself makes no upstream calls.
 export interface DeriveContext {
   // Domains the tenant has verified as its own. A recipient outside them is external.
   tenantVerifiedDomains: readonly string[];
+  // Set only for an action with a `lookup`, to what it returned.
+  upstream?: UpstreamFacts;
 }
 
 // What `execute` gets: the derive context plus an upstream client for this connector.
@@ -59,8 +66,13 @@ export interface ActionDefinition<
   annotations: ActionAnnotations;
   args: TArgs;
   result: TResult;
-  // Upstream OAuth scopes the action needs.
+  // Upstream OAuth scopes (or GitHub App permissions) the action needs.
   scopes: readonly string[];
+  // Optional: reads upstream state that a fact depends on but the agent must not be trusted to state
+  // (the repository's default branch, say), through the same client `execute` gets. deriveFacts runs it
+  // and passes its result to `derive` as ctx.upstream. An action whose facts need it throws in derive
+  // when ctx.upstream is missing, so a caller that skips lookup fails closed.
+  lookup?(ctx: ActionContext<TClient>, args: z.output<TArgs>): Promise<UpstreamFacts>;
   derive(args: z.output<TArgs>, ctx: DeriveContext): DerivedFacts;
   // Every fact `derive` returns, by name. The grid offers each one as a condition field.
   facts: Readonly<Record<string, FactDeclaration>>;
@@ -79,7 +91,7 @@ export type AnyActionDefinition<TClient = any> = ActionDefinition<any, any, TCli
 // them in, and the gateway route that starts it (a browser navigation that returns to the web app
 // with ?connected=<connector id> or ?error=<code>&connector=<connector id>). A connector without one
 // is listed in the dashboard but cannot be connected there yet.
-export const CONNECT_PROVIDERS = ["google"] as const;
+export const CONNECT_PROVIDERS = ["google", "github"] as const;
 export type ConnectProvider = (typeof CONNECT_PROVIDERS)[number];
 
 export interface ConnectorConnect {
@@ -170,6 +182,18 @@ export function findAction<TClient>(
   return manifest.actions.find((action) => action.id === id);
 }
 
+// The facts policy sees for validated arguments: runs the action's `lookup`, if it has one, then
+// `derive`. Callers holding an upstream client use this rather than calling derive directly.
+export async function deriveFacts<TClient>(
+  action: AnyActionDefinition<TClient>,
+  args: unknown,
+  ctx: ActionContext<TClient>,
+): Promise<DerivedFacts> {
+  const deriveCtx: DeriveContext = { tenantVerifiedDomains: ctx.tenantVerifiedDomains };
+  if (action.lookup) deriveCtx.upstream = await action.lookup(ctx, args);
+  return action.derive(args, deriveCtx);
+}
+
 // Validates raw arguments, derives facts and executes, with no policy step in between. The gateway's
 // executeAction adds policy evaluation between derive and execute; tests and the fake use this.
 export async function runAction<TClient>(
@@ -178,7 +202,7 @@ export async function runAction<TClient>(
   rawArgs: unknown,
 ): Promise<{ facts: DerivedFacts; result: unknown }> {
   const args = action.args.parse(rawArgs);
-  const facts = action.derive(args, { tenantVerifiedDomains: ctx.tenantVerifiedDomains });
+  const facts = await deriveFacts(action, args, ctx);
   const result = action.result.parse(await action.execute(ctx, args));
   return { facts, result };
 }
