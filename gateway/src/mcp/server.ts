@@ -28,7 +28,7 @@ import { sharedApprovalWaker, type ApprovalWaker } from "../approvals/listener";
 import { getConfig } from "../config";
 import { checkToolCallRateLimit, type ToolCallRateLimitOptions } from "../limits/rateLimit";
 import type { Logger } from "../lib/logger";
-import type { GmailClientFactory } from "../pipeline/clients";
+import type { ClientFactoryOverrides } from "../pipeline/connectorRegistry";
 import { executeAction, ExecuteActionError } from "../pipeline/executeAction";
 import type { McpAuthContext } from "./auth";
 import { AWAIT_APPROVAL_TOOL, awaitApproval } from "./awaitApproval";
@@ -47,8 +47,8 @@ export interface McpApprovalOptions {
 }
 
 export interface McpServerDeps {
-  /** Overrides the CONNECTOR_MODE Gmail client (tests). */
-  gmailClient?: GmailClientFactory;
+  /** Overrides the CONNECTOR_MODE client of these connectors, by connector id (tests). */
+  clients?: ClientFactoryOverrides;
   /** Overrides how calls are held for approval (tests). */
   approvals?: McpApprovalOptions;
   /** Overrides the per-agent tool-call rate limits and their clock (tests). */
@@ -69,7 +69,7 @@ function holdOptionsFor(deps: McpServerDeps, extra: ToolCallExtra): HoldOptions 
     waker: deps.approvals?.waker ?? sharedApprovalWaker(deps.log),
     signal: extra.signal,
     log: deps.log,
-    ...(deps.gmailClient ? { gmailClient: deps.gmailClient } : {}),
+    ...(deps.clients ? { clients: deps.clients } : {}),
     ...(progressToken !== undefined
       ? {
           onProgress: (elapsedMs: number) =>
@@ -137,7 +137,7 @@ export function createMcpServer(auth: McpAuthContext, deps: McpServerDeps): Serv
           actionId,
           args: request.params.arguments ?? {},
         },
-        { log: deps.log, ...(deps.gmailClient ? { gmailClient: deps.gmailClient } : {}) },
+        { log: deps.log, ...(deps.clients ? { clients: deps.clients } : {}) },
       );
       if (outcome.status !== "approval_pending") {
         return outcomeResult(toolName, outcome, connectionsUrl);

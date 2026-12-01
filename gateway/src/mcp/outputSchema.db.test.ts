@@ -33,7 +33,7 @@ const databaseUrl = useTestDatabase();
 
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
-const { resetFakeMailboxes } = await import("../pipeline/clients");
+const { resetFakeMailboxes } = await import("../pipeline/connectors/gmail");
 const { awaitApprovalOutputSchema, toolOutputSchema } = await import("./outputSchema");
 const { actionIdForTool } = await import("./tools");
 

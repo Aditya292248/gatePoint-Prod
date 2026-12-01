@@ -105,7 +105,7 @@ describe.skipIf(!databaseUrl)("approval cap (real database, fake Gmail)", () => 
         actionId: "gmail.forward",
         args: { messageId: DEMO_INJECTION_MESSAGE_ID, to: [to] },
       },
-      { gmailClient: neverExecute },
+      { clients: { gmail: neverExecute } },
     );
 
   /** Makes `count` Ask calls one after another; each must be held for approval. */

@@ -21,7 +21,7 @@ import { Prisma } from "@prisma/client";
 
 import type { ToolCallBucketLimit, ToolCallRateLimitsConfig } from "../config";
 import type { Logger } from "../lib/logger";
-import { CONNECTOR_MANIFESTS } from "../pipeline/executeAction";
+import { connectorRegistry } from "../pipeline/connectors";
 import { prisma } from "../prisma";
 import { logAuditEvent } from "../services/auditLog";
 
@@ -35,7 +35,7 @@ export const SWEEP_INTERVAL_MS = 10 * 60_000;
 const WRITE_TIERS: ReadonlySet<RiskTier> = new Set<RiskTier>(["WRITE", "DESTRUCTIVE"]);
 
 const RISK_TIER_BY_ACTION: ReadonlyMap<string, RiskTier> = new Map(
-  CONNECTOR_MANIFESTS.flatMap((manifest) => manifest.actions.map((action) => [action.id, action.riskTier] as const)),
+  connectorRegistry.actions.map((action) => [action.id, action.riskTier] as const),
 );
 
 /** "write" for WRITE and DESTRUCTIVE actions; "read" for READ actions, unknown names and Gatepoint's own tools. */

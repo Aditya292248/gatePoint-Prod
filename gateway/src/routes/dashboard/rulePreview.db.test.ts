@@ -32,7 +32,7 @@ describe.skipIf(!databaseUrl)("rule preview (real database)", () => {
   let a: SeededTenant;
   let b: SeededTenant;
   let seedGridDefaults: typeof import("../../policies/gridCells").seedGridDefaults;
-  let findConnectorAction: typeof import("../../pipeline/executeAction").findConnectorAction;
+  let connectorRegistry: typeof import("../../pipeline/connectors").connectorRegistry;
 
   const as = (token: string) => ({ "X-Root-Admin-Token": token });
   const previewUrl = (agentKey: string, actionId = "gmail.forward") =>
@@ -57,7 +57,7 @@ describe.skipIf(!databaseUrl)("rule preview (real database)", () => {
     },
   ) {
     const actionId = options.actionId ?? "gmail.forward";
-    const action = findConnectorAction(actionId)!;
+    const action = connectorRegistry.findAction(actionId)!;
     const args = action.args.parse(
       actionId === "gmail.forward"
         ? { messageId: "m1", to: options.to, note: options.body }
@@ -108,7 +108,7 @@ describe.skipIf(!databaseUrl)("rule preview (real database)", () => {
     app = createApp();
     ({ prisma } = await import("../../prisma"));
     ({ seedGridDefaults } = await import("../../policies/gridCells"));
-    ({ findConnectorAction } = await import("../../pipeline/executeAction"));
+    ({ connectorRegistry } = await import("../../pipeline/connectors"));
     a = await seedTenant(prisma, "preview-a");
     b = await seedTenant(prisma, "preview-b");
     spareId = a.spareAgentId;

@@ -26,7 +26,7 @@ const databaseUrl = useTestDatabase();
 
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
-const { fakeGmailClientFactory, fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/clients");
+const { fakeGmailClientFactory, fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/connectors/gmail");
 const { generateAgentGrantToken } = await import("./grantTokens");
 
 const ALL_GMAIL_SCOPES = [GMAIL_SCOPES.readonly, GMAIL_SCOPES.compose, GMAIL_SCOPES.send];
@@ -51,9 +51,11 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
   let executorCalls = 0;
   const app = createApp({
     logger,
-    gmailClient: (ref, log) => {
-      executorCalls++;
-      return fakeGmailClientFactory(ref, log);
+    connectorClients: {
+      gmail: (ref, log) => {
+        executorCalls++;
+        return fakeGmailClientFactory(ref, log);
+      },
     },
   });
 

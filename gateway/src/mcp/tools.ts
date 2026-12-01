@@ -7,13 +7,13 @@ import { summarizeRequestPolicies, type RequestPolicySummary } from "@gatepoint/
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { ConnectionStatus } from "@prisma/client";
 
-import { CONNECTOR_MANIFESTS } from "../pipeline/executeAction";
+import { connectorRegistry } from "../pipeline/connectors";
 import { loadAgentPolicies } from "../policies/load";
 import { prisma } from "../prisma";
 import type { McpAuthContext } from "./auth";
 import { toolOutputSchema } from "./outputSchema";
 
-const ALL_ACTIONS: readonly AnyActionDefinition[] = CONNECTOR_MANIFESTS.flatMap((manifest) => manifest.actions);
+const ALL_ACTIONS: readonly AnyActionDefinition[] = connectorRegistry.actions;
 
 /** The action id ("gmail.forward") for an MCP tool name ("gmail_forward"), if there is one. */
 export function actionIdForTool(toolName: string): string | undefined {
