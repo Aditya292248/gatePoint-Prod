@@ -13,7 +13,7 @@ import type { ToolCallRateLimitOptions } from "./limits/rateLimit";
 import type { McpApprovalOptions } from "./mcp/server";
 import { createOAuthServer } from "./oauth/router";
 import { createRateLimiter } from "./middleware/rateLimits";
-import type { GmailClientFactory } from "./pipeline/clients";
+import type { ClientFactoryOverrides } from "./pipeline/connectorRegistry";
 import { prisma } from "./prisma";
 import { SLACK_ROUTE_PREFIX, slackRawBody } from "./slack/requests";
 import { createHealthRouter } from "./routes/health";
@@ -29,8 +29,8 @@ export interface AppOptions {
   isShuttingDown?: () => boolean;
   /** Base logger for request logs. Defaults to the process-wide logger. */
   logger?: Logger;
-  /** Overrides the CONNECTOR_MODE Gmail client for MCP tool calls (tests). */
-  gmailClient?: GmailClientFactory;
+  /** Overrides the CONNECTOR_MODE client of these connectors for MCP tool calls, by connector id (tests). */
+  connectorClients?: ClientFactoryOverrides;
   /** Overrides how MCP calls are held for approval (tests). */
   mcpApprovals?: McpApprovalOptions;
   /** Overrides the per-agent MCP tool-call rate limits and their clock (tests). */
@@ -93,7 +93,7 @@ export function createApp(options: AppOptions = {}): Express {
   // is mounted before the global JSON parser.
   app.use(
     createMcpRouter({
-      gmailClient: options.gmailClient,
+      clients: options.connectorClients,
       approvals: options.mcpApprovals,
       rateLimits: options.mcpRateLimits,
       oauth: { resource: oauth.urls.resource, protectedResourceMetadata: oauth.urls.protectedResourceMetadata },

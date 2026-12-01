@@ -11,7 +11,7 @@ import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 import { holdForOutcome, type HoldOptions } from "../approvals/hold";
-import { CONNECTOR_MANIFESTS, findConnectorAction } from "../pipeline/executeAction";
+import { connectorRegistry } from "../pipeline/connectors";
 import { prisma } from "../prisma";
 import type { McpAuthContext } from "./auth";
 import { awaitApprovalOutputSchema } from "./outputSchema";
@@ -30,9 +30,7 @@ export const AWAIT_APPROVAL_TOOL = Object.freeze({
     required: ["approval_id"],
     additionalProperties: false,
   },
-  outputSchema: awaitApprovalOutputSchema(
-    CONNECTOR_MANIFESTS.flatMap((manifest) => manifest.actions),
-  ) as Tool["outputSchema"],
+  outputSchema: awaitApprovalOutputSchema(connectorRegistry.actions) as Tool["outputSchema"],
   // Not read-only: it runs the approved action. Idempotent: calling it again never runs it twice.
   annotations: {
     title: "Wait for the user's approval",
@@ -86,7 +84,7 @@ export async function awaitApproval(
   }
 
   const actionId = approval.toolCall.actionId ?? approval.toolCall.toolId;
-  const action = findConnectorAction(actionId);
+  const action = connectorRegistry.findAction(actionId);
   const toolName = action ? mcpToolName(action) : actionId;
   const held = await holdForOutcome({ tenantId: auth.tenantId, approvalId: approval.id }, hold);
   return heldResult(

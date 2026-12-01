@@ -3,7 +3,7 @@
  * with the gateway as the enforcement point. Transport-agnostic: the MCP `tools/call` handler
  * (M4) calls it with the caller's resolved identity; nothing here knows about HTTP.
  *
- *   1. find the action in the connector manifests          (unknown_action)
+ *   1. find the action in the connector registry           (unknown_action)
  *   2. validate the arguments with its zod schema           (invalid_args; nothing recorded but audit)
  *   3. pick the user's ACTIVE connection with the scopes    (connection_required)
  *   4. derive policy facts server-side, from validated args only
@@ -28,14 +28,7 @@
  * and recordOutcome() like an allowed call does here.
  */
 import { createHash } from "crypto";
-import {
-  GmailApiError,
-  gmailConnector,
-  type AnyActionDefinition,
-  type ConnectorManifest,
-  type DerivedFacts,
-  type GmailClient,
-} from "@gatepoint/connectors";
+import type { AnyActionDefinition, DerivedFacts } from "@gatepoint/connectors";
 import {
   applyRedactionsToPayload,
   evaluatePolicies,
@@ -57,13 +50,12 @@ import { APPROVAL_CHANNEL } from "../approvals/listener";
 import { appendDecision, appendDecisionBestEffort, CHAIN_TX_OPTIONS } from "../audit/chain";
 import { checkApprovalCap, TOO_MANY_PENDING_APPROVALS, type ApprovalCapBreach } from "./approvalCap";
 import { getConfig } from "../config";
-import { GoogleConnectionError } from "../connections/google";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { loadActivePolicies } from "../policies/load";
 import { prisma } from "../prisma";
 import { logAuditEvent, type AuditEventType } from "../services/auditLog";
-import { defaultGmailClientFactory, type GmailClientFactory } from "./clients";
-import { GmailTimeoutError } from "./gmailRestClient";
+import { clientFactoryFor, type ClientFactoryOverrides, type UpstreamFailureCode } from "./connectorRegistry";
+import { connectorRegistry } from "./connectors";
 
 export interface ExecuteActionInput {
   tenantId: string;
@@ -77,8 +69,8 @@ export interface ExecuteActionInput {
 }
 
 export interface ExecuteActionDeps {
-  /** Overrides the CONNECTOR_MODE client (tests). */
-  gmailClient?: GmailClientFactory;
+  /** Overrides the CONNECTOR_MODE client of these connectors, by connector id (tests). */
+  clients?: ClientFactoryOverrides;
   /** Overrides the client the after-the-fact call.executed entry is written with (tests). */
   decisionLogClient?: Pick<PrismaClient, "$transaction">;
   log?: Logger;
@@ -102,14 +94,11 @@ export class ExecuteActionError extends Error {
 }
 
 export type ExecutionFailureCode =
-  /** The connection broke while fetching a token (e.g. invalid_grant); the user must reconnect. */
-  | "connection_required"
-  /** The gateway could not get a token right now (Google unreachable, OAuth not configured). */
-  | "upstream_unavailable"
-  /** The upstream API answered with an error. */
-  | "upstream_error"
-  /** The upstream API did not answer in time; for a send, it may or may not have happened. */
-  | "upstream_timeout"
+  /**
+   * What the connector made of an upstream error (connectorRegistry.ts): connection_required,
+   * upstream_unavailable, upstream_error or upstream_timeout.
+   */
+  | UpstreamFailureCode
   /** The action ran, but its result did not match the result schema (after redaction). */
   | "result_invalid"
   /** An approved call's stored args no longer match what the reviewer approved; it did not run. */
@@ -141,17 +130,6 @@ export type ExecuteActionResult =
   | (Recorded & { status: "denied"; phase: "request" | "response" | "approval"; code: DenialCode; reason: string })
   | (Recorded & { status: "approval_pending"; approvalId: string; reason: string })
   | (Recorded & { status: "failed"; code: ExecutionFailureCode; message: string });
-
-// Manifests in code are the source of truth for which actions exist.
-export const CONNECTOR_MANIFESTS: readonly ConnectorManifest<GmailClient>[] = [gmailConnector];
-
-export function findConnectorAction(actionId: string): AnyActionDefinition<GmailClient> | undefined {
-  for (const manifest of CONNECTOR_MANIFESTS) {
-    const action = manifest.actions.find((candidate) => candidate.id === actionId);
-    if (action) return action;
-  }
-  return undefined;
-}
 
 /** sha256 (hex) of the RFC 8785 canonical JSON of the validated arguments. */
 export function hashArgs(args: unknown): string {
@@ -218,10 +196,7 @@ async function reject(
  * The newest ACTIVE connection of the user for this connector that has every scope the action
  * needs. Users can untick scopes on Google's consent screen, so ACTIVE alone is not enough.
  */
-async function selectConnection(
-  input: ExecuteActionInput,
-  action: AnyActionDefinition<GmailClient>,
-): Promise<Connection> {
+async function selectConnection(input: ExecuteActionInput, action: AnyActionDefinition): Promise<Connection> {
   const connections = await prisma.connection.findMany({
     where: { tenantId: input.tenantId, userId: input.userId, connectorId: action.connectorId },
     orderBy: { createdAt: "desc" },
@@ -250,21 +225,7 @@ async function selectConnection(
   );
 }
 
-function failureOf(error: unknown): { code: ExecutionFailureCode; message: string } {
-  if (error instanceof GoogleConnectionError) {
-    const broken = ["invalid_grant", "credential_missing", "connection_inactive", "connection_not_found"];
-    return broken.includes(error.code)
-      ? { code: "connection_required", message: `${error.message} (${error.code})` }
-      : { code: "upstream_unavailable", message: `${error.message} (${error.code})` };
-  }
-  if (error instanceof GmailTimeoutError) {
-    return { code: "upstream_timeout", message: error.message };
-  }
-  if (error instanceof GmailApiError) {
-    return { code: "upstream_error", message: error.message };
-  }
-  return { code: "internal_error", message: "The action failed inside the gateway." };
-}
+const INTERNAL_FAILURE = { code: "internal_error", message: "The action failed inside the gateway." } as const;
 
 export async function executeAction(
   input: ExecuteActionInput,
@@ -277,7 +238,7 @@ export async function executeAction(
     actionId: input.actionId,
   });
 
-  const action = findConnectorAction(input.actionId);
+  const action = connectorRegistry.findAction(input.actionId);
   if (!action) {
     return reject(input, "unknown_action", `There is no action called ${input.actionId}.`);
   }
@@ -491,7 +452,7 @@ export async function executeAction(
     tenantVerifiedDomains,
     requestPayload,
     policies,
-    clientFactory: deps.gmailClient ?? defaultGmailClientFactory(),
+    clients: deps.clients,
     log,
   });
 
@@ -623,30 +584,41 @@ export type UpstreamOutcome = { durationMs: number; upstreamCompleted: boolean }
  * redact rules are applied, and the redacted result must still match the schema.
  */
 export async function runUpstream(options: {
-  action: AnyActionDefinition<GmailClient>;
+  action: AnyActionDefinition;
   args: unknown;
   connection: Pick<Connection, "id" | "tenantId">;
   tenantVerifiedDomains: readonly string[];
   requestPayload: Record<string, unknown> & { agent_id: string };
   /** The policies the request phase was evaluated with; their response rules apply now. */
   policies: LoadedPolicy[];
-  clientFactory: GmailClientFactory;
+  /** Overrides the CONNECTOR_MODE client of these connectors, by connector id (tests). */
+  clients?: ClientFactoryOverrides;
   log: Logger;
 }): Promise<UpstreamOutcome> {
   const { action, connection, log } = options;
   const startedAt = Date.now();
   const elapsed = () => Date.now() - startedAt;
 
+  // The action came from the registry, so its connector is registered; fail closed if not.
+  const connector = connectorRegistry.connector(action.connectorId);
+  if (!connector) {
+    log.error({ connectorId: action.connectorId }, "Connector action has no registered connector");
+    return { kind: "failed", ...INTERNAL_FAILURE, upstreamCompleted: false, durationMs: elapsed() };
+  }
+
   let raw: unknown;
   try {
-    const client = options.clientFactory({ tenantId: connection.tenantId, connectionId: connection.id }, log);
+    const client = clientFactoryFor(connector, options.clients)(
+      { tenantId: connection.tenantId, connectionId: connection.id },
+      log,
+    );
     raw = await action.execute({ client, tenantVerifiedDomains: options.tenantVerifiedDomains }, options.args);
   } catch (error) {
-    const failure = failureOf(error);
-    if (failure.code === "internal_error") {
+    const failure = connector.upstreamFailure(error);
+    if (!failure) {
       log.error({ err: error instanceof Error ? error.name : "unknown" }, "Connector action threw");
     }
-    return { kind: "failed", ...failure, upstreamCompleted: false, durationMs: elapsed() };
+    return { kind: "failed", ...(failure ?? INTERNAL_FAILURE), upstreamCompleted: false, durationMs: elapsed() };
   }
 
   const resultInvalid = (stage: string): UpstreamOutcome => ({

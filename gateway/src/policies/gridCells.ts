@@ -11,7 +11,7 @@ import {
 } from "@gatepoint/policy";
 
 import { HttpError } from "../lib/errors";
-import { CONNECTOR_MANIFESTS, findConnectorAction } from "../pipeline/executeAction";
+import { connectorRegistry } from "../pipeline/connectors";
 import { disablePolicyVersion, latestEnabledPolicyQuery, savePolicyVersion } from "../utils/policyUpdate";
 import { compileGridCell, gridPolicyIdentifier, isGridPolicyIdentifier, type GridCell } from "./compileGrid";
 
@@ -36,7 +36,7 @@ export const RISK_TIER_DEFAULT_EFFECT: Record<RiskTier, GridEffect> = {
 
 /** Every connector action, in manifest order: the grid's columns. */
 export function gridActions(): AnyActionDefinition[] {
-  return CONNECTOR_MANIFESTS.flatMap((manifest) => [...manifest.actions]);
+  return [...connectorRegistry.actions];
 }
 
 /** The cell's condition rows, or null when the stored JSON no longer validates. */
@@ -245,7 +245,7 @@ export async function removeCustomPolicy(
     key !== null &&
     (key.agentKey === GRID_ANY_AGENT || (await db.agent.count({ where: { id: key.agentKey, tenantId } })) > 0);
 
-  if (!key || !agentExists || !findConnectorAction(key.actionId)) {
+  if (!key || !agentExists || !connectorRegistry.findAction(key.actionId)) {
     // Not a cell the grid can show (a hand-written policy, or a grid id for an unknown action or
     // agent): disable it.
     const disabled = await disablePolicyVersion(db, tenantId, policyIdentifier, { recordAs: removedBy });

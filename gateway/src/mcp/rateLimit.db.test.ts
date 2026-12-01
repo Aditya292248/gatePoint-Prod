@@ -23,8 +23,8 @@ const databaseUrl = useTestDatabase();
 
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
-const { fakeGmailClientFactory, resetFakeMailboxes } = await import("../pipeline/clients");
-type GmailClientFactory = import("../pipeline/clients").GmailClientFactory;
+const { fakeGmailClientFactory, resetFakeMailboxes } = await import("../pipeline/connectors/gmail");
+type GmailClientFactory = import("../pipeline/connectors/gmail").GmailClientFactory;
 
 const T0 = Date.UTC(2026, 10, 15, 12, 0, 0);
 // Reads: two back to back, then one a second. Writes: one, then one every 6 seconds.
@@ -48,7 +48,7 @@ describe.skipIf(!databaseUrl)("MCP tool-call rate limits (real database, fake Gm
   };
   const app = createApp({
     logger: createLogger({ level: "silent" }),
-    gmailClient: countingGmail,
+    connectorClients: { gmail: countingGmail },
     mcpRateLimits: { limits: LIMITS, now: () => now },
   });
   const clients: Client[] = [];

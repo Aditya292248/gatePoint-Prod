@@ -27,7 +27,7 @@ import { prisma } from "../../prisma";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
-import { CONNECTOR_MANIFESTS, findConnectorAction } from "../../pipeline/executeAction";
+import { connectorRegistry } from "../../pipeline/connectors";
 import { gridPolicyIdentifier, isGridPolicyIdentifier } from "../../policies/compileGrid";
 import {
   POLICY_TO_GRID_EFFECT,
@@ -181,7 +181,7 @@ router.get(
       organization_domains: settings?.verifiedDomains ?? [],
       // Each connector as the dashboard shows it: its grid column names, a line on what connecting
       // it does, and how to connect an account (null until it has a connect flow).
-      connectors: CONNECTOR_MANIFESTS.map((manifest) => ({
+      connectors: connectorRegistry.manifests.map((manifest) => ({
         id: manifest.id,
         name: manifest.name,
         description: manifest.description ?? null,
@@ -234,7 +234,7 @@ router.put(
       throw new HttpError(403, "forbidden", "Saving a grid cell needs a signed-in user.");
     }
 
-    const action = findConnectorAction(actionId);
+    const action = connectorRegistry.findAction(actionId);
     if (!action) {
       throw new HttpError(404, "unknown_action", `There is no action called ${actionId}.`);
     }
@@ -313,7 +313,7 @@ router.post(
     const tenant = tenantOf(req);
     const { agentKey, actionId } = req.params;
 
-    const action = findConnectorAction(actionId);
+    const action = connectorRegistry.findAction(actionId);
     if (!action) {
       throw new HttpError(404, "unknown_action", `There is no action called ${actionId}.`);
     }
@@ -355,7 +355,7 @@ router.delete(
       throw new HttpError(403, "forbidden", "Clearing a grid cell needs a signed-in user.");
     }
 
-    if (!findConnectorAction(actionId)) {
+    if (!connectorRegistry.findAction(actionId)) {
       throw new HttpError(404, "unknown_action", `There is no action called ${actionId}.`);
     }
 

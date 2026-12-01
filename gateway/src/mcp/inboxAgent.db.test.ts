@@ -32,7 +32,7 @@ const databaseUrl = useTestDatabase();
 
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
-const { fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/clients");
+const { fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/connectors/gmail");
 const { sweepOnce } = await import("../approvals/sweeper");
 
 type Effect = "allow" | "deny" | "require_approval";

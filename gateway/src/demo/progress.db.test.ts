@@ -43,7 +43,7 @@ process.env.RATE_LIMIT_PORTAL_AUTH_PER_MIN = "10000";
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
 const { createInvitation } = await import("./invitations");
-const { fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/clients");
+const { fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/connectors/gmail");
 
 describe.skipIf(!databaseUrl)("GET /v1/demo/progress (real database)", () => {
   let prisma: PrismaClient;
