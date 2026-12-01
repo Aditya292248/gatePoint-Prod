@@ -347,6 +347,75 @@ describe("loadConfig", () => {
     });
   });
 
+  describe("GitHub App", () => {
+    const githubApp = {
+      GITHUB_APP_ID: "123456",
+      GITHUB_APP_CLIENT_ID: "Iv23liExampleClient",
+      GITHUB_APP_CLIENT_SECRET: "github-client-secret-value",
+      GITHUB_APP_SLUG: "gatepoint-example",
+    };
+
+    it("is not configured in real mode without GITHUB_APP_* variables", () => {
+      expect(loadConfig(VALID_ENV).github).toBeNull();
+      expect(loadConfig({ ...VALID_ENV, GITHUB_APP_ID: " ", GITHUB_APP_SLUG: "" }).github).toBeNull();
+    });
+
+    it("reads the app, with github.com endpoints and a callback on PUBLIC_BASE_URL", () => {
+      expect(
+        loadConfig({ ...VALID_ENV, ...githubApp, PUBLIC_BASE_URL: "https://gp.example.com" }).github,
+      ).toMatchObject({
+        mode: "real",
+        appId: "123456",
+        clientId: githubApp.GITHUB_APP_CLIENT_ID,
+        clientSecret: githubApp.GITHUB_APP_CLIENT_SECRET,
+        slug: "gatepoint-example",
+        redirectUri: "https://gp.example.com/v1/connections/github/callback",
+        webUrl: "https://github.com",
+        apiUrl: "https://api.github.com",
+      });
+    });
+
+    it("requires all four GITHUB_APP_* variables together", () => {
+      const { GITHUB_APP_SLUG: _omitted, ...partial } = githubApp;
+      expect(configError({ ...VALID_ENV, ...partial }).issues).toEqual([
+        "GITHUB_APP_ID, GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET and GITHUB_APP_SLUG must be set together (or all left unset).",
+      ]);
+    });
+
+    it("refuses a non-numeric App ID and a slug that is not a URL name", () => {
+      expect(
+        configError({ ...VALID_ENV, ...githubApp, GITHUB_APP_ID: "Iv23li", GITHUB_APP_SLUG: "my app/x" }).issues,
+      ).toEqual([
+        "GITHUB_APP_ID must be the app's numeric App ID.",
+        "GITHUB_APP_SLUG must be the app's URL name (letters, digits and dashes).",
+      ]);
+    });
+
+    it("is always available in fake mode", () => {
+      expect(loadConfig({ ...VALID_ENV, CONNECTOR_MODE: "fake" }).github).toMatchObject({ mode: "fake" });
+    });
+
+    it("refuses http endpoint overrides in production", () => {
+      expect(
+        configError({
+          ...VALID_ENV,
+          ...githubApp,
+          ...PRODUCTION,
+          VAULT_KEK_V1: randomBytes(32).toString("base64"),
+          GITHUB_API_URL: "http://127.0.0.1:9999",
+        }).issues,
+      ).toEqual(["GITHUB_API_URL must use https in production."]);
+    });
+
+    it("keeps the client secret out of the serialized config", () => {
+      const config = loadConfig({ ...VALID_ENV, ...githubApp });
+      const serialized = JSON.stringify(config);
+      expect(serialized).not.toContain(githubApp.GITHUB_APP_CLIENT_SECRET);
+      expect(serialized).toContain(githubApp.GITHUB_APP_CLIENT_ID);
+      expect(config.env).not.toHaveProperty("GITHUB_APP_CLIENT_SECRET");
+    });
+  });
+
   describe("the CA signing key for decision-log checkpoints", () => {
     const seed = Buffer.alloc(32, 7).toString("base64");
 

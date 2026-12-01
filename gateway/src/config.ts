@@ -51,6 +51,8 @@ const envSchema = z.object({
   PUBLIC_BASE_URL: z.string().optional(),
   OAUTH_CIMD_DEV_ALLOW_HOSTS: z.string().optional(),
   RATE_LIMIT_OAUTH_PER_MIN: z.string().optional(),
+  // GITHUB_APP_{ID,CLIENT_ID,CLIENT_SECRET,SLUG}, GITHUB_REDIRECT_URI and GITHUB_{WEB,API}_URL are
+  // parsed by parseGitHubApp below into `github`, and deliberately not part of `env`.
   // SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, SLACK_SIGNING_SECRET, SLACK_REDIRECT_URI and
   // SLACK_{AUTHORIZE,API}_URL are parsed by parseSlack below into `slack`, and deliberately not
   // part of `env`, so the secrets are not passed around.
@@ -241,6 +243,36 @@ function parseApprovalSweeper(source: NodeJS.ProcessEnv, issues: string[]): Appr
 
 // ---- End of approval sweeper ---------------------------------------------------------------------
 
+export const GITHUB_CALLBACK_PATH = "/v1/connections/github/callback";
+export const GITHUB_ENDPOINT_DEFAULTS = Object.freeze({
+  // github.com: the authorize and token endpoints (/login/oauth/*) and the app's install page.
+  webUrl: "https://github.com",
+  apiUrl: "https://api.github.com",
+});
+
+/**
+ * The GitHub App behind "Connect GitHub" (connections/github.ts). Users install it on the
+ * repositories they pick and authorize it; the gateway keeps their user-to-server token.
+ */
+export interface GitHubAppConfig {
+  /**
+   * "real": github.com. "fake" (CONNECTOR_MODE=fake): Connect GitHub stores a demo connection
+   * without any GitHub App or network call.
+   */
+  readonly mode: ConnectorMode;
+  /** GITHUB_APP_ID: the numeric App ID (kept for the install docs and future app-level calls). */
+  readonly appId: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
+  /** GITHUB_APP_SLUG: the app's URL name, for https://github.com/apps/<slug>/installations/new. */
+  readonly slug: string;
+  /** Must match one of the app's "Callback URL"s exactly. */
+  readonly redirectUri: string;
+  /** Overridable so tests (and staging) can point at a stand-in for GitHub. */
+  readonly webUrl: string;
+  readonly apiUrl: string;
+}
+
 export const SLACK_CALLBACK_PATH = "/v1/dashboard/slack/callback";
 export const SLACK_ENDPOINT_DEFAULTS = Object.freeze({
   authorizeUrl: "https://slack.com/oauth/v2/authorize",
@@ -415,6 +447,8 @@ export interface Config {
   readonly oauth: OAuthServerConfig;
   /** The Slack app, or null when not configured (real mode without SLACK_* set). */
   readonly slack: SlackConfig | null;
+  /** The GitHub App for Connect GitHub, or null when not configured (real mode without GITHUB_APP_* set). */
+  readonly github: GitHubAppConfig | null;
   readonly approvals: ApprovalsConfig;
   /**
    * The gateway CA key (GW_CA_ED25519_PRIVATE_B64, and GW_CA_ED25519_PUBLIC_B64 when set, which
@@ -652,6 +686,82 @@ function parseSlack(
   });
 }
 
+const githubEnvSchema = z.object({
+  GITHUB_APP_ID: z.string().optional(),
+  GITHUB_APP_CLIENT_ID: z.string().optional(),
+  GITHUB_APP_CLIENT_SECRET: z.string().optional(),
+  GITHUB_APP_SLUG: z.string().optional(),
+  GITHUB_REDIRECT_URI: z.string().optional(),
+  GITHUB_WEB_URL: z.string().optional(),
+  GITHUB_API_URL: z.string().optional(),
+});
+
+/**
+ * Reads the GITHUB_* variables. In real mode, unset (or empty) GITHUB_APP_ID, _CLIENT_ID,
+ * _CLIENT_SECRET and _SLUG mean "not configured", and setting only some of them is an error. In
+ * fake mode GitHub is always available with placeholders (no GitHub App is contacted). The redirect
+ * URI defaults to <PUBLIC_BASE_URL>/v1/connections/github/callback.
+ */
+function parseGitHubApp(
+  source: NodeJS.ProcessEnv,
+  mode: ConnectorMode,
+  publicBaseUrl: string,
+  issues: string[],
+): GitHubAppConfig | null {
+  const parsed = githubEnvSchema.safeParse(source);
+  if (!parsed.success) {
+    issues.push("GITHUB_* variables must be strings.");
+    return null;
+  }
+  const vars = parsed.data;
+  const appId = optional(vars.GITHUB_APP_ID);
+  const clientId = optional(vars.GITHUB_APP_CLIENT_ID);
+  const clientSecret = optional(vars.GITHUB_APP_CLIENT_SECRET);
+  const slug = optional(vars.GITHUB_APP_SLUG);
+  const production = source.NODE_ENV === "production";
+
+  if (mode === "real") {
+    const set = [appId, clientId, clientSecret, slug].filter(Boolean).length;
+    if (set === 0) {
+      return null;
+    }
+    if (set !== 4) {
+      issues.push(
+        "GITHUB_APP_ID, GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET and GITHUB_APP_SLUG must be set together (or all left unset).",
+      );
+      return null;
+    }
+  }
+  if (appId && !/^\d+$/.test(appId)) {
+    issues.push("GITHUB_APP_ID must be the app's numeric App ID.");
+  }
+  if (slug && !/^[a-z0-9][a-z0-9-]{0,99}$/i.test(slug)) {
+    issues.push("GITHUB_APP_SLUG must be the app's URL name (letters, digits and dashes).");
+  }
+
+  const url = (name: keyof typeof vars, fallback: string) =>
+    parseHttpUrl(name, optional(vars[name]) ?? fallback, production, issues);
+
+  // GitHub compares the redirect URI with the app's callback URLs, so it is kept as given.
+  const redirectUri = optional(vars.GITHUB_REDIRECT_URI) ?? `${publicBaseUrl}${GITHUB_CALLBACK_PATH}`;
+  parseHttpUrl("GITHUB_REDIRECT_URI", redirectUri, false, issues);
+
+  return Object.freeze({
+    mode,
+    appId: appId ?? "0",
+    clientId: clientId ?? "fake-github-client-id",
+    clientSecret: clientSecret ?? "fake-github-client-secret",
+    // Keeps the secret out of JSON.stringify(config) and anything that logs the config.
+    toJSON() {
+      return { ...this, clientSecret: "[REDACTED]" };
+    },
+    slug: slug ?? "gatepoint-demo",
+    redirectUri,
+    webUrl: url("GITHUB_WEB_URL", GITHUB_ENDPOINT_DEFAULTS.webUrl),
+    apiUrl: url("GITHUB_API_URL", GITHUB_ENDPOINT_DEFAULTS.apiUrl),
+  });
+}
+
 /** Reads CONNECTOR_MODE (default "real") and GMAIL_API_URL (https only in production). */
 function parseConnectors(source: NodeJS.ProcessEnv, issues: string[]): ConnectorsConfig {
   const rawMode = optional(source.CONNECTOR_MODE)?.toLowerCase() ?? "real";
@@ -871,6 +981,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const slack = parseSlack(source, connectors.mode, oauth.publicBaseUrl, issues);
 
+  const github = parseGitHubApp(source, connectors.mode, oauth.publicBaseUrl, issues);
+
   const approvals = parseApprovals(source, issues);
 
   const caSigningKey = derive(
@@ -912,6 +1024,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     connectors,
     oauth,
     slack,
+    github,
     approvals,
     caSigningKey,
     approvalCap,

@@ -222,6 +222,31 @@ const GoogleSetupSteps: React.FC = () => (
   </>
 );
 
+/** The gateway settings the GitHub App needs, for admins. */
+const GitHubSetupSteps: React.FC = () => (
+  <>
+    <p className="font-semibold text-white">Set these on the gateway, then restart it:</p>
+    <ul className="mt-2 flex flex-col gap-1.5">
+      <li>
+        <code className="font-mono text-[13px] text-white">GITHUB_APP_ID</code>,{' '}
+        <code className="font-mono text-[13px] text-white">GITHUB_APP_CLIENT_ID</code>,{' '}
+        <code className="font-mono text-[13px] text-white">GITHUB_APP_CLIENT_SECRET</code> and{' '}
+        <code className="font-mono text-[13px] text-white">GITHUB_APP_SLUG</code>: a GitHub App with Gatepoint&apos;s
+        callback URL and the repository permissions agents need.
+      </li>
+      <li>
+        <code className="font-mono text-[13px] text-white">VAULT_KEK_V1</code>: 32 random bytes, base64 (
+        <code className="font-mono text-[13px] text-white">openssl rand -base64 32</code>).
+      </li>
+    </ul>
+    <p className="mt-2">
+      With Docker Compose, put them in <code className="font-mono text-[13px] text-white">.env</code> with the{' '}
+      <code className="font-mono text-[13px] text-white">GATEPOINT_</code> prefix.{' '}
+      <code className="font-mono text-[13px] text-white">docs/setup/GITHUB_APP.md</code> walks through creating the app.
+    </p>
+  </>
+);
+
 const SETUP_STATUS: Record<Setup, { tone: StatusTone; label: string }> = {
   ready: { tone: 'done', label: 'Configured' },
   missing: { tone: 'block', label: 'Not configured' },
@@ -262,6 +287,8 @@ const GatewaySetup = React.forwardRef<HTMLDetailsElement, { items: ProviderSetup
                   {isAdmin ? (
                     key === 'google' ? (
                       <GoogleSetupSteps />
+                    ) : key === 'github' ? (
+                      <GitHubSetupSteps />
                     ) : (
                       <p>See the README for the gateway settings {provider.name} sign-in needs.</p>
                     )

@@ -1,8 +1,9 @@
-// /v1/dashboard/connections: the tenant's user connections (connected Gmail accounts).
+// /v1/dashboard/connections: the tenant's user connections (connected Gmail and GitHub accounts).
 // Never returns tokens: those are only in the credential vault.
 import express from "express";
 import { ConnectionStatus, MembershipRole } from "@prisma/client";
 
+import { GITHUB_CONNECTOR_ID, revokeGitHubConnection } from "../../connections/github";
 import { revokeConnection } from "../../connections/google";
 import { HttpError } from "../../lib/errors";
 import { asyncHandler } from "../../lib/asyncHandler";
@@ -70,7 +71,9 @@ router.delete(
       return;
     }
 
-    const { upstreamRevoked } = await revokeConnection(connection, req.log, {
+    // Each provider revokes its own grant: GitHub's is the app authorization, Google's the refresh token.
+    const revoke = connection.connectorId === GITHUB_CONNECTOR_ID ? revokeGitHubConnection : revokeConnection;
+    const { upstreamRevoked } = await revoke(connection, req.log, {
       revokedByUserId: tenant.actor.userId ?? null,
     });
 

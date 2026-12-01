@@ -10,6 +10,9 @@ export function connectAvailable(provider: ConnectProvider): boolean {
   switch (provider) {
     case "google":
       return Boolean(config.google) && config.vault.configured;
+    case "github":
+      // Fake mode stores a demo connection with no credential, so it needs no vault key.
+      return Boolean(config.github) && (config.github?.mode === "fake" || config.vault.configured);
     default:
       return false;
   }
