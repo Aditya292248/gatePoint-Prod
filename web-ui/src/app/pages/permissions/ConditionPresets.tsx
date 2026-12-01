@@ -25,8 +25,8 @@ const ConditionPresets: React.FC<{
           <button
             type="button"
             className={button('default', 'sm')}
+            aria-label={`Add preset: ${preset.label}`}
             title={preset.description}
-            aria-description={preset.description}
             disabled={alreadyAdded(preset, rows)}
             onClick={() => onAdd(preset)}
           >

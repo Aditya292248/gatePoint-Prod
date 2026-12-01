@@ -368,6 +368,12 @@ export function normalizeRepository(entry: string): string {
 
 export const isRepository = (entry: string) => REPOSITORY_NAME.test(entry);
 
+/** The draft with its entries as repositories are saved: canonical, without repeats ("Acme/Web/" -> "acme/web"). */
+export const withRepositoryEntries = (row: DraftRow): DraftRow => ({
+  ...row,
+  entries: [...new Set(row.entries.map(normalizeRepository).filter(Boolean))],
+});
+
 /** A stored row as a draft (only for rows that fit a field; see fitsField). */
 export function draftFromCondition(key: number, condition: RuleCondition, field: ConditionField): DraftRow {
   const { value } = condition;

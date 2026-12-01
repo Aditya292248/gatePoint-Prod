@@ -47,6 +47,7 @@ import {
   entryDomain,
   isAddress,
   withPasted,
+  withRepositoryEntries,
   withoutEntry,
   type DraftRow,
 } from './rules';
@@ -206,7 +207,9 @@ const ConditionRowEditor: React.FC<{
   });
 
   const quote = (entries: readonly string[]) => entries.map((entry) => `“${entry}”`).join(', ');
-  const changeEntries = (next: DraftRow) => {
+  const changeEntries = (typed: DraftRow) => {
+    // A repository entry shows as it is saved (Acme/Web/ -> acme/web), so the chip is what the rule matches.
+    const next = field.format === 'repository' ? withRepositoryEntries(typed) : typed;
     const added = next.entries.slice(row.entries.length);
     if (added.length) setAnnouncement(`Added ${quote(added)}.`);
     onChange(next);

@@ -16,6 +16,7 @@ import {
   normalizeRepository,
   presetDraftRow,
   presetOf,
+  withRepositoryEntries,
 } from './rules';
 
 type WirePresets = NonNullable<RulesResponse['actions'][number]['condition_presets']>;
@@ -197,6 +198,13 @@ describe('repository entries are saved as the gateway derives them', () => {
     expect(draftToCondition(row, fields)).toEqual({
       condition: { field: 'derived.repo', operator: 'prefix', value: 'acme/', decision: 'block' },
     });
+  });
+
+  it('shows entries as they will be saved, without repeats', () => {
+    expect(withRepositoryEntries(rowWith(['Acme/Web/', 'acme/web', 'ACME/Docs'])).entries).toEqual([
+      'acme/web',
+      'acme/docs',
+    ]);
   });
 
   it('normalizes and recognizes repositories like the gateway', () => {
