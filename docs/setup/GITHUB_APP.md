@@ -17,12 +17,17 @@ Open **https://github.com/settings/apps/new**. To create it for an organization,
 | Field                                                  | Value                                                                                                                                                                                     |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GitHub App name                                        | Any unique name, e.g. `Gatepoint (acme)`. It decides the app's URL name (the _slug_).                                                                                                     |
-| Homepage URL                                           | Your Gatepoint web UI, e.g. `https://gatepoint.example.com` or `http://localhost:5173`.                                                                                                   |
-| Callback URL                                           | `<PUBLIC_BASE_URL>/v1/connections/github/callback`, e.g. `https://gatepoint.example.com/v1/connections/github/callback`. Locally: `http://localhost:3000/v1/connections/github/callback`. |
+| Homepage URL                                           | Your Gatepoint web UI, e.g. `https://gatepoint.example.com` or `http://localhost:5173`. Any valid URL works.                                                                              |
+| Redirect URI                                           | `<PUBLIC_BASE_URL>/v1/connections/github/callback`, e.g. `https://gatepoint.example.com/v1/connections/github/callback`. Locally: `http://localhost:3000/v1/connections/github/callback`. |
+| Allow wildcard matching                                | **Off.**                                                                                                                                                                                  |
 | Expire user authorization tokens                       | **On** (the default). Gatepoint refuses tokens without a refresh token.                                                                                                                   |
-| Request user authorization (OAuth) during installation | **On.** After installing, GitHub sends the person straight back to Gatepoint. The Setup URL field is then unused.                                                                         |
+| Request user authorization (OAuth) during installation | **On.** After installing, GitHub sends the person straight back to Gatepoint.                                                                                                             |
 | Enable Device Flow                                     | Off.                                                                                                                                                                                      |
-| Webhook → Active                                       | **Off.** Gatepoint doesn't use webhooks.                                                                                                                                                  |
+| Setup URL                                              | Leave empty.                                                                                                                                                                              |
+| Redirect on update                                     | Off.                                                                                                                                                                                      |
+| Webhook → Active                                       | **Unchecked.** Gatepoint doesn't use webhooks, so leave Webhook URL and Secret empty.                                                                                                     |
+
+The app can hold up to 10 Redirect URIs, e.g. one for a local test stack and one for production. Put the one you use **first**: after the install page, GitHub returns to the first Redirect URI in the list, whichever one the connect started from.
 
 **Repository permissions** (leave all others at "No access"):
 
@@ -33,7 +38,9 @@ Open **https://github.com/settings/apps/new**. To create it for an organization,
 | Pull requests | Read and write                          |
 | Metadata      | Read-only (GitHub sets this one itself) |
 
-**Account permissions:** none. **Subscribe to events:** none.
+A permission you select may start at "Read-only": set the first three to **Read and write**, or agents can read but not open issues, comment, commit or open pull requests. Leave **Workflows** at "No access" on purpose: without it, GitHub refuses any change to `.github/workflows` files made with the token.
+
+**Organization, account and enterprise permissions:** none.
 
 **Where can this GitHub App be installed?** Choose "Only on this account" while you try it out. Choose "Any account" if other people's GitHub accounts or organizations should be able to connect.
 
@@ -46,7 +53,7 @@ On the app's **General** page:
 - **App ID**: a number. This is `GITHUB_APP_ID`.
 - **Client ID**: starts with `Iv`. This is `GITHUB_APP_CLIENT_ID`.
 - **Client secrets → Generate a new client secret**: shown once. This is `GITHUB_APP_CLIENT_SECRET`. Treat it like a password.
-- **Public link** (`https://github.com/apps/<slug>`): the part after `/apps/` is `GITHUB_APP_SLUG`.
+- **Public link** (`https://github.com/apps/<slug>`): the part after `/apps/` is `GITHUB_APP_SLUG`. The settings page's own address, `https://github.com/settings/apps/<slug>`, shows it too.
 
 You don't need to generate a private key: Gatepoint only uses user tokens.
 
@@ -63,7 +70,7 @@ GATEPOINT_GITHUB_APP_SLUG=gatepoint-acme
 
 Running the gateway directly (`pnpm dev`): use the same names without the `GATEPOINT_` prefix in `gateway/.env`. The four go together: setting only some of them stops the gateway at startup with a message that says which ones are missing.
 
-The callback URL defaults to `<PUBLIC_BASE_URL>/v1/connections/github/callback`. If the app's Callback URL is anything else, set `GITHUB_REDIRECT_URI` to exactly the same value. `VAULT_KEK_V1` must be set too: the tokens are stored in the credential vault.
+The redirect URI defaults to `<PUBLIC_BASE_URL>/v1/connections/github/callback`. If the app's Redirect URI is anything else, set `GITHUB_REDIRECT_URI` to exactly the same value: GitHub compares them character for character. `VAULT_KEK_V1` must be set too: the tokens are stored in the credential vault.
 
 Restart the gateway (`docker compose up -d gateway`). In the web UI, **Connections → Gateway setup** now shows GitHub as **Configured**.
 
@@ -71,7 +78,7 @@ Restart the gateway (`docker compose up -d gateway`). In the web UI, **Connectio
 
 1. In the web UI, open **Connections** and click **Connect account** in the GitHub panel.
 2. GitHub asks you to authorize the app.
-3. The first time, Gatepoint then sends you to the app's install page. Pick the account and the repositories agents may use, and click **Install & Authorize**.
+3. The first time, Gatepoint then sends you to the app's install page. Pick the account, choose **Only select repositories** and the repositories agents may use, and click **Install & Authorize**. "All repositories" lets agents reach every repository on the account, private ones included.
 4. You land back on Connections with your GitHub login listed.
 
 Later connects skip the install page while the app stays installed.
@@ -89,9 +96,8 @@ With `CONNECTOR_MODE=fake`, **Connect account** stores a demo connection (`gatep
 | What Connections says                                                   | Why                                                                                                                          | Fix                                                                                                                      |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | GitHub "isn't set up on this Gatepoint yet"                             | The four `GITHUB_APP_*` values aren't set, or no `VAULT_KEK_V1`.                                                             | Step 3, then restart the gateway.                                                                                        |
-| GitHub shows `The redirect_uri is not associated with this application` | The Callback URL differs from what the gateway sends.                                                                        | Make the app's Callback URL and `GITHUB_REDIRECT_URI` (or `<PUBLIC_BASE_URL>/v1/connections/github/callback`) identical. |
+| GitHub shows `The redirect_uri is not associated with this application` | The app's Redirect URI differs from what the gateway sends.                                                                  | Make the app's Redirect URI and `GITHUB_REDIRECT_URI` (or `<PUBLIC_BASE_URL>/v1/connections/github/callback`) identical. |
 | "didn't give Gatepoint lasting access"                                  | "Expire user authorization tokens" is off.                                                                                   | Turn it on in the app's settings, then connect again.                                                                    |
-| "wasn't installed on any GitHub account"                                | The install page was closed, or "Request user authorization (OAuth) during installation" is off, so GitHub didn't come back. | Turn that setting on, then connect again. If the app is already installed, connecting again just works.                  |
-| "waiting for an owner of that GitHub organization"                      | You asked to install on an organization you don't own.                                                                       | An owner approves it on GitHub, then connect again.                                                                      |
+| "wasn't installed on any GitHub account"                                | The install page was closed, or "Request user authorization (OAuth) during installation" is off, so GitHub didn't come back. | Turn that setting on, then connect again. If the app is already installed, connecting again just works.                  |     | "waiting for an owner of that GitHub organization" | You asked to install on an organization you don't own. | An owner approves it on GitHub, then connect again. |
 | "opened twice or came from another window"                              | The connect was finished in a different browser than it was started in, or reused.                                           | Click Connect account again in the same browser.                                                                         |
 | A connection shows **Error**: "sign-in … expired or was revoked"        | The app was uninstalled or its authorization revoked on GitHub, or six months passed without use.                            | Reconnect.                                                                                                               |
