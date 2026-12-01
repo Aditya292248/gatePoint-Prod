@@ -41,7 +41,7 @@ export function rejectionResult(toolName: string, error: ExecuteActionError, con
       const { code, message } = error.details as { code: string; message: string };
       const hint =
         code === "upstream_error"
-          ? " Check the arguments (does the repository exist, and can the user reach it?) before trying again."
+          ? " Check the arguments (does what they name exist, and can the user reach it?) before trying again."
           : " It did not run; you may try again shortly.";
       return errorResult(
         `${toolName} did not run: Gatepoint could not read what it needs to check the user's rules (${message}).${hint}`,
