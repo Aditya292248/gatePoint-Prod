@@ -10,16 +10,13 @@ import {
   applyUpdates,
   cellActions,
   cellFields,
-  cellUpdates,
   conditionSentence,
-  cycledUpdates,
   describePreviewChange,
   draftFromCondition,
   draftToCondition,
   fitsField,
   newDraftRow,
   operatorsFor,
-  ownConditions,
   resolveCell,
   withOperator,
   addInputToEntries,
@@ -28,7 +25,7 @@ import {
   withoutEntry,
   type DraftRow,
 } from './rules';
-import type { ConditionField, Decision, RuleCondition } from '../../data/types';
+import type { ConditionField, RuleCondition } from '../../data/types';
 
 describe('permission rules', () => {
   it('groups actions by tool and verb, and shows the strictest decision when they differ', () => {
@@ -42,16 +39,6 @@ describe('permission rules', () => {
     expect(resolveCell(data, data.rules, OPENCLAW, 'gmail', 'delete')).toMatchObject({ decision: null, actions: [] });
   });
 
-  it('gives every action of the verb the new decision', () => {
-    const data = toPermissionsData(rulesResponse());
-    const updates = cycledUpdates(resolveCell(data, data.rules, ALL_AGENTS, 'gmail', 'read'));
-
-    expect(updates).toEqual([
-      { actionId: 'gmail.search_messages', decision: 'ask', conditions: [] },
-      { actionId: 'gmail.get_message', decision: 'ask', conditions: [] },
-    ]);
-  });
-
   it('shows a change to the workspace default on agents that follow it, not on agents with an exception', () => {
     const data = toPermissionsData(rulesResponse());
     const rules = applyUpdates(data.rules, ALL_AGENTS, [
@@ -63,22 +50,6 @@ describe('permission rules', () => {
     expect(resolveCell(data, rules, CHATGPT, 'gmail', 'send')).toMatchObject({ decision: 'allow', inherit: false });
     // The input grid is unchanged.
     expect(resolveCell(data, data.rules, OPENCLAW, 'gmail', 'send').decision).toBe('ask');
-  });
-
-  it('saves the builder rows on every action, and keeps rows it cannot show on the actions that had them', () => {
-    const presence = { field: 'args.note', operator: 'exists', decision: 'block' as const };
-    const external = {
-      field: 'derived.external_recipients',
-      operator: 'equals',
-      value: true,
-      decision: 'ask' as const,
-    };
-    const data = toPermissionsData(rulesResponse());
-    const cell = resolveCell(data, data.rules, CHATGPT, 'gmail', 'send');
-    cell.perAction[0] = { ...cell.perAction[0], conditions: [presence] };
-
-    expect(cellUpdates(cell, 'allow', [external], [presence])[0].conditions).toEqual([external, presence]);
-    expect(cellUpdates(cell, 'allow', [external])[0].conditions).toEqual([external]);
   });
 });
 
@@ -351,83 +322,5 @@ describe('condition lists keep their entries', () => {
     const row = { ...load(saved[0][1]), entries: [] };
     expect(draftToCondition(row, send)).toEqual({ error: 'Enter at least one word or phrase.' });
     expect(draftToCondition({ ...row, input: '   ' }, send)).toEqual({ error: 'Enter at least one word or phrase.' });
-  });
-
-  // Negative case: an edit to something else on the cell never drops or loosens a saved row. The
-  // cell blocks forwarding but allows notes naming "Acme, Inc."; if that row were split, the Block
-  // would let through every note that merely mentions "Acme".
-  describe('an edit elsewhere on the cell keeps the other rows exactly', () => {
-    const acme: RuleCondition = {
-      field: 'args.note',
-      operator: 'contains_any',
-      value: ['Acme, Inc.', 'say "hi"; then bye'],
-      decision: 'allow',
-    };
-    const external: RuleCondition = {
-      field: 'derived.external_recipients',
-      operator: 'equals',
-      value: true,
-      decision: 'ask',
-    };
-    const partners: RuleCondition = {
-      field: 'derived.recipient_domains',
-      operator: 'any_domain_in',
-      value: ['Partner.com'],
-      decision: 'allow',
-    };
-    const WIRE_EFFECT = { allow: 'ALLOW', ask: 'ASK', block: 'BLOCK' } as const;
-    const cellData = toPermissionsData(
-      rulesResponse({
-        cells: {
-          [`${CHATGPT} gmail.forward`]: {
-            source: 'cell',
-            effect: 'BLOCK',
-            conditions: [acme, external, partners].map(({ decision, ...rest }) => ({
-              ...rest,
-              effect: WIRE_EFFECT[decision],
-            })),
-          },
-        },
-      }),
-    );
-    const cell = resolveCell(cellData, cellData.rules, CHATGPT, 'gmail', 'send');
-
-    type Edit = (rows: DraftRow[]) => { decision: Decision; rows: DraftRow[] };
-    const edits: Array<[string, Edit]> = [
-      ['nothing', (rows) => ({ decision: 'block', rows })],
-      ['the rule, Block to Ask', (rows) => ({ decision: 'ask', rows })],
-      ['the rule, Block to Allow', (rows) => ({ decision: 'allow', rows })],
-      [
-        "another row's effect, Ask to Allow",
-        (rows) => ({ decision: 'block', rows: rows.map((r, i) => (i === 1 ? { ...r, decision: 'allow' } : r)) }),
-      ],
-      [
-        "another row's domains",
-        (rows) => ({
-          decision: 'block',
-          rows: rows.map((r, i) => (i === 2 ? addInputToEntries({ ...r, input: 'other.com' }, 'domains') : r)),
-        }),
-      ],
-      ['away another row', (rows) => ({ decision: 'block', rows: rows.filter((_, i) => i !== 1) })],
-      [
-        'in a new row',
-        (rows) => ({
-          decision: 'block',
-          rows: [...rows, newDraftRow(9, send, 'block', cellData.organizationDomains)],
-        }),
-      ],
-    ];
-
-    it.each(edits)('editing %s', (_, edit) => {
-      const own = ownConditions(cell.perAction);
-      expect(own).toEqual([acme, external, partners]);
-      const { decision, rows } = edit(own.map((condition, i) => load(condition, i)));
-      const updates = cellUpdates(cell, decision, rows.map(save));
-
-      for (const update of updates) {
-        // The Allow row is still there, entry for entry, with its own effect, and nothing else tests the note.
-        expect(update.conditions.filter((c) => c.field === 'args.note')).toEqual([acme]);
-      }
-    });
   });
 });

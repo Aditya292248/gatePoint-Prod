@@ -106,6 +106,10 @@ export interface PermissionAction {
   args: string[];
   /** The upstream OAuth scopes it needs. */
   scopes: string[];
+  /** READ, WRITE or DESTRUCTIVE: how much harm a mistaken call can do. */
+  riskTier: string;
+  /** What a new workspace starts with for this action (from its risk tier): "changed from default" compares against it. */
+  defaultDecision: Decision;
   /** What a condition row may test on this action, from the gateway (derived facts, then arguments). */
   conditionFields: ConditionField[];
 }
@@ -183,6 +187,13 @@ export interface RemovedPolicy {
   /** For a custom grid rule: the cell the gateway set to Block in its place. Null when it simply stopped applying. */
   replacedBy: { agentId: string; actionId: string } | null;
 }
+
+/**
+ * One change to a row in PATCH /v1/dashboard/rules/:agentKey: a rule (decision and its own
+ * condition rows), or a reset so an agent follows the workspace default again.
+ */
+export type RuleChange =
+  { actionId: string; decision: Decision; conditions: RuleCondition[] } | { actionId: string; reset: true };
 
 /** What to save for one action: its decision and its own condition rows. */
 export interface ActionRuleUpdate {

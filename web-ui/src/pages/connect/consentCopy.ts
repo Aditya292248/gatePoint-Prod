@@ -29,7 +29,7 @@ const RISK_LABEL: Record<RiskTier, string> = {
 const TONE_ORDER: Record<Tone, number> = { allow: 0, ask: 1, block: 2 };
 
 /** "Search email" -> "search email", for use inside a sentence. Leaves acronyms ("URL") alone. */
-function inSentence(title: string): string {
+export function inSentence(title: string): string {
   const trimmed = title.trim();
   if (trimmed.length > 1 && trimmed[1] === trimmed[1].toUpperCase() && /[A-Z]/.test(trimmed[1])) return trimmed;
   return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
