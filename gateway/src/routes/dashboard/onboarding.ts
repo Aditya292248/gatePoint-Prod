@@ -7,6 +7,7 @@ import { ConnectionStatus } from "@prisma/client";
 
 import { getConfig } from "../../config";
 import { GMAIL_CONNECTOR_ID } from "../../connections/google";
+import { connectAvailable } from "../../connections/providers";
 import { HttpError } from "../../lib/errors";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
@@ -56,7 +57,7 @@ router.get(
         connected: Boolean(gmail),
         email: gmail?.externalEmail ?? null,
         // This gateway can run "Connect Gmail" (it has a Google OAuth client and a vault key).
-        can_connect: Boolean(config.google) && config.vault.configured,
+        can_connect: connectAvailable("google"),
       },
       client: { connected: Boolean(grant) },
     });

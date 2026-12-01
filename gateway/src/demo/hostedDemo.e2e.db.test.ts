@@ -77,7 +77,7 @@ process.env.OAUTH_CIMD_DEV_ALLOW_HOSTS = `127.0.0.1:${cimdPort}`;
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
 const { run: runCli } = await import("../cli/demo");
-const { fakeGmailClientFor } = await import("../pipeline/clients");
+const { fakeGmailClientFor } = await import("../pipeline/connectors/gmail");
 
 interface Visitor {
   invitationId: string;

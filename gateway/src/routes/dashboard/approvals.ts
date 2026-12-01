@@ -20,7 +20,8 @@ import { asyncHandler } from "../../lib/asyncHandler";
 import { prisma } from "../../prisma";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { hasTenantRole, requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
-import { boundForStorage, findConnectorAction } from "../../pipeline/executeAction";
+import { boundForStorage } from "../../pipeline/executeAction";
+import { connectorRegistry } from "../../pipeline/connectors";
 
 const listQuerySchema = z.object({
   status: z.enum(["pending", "decided"]).default("pending"),
@@ -168,7 +169,7 @@ function toItem(row: InboxRow, people: People, missingArgs: Map<string, unknown>
     id: row.id,
     tool_call_id: call.id,
     status: inboxStatus(row, now),
-    action: { id: actionId, title, connector_id: findConnectorAction(actionId)?.connectorId ?? null },
+    action: { id: actionId, title, connector_id: connectorRegistry.findAction(actionId)?.connectorId ?? null },
     agent: { id: row.agent.id, name: row.agent.name ?? "Unnamed agent" },
     user: call.userId ? { id: call.userId, email: people.emails.get(call.userId) ?? null } : null,
     mailbox: call.connectionId ? (people.mailboxes.get(call.connectionId) ?? null) : null,

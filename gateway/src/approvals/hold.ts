@@ -16,7 +16,7 @@
 import { ApprovalStatus, ToolCallStatus } from "@prisma/client";
 
 import type { Logger } from "../lib/logger";
-import type { GmailClientFactory } from "../pipeline/clients";
+import type { ClientFactoryOverrides } from "../pipeline/connectorRegistry";
 import { prisma } from "../prisma";
 import { APPROVAL_EXPIRED } from "./decide";
 import { executeApprovedCall, storedOutcome, type HeldOutcome } from "./execute";
@@ -35,7 +35,8 @@ export interface HoldOptions {
   signal?: AbortSignal;
   /** Called while waiting, with the time waited so far (MCP progress notifications). */
   onProgress?: (elapsedMs: number) => Promise<void> | void;
-  gmailClient?: GmailClientFactory;
+  /** Overrides the CONNECTOR_MODE client of these connectors, by connector id (tests). */
+  clients?: ClientFactoryOverrides;
   log: Logger;
 }
 
@@ -138,7 +139,7 @@ async function check(
       if (options.signal?.aborted) return null;
       return executeApprovedCall(
         { tenantId: call.tenantId, toolCallId: call.id },
-        { log: options.log, ...(options.gmailClient ? { gmailClient: options.gmailClient } : {}) },
+        { log: options.log, ...(options.clients ? { clients: options.clients } : {}) },
       );
     default:
       return storedOutcome(call);

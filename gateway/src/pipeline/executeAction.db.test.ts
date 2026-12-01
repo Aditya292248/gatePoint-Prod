@@ -18,7 +18,7 @@ process.env.CONNECTOR_MODE = "fake";
 const databaseUrl = useTestDatabase();
 
 const { executeAction, ExecuteActionError, hashArgs } = await import("./executeAction");
-const { fakeGmailClientFor, resetFakeMailboxes } = await import("./clients");
+const { fakeGmailClientFor, resetFakeMailboxes } = await import("./connectors/gmail");
 
 const ALL_GMAIL_SCOPES = [GMAIL_SCOPES.readonly, GMAIL_SCOPES.compose, GMAIL_SCOPES.send];
 const EXTERNAL = "billing@evil-payments.com";
@@ -241,7 +241,7 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
 
       const outcome = await executeAction(
         { tenantId: t.tenantId, agentId, userId: userId(), actionId: "gmail.forward", args: forwardArgs([EXTERNAL]) },
-        { gmailClient: spyFactory() },
+        { clients: { gmail: spyFactory() } },
       );
 
       expect(outcome).toMatchObject({ status: "denied", phase: "request" });
@@ -264,7 +264,7 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
           actionId: "gmail.get_message",
           args: { messageId: DEMO_INJECTION_MESSAGE_ID },
         },
-        { gmailClient: spyFactory() },
+        { clients: { gmail: spyFactory() } },
       );
 
       expect(outcome).toMatchObject({ status: "denied", reason: expect.stringContaining("No policy applies") });
@@ -280,7 +280,7 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
 
       const outcome = await executeAction(
         { tenantId: t.tenantId, agentId, userId: userId(), actionId: "gmail.forward", args },
-        { gmailClient: spyFactory() },
+        { clients: { gmail: spyFactory() } },
       );
 
       expect(outcome.status).toBe("approval_pending");
@@ -332,7 +332,7 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
           actionId: "gmail.forward",
           args: forwardArgs([`"Billing" <${EXTERNAL}>`], ["dan@acme.com"]),
         },
-        { gmailClient: spyFactory() },
+        { clients: { gmail: spyFactory() } },
       );
 
       expect(outcome).toMatchObject({
@@ -359,7 +359,7 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
             actionId: "gmail.forward",
             args: { ...forwardArgs([EXTERNAL]), derived: { external_recipients: false } },
           },
-          { gmailClient: spyFactory() },
+          { clients: { gmail: spyFactory() } },
         ),
       ).rejects.toMatchObject({ code: "invalid_args" });
       expect(executorCalls).toBe(0);
@@ -380,7 +380,7 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
           actionId: "gmail.forward",
           args: { messageId: "../../etc", to: ["not an address"] },
         },
-        { gmailClient: spyFactory() },
+        { clients: { gmail: spyFactory() } },
       ).catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(ExecuteActionError);
@@ -431,7 +431,7 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
       await addPolicy({ agentId, defaultEffect: "allow" });
       const error = await executeAction(
         { tenantId: t.tenantId, agentId, userId: user, actionId, args },
-        { gmailClient: spyFactory() },
+        { clients: { gmail: spyFactory() } },
       ).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(ExecuteActionError);
       expect(error).toMatchObject({ code: "connection_required", details: { connectorId: "gmail", reason } });

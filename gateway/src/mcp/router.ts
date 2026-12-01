@@ -16,7 +16,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 
 import { asyncHandler } from "../lib/asyncHandler";
 import type { ToolCallRateLimitOptions } from "../limits/rateLimit";
-import type { GmailClientFactory } from "../pipeline/clients";
+import type { ClientFactoryOverrides } from "../pipeline/connectorRegistry";
 import { createMcpAuthMiddleware, createOAuthAccessTokenVerifier, mcpAuthOf, verifyAgentGrantToken } from "./auth";
 import { createMcpServer, type McpApprovalOptions } from "./server";
 
@@ -28,8 +28,8 @@ export { MCP_PATH };
 const MCP_BODY_LIMIT = "16mb";
 
 export interface McpRouterOptions {
-  /** Overrides the CONNECTOR_MODE Gmail client (tests). */
-  gmailClient?: GmailClientFactory;
+  /** Overrides the CONNECTOR_MODE client of these connectors, by connector id (tests). */
+  clients?: ClientFactoryOverrides;
   /** The OAuth audience (this gateway's /mcp URL) and where its RFC 9728 metadata is. */
   oauth: { resource: URL; protectedResourceMetadata: URL };
   /** Overrides how calls are held for approval (tests). */
@@ -84,7 +84,7 @@ export function createMcpRouter(options: McpRouterOptions) {
       const log = req.log.child({ component: "mcp", tenantId: auth.tenantId, agentId: auth.agentId });
       const server = createMcpServer(auth, {
         log,
-        gmailClient: options.gmailClient,
+        clients: options.clients,
         approvals: options.approvals,
         rateLimits: options.rateLimits,
       });

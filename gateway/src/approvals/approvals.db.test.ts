@@ -26,7 +26,7 @@ const databaseUrl = useTestDatabase();
 
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
-const { fakeGmailClientFactory, fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/clients");
+const { fakeGmailClientFactory, fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/connectors/gmail");
 const { ApprovalListener, POLL_ONLY } = await import("./listener");
 const { decide } = await import("./decide");
 const { executeApprovedCall } = await import("./execute");
@@ -69,7 +69,7 @@ describe.skipIf(!databaseUrl)("approvals: hold, decide and execute once (real da
     });
   };
 
-  const app = createApp({ logger: log, gmailClient, mcpApprovals: approvals });
+  const app = createApp({ logger: log, connectorClients: { gmail: gmailClient }, mcpApprovals: approvals });
   const clients: Client[] = [];
 
   beforeAll(async () => {
@@ -358,7 +358,10 @@ describe.skipIf(!databaseUrl)("approvals: hold, decide and execute once (real da
 
     const results = await Promise.all(
       Array.from({ length: 8 }, () =>
-        executeApprovedCall({ tenantId: t.tenantId, toolCallId: pending.tool_call_id }, { gmailClient, log }),
+        executeApprovedCall(
+          { tenantId: t.tenantId, toolCallId: pending.tool_call_id },
+          { clients: { gmail: gmailClient }, log },
+        ),
       ),
     );
     expect(results.filter((result) => result !== null).map((result) => result!.status)).toEqual(["succeeded"]);

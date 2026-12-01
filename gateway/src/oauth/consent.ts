@@ -21,7 +21,7 @@ import { getConfig } from "../config";
 import { preferredConnection } from "../connections/usable";
 import { HttpError } from "../lib/errors";
 import { availableActionsFor } from "../mcp/tools";
-import { CONNECTOR_MANIFESTS } from "../pipeline/executeAction";
+import { connectorRegistry } from "../pipeline/connectors";
 import { prisma } from "../prisma";
 import { AUDIT_EVENTS, logAuditEventAsync, type AuditLogContext } from "../services/auditLog";
 import { membershipIdFor } from "../utils/membership";
@@ -114,7 +114,7 @@ function hostOf(uri: string): string {
 }
 
 function connectorNameOf(connectorId: string): string {
-  return CONNECTOR_MANIFESTS.find((manifest) => manifest.id === connectorId)?.name ?? connectorId;
+  return connectorRegistry.connector(connectorId)?.manifest.name ?? connectorId;
 }
 
 /**
