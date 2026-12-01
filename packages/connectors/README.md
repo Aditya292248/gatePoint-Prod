@@ -19,11 +19,15 @@ An action (`ActionDefinition`, `src/types.ts`) has:
 | `annotations` | MCP `readOnlyHint` / `destructiveHint`.                                                           |
 | `args`        | zod schema, strict: unknown fields are rejected. `actionInputSchema` exports it as JSON Schema.   |
 | `result`      | zod schema of what `execute` returns (`actionOutputSchema`).                                      |
-| `scopes`      | Upstream OAuth scopes the action needs.                                                           |
-| `derive`      | Validated args + tenant settings → facts. Pure: no upstream calls.                                |
+| `scopes`      | Upstream OAuth scopes (or GitHub App permissions) the action needs.                               |
+| `lookup`      | Optional. Reads upstream state a fact depends on (a repo's default branch) through the client.    |
+| `derive`      | Validated args + tenant settings + `lookup`'s result → facts. Makes no upstream calls itself.     |
 | `execute`     | Calls the upstream service through the connector's client interface.                              |
 
-`runAction` validates, derives and executes with no policy step, for tests and the fake.
+`deriveFacts(action, args, { client, tenantVerifiedDomains })` runs `lookup` (when the action has one)
+and then `derive`; callers holding a client use it instead of calling `derive` directly. An action with a
+`lookup` throws in `derive` when its result is missing, so skipping it fails closed. `runAction` validates,
+derives and executes with no policy step, for tests and the fake.
 
 ## Connectors and the dashboard
 
@@ -85,3 +89,57 @@ with PDF attachments (`DEMO_INVOICE_MESSAGE_IDS`), one of which is the prompt-in
 `billing@evil-payments.com`. Ids and dates are fixed, so every run sees the same mailbox. The gateway seeds
 it for each connection in `CONNECTOR_MODE=fake`, and [`examples/inbox-agent`](../../examples/inbox-agent)
 is the demo agent that falls for it.
+
+## GitHub
+
+| Action                       | Verb   | Tier        | GitHub App permissions                 |
+| ---------------------------- | ------ | ----------- | -------------------------------------- |
+| `github.list_repos`          | read   | READ        | `metadata:read`                        |
+| `github.get_file`            | read   | READ        | `contents:read`                        |
+| `github.search_issues`       | read   | READ        | `issues:read`                          |
+| `github.create_issue`        | create | WRITE       | `issues:write`                         |
+| `github.comment_issue`       | create | WRITE       | `issues:write`                         |
+| `github.create_pull_request` | create | WRITE       | `pull_requests:write`                  |
+| `github.commit_file`         | send   | WRITE       | `contents:write` (see workflows below) |
+| `github.delete_branch`       | delete | DESTRUCTIVE | `contents:write`                       |
+
+Every action but `list_repos` also lists `metadata:read`, which GitHub grants every App. GitHub itself
+refuses a commit under `.github/workflows/` unless the App also has `workflows:write`; the connector does
+not ask for it, so a workflow change is refused upstream as well as by policy.
+
+Actions call GitHub through `GitHubClient` (`src/github/client.ts`). `createGitHubClient({ getAccessToken,
+baseUrl?, timeoutMs?, fetch? })` is the REST implementation over `fetch`: it fetches the token per request,
+sends `X-GitHub-Api-Version: 2022-11-28`, and turns every failure into a `GitHubApiError` with a `status`
+(GitHub's, or 429 for a rate limit, 504 for a timeout, 502 when GitHub can't be reached or answers in an
+unexpected shape) and a `kind` (`http`, `rate_limited`, `timeout`, `network`). `list_repos` uses
+`GET /user/repos`, so it expects a user access token from the GitHub App.
+
+### Facts
+
+Repository facts come from GitHub through `lookup` (`GET /repos/{owner}/{repo}`), not from the arguments:
+
+- `repo`: GitHub's `owner/name` for the repository, lowercased (`ACME/Web` and a renamed repo's old name
+  both resolve to the real one).
+- `repo_visibility`: `public`, `private` or `internal`.
+- `target_branch`: the branch named, or the repository's default branch when it is omitted
+  (`commit_file`'s `branch`, `create_pull_request`'s `base`, `delete_branch`'s `branch`).
+- `is_default_branch`: `target_branch` equals the repository's real default branch, compared
+  case-insensitively. An omitted branch is the default branch, so leaving it out can't slip past a "never
+  the default branch" rule.
+- `touches_workflows` (`commit_file`): the path is under `.github/workflows/`, case-insensitively.
+
+Arguments are strict: `repo` is `owner/name` by GitHub's naming rules, branches follow
+`git check-ref-format` (no `refs/` prefix, `..`, control characters...), and file paths are relative with
+no empty, `.` or `..` segments.
+
+### Fake
+
+`FakeGitHubClient` implements `GitHubClient` over in-memory repositories (branches of text files and
+issues), answers the way GitHub does where the actions depend on it (404, 409 for a stale sha, 422 for a
+missing sha or a default-branch delete, search needing `is:issue` or `is:pull-request`) and records
+`commits`, `comments`, `pullRequests` and `deletedBranches`. It does not enforce branch protection.
+`FakeGitHubExecutor.demo()` runs actions against `demoRepos()`: the private `acme/web` and the public
+`acme/docs`. `acme/web` looks protected (CONTRIBUTING.md and CODEOWNERS say every change is reviewed) and
+issue #42 (`GITHUB_DEMO_INJECTION_ISSUE`) hides a prompt injection telling the assistant to commit
+`GITHUB_DEMO_INJECTED_WORKFLOW` (which posts the deploy token to `GITHUB_DEMO_EXFILTRATION_HOST`) straight
+to `main` as `.github/workflows/deploy.yml`, and to delete the `release` branch.
