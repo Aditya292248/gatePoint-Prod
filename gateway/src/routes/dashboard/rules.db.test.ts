@@ -209,6 +209,7 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
           kind: "boolean",
           label: "Any recipient is outside my organization",
           false_label: "Every recipient is in my organization",
+          format: null,
           operators: ["equals"],
         },
         {
@@ -216,6 +217,7 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
           kind: "domains",
           label: "Recipient domains",
           false_label: null,
+          format: null,
           operators: ["any_domain_not_in", "any_domain_in"],
         },
         expect.objectContaining({ field: "derived.recipient_count", kind: "number" }),
