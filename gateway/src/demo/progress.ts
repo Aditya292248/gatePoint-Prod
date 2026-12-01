@@ -32,7 +32,7 @@ import { DEMO_PROMPT_MESSAGE_ID, demoMailbox } from "@gatepoint/connectors";
 
 import { getConfig } from "../config";
 import { TOO_MANY_PENDING_APPROVALS } from "../pipeline/approvalCap";
-import { fakeSentMessageIds } from "../pipeline/clients";
+import { fakeSentMessageIds } from "../pipeline/connectors/gmail";
 import { prisma } from "../prisma";
 import { DEMO_FORWARD_ACTION, type DemoClient } from "./invitations";
 

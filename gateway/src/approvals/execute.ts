@@ -16,7 +16,7 @@
  * If the process dies between 1 and 4 the row stays EXECUTING. It is never retried: the sweeper
  * (sweeper.ts) marks it OUTCOME_UNKNOWN, because the email may or may not have been sent.
  */
-import type { AnyActionDefinition, DerivedFacts, GmailClient } from "@gatepoint/connectors";
+import type { AnyActionDefinition, DerivedFacts } from "@gatepoint/connectors";
 import type { LoadedPolicy } from "@gatepoint/policy";
 import { ApprovalKind, ApprovalStatus, ConnectionStatus, ToolCallStatus, type ToolCall } from "@prisma/client";
 
@@ -24,10 +24,10 @@ import type { Logger } from "../lib/logger";
 import { APPROVAL_EXPIRED, DENIED_BY_REVIEWER } from "./decide";
 import { loadActivePolicies } from "../policies/load";
 import { prisma } from "../prisma";
-import { defaultGmailClientFactory, type GmailClientFactory } from "../pipeline/clients";
+import type { ClientFactoryOverrides } from "../pipeline/connectorRegistry";
+import { connectorRegistry } from "../pipeline/connectors";
 import { TOO_MANY_PENDING_APPROVALS } from "../pipeline/approvalCap";
 import {
-  findConnectorAction,
   hashArgs,
   recordOutcome,
   runUpstream,
@@ -43,7 +43,8 @@ export const OUTCOME_UNKNOWN = {
 } as const;
 
 export interface ExecuteApprovedDeps {
-  gmailClient?: GmailClientFactory;
+  /** Overrides the CONNECTOR_MODE client of these connectors, by connector id (tests). */
+  clients?: ClientFactoryOverrides;
   log: Logger;
 }
 
@@ -124,7 +125,7 @@ export async function executeApprovedCall(
     tenantVerifiedDomains,
     requestPayload,
     policies,
-    clientFactory: deps.gmailClient ?? defaultGmailClientFactory(),
+    clients: deps.clients,
     log,
   });
   return recordOutcome({
@@ -143,7 +144,7 @@ type Prepared =
   | {
       ok: true;
       call: Claimed;
-      action: AnyActionDefinition<GmailClient>;
+      action: AnyActionDefinition;
       args: unknown;
       approvalId: string;
       tenantVerifiedDomains: readonly string[];
@@ -173,7 +174,7 @@ async function prepare(target: { tenantId: string; toolCallId: string }): Promis
     outcome: stopped(code, message),
   });
 
-  const action = call.actionId ? findConnectorAction(call.actionId) : undefined;
+  const action = call.actionId ? connectorRegistry.findAction(call.actionId) : undefined;
   if (!action || !call.userId || !call.connectionId || !call.argsHash) {
     return fail("internal_error", "This call cannot be run: it is not a connector action.");
   }

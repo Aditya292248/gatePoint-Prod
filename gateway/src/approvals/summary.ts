@@ -9,7 +9,7 @@
  */
 import type { DerivedFacts } from "@gatepoint/connectors";
 
-import { findConnectorAction } from "../pipeline/executeAction";
+import { connectorRegistry } from "../pipeline/connectors";
 
 export type ApprovalFlagCode = "external_recipient";
 
@@ -93,7 +93,7 @@ export function summarizeAction(
   derived: DerivedFacts | null,
   tenantVerifiedDomains: readonly string[] = [],
 ): ActionSummary {
-  const action = findConnectorAction(actionId);
+  const action = connectorRegistry.findAction(actionId);
   const title = action?.title ?? actionId;
   const args =
     rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? (rawArgs as Record<string, unknown>) : {};

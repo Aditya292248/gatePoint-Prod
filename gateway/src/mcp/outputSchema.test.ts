@@ -13,10 +13,10 @@ import {
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { describe, expect, it } from "vitest";
 
-import { CONNECTOR_MANIFESTS } from "../pipeline/executeAction";
+import { connectorRegistry } from "../pipeline/connectors";
 import { toolOutputSchema } from "./outputSchema";
 
-const ACTIONS = CONNECTOR_MANIFESTS.flatMap((manifest) => manifest.actions);
+const ACTIONS = connectorRegistry.actions;
 const validator = new AjvJsonSchemaValidator();
 const validate = (actionId: string, value: unknown) =>
   validator.getValidator(toolOutputSchema(ACTIONS.find((action) => action.id === actionId)!))(value);

@@ -27,7 +27,7 @@ const databaseUrl = useTestDatabase();
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
 const { verifyChain } = await import("../audit/chain");
-const { fakeGmailClientFactory, fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/clients");
+const { fakeGmailClientFactory, fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/connectors/gmail");
 const { ApprovalListener } = await import("./listener");
 const { decide } = await import("./decide");
 const { executeApprovedCall } = await import("./execute");
@@ -54,7 +54,7 @@ describe.skipIf(!databaseUrl)("approval sweeper (real database, fake Gmail)", ()
     return fakeGmailClientFactory(ref, clientLog);
   };
 
-  const app = createApp({ logger: log, gmailClient, mcpApprovals: approvals });
+  const app = createApp({ logger: log, connectorClients: { gmail: gmailClient }, mcpApprovals: approvals });
   const clients: Client[] = [];
 
   beforeAll(async () => {

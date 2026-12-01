@@ -27,7 +27,7 @@ process.env.CONNECTOR_MODE = "fake";
 const databaseUrl = useTestDatabase();
 
 const { executeAction } = await import("../../pipeline/executeAction");
-const { resetFakeMailboxes } = await import("../../pipeline/clients");
+const { resetFakeMailboxes } = await import("../../pipeline/connectors/gmail");
 
 const SEARCH = "gmail.search_messages";
 
