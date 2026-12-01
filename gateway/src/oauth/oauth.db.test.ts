@@ -16,7 +16,7 @@ import { createHash, randomBytes } from "crypto";
 import http, { type Server as HttpServer } from "http";
 import type { AddressInfo } from "net";
 import express from "express";
-import { GMAIL_SCOPES } from "@gatepoint/connectors";
+import { commitFile, GITHUB_PERMISSIONS, GMAIL_SCOPES, presetCondition } from "@gatepoint/connectors";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { UnauthorizedError, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -945,6 +945,57 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
         expect(forward).toMatchObject({ default_effect: "allow", has_exceptions: true, blocked: false });
       } finally {
         await cleanupTenants(prisma, [third.tenantId]);
+      }
+    });
+
+    it("lists the GitHub presets that narrow each tool, in plain words", async () => {
+      const fourth = await seedTenant(prisma, "oauth-presets");
+      try {
+        const { seedGridDefaults } = await import("../policies/gridCells");
+        await prisma.$transaction((tx) => seedGridDefaults(tx, fourth.tenantId));
+        await prisma.connection.create({
+          data: {
+            tenantId: fourth.tenantId,
+            userId: fourth.userIds.admin,
+            connectorId: "github",
+            externalAccountId: String(randomBytes(3).readUIntBE(0, 3)),
+            externalEmail: "priya-acme",
+            grantedScopes: Object.values(GITHUB_PERMISSIONS),
+          },
+        });
+        // The All agents row applies to an agent the consent will create, so its presets show.
+        const saved = await request(app)
+          .put("/v1/dashboard/rules/*/github.commit_file")
+          .set("X-Root-Admin-Token", fourth.tokens.admin)
+          .send({
+            effect: "ALLOW",
+            conditions: [
+              presetCondition(commitFile, "only_repos", { values: ["acme/web"] }),
+              presetCondition(commitFile, "never_default_branch"),
+              presetCondition(commitFile, "never_workflow_files"),
+            ],
+          });
+        expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+
+        const details = await consentGet(await pendingRequest(), fourth.tokens.admin);
+        expect(details.status).toBe(200);
+        const byAction = (id: string) =>
+          details.body.tools.find((tool: { action_id: string }) => tool.action_id === id);
+        expect(byAction("github.commit_file")).toMatchObject({
+          default_effect: "allow",
+          has_exceptions: true,
+          limits: [
+            "Can only use acme/web",
+            "Will ask you before committing to a default branch",
+            "Will ask you before changing a GitHub Actions workflow",
+          ],
+        });
+        // No presets on these: a seeded default cell has no rows, and a blocked tool says nothing more.
+        expect(byAction("github.get_file")).toMatchObject({ limits: [] });
+        expect(byAction("github.delete_branch")).toMatchObject({ blocked: true, limits: [] });
+        expect(byAction("gmail.forward")).toMatchObject({ limits: [] });
+      } finally {
+        await cleanupTenants(prisma, [fourth.tenantId]);
       }
     });
 
