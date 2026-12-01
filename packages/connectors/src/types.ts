@@ -75,10 +75,30 @@ export interface ActionDefinition<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyActionDefinition<TClient = any> = ActionDefinition<any, any, TClient>;
 
+// How a person connects an account for a connector from the dashboard: which provider signs
+// them in, and the gateway route that starts it (a browser navigation that returns to the web app
+// with ?connected=<connector id> or ?error=<code>&connector=<connector id>). A connector without one
+// is listed in the dashboard but cannot be connected there yet.
+export const CONNECT_PROVIDERS = ["google"] as const;
+export type ConnectProvider = (typeof CONNECT_PROVIDERS)[number];
+
+export interface ConnectorConnect {
+  provider: ConnectProvider;
+  // Gateway path, e.g. "/v1/connections/google/start"; the dashboard adds ?return_to=<path>.
+  path: string;
+}
+
 export interface ConnectorManifest<TClient = unknown> {
   id: string;
   name: string;
   actions: readonly AnyActionDefinition<TClient>[];
+  // What the dashboard shows for this connector, so a new connector needs no web UI change.
+  // One sentence: what connecting an account lets agents do.
+  description?: string;
+  // The permission grid's column name for each verb this connector has, e.g. { read: "Read email" }.
+  // A verb without one shows its generic name ("Read").
+  verbLabels?: Partial<Record<Verb, string>>;
+  connect?: ConnectorConnect;
 }
 
 // Keeps the literal types of an action's schemas while checking it against ActionDefinition.

@@ -157,7 +157,15 @@ export function rulesResponse(
   return {
     can_edit: options.canEdit ?? true,
     organization_domains: options.organizationDomains ?? ['acme.com'],
-    connectors: [{ id: 'gmail', name: 'Gmail' }],
+    connectors: [
+      {
+        id: 'gmail',
+        name: 'Gmail',
+        description: 'Agents can search and read email, write drafts and forward messages.',
+        verb_labels: { read: 'Read email', create: 'Create draft', send: 'Forward email' },
+        connect: { provider: 'google', path: '/v1/connections/google/start', available: true },
+      },
+    ],
     agents: [
       { key: '*', name: 'All agents', kind: null },
       { key: CHATGPT, name: 'ChatGPT · Priya', kind: 'MCP_CLIENT' },

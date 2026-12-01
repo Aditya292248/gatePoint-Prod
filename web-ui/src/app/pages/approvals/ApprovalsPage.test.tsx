@@ -1,44 +1,83 @@
-// The approvals inbox against a stubbed gateway: pending and decided lists with the gateway's summary,
-// countdown and external-recipient badge; Approve sends POST /tool-calls/:callId/approve with the CSRF
-// header and moves the request to Decided at once; polling picks up new requests; the badge count is
-// passed to the shell from the gateway's pending_count (not the page length). Negative cases: a 409 puts the request back and says "Someone already decided
-// this"; a VIEWER sees disabled buttons and nothing is sent; a poll that started before an answer and
-// returns after the reload that followed it does not bring the answered request back.
+// The Approvals workbench against a stubbed gateway: Pending and History views with the gateway's
+// summary, expiry and flags; the selected request (from the address) opens beside the list; the badge
+// count comes from pending_count, not the page length; polling picks up new requests and a poll older
+// than the last answer shown is dropped. Negative cases and regressions: the detail on screen is always
+// the request the address names, so choosing another request while the first is still loading never
+// shows the first one late, and the decision buttons act on the request shown (stale detail); a VIEWER
+// sees disabled buttons and nothing is sent; with no room for both, nothing is selected for you.
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiError, json, stubFetch } from '../../../test/fetchStub';
-import { DENIED, DRAFT, FORWARD, decidedResponse, pendingResponse } from '../../../test/approvalsFixture';
+import {
+  DENIED,
+  DRAFT,
+  FORWARD,
+  decidedResponse,
+  detailResponse,
+  pendingResponse,
+} from '../../../test/approvalsFixture';
 import { ToastProvider } from '../../../ui';
 import { PendingApprovalsContext } from '../../shell/pendingApprovals';
 import ApprovalsPage from './ApprovalsPage';
 
 const setCount = vi.fn();
 
-const renderPage = () =>
+const Where = () => {
+  const location = useLocation();
+  return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
+};
+
+const renderPage = (path = '/approvals') =>
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <PendingApprovalsContext.Provider value={{ count: null, setCount, refresh: () => undefined }}>
         <ToastProvider>
-          <ApprovalsPage />
+          <Routes>
+            <Route path="/approvals" element={<ApprovalsPage />} />
+            <Route path="/approvals/:approvalId" element={<ApprovalsPage />} />
+          </Routes>
+          <Where />
         </ToastProvider>
       </PendingApprovalsContext.Provider>
     </MemoryRouter>,
   );
 
-const waitingList = () => screen.findByRole('list', { name: 'Waiting for you' });
-const decidedList = () => screen.getByRole('list', { name: 'Decided' });
+const waitingList = () => screen.findByRole('list', { name: 'Waiting for a decision' });
+const location = () => screen.getByTestId('location').textContent;
 
 const listRoutes = (pending = pendingResponse(), decided = decidedResponse()) => ({
   'GET /v1/dashboard/approvals': (call: { url: string }) =>
     json(200, new URL(call.url).searchParams.get('status') === 'decided' ? decided : pending),
 });
 
+const detailRoutes = {
+  [`GET /v1/dashboard/approvals/${FORWARD.id}`]: () => json(200, detailResponse(FORWARD)),
+  [`GET /v1/dashboard/approvals/${DRAFT.id}`]: () => json(200, detailResponse(DRAFT)),
+};
+
+/** A response the test answers when it chooses. */
+function deferred() {
+  let resolve: (response: Response) => void = () => undefined;
+  const promise = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+/** Whether the md breakpoint (list and detail side by side) matches. */
+const wide = (matches: boolean) =>
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({ matches, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+  );
+
 beforeEach(() => {
   document.cookie = 'gp_csrf=csrf-token; path=/';
   setCount.mockClear();
+  wide(false);
 });
 
 afterEach(() => {
@@ -46,116 +85,181 @@ afterEach(() => {
 });
 
 describe('ApprovalsPage', () => {
-  it('lists waiting requests newest first with countdown and warning, and the decided ones', async () => {
+  it('lists waiting requests newest first with expiry and flags, and the decided ones under History', async () => {
     stubFetch(listRoutes());
     renderPage();
 
-    const waiting = await waitingList();
-    const items = within(waiting).getAllByRole('listitem');
-    expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent(FORWARD.summary);
-    expect(items[1]).toHaveTextContent(DRAFT.summary);
-    expect(within(items[0]).getByText('External recipient')).toBeInTheDocument();
-    expect(within(items[0]).getByText(/^Expires in 1[23]:\d\d$/)).toBeInTheDocument();
-    expect(within(items[0]).getByText(/Inbox agent for priya@acme\.com · asked 2 min ago/)).toBeInTheDocument();
-    expect(within(items[1]).queryByText('External recipient')).toBeNull();
-    expect(within(items[0]).getByRole('link', { name: FORWARD.summary })).toHaveAttribute(
-      'href',
-      '/approvals/appr-forward',
-    );
+    const items = within(await waitingList()).getAllByRole('listitem');
+    expect(items.map((item) => item.querySelector('a span')?.textContent)).toEqual([FORWARD.summary, DRAFT.summary]);
+    expect(items[0]).toHaveTextContent(/Expires in 1[23]:\d\d/);
+    expect(items[0]).toHaveTextContent('External recipient');
+    expect(screen.getByRole('tab', { name: /Pending/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /Pending/ })).toHaveTextContent('2');
 
-    const decided = within(decidedList()).getAllByRole('listitem');
+    await userEvent.click(screen.getByRole('tab', { name: 'History' }));
+    expect(location()).toBe('/approvals?view=history');
+    const decided = within(screen.getByRole('list', { name: 'Decided' })).getAllByRole('listitem');
     expect(decided).toHaveLength(1);
     expect(decided[0]).toHaveTextContent(DENIED.summary);
-    expect(decided[0]).toHaveTextContent(/Denied by sam@acme\.com in Slack/);
-    expect(setCount).toHaveBeenLastCalledWith(2);
+    expect(decided[0]).toHaveTextContent('Denied');
+  });
+
+  it('opens a decided request in History when the address names no view (a link from search or Overview)', async () => {
+    stubFetch({
+      ...listRoutes(),
+      [`GET /v1/dashboard/approvals/${DENIED.id}`]: () => json(200, detailResponse(DENIED)),
+    });
+    renderPage(`/approvals/${DENIED.id}`);
+
+    expect(await screen.findByRole('heading', { level: 2, name: DENIED.summary })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true'));
+    expect(
+      within(screen.getByRole('list', { name: 'Decided' })).getByRole('link', { current: 'page' }),
+    ).toHaveTextContent(DENIED.summary);
   });
 
   it('shows an empty state when nothing is waiting', async () => {
-    stubFetch(listRoutes(pendingResponse([]), decidedResponse([])));
+    stubFetch(listRoutes(pendingResponse([])));
     renderPage();
 
-    expect(await screen.findByRole('heading', { name: 'Nothing is waiting for you' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Review your rules' })).toHaveAttribute('href', '/permissions');
+    expect(await screen.findByText('Nothing is waiting')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review rules' })).toHaveAttribute('href', '/permissions');
   });
 
-  it('approves: one POST to the call with the CSRF header, and the request moves to Decided at once', async () => {
-    let answer: (response: Response) => void = () => undefined;
+  it('opens the first request beside the list when both fit, and puts the choice in the address', async () => {
+    wide(true);
+    stubFetch({ ...listRoutes(), ...detailRoutes });
+    renderPage();
+
+    expect(await screen.findByRole('heading', { level: 2, name: FORWARD.summary })).toBeInTheDocument();
+    expect(location()).toBe(`/approvals/${FORWARD.id}`);
+    expect(within(await waitingList()).getByRole('link', { current: 'page' })).toHaveTextContent(FORWARD.summary);
+  });
+
+  it('selects nothing for you on a phone: the list first, then the request you open', async () => {
+    stubFetch({ ...listRoutes(), ...detailRoutes });
+    renderPage();
+
+    await waitingList();
+    expect(location()).toBe('/approvals');
+    expect(screen.queryByRole('button', { name: /^Approve once/ })).not.toBeInTheDocument();
+
+    await userEvent.click(within(await waitingList()).getByRole('link', { name: new RegExp(DRAFT.summary) }));
+    expect(await screen.findByRole('heading', { level: 2, name: DRAFT.summary })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'All approvals' })).toHaveAttribute('href', '/approvals');
+  });
+
+  it('approves from the detail: one POST to that call with the CSRF header, then the lists reload', async () => {
+    let decided = false;
     const { calls } = stubFetch({
-      ...listRoutes(),
-      'POST /v1/dashboard/tool-calls/call-forward/approve': () =>
-        new Promise<Response>((resolve) => {
-          answer = resolve;
-        }),
+      'GET /v1/dashboard/approvals': (call) =>
+        json(
+          200,
+          new URL(call.url).searchParams.get('status') === 'decided'
+            ? decidedResponse(decided ? [{ ...FORWARD, status: 'approved', outcome: 'approved' }, DENIED] : [DENIED])
+            : pendingResponse(decided ? [DRAFT] : [FORWARD, DRAFT]),
+        ),
+      [`GET /v1/dashboard/approvals/${FORWARD.id}`]: () =>
+        json(200, detailResponse(decided ? { ...FORWARD, status: 'approved', outcome: 'approved' } : FORWARD)),
+      'POST /v1/dashboard/tool-calls/call-forward/approve': () => {
+        decided = true;
+        return json(200, { success: true });
+      },
     });
-    renderPage();
+    renderPage(`/approvals/${FORWARD.id}`);
 
-    const waiting = await waitingList();
-    await userEvent.click(within(waiting).getByRole('button', { name: `Approve: ${FORWARD.summary}` }));
+    await userEvent.click(await screen.findByRole('button', { name: `Approve once: ${FORWARD.summary}` }));
 
-    // Before the gateway answers, the request already shows as approved.
-    expect(within(await waitingList()).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(decidedList()).getAllByRole('listitem')[0]).toHaveTextContent('Approved');
-    expect(setCount).toHaveBeenLastCalledWith(1);
-
+    expect(await screen.findByText(/It runs when the agent picks up your answer/)).toBeInTheDocument();
     const posts = calls.filter((call) => call.method === 'POST');
-    expect(posts).toHaveLength(1);
-    expect(posts[0].path).toBe('/v1/dashboard/tool-calls/call-forward/approve');
+    expect(posts.map((call) => call.path)).toEqual(['/v1/dashboard/tool-calls/call-forward/approve']);
     expect(posts[0].headers['x-csrf-token']).toBe('csrf-token');
-
-    await act(async () => answer(json(200, { success: true })));
-    expect(await screen.findByText(/It runs when Inbox agent picks up your answer/)).toBeInTheDocument();
+    // The lists reload: one request still waits, and the answered one is selected in History.
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Pending/ })).toHaveTextContent('1'));
+    expect(screen.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
+    expect(
+      within(screen.getByRole('list', { name: 'Decided' })).getByRole('link', { current: 'page' }),
+    ).toHaveTextContent(FORWARD.summary);
+    expect(screen.getAllByText('Waiting for execution').length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Review next request' })).toHaveAttribute('href', `/approvals/${DRAFT.id}`);
   });
 
-  it('puts the request back and says so when someone already decided it (409)', async () => {
-    stubFetch({
-      ...listRoutes(),
-      'POST /v1/dashboard/tool-calls/call-forward/deny': () =>
-        apiError(409, 'already_decided', 'This request has already been decided.'),
+  describe('regression: the detail on screen is the request a decision acts on', () => {
+    it('never shows a slow answer for the request you left, and acts on the one you chose', async () => {
+      const slowForward = deferred();
+      const { calls } = stubFetch({
+        ...listRoutes(),
+        [`GET /v1/dashboard/approvals/${FORWARD.id}`]: () => slowForward.promise,
+        [`GET /v1/dashboard/approvals/${DRAFT.id}`]: () => json(200, detailResponse(DRAFT)),
+        'POST /v1/dashboard/tool-calls/call-draft/deny': () => json(200, { success: true }),
+      });
+      renderPage(`/approvals/${FORWARD.id}`);
+
+      // The first request is still loading: no buttons yet.
+      expect(await screen.findByLabelText('Loading request')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Approve once/ })).not.toBeInTheDocument();
+
+      await userEvent.click(within(await waitingList()).getByRole('link', { name: new RegExp(DRAFT.summary) }));
+      expect(await screen.findByRole('heading', { level: 2, name: DRAFT.summary })).toBeInTheDocument();
+
+      // The first request's answer arrives late: it changes nothing on screen.
+      await act(async () => slowForward.resolve(json(200, detailResponse(FORWARD))));
+      expect(screen.getByRole('heading', { level: 2, name: DRAFT.summary })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 2, name: FORWARD.summary })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: `Deny: ${FORWARD.summary}` })).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: `Deny: ${DRAFT.summary}` }));
+      await waitFor(() =>
+        expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
+          '/v1/dashboard/tool-calls/call-draft/deny',
+        ]),
+      );
     });
-    renderPage();
 
-    const waiting = await waitingList();
-    await userEvent.click(within(waiting).getByRole('button', { name: `Deny: ${FORWARD.summary}` }));
+    it('keeps the chosen request when a poll reorders the list', async () => {
+      wide(true);
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { routes } = stubFetch({ ...listRoutes(pendingResponse([DRAFT])), ...detailRoutes });
+      renderPage(`/approvals/${DRAFT.id}`);
+      expect(await screen.findByRole('heading', { level: 2, name: DRAFT.summary })).toBeInTheDocument();
 
-    expect(await screen.findByText('Someone already decided this')).toBeInTheDocument();
-    const items = within(await waitingList()).getAllByRole('listitem');
-    expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent(FORWARD.summary);
-    expect(within(decidedList()).getAllByRole('listitem')).toHaveLength(1);
-    expect(setCount).toHaveBeenLastCalledWith(2);
+      // A newer request arrives at the top of the list.
+      Object.assign(routes, listRoutes(pendingResponse([FORWARD, DRAFT])));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(async () => expect(within(await waitingList()).getAllByRole('listitem')).toHaveLength(2));
+
+      expect(location()).toBe(`/approvals/${DRAFT.id}`);
+      expect(screen.getByRole('heading', { level: 2, name: DRAFT.summary })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `Approve once: ${DRAFT.summary}` })).toBeInTheDocument();
+    });
   });
 
-  it('gives a VIEWER disabled buttons and sends nothing', async () => {
-    const { calls } = stubFetch(listRoutes(pendingResponse(undefined, false), decidedResponse(undefined, false)));
-    renderPage();
+  it('gives a VIEWER disabled buttons, says who can decide, and sends nothing', async () => {
+    const { calls } = stubFetch({
+      ...listRoutes(pendingResponse([FORWARD, DRAFT], false)),
+      [`GET /v1/dashboard/approvals/${FORWARD.id}`]: () => json(200, detailResponse(FORWARD, false)),
+    });
+    renderPage(`/approvals/${FORWARD.id}`);
 
-    const waiting = await waitingList();
-    expect(screen.getByText('Only reviewers and admins can approve or deny requests.')).toBeInTheDocument();
-    const buttons = within(waiting).getAllByRole('button', { name: /^(Approve|Deny):/ });
-    expect(buttons).toHaveLength(4);
-    for (const button of buttons) expect(button).toBeDisabled();
-
-    await userEvent.click(buttons[0]);
+    expect(await screen.findByRole('button', { name: `Approve once: ${FORWARD.summary}` })).toBeDisabled();
+    expect(screen.getByRole('button', { name: `Deny: ${FORWARD.summary}` })).toBeDisabled();
+    expect(screen.getAllByText('Only reviewers and admins can approve or deny requests.').length).toBeGreaterThan(0);
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
   });
 
   it('counts every waiting request from pending_count, not just the page it shows', async () => {
-    stubFetch({
-      ...listRoutes({ ...pendingResponse(), pending_count: 60 }),
-      'POST /v1/dashboard/tool-calls/call-forward/approve': () => json(200, { success: true }),
-    });
+    stubFetch(listRoutes({ ...pendingResponse(), pending_count: 60 }));
     renderPage();
 
-    const waiting = await waitingList();
+    await waitingList();
     expect(screen.getByText('Showing the newest 2 of 60. Older ones appear as you answer these.')).toBeInTheDocument();
     expect(setCount).toHaveBeenLastCalledWith(60);
-
-    await userEvent.click(within(waiting).getByRole('button', { name: `Approve: ${FORWARD.summary}` }));
-    expect(setCount).toHaveBeenCalledWith(59);
+    expect(screen.getByRole('tab', { name: /Pending/ })).toHaveTextContent('60');
   });
 
-  it('drops a poll response that is older than the reload after an answer', async () => {
+  it('drops a poll response that is older than a later reload', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let releaseSlowPoll: () => void = () => undefined;
     let pendingCalls = 0;
@@ -163,7 +267,7 @@ describe('ApprovalsPage', () => {
       'GET /v1/dashboard/approvals': async (call) => {
         if (new URL(call.url).searchParams.get('status') === 'decided') return json(200, decidedResponse());
         pendingCalls += 1;
-        // Call 2 is the poll: it answers last, with the list from before the answer.
+        // Call 2 is a poll: it answers last, with the list from before.
         if (pendingCalls === 2) {
           await new Promise<void>((resolve) => {
             releaseSlowPoll = resolve;
@@ -172,18 +276,18 @@ describe('ApprovalsPage', () => {
         }
         return json(200, pendingCalls === 1 ? pendingResponse() : pendingResponse([DRAFT]));
       },
-      'POST /v1/dashboard/tool-calls/call-forward/approve': () => json(200, { success: true }),
     });
     renderPage();
-    const waiting = await waitingList();
+    await waitingList();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_000);
     });
     expect(pendingCalls).toBe(2);
-    await userEvent.click(within(waiting).getByRole('button', { name: `Approve: ${FORWARD.summary}` }));
-    // The reload after the answer shows the gateway's list without it...
-    await waitFor(() => expect(pendingCalls).toBe(3));
+    // The next poll starts after the slow one and answers first, without FORWARD...
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
     await waitFor(async () => expect(within(await waitingList()).getAllByRole('listitem')).toHaveLength(1));
 
     // ...and the slow poll, still listing it as waiting, changes nothing.
@@ -196,22 +300,7 @@ describe('ApprovalsPage', () => {
     expect(items[0]).toHaveTextContent(DRAFT.summary);
   });
 
-  it('reloads every 5 seconds and shows new requests', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const { routes } = stubFetch(listRoutes(pendingResponse([DRAFT])));
-    renderPage();
-
-    expect(within(await waitingList()).getAllByRole('listitem')).toHaveLength(1);
-    Object.assign(routes, listRoutes(pendingResponse([FORWARD, DRAFT])));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5_000);
-    });
-
-    await waitFor(async () => expect(within(await waitingList()).getAllByRole('listitem')).toHaveLength(2));
-    expect(setCount).toHaveBeenLastCalledWith(2);
-  });
-
-  describe('refresh state (audit #15)', () => {
+  describe('refresh state', () => {
     it('says when the list was last refreshed', async () => {
       stubFetch(listRoutes());
       renderPage();
@@ -241,7 +330,7 @@ describe('ApprovalsPage', () => {
       await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     });
 
-    it('tells an approved request that has run apart from one still waiting for the agent', async () => {
+    it('tells an approved request that has run apart from one still waiting for execution', async () => {
       const decided = (id: string, outcome: string, summary: string) => ({
         ...DENIED,
         id,
@@ -257,16 +346,20 @@ describe('ApprovalsPage', () => {
             decided('a1', 'approved', 'Forward one'),
             decided('a2', 'succeeded', 'Forward two'),
             decided('a3', 'failed', 'Forward three'),
+            decided('a4', 'executing', 'Forward four'),
+            decided('a5', 'outcome_unknown', 'Forward five'),
           ]),
         ),
       );
-      renderPage();
+      renderPage('/approvals?view=history');
 
-      const rows = await screen.findAllByRole('listitem');
+      const rows = within(await screen.findByRole('list', { name: 'Decided' })).getAllByRole('listitem');
       const row = (summary: string) => rows.find((item) => item.textContent?.includes(summary))!;
-      expect(row('Forward one')).toHaveTextContent('Waiting for the agent to pick it up');
-      expect(row('Forward two')).toHaveTextContent('Ran once');
-      expect(row('Forward three')).toHaveTextContent('Failed when run');
+      expect(row('Forward one')).toHaveTextContent('Waiting for execution');
+      expect(row('Forward two')).toHaveTextContent('Completed');
+      expect(row('Forward three')).toHaveTextContent('Failed');
+      expect(row('Forward four')).toHaveTextContent('Executing');
+      expect(row('Forward five')).toHaveTextContent('Outcome unknown');
     });
   });
 });

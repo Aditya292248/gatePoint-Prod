@@ -1,9 +1,10 @@
-// Grouping decision log entries by tool call. Negative cases: entries without a tool call are not
-// merged into one another, and a page that repeats an entry does not show it twice.
+// Grouping decision log entries by tool call, and the times and labels Activity shows. Negative
+// cases: entries without a tool call are not merged into one another, and a page that repeats an
+// entry does not show it twice.
 import { describe, expect, it } from 'vitest';
 
 import { AUDIT_ENTRIES, FORWARD_CALL, READ_CALL, auditEntry } from '../../../test/auditFixture';
-import { groupEntries, mergeEntries } from './timeline';
+import { eventLabel, exactTime, groupEntries, mergeEntries, timeAgo } from './timeline';
 
 describe('groupEntries', () => {
   it('groups by tool call in chain order, newest group first', () => {
@@ -54,5 +55,38 @@ describe('mergeEntries', () => {
   it('appends an older page without repeating entries', () => {
     const merged = mergeEntries(AUDIT_ENTRIES.slice(0, 4), AUDIT_ENTRIES.slice(3));
     expect(merged.map((entry) => entry.seq)).toEqual(AUDIT_ENTRIES.map((entry) => entry.seq));
+  });
+});
+
+describe('times and labels', () => {
+  const at = '2026-11-15T10:42:05.000Z';
+  const base = Date.parse(at);
+
+  it('says how long ago, then the date after a week', () => {
+    expect(timeAgo(at, base + 10_000)).toBe('just now');
+    expect(timeAgo(at, base + 4 * 60_000)).toBe('4 min ago');
+    expect(timeAgo(at, base + 2 * 3_600_000)).toBe('2 h ago');
+    expect(timeAgo(at, base + 3 * 86_400_000)).toBe('3 days ago');
+    expect(timeAgo(at, base + 30 * 86_400_000)).toMatch(/2026/);
+  });
+
+  it('gives the exact time to the second', () => {
+    expect(exactTime(at)).toBe(
+      new Date(at).toLocaleString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      }),
+    );
+    expect(exactTime(at)).toMatch(/2026/);
+  });
+
+  it('names each kind of event, and falls back to the raw kind', () => {
+    expect(eventLabel('policy.decided')).toBe('Policy decision');
+    expect(eventLabel('rule.changed')).toBe('Rule change');
+    expect(eventLabel('something.new')).toBe('something.new');
   });
 });

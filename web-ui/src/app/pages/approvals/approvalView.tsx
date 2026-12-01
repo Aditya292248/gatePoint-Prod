@@ -1,10 +1,9 @@
-// Pieces the inbox and the single-approval page share: the countdown, status and flag badges, the
+// Pieces the approvals list and detail share: the clock, the countdown and relative times, the
 // decided-by line, and the toast copy for a decision or a failed one.
-import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Check, Clock, X } from 'lucide-react';
-import { Badge, type BadgeTone, type ToastOptions } from '../../../ui';
+import { useEffect, useState } from 'react';
+import type { ToastOptions } from '../../../ui';
 import { GatewayError } from '../../data/api';
-import type { ApprovalDecision, ApprovalItem, ApprovalStatus } from '../../data/types';
+import type { ApprovalDecision, ApprovalItem } from '../../data/types';
 
 /** How often both approval pages reload from the gateway. */
 export const POLL_MS = 5_000;
@@ -45,45 +44,6 @@ export function timeLeft(expiresAt: string | null, now: number): string | null {
 export const isExpired = (item: Pick<ApprovalItem, 'expiresAt'>, now: number) =>
   !item.expiresAt || new Date(item.expiresAt).getTime() <= now;
 
-/** The countdown of a pending approval; it ticks every second on its own. */
-export const ExpiresIn: React.FC<{ expiresAt: string | null }> = ({ expiresAt }) => {
-  const now = useNow();
-  const left = timeLeft(expiresAt, now);
-  return left ? (
-    <Badge tone="ask" icon={Clock}>
-      <span className="tabular-nums">Expires in {left}</span>
-    </Badge>
-  ) : (
-    <Badge tone="neutral" icon={Clock}>
-      Expired
-    </Badge>
-  );
-};
-
-/** Warning badges from the gateway (an external recipient). */
-export const Flags: React.FC<{ item: ApprovalItem }> = ({ item }) => (
-  <>
-    {item.flags.map((flag) => (
-      <Badge key={flag.code} tone="block" icon={AlertTriangle}>
-        {flag.label}
-      </Badge>
-    ))}
-  </>
-);
-
-const STATUS: Record<ApprovalStatus, { label: string; tone: BadgeTone; icon?: typeof Check }> = {
-  pending: { label: 'Waiting', tone: 'ask', icon: Clock },
-  approved: { label: 'Approved', tone: 'allow', icon: Check },
-  denied: { label: 'Denied', tone: 'block', icon: X },
-  expired: { label: 'Expired', tone: 'neutral', icon: Clock },
-};
-
-export const StatusBadge: React.FC<{ status: ApprovalStatus }> = ({ status }) => (
-  <Badge tone={STATUS[status].tone} icon={STATUS[status].icon}>
-    {STATUS[status].label}
-  </Badge>
-);
-
 const VIA: Record<NonNullable<ApprovalItem['decidedVia']>, string> = {
   dashboard: 'in Gatepoint',
   slack: 'in Slack',
@@ -99,9 +59,6 @@ export function decidedLine(item: ApprovalItem, now: number): string {
   const via = item.decidedVia ? ` ${VIA[item.decidedVia]}` : '';
   return `${verb}${who}${via} · ${timeAgo(when, now)}`;
 }
-
-/** Who the agent acts for: "for priya@acme.com". */
-export const actingFor = (item: ApprovalItem) => (item.userEmail ? ` for ${item.userEmail}` : '');
 
 export const NOT_A_REVIEWER = 'Only reviewers and admins can approve or deny requests.';
 

@@ -1,156 +1,163 @@
+// /activity: the decision log as requests. Each tool call is one row with its policy decision and its
+// execution in separate columns; workspace changes (rules, connections) are rows of their own.
+// "Inspect" opens the call's full record (/activity?request=<toolCallId>, also the deep link from
+// Overview and request search). "Audit tools" holds the chain check and the signed checkpoints.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
-import { ChevronRight, History, ShieldAlert } from 'lucide-react';
+import { History, ShieldAlert } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { AUDIT_KINDS, fetchAgentOptions, fetchAuditPage, type AuditEntry, type AuditFilters } from '../../data/audit';
 import {
-  AUDIT_KINDS,
-  fetchAgentOptions,
-  fetchAuditPage,
-  type AuditEntry,
-  type AuditFilters,
-  type AuditTone,
-  type ChainStatus,
-} from '../../data/audit';
+  DECISION_STATUS,
+  EXECUTION_STATUS,
+  toRequest,
+  type AgentRequest,
+  type PolicyDecision,
+} from '../../data/requests';
 import PageHead from '../../shell/PageHead';
-import { Badge, Button, Card, EmptyState, Skeleton, cx, useMotionPreset } from '../../../ui';
-import ChainBadge from './ChainBadge';
-import CheckpointControls from './CheckpointControls';
-import { groupEntries, mergeEntries, type AuditGroup } from './timeline';
+import { Button, EmptyState, Skeleton } from '../../../ui';
+import { LoadError, Notice, Panel, Select, Status } from '../../ui/kit';
+import { cellSub, cellTitle, cx, rowHover, table, tableScroll, td, th } from '../../ui/styles';
+import { useChainCheck } from './activityData';
+import AuditTools from './AuditTools';
+import RequestInspector, { type Inspection } from './RequestInspector';
+import { eventLabel, exactTime, groupEntries, mergeEntries, timeAgo, type AuditGroup } from './timeline';
 
 // `filters` is what the list was loaded for: while it differs from the current filters, the page
 // shows the loading state.
 type ListState = { filters: AuditFilters | null } & (
   | { status: 'loading' }
-  | { status: 'error'; message: string }
+  | { status: 'error'; error: Error }
   | { status: 'ready'; entries: AuditEntry[]; nextCursor: string | null; loadingMore: boolean; moreError?: string }
 );
 
-const NODE: Record<AuditTone, string> = {
-  allow: 'bg-gp-allow-dot',
-  ask: 'bg-gp-ask-dot',
-  block: 'bg-gp-block-dot',
-  info: 'bg-gp-highlight',
-  neutral: 'bg-gray-400',
-};
+/** A row of the table: a tool call, or a workspace change (one entry without a tool call). */
+type Row = { type: 'call'; group: AuditGroup; request: AgentRequest } | { type: 'change'; group: AuditGroup };
 
-const timeOf = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const DECISION_FILTERS: Array<{ value: Exclude<PolicyDecision, 'unknown'>; label: string }> = [
+  { value: 'allow', label: DECISION_STATUS.allow.label },
+  { value: 'ask', label: DECISION_STATUS.ask.label },
+  { value: 'block', label: DECISION_STATUS.block.label },
+];
 
-const dateOf = (iso: string) =>
-  new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
-const kindLabel = (kind: string) =>
-  kind === 'chain.genesis' ? 'Log started' : (AUDIT_KINDS.find((option) => option.value === kind)?.label ?? kind);
+function useNow(intervalMs = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+}
 
-const selectClass =
-  'h-9 rounded-lg border border-gp-muted/60 bg-gp-well px-3 text-sm text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gp-focus';
+const When: React.FC<{ iso: string; now: number }> = ({ iso, now }) => (
+  <time dateTime={iso} title={exactTime(iso)} className="whitespace-nowrap tabular-nums">
+    {timeAgo(iso, now)}
+  </time>
+);
 
-/** One step of a group: the line, and on expand its seq, hash prefix and the raw payload. */
-const EntryRow: React.FC<{ entry: AuditEntry; broken: boolean }> = ({ entry, broken }) => {
-  const [open, setOpen] = useState(false);
-  const detailsId = `entry-${entry.seq}`;
+const RequestRow: React.FC<{ row: Row; now: number; broken: boolean; onInspect: () => void }> = ({
+  row,
+  now,
+  broken,
+  onInspect,
+}) => {
+  const { group } = row;
+  const title = row.type === 'call' ? row.request.title : group.title;
+  const who = row.type === 'call' ? row.request.agentName : group.agentName;
   return (
-    <li className="relative pl-7">
-      <span
-        aria-hidden="true"
-        className={cx(
-          'absolute left-[3px] top-[9px] h-2.5 w-2.5 rounded-full ring-4 ring-[#070707]',
-          broken ? 'bg-gp-block-dot' : NODE[entry.tone],
-        )}
-      />
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={detailsId}
-        onClick={() => setOpen((value) => !value)}
-        className={cx(
-          'group flex w-full items-start gap-3 rounded-lg px-2 py-1.5 text-left transition-colors duration-gp-fast hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gp-focus',
-          broken && 'bg-gp-block-tint/10 ring-1 ring-gp-block-tint/50',
-        )}
-      >
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm/normal text-gray-200">{entry.line}</span>
-          <span className="mt-0.5 block text-xs text-gray-500">
-            {kindLabel(entry.kind)} · <span className="tabular-nums">{timeOf(entry.at)}</span> ·{' '}
-            <span className="tabular-nums">#{entry.seq}</span>
-            {broken ? <span className="font-semibold text-gp-block"> · does not match its hash</span> : null}
+    <tr className={rowHover}>
+      <td className={cx(td, 'md:min-w-[240px]')}>
+        <span className={cx(cellTitle, 'line-clamp-2 break-words')}>{title}</span>
+        <span className={cellSub}>{who ?? (row.type === 'call' ? 'Unknown agent' : 'Workspace')}</span>
+        {broken ? (
+          <span className="mt-0.5 block text-[13px]/normal font-semibold text-gp-block">
+            Does not match the log&apos;s chain
+          </span>
+        ) : null}
+        {/* On a phone the other columns fold into the request cell (hidden from assistive tech: the cells hold them). */}
+        <span aria-hidden="true" className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 md:hidden">
+          {row.type === 'call' ? (
+            <>
+              <Status tone={DECISION_STATUS[row.request.decision].tone}>
+                {DECISION_STATUS[row.request.decision].label}
+              </Status>
+              <Status tone={EXECUTION_STATUS[row.request.execution].tone}>
+                {EXECUTION_STATUS[row.request.execution].label}
+              </Status>
+            </>
+          ) : (
+            <Status tone="neutral">{eventLabel(group.entries[0].kind)}</Status>
+          )}
+          <span className="text-[13px] text-gp-fg-2">
+            {timeAgo(row.type === 'call' ? row.request.at : group.startedAt, now)}
           </span>
         </span>
-        <ChevronRight
-          aria-hidden="true"
-          className={cx(
-            'mt-1 h-4 w-4 shrink-0 text-gray-500 transition-transform duration-gp-fast motion-reduce:transition-none',
-            open && 'rotate-90',
-          )}
-        />
-      </button>
-      {open ? (
-        <dl
-          id={detailsId}
-          className="mx-2 mb-2 mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-xl border border-gp-muted/60 bg-gp-well p-3.5 text-xs"
-        >
-          <dt className="text-gray-500">Entry</dt>
-          <dd className="font-mono tabular-nums text-gray-300">#{entry.seq}</dd>
-          <dt className="text-gray-500">Hash</dt>
-          <dd className="font-mono text-gray-300" title={entry.hash}>
-            {entry.hash.slice(0, 12)}…
-          </dd>
-          <dt className="text-gray-500">Kind</dt>
-          <dd className="font-mono text-gray-300">{entry.kind}</dd>
-          <dt className="text-gray-500">Payload</dt>
-          <dd className="min-w-0">
-            <pre className="overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11.5px]/relaxed text-gray-300">
-              {JSON.stringify(entry.payload, null, 2)}
-            </pre>
-          </dd>
-        </dl>
-      ) : null}
-    </li>
+      </td>
+      {row.type === 'call' ? (
+        <>
+          <td className={cx(td, 'max-md:hidden')}>
+            <Status tone={DECISION_STATUS[row.request.decision].tone}>
+              {DECISION_STATUS[row.request.decision].label}
+            </Status>
+          </td>
+          <td className={cx(td, 'max-md:hidden')}>
+            <Status tone={EXECUTION_STATUS[row.request.execution].tone}>
+              {EXECUTION_STATUS[row.request.execution].label}
+            </Status>
+          </td>
+        </>
+      ) : (
+        <>
+          <td className={cx(td, 'max-md:hidden')}>
+            <Status tone="neutral">{eventLabel(group.entries[0].kind)}</Status>
+          </td>
+          <td className={cx(td, 'text-gp-fg-3 max-md:hidden')}>
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">Not a request</span>
+          </td>
+        </>
+      )}
+      <td className={cx(td, 'text-gp-fg-2 max-md:hidden')}>
+        <When iso={row.type === 'call' ? row.request.at : group.startedAt} now={now} />
+      </td>
+      <td className={cx(td, 'text-right max-md:align-top')}>
+        <Button variant="secondary" size="sm" onClick={onInspect} aria-label={`Inspect: ${title}`}>
+          Inspect
+        </Button>
+      </td>
+    </tr>
   );
 };
 
-const GroupCard: React.FC<{ group: AuditGroup; brokenSeq: string | null; index: number }> = ({
-  group,
-  brokenSeq,
-  index,
-}) => {
-  const preset = useMotionPreset('slideUp');
-  return (
-    <motion.li
-      initial={preset.initial}
-      animate={preset.animate}
-      transition={{ ...preset.transition, delay: Math.min(index, 8) * 0.03 }}
-    >
-      <Card className="p-5 max-[640px]:p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-gray-500">
-              {group.toolCallId ? 'Tool call' : 'Workspace change'} · {dateOf(group.startedAt)}
-            </p>
-            {group.toolCallId ? <h2 className="mt-1 text-base/snug font-semibold text-white">{group.title}</h2> : null}
-          </div>
-          {group.outcome ? (
-            <Badge tone={group.outcome.tone} dot>
-              {group.outcome.label}
-            </Badge>
-          ) : null}
+const LoadingRows: React.FC = () => (
+  <div aria-busy="true" aria-label="Loading activity" className="flex flex-col">
+    {[0, 1, 2, 3].map((key) => (
+      <div key={key} className="flex items-center gap-6 border-t border-gp-line px-5 py-4 first:border-t-0">
+        <div className="flex-1">
+          <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="mt-2 h-3.5 w-28" />
         </div>
-        <ol className="relative mt-3 before:absolute before:bottom-3 before:left-[7px] before:top-3 before:w-px before:bg-gp-muted/60">
-          {group.entries.map((entry) => (
-            <EntryRow key={entry.seq} entry={entry} broken={entry.seq === brokenSeq} />
-          ))}
-        </ol>
-      </Card>
-    </motion.li>
-  );
-};
+        <Skeleton className="h-4 w-24 max-md:hidden" />
+        <Skeleton className="h-4 w-24 max-md:hidden" />
+        <Skeleton className="h-8 w-20" />
+      </div>
+    ))}
+  </div>
+);
 
 const ActivityPage: React.FC = () => {
   const [filters, setFilters] = useState<AuditFilters>({});
+  const [decision, setDecision] = useState<PolicyDecision | ''>('');
   const [loaded, setList] = useState<ListState>({ filters: null, status: 'loading' });
-  const [chain, setChain] = useState<ChainStatus | null>(null);
   const [agents, setAgents] = useState<Array<{ id: string; name: string }>>([]);
+  const [chain, checkChain] = useChainCheck();
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const [entrySeq, setEntrySeq] = useState<string | null>(null);
   const request = useRef(0);
   const sentinel = useRef<HTMLDivElement>(null);
+  const now = useNow();
 
   useEffect(() => {
     fetchAgentOptions().then(setAgents, () => setAgents([]));
@@ -166,7 +173,7 @@ const ActivityPage: React.FC = () => {
         setList({
           filters,
           status: 'error',
-          message: error instanceof Error ? error.message : 'Could not load activity.',
+          error: error instanceof Error ? error : new Error('The gateway did not answer.'),
         }),
     );
   }, [filters]);
@@ -176,8 +183,8 @@ const ActivityPage: React.FC = () => {
     [loaded, filters],
   );
 
-  // `auto` is the scroll trigger: after a failed page it waits for the "Load older entries" button,
-  // so an observer re-created on the error does not retry in a loop while the gateway is down.
+  // `auto` is the scroll trigger: after a failed page it waits for the "Load older" button, so an
+  // observer re-created on the error does not retry in a loop while the gateway is down.
   const loadMore = useCallback(
     (auto = false) => {
       if (list.status !== 'ready' || !list.nextCursor || list.loadingMore) return;
@@ -191,7 +198,6 @@ const ActivityPage: React.FC = () => {
             current.status === 'ready'
               ? {
                   ...current,
-                  status: 'ready',
                   entries: mergeEntries(current.entries, page.entries),
                   nextCursor: page.nextCursor,
                   loadingMore: false,
@@ -205,7 +211,7 @@ const ActivityPage: React.FC = () => {
               ? {
                   ...current,
                   loadingMore: false,
-                  moreError: error instanceof Error ? error.message : 'Could not load older entries.',
+                  moreError: error instanceof Error ? error.message : 'Could not load older activity.',
                 }
               : current,
           ),
@@ -225,136 +231,274 @@ const ActivityPage: React.FC = () => {
     return () => observer.disconnect();
   }, [loadMore]);
 
-  const groups = useMemo(() => (list.status === 'ready' ? groupEntries(list.entries) : []), [list]);
-  const brokenSeq = chain && !chain.ok ? chain.firstBadSeq : null;
-  const filtered = Boolean(filters.kind || filters.agentId);
+  const entries = useMemo(() => (list.status === 'ready' ? list.entries : []), [list]);
+  const rows = useMemo<Row[]>(
+    () =>
+      groupEntries(entries).map((group) =>
+        group.toolCallId ? { type: 'call', group, request: toRequest(group, now) } : { type: 'change', group },
+      ),
+    [entries, now],
+  );
+  const shownRows = decision ? rows.filter((row) => row.type === 'call' && row.request.decision === decision) : rows;
+  const calls = shownRows.filter((row) => row.type === 'call').length;
+  const brokenSeq = chain.status === 'done' && !chain.result.ok ? chain.result.firstBadSeq : null;
+  const filtered = Boolean(filters.kind || filters.agentId || decision);
+  const clearFilters = () => {
+    setFilters({});
+    setDecision('');
+  };
+
+  // The inspection: a tool call from ?request=, or a workspace change picked on this page.
+  const requestParam = params.get('request');
+  const inspection: Inspection | null = requestParam
+    ? { type: 'call', id: requestParam }
+    : entrySeq
+      ? { type: 'entry', seq: entrySeq }
+      : null;
+  // Keeps the drawer's content while it animates closed.
+  const [shown, setShown] = useState<Inspection | null>(inspection);
+  if (inspection && inspectionKey(inspection) !== inspectionKey(shown)) {
+    setShown(inspection);
+  }
+
+  const inspect = (row: Row) => {
+    if (row.type === 'call') {
+      setEntrySeq(null);
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.set('request', row.request.id);
+          return next;
+        },
+        { replace: true },
+      );
+    } else {
+      setEntrySeq(row.group.entries[0].seq);
+    }
+  };
+  const closeInspection = () => {
+    setEntrySeq(null);
+    if (params.has('request')) {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete('request');
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  };
+
+  let body: React.ReactNode;
+  if (list.status === 'loading') {
+    body = <LoadingRows />;
+  } else if (list.status === 'error') {
+    body = <LoadError what="activity" error={list.error} onRetry={() => setFilters((current) => ({ ...current }))} />;
+  } else if (shownRows.length === 0) {
+    body = filtered ? (
+      <EmptyState
+        icon={History}
+        title="Nothing matches these filters"
+        description={
+          list.nextCursor
+            ? 'Nothing in the activity loaded so far. Load older activity, or clear the filters.'
+            : 'Try another event kind, agent or decision.'
+        }
+        action={
+          <Button variant="secondary" onClick={clearFilters}>
+            Clear filters
+          </Button>
+        }
+      />
+    ) : (
+      <EmptyState
+        icon={History}
+        title="No activity yet"
+        description="When an agent calls a tool through Gatepoint, the request, the policy decision and what ran are recorded here."
+      />
+    );
+  } else {
+    body = (
+      <div className={tableScroll}>
+        <table className={table}>
+          <caption className="sr-only">Requests and workspace changes, newest first</caption>
+          <thead>
+            <tr>
+              <th scope="col" className={th}>
+                Request
+              </th>
+              <th scope="col" className={cx(th, 'max-md:hidden')}>
+                Policy decision
+              </th>
+              <th scope="col" className={cx(th, 'max-md:hidden')}>
+                Execution
+              </th>
+              <th scope="col" className={cx(th, 'max-md:hidden')}>
+                Time
+              </th>
+              <th scope="col" className={th}>
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {shownRows.map((row) => (
+              <RequestRow
+                key={row.group.key}
+                row={row}
+                now={now}
+                broken={Boolean(brokenSeq && row.group.entries.some((entry) => entry.seq === brokenSeq))}
+                onInspect={() => inspect(row)}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
 
   return (
     <>
       <PageHead
         title="Activity"
-        lede="Every request an agent made, the rule that decided it, who approved or denied it, and what ran. Each entry is chained to the one before it, so a changed or missing entry shows up."
+        lede="Follow a request from policy decision to execution."
         actions={
-          <div className="flex flex-wrap items-start gap-3">
-            <ChainBadge onResult={setChain} />
-            <CheckpointControls />
-          </div>
+          <Button variant="secondary" onClick={() => setToolsOpen(true)}>
+            Audit tools
+          </Button>
         }
       />
 
       {brokenSeq ? (
-        <div
-          className="flex items-start gap-3 rounded-2xl border border-gp-block-tint/40 bg-gp-block-tint/10 p-4 text-sm text-gp-block"
-          data-testid="chain-broken"
+        <Notice
+          role="alert"
+          tone="error"
+          icon={ShieldAlert}
+          title={`The decision log does not match its chain at entry #${brokenSeq}`}
+          action={
+            <Button variant="secondary" size="sm" onClick={() => setToolsOpen(true)}>
+              Open audit tools
+            </Button>
+          }
         >
-          <ShieldAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" />
-          <p>
-            <b className="font-semibold">Entry #{brokenSeq} does not match the chain.</b>{' '}
-            <span className="text-gp-block/80">
-              It, or the entry before it, was changed or removed after it was written. Entries before #{brokenSeq}{' '}
-              verified. Treat what this page shows from #{brokenSeq} on as untrusted.
-            </span>
-          </p>
-        </div>
+          That entry, or the one before it, was changed or removed after it was written. Treat what this page shows from
+          #{brokenSeq} on as untrusted.
+        </Notice>
       ) : null}
 
-      <div role="search" aria-label="Filter activity" className="flex flex-wrap items-center gap-2.5">
-        <label className="sr-only" htmlFor="activity-kind">
-          Kind
-        </label>
-        <select
-          id="activity-kind"
-          className={selectClass}
-          value={filters.kind ?? ''}
-          onChange={(event) => setFilters((current) => ({ ...current, kind: event.target.value || undefined }))}
-        >
-          <option value="">All events</option>
-          {AUDIT_KINDS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <label className="sr-only" htmlFor="activity-agent">
-          Agent
-        </label>
-        <select
-          id="activity-agent"
-          className={selectClass}
-          value={filters.agentId ?? ''}
-          onChange={(event) => setFilters((current) => ({ ...current, agentId: event.target.value || undefined }))}
-        >
-          <option value="">All agents</option>
-          {agents.map((agent) => (
-            <option key={agent.id} value={agent.id}>
-              {agent.name}
-            </option>
-          ))}
-        </select>
-        {filtered ? (
-          <Button variant="ghost" size="sm" onClick={() => setFilters({})}>
-            Clear filters
-          </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="search" aria-label="Filter activity" className="flex flex-wrap items-center gap-2.5 max-md:w-full">
+          <label className="sr-only" htmlFor="activity-kind">
+            Event kind
+          </label>
+          <Select
+            id="activity-kind"
+            wrapperClassName="max-md:w-full"
+            value={filters.kind ?? ''}
+            onChange={(event) => setFilters((current) => ({ ...current, kind: event.target.value || undefined }))}
+          >
+            <option value="">All events</option>
+            {AUDIT_KINDS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+          <label className="sr-only" htmlFor="activity-agent">
+            Agent
+          </label>
+          <Select
+            id="activity-agent"
+            wrapperClassName="max-md:w-full"
+            value={filters.agentId ?? ''}
+            onChange={(event) => setFilters((current) => ({ ...current, agentId: event.target.value || undefined }))}
+          >
+            <option value="">All agents</option>
+            {agents.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.name}
+              </option>
+            ))}
+          </Select>
+          <label className="sr-only" htmlFor="activity-decision">
+            Policy decision
+          </label>
+          <Select
+            id="activity-decision"
+            wrapperClassName="max-md:w-full"
+            value={decision}
+            onChange={(event) => setDecision(event.target.value as PolicyDecision | '')}
+          >
+            <option value="">All decisions</option>
+            {DECISION_FILTERS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+          {filtered ? (
+            <Button variant="ghost" size="sm" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          ) : null}
+        </div>
+        {list.status === 'ready' && shownRows.length > 0 ? (
+          <p className="text-sm/normal text-gp-fg-2" aria-live="polite">
+            {plural(calls, 'request', 'requests')}
+            {shownRows.length > calls
+              ? `, ${plural(shownRows.length - calls, 'workspace change', 'workspace changes')}`
+              : ''}
+            {list.nextCursor ? ' loaded' : ''}
+          </p>
         ) : null}
       </div>
 
-      {list.status === 'loading' ? (
-        <div aria-busy="true" aria-label="Loading activity" className="grid gap-3">
-          {[0, 1, 2].map((key) => (
-            <Card key={key} padded>
-              <Skeleton className="h-3 w-40" />
-              <Skeleton className="mt-3 h-4 w-3/4" />
-              <Skeleton className="mt-4 h-3 w-1/2" />
-              <Skeleton className="mt-2 h-3 w-2/5" />
-            </Card>
-          ))}
-        </div>
-      ) : list.status === 'error' ? (
-        <EmptyState
-          icon={History}
-          title="Could not load activity"
-          description={list.message}
-          action={
-            <Button variant="secondary" onClick={() => setFilters((current) => ({ ...current }))}>
-              Try again
-            </Button>
-          }
-        />
-      ) : groups.length === 0 ? (
-        <EmptyState
-          icon={History}
-          title={filtered ? 'Nothing matches these filters' : 'No activity yet'}
-          description={
-            filtered
-              ? 'Try another kind or agent.'
-              : 'When an agent calls a tool through Gatepoint, each step is recorded here.'
-          }
-        />
-      ) : (
-        <>
-          <ol aria-label="Activity timeline" className="grid gap-3">
-            {groups.map((group, index) => (
-              <GroupCard key={group.key} group={group} brokenSeq={brokenSeq} index={index} />
-            ))}
-          </ol>
-          <div ref={sentinel} className="flex flex-col items-center gap-2 py-2">
+      <Panel aria-label="Activity">
+        {filters.kind && list.status === 'ready' && shownRows.length > 0 ? (
+          <p className="border-b border-gp-line px-5 py-2.5 text-[13px]/normal text-gp-fg-2 max-md:px-4">
+            Showing one kind of event, so a request&apos;s decision or execution may not be listed here. Inspect it for
+            its full record.
+          </p>
+        ) : null}
+        {body}
+        {list.status === 'ready' && (list.entries.length > 0 || list.nextCursor) ? (
+          <div
+            ref={sentinel}
+            className="flex flex-wrap items-center justify-center gap-3 border-t border-gp-line px-5 py-3"
+          >
             {list.nextCursor ? (
               <Button variant="secondary" size="sm" loading={list.loadingMore} onClick={() => loadMore()}>
-                Load older entries
+                Load older
               </Button>
             ) : (
-              <p className="text-xs text-gray-500">This is the start of the log.</p>
+              <p className="text-[13px]/normal text-gp-fg-3">This is the start of the log.</p>
             )}
             {list.moreError ? (
-              <p role="alert" className="text-xs text-gp-block">
+              <p role="alert" className="text-[13px]/normal text-gp-block">
                 {list.moreError}
               </p>
             ) : null}
           </div>
-        </>
-      )}
+        ) : null}
+      </Panel>
+
+      <AuditTools open={toolsOpen} onOpenChange={setToolsOpen} check={chain} onCheckAgain={checkChain} now={now} />
+      <RequestInspector
+        open={inspection !== null}
+        shown={shown}
+        onClose={closeInspection}
+        loaded={entries}
+        brokenSeq={brokenSeq}
+        now={now}
+      />
     </>
   );
 };
+
+function inspectionKey(inspection: Inspection | null): string | null {
+  if (!inspection) return null;
+  return inspection.type === 'call' ? `call:${inspection.id}` : `seq:${inspection.seq}`;
+}
 
 export default ActivityPage;

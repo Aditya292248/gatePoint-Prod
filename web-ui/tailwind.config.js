@@ -16,6 +16,11 @@ export default {
         'gp-card': channel('gp-card'),
         'gp-well': channel('gp-well'),
         'gp-raised': channel('gp-raised'),
+        'gp-line': channel('gp-line'),
+        'gp-link': channel('gp-link'),
+        'gp-fg-2': channel('gp-fg-2'),
+        'gp-fg-3': channel('gp-fg-3'),
+        'gp-primary-hover': channel('gp-primary-hover'),
         'gp-neutral-border': 'var(--gp-neutral-border)',
         // Rule and request status: fg text (DEFAULT), dot, tint (used at /10 and /30), solid fill.
         'gp-allow': {

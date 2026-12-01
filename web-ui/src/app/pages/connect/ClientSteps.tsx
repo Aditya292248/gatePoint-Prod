@@ -1,5 +1,5 @@
-// The numbered steps of one app's setup guide (clients.ts): each step's text, commands to copy, a
-// link to the app's settings and a link inside the dashboard. Used by the Connect page and the
+// The numbered steps of one client's setup guide (clients.ts): each step's text, commands to copy, a
+// link to the client's settings and a link inside the dashboard. Used by the Add agent page and the
 // hosted demo's setup page.
 import React from 'react';
 import { Link } from 'react-router-dom';
@@ -9,18 +9,15 @@ import CopyField from '../../ui/CopyField';
 import type { ClientStep } from './clients';
 
 const ClientSteps: React.FC<{ steps: readonly ClientStep[] }> = ({ steps }) => (
-  <ol className="mt-2 flex flex-col gap-5">
+  <ol className="flex flex-col divide-y divide-gp-line">
     {steps.map((step, i) => (
-      <li key={step.title} className="grid grid-cols-[34px_minmax(0,1fr)] gap-3.5">
-        <span
-          aria-hidden="true"
-          className="grid h-[30px] w-[30px] place-items-center rounded-full border-[1.5px] border-gp-primary/60 text-[13px] font-semibold text-gp-primary"
-        >
+      <li key={step.title} className="grid grid-cols-[24px_minmax(0,1fr)] gap-3 py-4 first:pt-0 last:pb-0">
+        <span aria-hidden="true" className="pt-px text-sm/normal font-semibold tabular-nums text-gp-link">
           {i + 1}
         </span>
         <div className="min-w-0">
-          <h3 className="text-base/normal font-semibold text-white">{step.title}</h3>
-          <p className="mt-0.5 text-sm/normal text-gray-400">{step.body}</p>
+          <h3 className="text-base/snug font-semibold text-white">{step.title}</h3>
+          <p className="mt-1 max-w-[60ch] text-sm/normal text-gp-fg-2">{step.body}</p>
           {step.commands?.map((command) => (
             <CopyField key={command.value} value={command.value} label={command.label} className="mt-3" />
           ))}

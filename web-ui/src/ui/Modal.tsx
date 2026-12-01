@@ -92,23 +92,18 @@ export const Modal: React.FC<ModalProps & { variant: 'dialog' | 'drawer' }> = ({
               <motion.div
                 {...panelMotion}
                 className={cx(
-                  'fixed z-[61] flex flex-col border-gp-muted/60 bg-gp-background text-white shadow-gp-pop focus:outline-none',
+                  'fixed z-[61] flex flex-col border-white/[0.12] bg-gp-card text-white shadow-gp-pop focus:outline-none',
                   drawer
-                    ? 'bottom-0 right-0 top-0 w-[min(480px,100vw)] border-l'
-                    : 'inset-x-4 top-[12vh] mx-auto max-h-[76vh] max-w-lg rounded-2xl border',
+                    ? 'bottom-0 right-0 top-0 w-[min(520px,100vw)] border-l'
+                    : 'inset-x-4 top-[10vh] mx-auto max-h-[80vh] max-w-lg rounded-lg border',
                   className,
                 )}
               >
-                <div
-                  className={cx(
-                    'flex items-start justify-between gap-4 px-6 pt-6',
-                    drawer ? 'border-b border-gp-muted/60 pb-4' : 'pb-2',
-                  )}
-                >
+                <div className="flex items-start justify-between gap-4 border-b border-gp-line px-6 py-4 max-md:px-4">
                   <div className="min-w-0">
-                    <RadixDialog.Title className="text-lg/tight font-semibold text-white">{title}</RadixDialog.Title>
+                    <RadixDialog.Title className="text-xl/tight font-semibold text-white">{title}</RadixDialog.Title>
                     {description ? (
-                      <RadixDialog.Description className="mt-1 text-sm/normal text-gray-400">
+                      <RadixDialog.Description className="mt-1 text-[15px]/normal text-gp-fg-2">
                         {description}
                       </RadixDialog.Description>
                     ) : null}
@@ -118,22 +113,12 @@ export const Modal: React.FC<ModalProps & { variant: 'dialog' | 'drawer' }> = ({
                   </RadixDialog.Close>
                 </div>
                 {children ? (
-                  <div
-                    className={cx(
-                      'min-h-0 flex-1 overflow-y-auto px-6 text-sm/normal text-gray-300',
-                      drawer ? 'py-5' : 'py-3',
-                    )}
-                  >
+                  <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 text-[15px]/normal text-gp-fg-2 max-md:px-4">
                     {children}
                   </div>
                 ) : null}
                 {footer ? (
-                  <div
-                    className={cx(
-                      'flex flex-wrap items-center justify-end gap-2 px-6 pb-6',
-                      drawer ? 'border-t border-gp-muted/60 pt-4' : 'pt-3',
-                    )}
-                  >
+                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-gp-line px-6 py-4 max-md:px-4">
                     {footer}
                   </div>
                 ) : null}

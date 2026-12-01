@@ -1,10 +1,10 @@
-// "Download checkpoint" and "Verify a checkpoint" on the Activity page, against a stubbed gateway.
-// Download saves the exported JSON under gatepoint-checkpoint-<seq>.json; verify posts the pasted or
-// chosen file unchanged and says what happened in plain words. Negative cases: every failure reason
-// (a rewritten entry, missing entries, a broken chain, an edited file, another key, another
-// workspace) shows its own message and never the green "verified" state; text that is not JSON is
-// refused without calling the gateway; a 503 (no CA key) is shown for the download. An answer that
-// arrives after the text was changed, or after the dialog was closed, is dropped: it is about other text.
+// "Download checkpoint" and the checkpoint check in the Activity page's Audit tools drawer, against a
+// stubbed gateway. Download saves the exported JSON under gatepoint-checkpoint-<seq>.json; the check
+// posts the pasted or chosen file unchanged and says what happened in plain words. Negative cases:
+// every failure reason (a rewritten entry, missing entries, a broken chain, an edited file, another
+// key, another workspace) shows its own message and never the green "verified" state; text that is
+// not JSON is refused without calling the gateway; a 503 (no CA key) is shown for the download. An
+// answer that arrives after the text was changed, or after the drawer closed, is dropped.
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionGlobalConfig } from 'framer-motion';
@@ -35,9 +35,8 @@ const checkpoint = {
   publicKey: 'cHVi',
 };
 
-async function openDialog() {
-  await userEvent.click(screen.getByRole('button', { name: 'Verify a checkpoint' }));
-  return screen.findByRole('textbox', { name: 'Checkpoint file' });
+function openForm() {
+  return screen.getByRole('textbox', { name: 'Checkpoint file' });
 }
 
 async function paste(box: HTMLElement, text: string) {
@@ -82,20 +81,20 @@ describe('Download checkpoint', () => {
   });
 });
 
-describe('Verify a checkpoint', () => {
+describe('Check a checkpoint', () => {
   it('posts the pasted file unchanged and shows the verified state', async () => {
     const { calls } = stubFetch({
       'POST /v1/dashboard/audit/checkpoint/verify': () =>
         json(200, { ok: true, seq: '41', hash: 'a'.repeat(64), checked: 42, verifiedAt: new Date().toISOString() }),
     });
     render(<CheckpointControls />);
-    const box = await openDialog();
-    expect(screen.getByRole('button', { name: 'Verify' })).toBeDisabled();
+    const box = openForm();
+    expect(screen.getByRole('button', { name: 'Check checkpoint' })).toBeDisabled();
     await paste(box, JSON.stringify(checkpoint));
-    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check checkpoint' }));
 
     const ok = await screen.findByTestId('checkpoint-ok');
-    expect(ok).toHaveTextContent('Checkpoint verified ✓');
+    expect(ok).toHaveTextContent('Checkpoint verified');
     expect(ok).toHaveTextContent('entry #41');
     expect(ok).toHaveTextContent('42 entries checked');
     expect(calls).toHaveLength(1);
@@ -105,7 +104,7 @@ describe('Verify a checkpoint', () => {
   it('reads a chosen file into the box', async () => {
     stubFetch({});
     render(<CheckpointControls />);
-    const box = await openDialog();
+    const box = openForm();
     const file = new File([JSON.stringify(checkpoint)], 'gatepoint-checkpoint-41.json', { type: 'application/json' });
     await userEvent.upload(screen.getByLabelText('Choose a checkpoint file'), file);
     await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(JSON.stringify(checkpoint)));
@@ -128,8 +127,8 @@ describe('Verify a checkpoint', () => {
       'POST /v1/dashboard/audit/checkpoint/verify': () => json(200, { ok: false, reason, ...extra, verifiedAt: 'x' }),
     });
     render(<CheckpointControls />);
-    await paste(await openDialog(), JSON.stringify(checkpoint));
-    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await paste(openForm(), JSON.stringify(checkpoint));
+    await userEvent.click(screen.getByRole('button', { name: 'Check checkpoint' }));
 
     const failed = await screen.findByTestId('checkpoint-failed');
     expect(failed).toHaveTextContent(title);
@@ -141,8 +140,8 @@ describe('Verify a checkpoint', () => {
   it('refuses text that is not JSON without calling the gateway', async () => {
     const { calls } = stubFetch({});
     render(<CheckpointControls />);
-    await paste(await openDialog(), 'this is not json');
-    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await paste(openForm(), 'this is not json');
+    await userEvent.click(screen.getByRole('button', { name: 'Check checkpoint' }));
     expect(await screen.findByText(/not valid JSON/)).toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });
@@ -150,13 +149,13 @@ describe('Verify a checkpoint', () => {
   it('says so when the gateway does not recognise the file as a checkpoint', async () => {
     stubFetch({ 'POST /v1/dashboard/audit/checkpoint/verify': () => apiError(400, 'invalid_request') });
     render(<CheckpointControls />);
-    await paste(await openDialog(), '{"hello":1}');
-    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await paste(openForm(), '{"hello":1}');
+    await userEvent.click(screen.getByRole('button', { name: 'Check checkpoint' }));
     expect(await screen.findByText('That does not look like a Gatepoint checkpoint file.')).toBeInTheDocument();
   });
 });
 
-describe('Verify a checkpoint: answers for other text', () => {
+describe('Check a checkpoint: answers for other text', () => {
   const verified = () =>
     json(200, { ok: true, seq: '41', hash: 'a'.repeat(64), checked: 42, verifiedAt: new Date().toISOString() });
 
@@ -172,9 +171,9 @@ describe('Verify a checkpoint: answers for other text', () => {
   it('drops an answer that arrives after the text was changed', async () => {
     const { release } = heldVerify();
     render(<CheckpointControls />);
-    const box = await openDialog();
+    const box = openForm();
     await paste(box, JSON.stringify(checkpoint));
-    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check checkpoint' }));
 
     await paste(box, ' ');
     release();
@@ -184,19 +183,18 @@ describe('Verify a checkpoint: answers for other text', () => {
     expect(screen.queryByText(/Checkpoint verified/)).not.toBeInTheDocument();
   });
 
-  it('drops an answer that arrives after the dialog was closed and opened again', async () => {
+  it('drops an answer that arrives after the drawer was closed and opened again', async () => {
     const { release } = heldVerify();
-    render(<CheckpointControls />);
-    const box = await openDialog();
-    await paste(box, JSON.stringify(checkpoint));
-    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    const view = render(<CheckpointControls key="first" />);
+    await paste(openForm(), JSON.stringify(checkpoint));
+    await userEvent.click(screen.getByRole('button', { name: 'Check checkpoint' }));
 
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await openDialog();
+    // Closing the drawer unmounts the controls; opening it again mounts fresh ones.
+    view.rerender(<CheckpointControls key="second" />);
     release();
 
     await new Promise((done) => setTimeout(done, 50));
     expect(screen.queryByTestId('checkpoint-ok')).not.toBeInTheDocument();
+    expect(openForm()).toHaveValue('');
   });
 });

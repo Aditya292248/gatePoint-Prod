@@ -64,6 +64,21 @@ export interface Tool {
   /** Whether the tool is connected. Undefined when the page does not know, so no status is shown. */
   connected?: boolean;
   account?: string;
+  /** One sentence from the connector's manifest: what connecting an account lets agents do. */
+  description: string | null;
+  /** The grid's column name per verb, from the manifest ("Read email"); a missing verb uses its generic label. */
+  verbLabels: Partial<Record<VerbId, string>>;
+  /** How to connect an account from the dashboard; null until the connector has a connect flow. */
+  connect: ToolConnect | null;
+}
+
+export interface ToolConnect {
+  /** Who signs the person in, e.g. "google". */
+  provider: string;
+  /** The gateway route that starts it; the page adds ?return_to=<path>. */
+  path: string;
+  /** Whether this gateway is set up to run it (OAuth client and vault key). */
+  available: boolean;
 }
 
 export interface Verb {
@@ -89,6 +104,8 @@ export interface PermissionAction {
   title: string;
   /** Top-level argument names. */
   args: string[];
+  /** The upstream OAuth scopes it needs. */
+  scopes: string[];
   /** What a condition row may test on this action, from the gateway (derived facts, then arguments). */
   conditionFields: ConditionField[];
 }
@@ -230,6 +247,7 @@ export interface ApprovalItem {
   status: ApprovalStatus;
   actionId: string;
   actionTitle: string;
+  agentId: string;
   agentName: string;
   /** The person the agent acts for, and the mailbox it uses. */
   userEmail: string | null;

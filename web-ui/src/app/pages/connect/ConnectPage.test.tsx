@@ -1,11 +1,16 @@
-// The Connect page against a stubbed gateway: the copy button copies the exact /mcp URL the
-// gateway reports, each app's tab shows its own steps, settings link and commands, and the tabs
-// work from the keyboard. Negative cases: a failed load shows no link or commands to copy, and
-// only the selected tab is in the Tab order. A link to another ?client= switches the open page's tab.
-import { render, screen, within } from '@testing-library/react';
+// The Add agent page (/connect) against a stubbed gateway: the copy button copies the exact /mcp URL
+// the gateway reports, the chooser switches the panel to each client's own steps, settings link and
+// commands, ?client= deep links (also while the page is open) pick the client, and the requirements,
+// token setup and other help sit in "Requirements and connection help". Admins can add a token agent
+// there and go straight on to its token.
+// Negative cases: a failed load shows no address or commands to copy; only the chosen client's steps
+// show; a member gets no New token agent (and is told who can); a refused create shows the gateway's
+// reason and creates no token.
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MotionGlobalConfig } from 'framer-motion';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { OnboardingState } from '../../../services/dashboardApi';
 import { apiError, json, stubFetch } from '../../../test/fetchStub';
@@ -13,6 +18,8 @@ import { CHATGPT_SETTINGS_URL, CLAUDE_SETTINGS_URL } from './clients';
 import ConnectPage from './ConnectPage';
 
 const MCP_URL = 'https://gatepoint.example.test/mcp';
+const COMMAND = `claude mcp add --transport http gatepoint ${MCP_URL}`;
+const TOKEN_COMMAND = `${COMMAND} --header "Authorization: Bearer gp_agt_..."`;
 
 const onboarding: OnboardingState = {
   mcp_url: MCP_URL,
@@ -20,12 +27,32 @@ const onboarding: OnboardingState = {
   client: { connected: false },
 };
 
+beforeAll(() => {
+  MotionGlobalConfig.skipAnimations = true;
+});
+
 beforeEach(() => {
   document.cookie = 'gp_csrf=test-csrf; path=/';
 });
 
-function renderPage(path = '/connect', respond = () => json(200, onboarding)) {
-  const api = stubFetch({ 'GET /v1/dashboard/onboarding': respond });
+function renderPage(
+  path = '/connect',
+  {
+    respond = () => json(200, onboarding),
+    admin = false,
+    routes = {},
+  }: {
+    respond?: () => Response;
+    admin?: boolean;
+    routes?: Parameters<typeof stubFetch>[0];
+  } = {},
+) {
+  const api = stubFetch({
+    'GET /v1/dashboard/onboarding': respond,
+    'GET /v1/dashboard/rules': () =>
+      json(200, { can_edit: admin, agents: [], connectors: [{ id: 'gmail', name: 'Gmail' }] }),
+    ...routes,
+  });
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -37,143 +64,130 @@ function renderPage(path = '/connect', respond = () => json(200, onboarding)) {
   return api;
 }
 
-const tab = (name: RegExp) => screen.getByRole('tab', { name });
-const visiblePanel = () => screen.getByRole('tabpanel');
+const chooser = () => screen.getByRole('tablist', { name: 'Choose a client' });
+const choice = (name: string) => within(chooser()).getByRole('tab', { name });
+/** The client's panel, once the server address has loaded into it. */
+const panel = async (client: string) => {
+  const region = await screen.findByRole('tabpanel', { name: `Connect ${client}` });
+  await within(region).findByRole('button', { name: 'Copy the server address' });
+  return region;
+};
+const steps = (region: HTMLElement) =>
+  within(within(region).getAllByRole('list')[0])
+    .getAllByRole('heading', { level: 3 })
+    .map((heading) => heading.textContent);
+const help = (region: HTMLElement) => region.querySelector('details') as HTMLDetailsElement;
 
 describe('ConnectPage', () => {
-  it('copies the exact /mcp URL the gateway reports', async () => {
+  it('is the Add agent flow: the server address and the chosen client steps, with a way back to Agents', async () => {
     const user = userEvent.setup();
     const api = renderPage();
 
-    const copy = await screen.findByRole('button', { name: 'Copy your Gatepoint link' });
-    expect(screen.getAllByText(MCP_URL)[0]).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Add agent' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to agents' })).toHaveAttribute('href', '/agents');
+
+    const copy = await screen.findByRole('button', { name: 'Copy the server address' });
+    expect(screen.getByText(MCP_URL)).toBeInTheDocument();
     await user.click(copy);
 
     expect(await navigator.clipboard.readText()).toBe(MCP_URL);
     expect(copy).toHaveTextContent('Copied');
-    expect(api.calls.map((call) => call.url)).toEqual(['http://gateway.test/v1/dashboard/onboarding']);
+    expect(api.calls.map((call) => call.path)).toEqual(
+      expect.arrayContaining(['/v1/dashboard/onboarding', '/v1/dashboard/rules']),
+    );
+    expect(api.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
-  it('shows ChatGPT first, with a link to its connector settings', async () => {
+  it('shows ChatGPT first, with its steps and a link to its plugin settings', async () => {
     renderPage();
 
-    expect(await screen.findByRole('tab', { name: /ChatGPT/ })).toHaveAttribute('aria-selected', 'true');
-    const panel = visiblePanel();
-    expect(within(panel).getByRole('heading', { name: 'Add Gatepoint to ChatGPT' })).toBeInTheDocument();
-    expect(within(panel).getByText(/Add custom MCP server/)).toBeInTheDocument();
-    expect(within(panel).getByText(/Business, Enterprise or Edu/)).toBeInTheDocument();
-    const settings = within(panel).getByRole('link', { name: /Open ChatGPT plugins/ });
+    const region = await panel('ChatGPT');
+    expect(choice('ChatGPT')).toHaveAttribute('aria-selected', 'true');
+    expect(choice('Claude')).toHaveAttribute('aria-selected', 'false');
+    expect(steps(region)).toEqual(['Open Plugins', 'Add Gatepoint', 'Sign in and allow']);
+    expect(within(region).getByText(/Add custom MCP server/)).toBeInTheDocument();
+    const settings = within(region).getByRole('link', { name: /Open ChatGPT plugins/ });
     expect(settings).toHaveAttribute('href', CHATGPT_SETTINGS_URL);
     expect(settings).toHaveAttribute('target', '_blank');
-    expect(within(panel).queryByText(/claude mcp add/)).not.toBeInTheDocument();
+    expect(within(region).queryByText(/claude mcp add/)).not.toBeInTheDocument();
+    // The plan requirements are in the help, not in the steps.
+    expect(within(help(region)).getByText(/Business, Enterprise or Edu/)).toBeInTheDocument();
   });
 
-  it('shows the Claude steps and its connector settings link', async () => {
+  it('switches the steps when another client is chosen', async () => {
     const user = userEvent.setup();
     renderPage();
+    const before = steps(await panel('ChatGPT'));
 
-    await user.click(await screen.findByRole('tab', { name: /^Claude claude\.ai/ }));
+    await user.click(choice('Claude'));
 
-    const panel = visiblePanel();
-    expect(within(panel).getByRole('heading', { name: 'Add Gatepoint to Claude' })).toBeInTheDocument();
-    expect(within(panel).getByText(/Add custom connector/)).toBeInTheDocument();
-    expect(within(panel).getByRole('link', { name: /Open Claude settings/ })).toHaveAttribute(
+    const region = await panel('Claude');
+    expect(choice('Claude')).toHaveAttribute('aria-selected', 'true');
+    expect(choice('ChatGPT')).toHaveAttribute('aria-selected', 'false');
+    expect(steps(region)).toEqual(['Open connector settings', 'Add a custom connector', 'Connect and sign in']);
+    expect(steps(region)).not.toEqual(before);
+    expect(within(region).getByRole('link', { name: /Open Claude settings/ })).toHaveAttribute(
       'href',
       CLAUDE_SETTINGS_URL,
     );
-    expect(screen.queryByRole('heading', { name: 'Add Gatepoint to ChatGPT' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Connect ChatGPT' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Open Plugins')).not.toBeInTheDocument();
   });
 
-  it('shows the Claude Code commands with the /mcp URL, and copies the token variant', async () => {
+  it('shows the Claude Code command, and the token variant under connection help', async () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole('tab', { name: /Claude Code/ }));
+    await user.click(await screen.findByRole('tab', { name: 'Claude Code' }));
 
-    const panel = visiblePanel();
-    const command = `claude mcp add --transport http gatepoint ${MCP_URL}`;
-    const tokenCommand = `${command} --header "Authorization: Bearer gp_agt_..."`;
-    expect(within(panel).getByText(command)).toBeInTheDocument();
-    expect(within(panel).getByText(tokenCommand)).toBeInTheDocument();
-    expect(within(panel).getByRole('link', { name: /Create a token/ })).toHaveAttribute('href', '/agents');
+    const region = await panel('Claude Code');
+    expect(steps(region)).toEqual(['Run this command', 'Sign in']);
+    expect(within(region).getByText(COMMAND)).toBeInTheDocument();
+    await user.click(within(region).getByRole('button', { name: 'Copy the Claude Code command' }));
+    expect(await navigator.clipboard.readText()).toBe(COMMAND);
 
-    await user.click(within(panel).getByRole('button', { name: 'Copy the command with a token header' }));
-    expect(await navigator.clipboard.readText()).toBe(tokenCommand);
-
-    await user.click(within(panel).getByRole('button', { name: 'Copy the Claude Code command' }));
-    expect(await navigator.clipboard.readText()).toBe(command);
+    const details = help(region);
+    expect(details.open).toBe(false);
+    await user.click(within(details).getByText('Requirements and connection help'));
+    expect(details.open).toBe(true);
+    expect(within(details).getByText(TOKEN_COMMAND)).toBeInTheDocument();
+    await user.click(within(details).getByRole('button', { name: 'Copy the command with a token header' }));
+    expect(await navigator.clipboard.readText()).toBe(TOKEN_COMMAND);
   });
 
-  it('opens the tab named in ?client=', async () => {
+  it('offers a custom client with the same server address', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await panel('ChatGPT');
+
+    await user.click(choice('Custom client'));
+
+    const region = await panel('a custom client');
+    expect(choice('Custom client')).toHaveAttribute('aria-selected', 'true');
+    expect(choice('ChatGPT')).toHaveAttribute('aria-selected', 'false');
+    expect(within(region).getByText(MCP_URL)).toBeInTheDocument();
+    expect(steps(region)).toEqual(['Add a remote MCP server', 'Sign in with OAuth']);
+  });
+
+  it('opens the client named in ?client=', async () => {
     renderPage('/connect?client=claude-code');
 
-    expect(await screen.findByRole('tab', { name: /Claude Code/ })).toHaveAttribute('aria-selected', 'true');
-    expect(within(visiblePanel()).getByRole('heading', { name: 'Add Gatepoint to Claude Code' })).toBeInTheDocument();
+    expect(await panel('Claude Code')).toBeInTheDocument();
+    expect(choice('Claude Code')).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('moves between tabs with the arrow, Home and End keys', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await screen.findByRole('tablist', { name: 'Choose your AI app' });
+  it('falls back to the first client for an unknown ?client=', async () => {
+    renderPage('/connect?client=constructor');
 
-    const chatgpt = tab(/ChatGPT/);
-    const claude = tab(/^Claude claude\.ai/);
-    const claudeCode = tab(/Claude Code/);
-
-    // Only the selected tab is in the Tab order; Tab from it goes to its panel.
-    expect([chatgpt, claude, claudeCode].map((t) => t.tabIndex)).toEqual([0, -1, -1]);
-    chatgpt.focus();
-
-    await user.keyboard('{ArrowRight}');
-    expect(claude).toHaveFocus();
-    expect(claude).toHaveAttribute('aria-selected', 'true');
-    expect(chatgpt).toHaveAttribute('aria-selected', 'false');
-    expect(visiblePanel()).toHaveAttribute('aria-labelledby', claude.id);
-
-    await user.keyboard('{End}');
-    expect(claudeCode).toHaveFocus();
-    expect(claudeCode).toHaveAttribute('aria-selected', 'true');
-
-    await user.keyboard('{ArrowRight}');
-    expect(chatgpt).toHaveFocus();
-
-    await user.keyboard('{ArrowLeft}');
-    expect(claudeCode).toHaveFocus();
-
-    await user.keyboard('{Home}');
-    expect(chatgpt).toHaveFocus();
-    expect(chatgpt).toHaveAttribute('aria-selected', 'true');
-
-    await user.tab();
-    expect(visiblePanel()).toHaveFocus();
+    expect(await panel('ChatGPT')).toBeInTheDocument();
   });
 
-  it('tells people to switch off the built-in Gmail connector', async () => {
-    renderPage();
-
-    expect(await screen.findByRole('heading', { name: 'Switch off the built-in Gmail connector' })).toBeInTheDocument();
-  });
-
-  it('says where requests that ask you first wait, and promises no Slack or email sending', async () => {
-    renderPage();
-
-    const card = await screen.findByRole('region', { name: 'When a request needs you' });
-    expect(card).toHaveTextContent('waits in Approvals until you approve or deny it');
-    expect(within(card).getByRole('link', { name: 'Open Approvals' })).toHaveAttribute('href', '/approvals');
-    expect(card).toHaveTextContent("Approval cards in Slack aren't available yet");
-    expect(document.body.textContent).not.toMatch(/cannot send email/);
-  });
-
-  it('shows an error and nothing to copy when the link cannot be loaded', async () => {
-    renderPage('/connect', () => apiError(500, 'internal'));
-
-    expect(await screen.findByText(/Couldn't load your link/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Copy/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-  });
   it('follows a link to another ?client= while the page is open', async () => {
     const user = userEvent.setup();
-    stubFetch({ 'GET /v1/dashboard/onboarding': () => json(200, onboarding) });
+    stubFetch({
+      'GET /v1/dashboard/onboarding': () => json(200, onboarding),
+      'GET /v1/dashboard/rules': () => json(200, { can_edit: false, agents: [] }),
+    });
     render(
       <MemoryRouter initialEntries={['/connect?client=chatgpt']}>
         <Routes>
@@ -190,10 +204,98 @@ describe('ConnectPage', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('tab', { name: /ChatGPT/ })).toHaveAttribute('aria-selected', 'true');
+    await panel('ChatGPT');
     await user.click(screen.getByRole('link', { name: 'Set up Claude Code' }));
 
-    expect(tab(/^Claude Code/)).toHaveAttribute('aria-selected', 'true');
-    expect(within(visiblePanel()).getByRole('heading', { name: 'Add Gatepoint to Claude Code' })).toBeInTheDocument();
+    expect(await panel('Claude Code')).toBeInTheDocument();
+    expect(choice('Claude Code')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it("names the gateway's tools when it says to switch off the client's own connectors, and keeps the approval guidance", async () => {
+    renderPage();
+
+    const details = help(await panel('ChatGPT'));
+    const own = within(details).getByRole('region', { name: "Switch off the client's own connectors" });
+    expect(own).toHaveTextContent('If the client has its own connector for Gmail turned on');
+    const needsYou = within(details).getByRole('region', { name: 'When a request needs you' });
+    expect(needsYou).toHaveTextContent('waits in Approvals until you approve or deny it');
+    expect(within(needsYou).getByRole('link', { name: 'Open Approvals' })).toHaveAttribute('href', '/approvals');
+    expect(needsYou).toHaveTextContent("Approval cards in Slack aren't available yet");
+    expect(document.body.textContent).not.toMatch(/cannot send email/);
+  });
+
+  it('shows an error with a retry and nothing to copy when the address cannot be loaded', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    renderPage('/connect', { respond: () => (fail ? apiError(500, 'internal') : json(200, onboarding)) });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load your server address");
+    expect(screen.queryByRole('button', { name: /Copy/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Open Plugins')).not.toBeInTheDocument();
+
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Copy the server address' })).toBeInTheDocument();
+  });
+});
+
+describe('New token agent', () => {
+  it('is for admins only; members are told who can create one', async () => {
+    renderPage('/connect?client=claude-code', { admin: false });
+
+    const details = help(await panel('Claude Code'));
+    expect(within(details).queryByRole('button', { name: 'New token agent' })).not.toBeInTheDocument();
+    expect(details).toHaveTextContent('Only workspace admins can create a token agent.');
+  });
+
+  it('is not offered for clients that sign in only', async () => {
+    renderPage('/connect?client=chatgpt', { admin: true });
+
+    const details = help(await panel('ChatGPT'));
+    expect(within(details).queryByRole('button', { name: 'New token agent' })).not.toBeInTheDocument();
+  });
+
+  it('creates the agent with its name through POST /v1/dashboard/agents, then goes on to its token', async () => {
+    const user = userEvent.setup();
+    const api = renderPage('/connect?client=claude-code', {
+      admin: true,
+      routes: {
+        'POST /v1/dashboard/agents': () => json(201, { agent: { id: 'a-new', name: 'Build bot' } }),
+      },
+    });
+
+    const details = help(await panel('Claude Code'));
+    await user.click(within(details).getByText('Requirements and connection help'));
+    await user.click(await within(details).findByRole('button', { name: 'New token agent' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New token agent' });
+    await user.type(within(dialog).getByLabelText('Name'), '  Build bot ');
+    await user.click(within(dialog).getByRole('button', { name: 'Create agent' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Create a token for Build bot' })).toBeInTheDocument();
+    const post = api.calls.find((call) => call.method === 'POST' && call.path === '/v1/dashboard/agents');
+    expect(post?.body).toEqual({ name: 'Build bot' });
+    expect(post?.headers['x-csrf-token']).toBe('test-csrf');
+    // Only the agent exists so far: no token was created without a click.
+    expect(api.calls.filter((call) => call.path.endsWith('/grants') && call.method === 'POST')).toHaveLength(0);
+  });
+
+  it('shows the gateway message when it refuses', async () => {
+    const user = userEvent.setup();
+    renderPage('/connect?client=claude-code', {
+      admin: true,
+      routes: {
+        'POST /v1/dashboard/agents': () =>
+          apiError(400, 'invalid_request', 'Agent name must be at most 128 characters'),
+      },
+    });
+
+    const details = help(await panel('Claude Code'));
+    await user.click(within(details).getByText('Requirements and connection help'));
+    await user.click(await within(details).findByRole('button', { name: 'New token agent' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New token agent' });
+    await user.click(within(dialog).getByRole('button', { name: 'Create agent' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Agent name must be at most 128 characters');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Create a token/ })).not.toBeInTheDocument());
   });
 });

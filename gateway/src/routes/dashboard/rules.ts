@@ -21,6 +21,7 @@ import {
 import { actionInputSchema, conditionFields } from "@gatepoint/connectors";
 
 import { CHAIN_TX_OPTIONS } from "../../audit/chain";
+import { connectAvailable } from "../../connections/providers";
 import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { asyncHandler } from "../../lib/asyncHandler";
@@ -178,7 +179,21 @@ router.get(
       // The tenant's verified domains: what derived.external_recipients counts as "my organization".
       // Empty means every recipient counts as outside.
       organization_domains: settings?.verifiedDomains ?? [],
-      connectors: CONNECTOR_MANIFESTS.map((manifest) => ({ id: manifest.id, name: manifest.name })),
+      // Each connector as the dashboard shows it: its grid column names, a line on what connecting
+      // it does, and how to connect an account (null until it has a connect flow).
+      connectors: CONNECTOR_MANIFESTS.map((manifest) => ({
+        id: manifest.id,
+        name: manifest.name,
+        description: manifest.description ?? null,
+        verb_labels: manifest.verbLabels ?? {},
+        connect: manifest.connect
+          ? {
+              provider: manifest.connect.provider,
+              path: manifest.connect.path,
+              available: connectAvailable(manifest.connect.provider),
+            }
+          : null,
+      })),
       agents: [
         { key: GRID_ANY_AGENT, name: "All agents", kind: null },
         ...agents.map((agent) => ({ key: agent.id, name: agent.name, kind: agent.kind })),
@@ -189,6 +204,8 @@ router.get(
         verb: action.verb,
         title: action.title,
         risk_tier: action.riskTier,
+        // The upstream OAuth scopes it needs: an account whose granted scopes cover them can run it.
+        scopes: [...action.scopes],
         default_effect: RISK_TIER_DEFAULT_EFFECT[action.riskTier],
         args: Object.keys((actionInputSchema(action).properties as Record<string, unknown> | undefined) ?? {}),
         // What a condition row may test on this action, with the operators PUT accepts for each.

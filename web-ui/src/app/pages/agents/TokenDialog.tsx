@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button, Dialog, DialogClose } from '../../../ui';
 import CopyField from '../../ui/CopyField';
+import { Notice } from '../../ui/kit';
 import { createGrant, type NewToken } from './api';
 
 type Phase = { step: 'confirm'; error?: string } | { step: 'creating' } | { step: 'shown'; created: NewToken };
@@ -68,13 +69,9 @@ const TokenDialog: React.FC<{
     >
       {phase.step === 'shown' ? (
         <div className="flex flex-col gap-4">
-          <p
-            role="note"
-            className="flex items-start gap-2 rounded-lg border border-gp-ask-tint/30 bg-gp-ask-tint/10 px-3 py-2 text-gp-ask"
-          >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>You won&apos;t see this token again. If you lose it, revoke it and create a new one.</span>
-          </p>
+          <Notice role="note" icon={AlertTriangle} title="You won't see this token again.">
+            If you lose it, revoke it and create a new one.
+          </Notice>
           <div>
             <p className="mb-1.5 font-medium text-white">Token</p>
             <CopyField value={phase.created.token} label="Copy the token" primary />
@@ -82,7 +79,7 @@ const TokenDialog: React.FC<{
           <div>
             <p className="mb-1.5 font-medium text-white">Add it to Claude Code</p>
             <CopyField value={phase.created.claudeCodeCommand} label="Copy the Claude Code command" />
-            <p className="mt-1.5 text-xs/normal text-gray-500">Run this in your terminal. It contains the token.</p>
+            <p className="mt-1.5 text-[13px]/normal text-gp-fg-2">Run this in your terminal. It contains the token.</p>
           </div>
         </div>
       ) : (

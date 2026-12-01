@@ -1,5 +1,7 @@
-// The single-approval page (/approvals/:approvalId) against a stubbed gateway: the summary first, the
-// warning and the reason, raw args behind Details, and Deny sending POST /tool-calls/:callId/deny.
+// The selected request in the Approvals workbench (/approvals/:approvalId) against a stubbed gateway:
+// the summary first, the tool account, the recipient (flagged when outside the organization), the
+// rule that held it, the consequence of approving, raw args behind Request details, and Deny sending
+// POST /tool-calls/:callId/deny.
 // Negative cases: a 409 takes the answer back and shows the toast; a VIEWER's buttons are disabled; an
 // approval from another workspace (404) shows a not-found message. Moving to another approval never
 // shows (or lets you answer) the previous one, a slow answer for the previous one is dropped, and a
@@ -8,13 +10,19 @@
 // success it does not know about (audit #15).
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiError, json, stubFetch } from '../../../test/fetchStub';
 import { DRAFT, FORWARD, detailResponse } from '../../../test/approvalsFixture';
 import { ToastProvider } from '../../../ui';
-import ApprovalPage from './ApprovalPage';
+import ApprovalDetail from './ApprovalDetail';
+
+/** The detail for the approval the address names, keyed by it as the workbench does. */
+const ApprovalPage = () => {
+  const { approvalId = '' } = useParams();
+  return <ApprovalDetail key={approvalId} approvalId={approvalId} />;
+};
 
 const renderPage = (id = FORWARD.id, search = '') =>
   render(
@@ -67,19 +75,29 @@ beforeEach(() => {
   document.cookie = 'gp_csrf=csrf-token; path=/';
 });
 
-describe('ApprovalPage', () => {
-  it('puts the summary first, with the warning, the reason and the raw request behind Details', async () => {
+describe('ApprovalDetail', () => {
+  it('shows the agent, tool account, recipient, rule, expiry and consequence, with the raw request behind Request details', async () => {
     stubFetch({ [DETAIL]: () => json(200, detailResponse()) });
     renderPage();
 
-    expect(await screen.findByRole('heading', { level: 1, name: FORWARD.summary })).toBeInTheDocument();
-    expect(screen.getByText('External recipient')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: FORWARD.summary })).toBeInTheDocument();
+    expect(screen.getByText('Awaiting approval')).toBeInTheDocument();
+    expect(screen.getByText(FORWARD.agent.name)).toBeInTheDocument();
+    expect(screen.getByText('Tool account').nextElementSibling).toHaveTextContent('priya@acme.com');
+    expect(screen.getByText('Recipient outside your organization').nextElementSibling).toHaveTextContent(
+      'billing@evil-payments.com',
+    );
     expect(screen.getByText('Ask me before sending outside acme.com')).toBeInTheDocument();
     expect(screen.getByText(/^Expires in 1[23]:\d\d$/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Approving lets Gatepoint forward an email to billing@evil-payments.com once, when Inbox agent picks up your answer/,
+      ),
+    ).toBeInTheDocument();
 
-    const details = screen.getByText('Details').closest('details')!;
+    const details = screen.getByText('Request details').closest('details')!;
     expect(details).not.toHaveAttribute('open');
-    await userEvent.click(screen.getByText('Details'));
+    await userEvent.click(screen.getByText('Request details'));
     expect(details).toHaveAttribute('open');
     expect(within(details).getByText(/"billing@evil-payments.com"/)).toBeInTheDocument();
   });
@@ -91,13 +109,13 @@ describe('ApprovalPage', () => {
     });
     renderPage();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Deny' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Deny/ }));
 
     expect(await screen.findByText('Denied. The agent was told no, and nothing was sent.')).toBeInTheDocument();
     const posts = calls.filter((call) => call.method === 'POST');
     expect(posts.map((call) => call.path)).toEqual(['/v1/dashboard/tool-calls/call-forward/deny']);
     expect(posts[0].headers['x-csrf-token']).toBe('csrf-token');
-    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Approve once/ })).toBeNull();
   });
 
   it('takes the answer back and says someone already decided it on a 409', async () => {
@@ -107,10 +125,10 @@ describe('ApprovalPage', () => {
     });
     renderPage();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Approve once/ }));
 
     expect(await screen.findByText('Someone already decided this')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^Approve once/ })).toBeEnabled();
     expect(screen.queryByText(/^Approved/)).toBeNull();
   });
 
@@ -127,8 +145,8 @@ describe('ApprovalPage', () => {
     const { calls } = stubFetch({ [DETAIL]: () => json(200, detailResponse(FORWARD, false)) });
     renderPage();
 
-    expect(await screen.findByRole('button', { name: 'Approve' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: /^Approve once/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Deny/ })).toBeDisabled();
     expect(screen.getByText('Only reviewers and admins can approve or deny requests.')).toBeInTheDocument();
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
   });
@@ -148,15 +166,15 @@ describe('ApprovalPage', () => {
       stubFetch({ [DETAIL]: () => json(200, detailResponse()), [DRAFT_DETAIL]: () => next.promise });
       renderWithNext();
 
-      expect(await screen.findByRole('heading', { level: 1, name: FORWARD.summary })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 2, name: FORWARD.summary })).toBeInTheDocument();
       await userEvent.click(screen.getByRole('link', { name: 'Next request' }));
 
       expect(screen.queryByText(FORWARD.summary)).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Approve once/ })).not.toBeInTheDocument();
       expect(screen.getByLabelText('Loading request')).toBeInTheDocument();
 
       await act(async () => next.resolve(json(200, detailResponse(DRAFT))));
-      expect(await screen.findByRole('heading', { level: 1, name: DRAFT.summary })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 2, name: DRAFT.summary })).toBeInTheDocument();
     });
 
     it('drops a slow answer for the request you left', async () => {
@@ -165,10 +183,10 @@ describe('ApprovalPage', () => {
       renderWithNext();
 
       await userEvent.click(screen.getByRole('link', { name: 'Next request' }));
-      expect(await screen.findByRole('heading', { level: 1, name: DRAFT.summary })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 2, name: DRAFT.summary })).toBeInTheDocument();
 
       await act(async () => first.resolve(json(200, detailResponse())));
-      expect(screen.getByRole('heading', { level: 1, name: DRAFT.summary })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: DRAFT.summary })).toBeInTheDocument();
       expect(screen.queryByText(FORWARD.summary)).not.toBeInTheDocument();
     });
 
@@ -180,7 +198,7 @@ describe('ApprovalPage', () => {
       });
       renderPage();
 
-      expect(await screen.findByRole('heading', { level: 1, name: FORWARD.summary })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 2, name: FORWARD.summary })).toBeInTheDocument();
       fail = true;
       await act(async () => {
         vi.advanceTimersByTime(5_000);
@@ -196,8 +214,8 @@ describe('ApprovalPage', () => {
     renderPage();
 
     expect(await screen.findByRole('alert')).toHaveTextContent('does not match the address');
-    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Deny' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Approve once/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Deny/ })).not.toBeInTheDocument();
   });
 
   describe('after approving: approval is not execution', () => {
@@ -223,7 +241,7 @@ describe('ApprovalPage', () => {
       });
       renderPage();
 
-      await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+      await userEvent.click(await screen.findByRole('button', { name: /^Approve once/ }));
       await screen.findByText(/It runs when the agent picks up your answer/);
       expect(screen.queryByText(/runs now/)).toBeNull();
       expect(screen.queryByText(/Ran once/)).toBeNull();

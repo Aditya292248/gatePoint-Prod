@@ -1,9 +1,9 @@
 // One signed-in dashboard: the old screens (/settings, /agents/:id and its monitor and settings pages,
 // the People placeholder) send you to the page that replaced them, Settings is a real page, and the
-// pending-approvals count is the same number in the sidebar badge, on Home and in the inbox.
+// pending-approvals count is the same number in the sidebar badge, on Overview and in the inbox.
 //
 // Negative cases: an approval answered on its own page must not leave the badge showing it; a request
-// that arrives while Home is open must not leave Home's "Waiting for you" behind the badge; no nav entry
+// that arrives while Overview is open must not leave its approval notice behind the badge; no nav entry
 // leads to a "This page is on its way" placeholder.
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -67,7 +67,9 @@ describe('old screens redirect to their replacements', () => {
     ['/agents/agent-1', '/agents'],
     ['/agents/agent-1/settings', '/agents'],
     ['/agents/agent-1/monitor', '/activity'],
-    ['/workspace/people', '/home'],
+    ['/workspace/people', '/overview'],
+    ['/home', '/overview'],
+    ['/home?connected=gmail', '/overview?connected=gmail'],
   ])('%s goes to %s', async (from, to) => {
     stubFetch(baseRoutes);
     renderAt(from);
@@ -97,7 +99,8 @@ describe('navigation', () => {
     expect(within(sidebar).queryByRole('link', { name: /people/i })).not.toBeInTheDocument();
     expect(within(sidebar).getByRole('link', { name: /settings/i })).toHaveAttribute('href', '/workspace/settings');
 
-    expect(await screen.findByRole('heading', { name: 'Personal access tokens' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Personal API tokens' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
     expect(await screen.findByRole('heading', { name: /slack/i })).toBeInTheDocument();
     expect(screen.queryByText(/on its way/i)).not.toBeInTheDocument();
   });
@@ -120,12 +123,12 @@ describe('the pending-approvals count agrees everywhere', () => {
     const sidebar = await screen.findByRole('complementary', { name: 'Main' });
     expect(await within(sidebar).findByLabelText('1 waiting')).toBeInTheDocument();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Approve once/ }));
 
     await waitFor(() => expect(within(sidebar).queryByLabelText(/waiting$/)).not.toBeInTheDocument());
   });
 
-  it("keeps Home's Waiting card and summary in step with the badge when a new request arrives", async () => {
+  it("keeps Overview's approval notice and Needs approval view in step with the badge when a new request arrives", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let waiting = [FORWARD];
     stubFetch({
@@ -134,14 +137,12 @@ describe('the pending-approvals count agrees everywhere', () => {
       'GET /v1/dashboard/home': () =>
         json(200, { last24h: { allowed: 4, asked: 2, blocked: 0 }, agent_count: 0, agents: [] }),
       'GET /v1/dashboard/audit': () => json(200, { entries: [], nextCursor: null }),
-      'GET /v1/dashboard/audit/verify': () => json(200, { ok: true, checked: 0, verifiedAt: new Date().toISOString() }),
     });
-    renderAt('/home');
+    renderAt('/overview');
 
     const sidebar = await screen.findByRole('complementary', { name: 'Main' });
-    const waitingCard = await screen.findByRole('region', { name: 'Waiting for you' });
     expect(await within(sidebar).findByLabelText('1 waiting')).toBeInTheDocument();
-    await within(waitingCard).findByText(FORWARD.summary);
+    expect(await screen.findByText('1 request needs your approval')).toBeInTheDocument();
 
     // A second request is held; the shell's next poll sees it.
     waiting = [DRAFT, FORWARD];
@@ -150,9 +151,9 @@ describe('the pending-approvals count agrees everywhere', () => {
     });
 
     expect(await within(sidebar).findByLabelText('2 waiting')).toBeInTheDocument();
-    expect(await within(waitingCard).findByText(DRAFT.summary)).toBeInTheDocument();
-    expect(within(waitingCard).getAllByRole('listitem')).toHaveLength(2);
-    expect(screen.getByText(/2 are waiting for your answer/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Review 2 requests/ })).toBeInTheDocument();
+    expect(await screen.findByText('2 requests need your approval')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Needs approval/ })).toHaveTextContent('2');
+    await userEvent.click(screen.getByRole('tab', { name: /Needs approval/ }));
+    expect(within(screen.getByRole('table')).getAllByText(DRAFT.summary)).toHaveLength(1);
   });
 });

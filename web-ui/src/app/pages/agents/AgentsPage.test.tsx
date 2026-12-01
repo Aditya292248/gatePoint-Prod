@@ -1,12 +1,14 @@
-// The Agents page against a stubbed gateway: it lists agents (name, OAuth app vs token agent, created,
-// last used from their grants) with a link to each one's row in Permissions and a "Connect an agent"
-// link to /connect; "Create token" posts a grant and shows the token once with a ready-made Claude
-// Code command; grants can be revoked after a confirm; admins can add a token agent.
+// The Agents page against a stubbed gateway: a table of agents (name and added date, client type in
+// plain words, access status from their grants, last request) with one "Add agent" primary action to
+// /connect and a search; Manage opens a drawer with the agent's grants, a link to its row in
+// Permissions and to Activity. "Create token" posts a grant and shows the token once with a ready-made
+// Claude Code command; grants can be revoked after a confirm.
 // Negative cases: the token is shown once. After Done, after reopening the dialog and after leaving the
 // page and coming back it is never shown again, and it is never in local storage, session storage or
 // the address. Cancel creates nothing and revokes nothing; OAuth apps get no Create token; a failed
 // create shows no token; one agent whose grants cannot be loaded does not hide the others. Only an admin
-// can delete an agent, only after a confirm, and a refused delete keeps the agent.
+// can delete an agent (others are told who can), only after a confirm, and a refused delete keeps it.
+// There is no "New token agent" here: it lives in the Add agent flow (ConnectPage.test.tsx).
 import type React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -90,6 +92,7 @@ function renderPage({
         <Routes>
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/connect" element={<p>Connect page</p>} />
+          <Route path="/permissions" element={<p>Permissions page</p>} />
         </Routes>
         <Where />
       </ToastProvider>
@@ -98,8 +101,15 @@ function renderPage({
   return { api, ...view };
 }
 
-const card = async (name: string) =>
-  (await screen.findByRole('heading', { name, level: 2 })).closest('li') as HTMLElement;
+/** The agent's row in the table, found by its name cell. */
+const row = async (name: string) =>
+  (await screen.findByText(name, { selector: 'th[scope="row"] span' })).closest('tr') as HTMLElement;
+
+/** Opens the agent's Manage drawer. */
+const manage = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(within(await row(name)).getByRole('button', { name: `Manage ${name}` }));
+  return screen.findByRole('dialog', { name });
+};
 
 beforeAll(() => {
   MotionGlobalConfig.skipAnimations = true;
@@ -110,19 +120,22 @@ beforeEach(() => {
 });
 
 describe('AgentsPage', () => {
-  it('lists agents with their kind, created date and last use, from the real endpoints', async () => {
+  it('lists agents with their client type, added date, access and last request, from the real endpoints', async () => {
     const { api } = renderPage();
 
-    const app = within(await card('Claude'));
-    expect(app.getByText('App you signed in to')).toBeInTheDocument();
-    expect(app.getByText(/Last used 1 min ago/, { selector: 'p' })).toBeInTheDocument();
-    expect(app.getByText(/Created [A-Z][a-z]{2} \d{1,2}, \d{4}/, { selector: 'p' })).toBeInTheDocument();
+    const app = within(await row('Claude'));
+    expect(app.getByText('AI app (OAuth)')).toBeInTheDocument();
+    expect(app.getByText('Active')).toBeInTheDocument();
+    expect(app.getByText('1 min ago')).toBeInTheDocument();
+    expect(app.getByText(/^Added [A-Z][a-z]{2} \d{1,2}, \d{4}$/)).toBeInTheDocument();
 
-    const token = within(await card('Claude Code laptop'));
-    expect(token.getByText('Token agent')).toBeInTheDocument();
+    const token = within(await row('Claude Code laptop'));
+    expect(token.getByText('Token')).toBeInTheDocument();
+    expect(token.getByText('Active')).toBeInTheDocument();
     // The latest use of any live grant: the 3 h old one.
-    expect(token.getByText(/Last used 3 h ago/, { selector: 'p' })).toBeInTheDocument();
+    expect(token.getByText('3 h ago')).toBeInTheDocument();
 
+    expect(screen.getByText('2 connected')).toBeInTheDocument();
     expect(api.calls.map((call) => `${call.method} ${call.path}`)).toEqual(
       expect.arrayContaining([
         'GET /v1/dashboard/agents',
@@ -133,70 +146,126 @@ describe('AgentsPage', () => {
     );
   });
 
-  it("links each agent to its row in Permissions and offers 'Connect an agent'", async () => {
+  it('has exactly one "Add agent" primary action, linking to /connect, and no second creation button', async () => {
     const user = userEvent.setup();
-    renderPage();
+    renderPage({ admin: true });
+    await row('Claude');
 
-    const token = within(await card('Claude Code laptop'));
-    expect(token.getByRole('link', { name: 'Permissions for Claude Code laptop' })).toHaveAttribute(
-      'href',
-      '/permissions#agent-a-code',
-    );
-    expect(within(await card('Claude')).getByRole('link', { name: 'Permissions for Claude' })).toHaveAttribute(
-      'href',
-      '/permissions#agent-a-claude',
-    );
+    const add = screen.getAllByRole('link', { name: 'Add agent' });
+    expect(add).toHaveLength(1);
+    expect(add[0]).toHaveAttribute('href', '/connect');
+    expect(add[0]).toHaveClass('bg-gp-primary');
+    // New token agent moved into the Add agent flow's connection help.
+    expect(screen.queryByRole('button', { name: 'New token agent' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: 'Connect an agent' }));
+    await user.click(add[0]);
     expect(screen.getByText('Connect page')).toBeInTheDocument();
   });
 
-  it('shows an empty state that points to /connect', async () => {
-    renderPage({ agents: [] });
+  it('says "No access" for an agent without live grants and "Never" when it has made no request', async () => {
+    renderPage({ routes: { 'GET /v1/dashboard/agents/a-code/grants': () => json(200, { grants: [] }) } });
 
-    expect(await screen.findByText('No agents yet')).toBeInTheDocument();
-    for (const link of screen.getAllByRole('link', { name: 'Connect an agent' })) {
-      expect(link).toHaveAttribute('href', '/connect');
-    }
+    const token = within(await row('Claude Code laptop'));
+    expect(token.getByText('No access')).toBeInTheDocument();
+    expect(token.getByText('Never')).toBeInTheDocument();
+    expect(token.queryByText('Active')).not.toBeInTheDocument();
   });
 
-  it('lists live grants with created and last used, and leaves revoked ones out', async () => {
+  it("doesn't hide the other agents when one agent's grants fail to load, and says its access is unknown", async () => {
+    const user = userEvent.setup();
+    renderPage({ routes: { 'GET /v1/dashboard/agents/a-code/grants': () => apiError(500, 'internal_error') } });
+
+    expect(within(await row('Claude Code laptop')).getByText('Unknown')).toBeInTheDocument();
+    expect(within(await row('Claude')).getByText('Active')).toBeInTheDocument();
+
+    const drawer = await manage(user, 'Claude Code laptop');
+    expect(within(drawer).getByText("Couldn't load the tokens for this agent.")).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('filters the table by name, and says when nothing matches', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await row('Claude');
+
+    const search = screen.getByRole('searchbox', { name: 'Search agents' });
+    await user.type(search, 'laptop');
+    expect(screen.getByText('Claude Code laptop', { selector: 'th[scope="row"] span' })).toBeInTheDocument();
+    expect(screen.queryByText('Claude', { selector: 'th[scope="row"] span' })).not.toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, 'nobody');
+    expect(screen.getByText(/No agents match/)).toHaveTextContent('No agents match “nobody”.');
+    // The count is of the workspace's agents, not of the search.
+    expect(screen.getByText('2 connected')).toBeInTheDocument();
+  });
+
+  it('opens a Manage drawer with live grants, the Permissions row and Activity, leaving revoked grants out', async () => {
+    const user = userEvent.setup();
     renderPage();
 
-    const grants = within(await screen.findByRole('list', { name: 'Access for Claude Code laptop' }));
-    const items = grants.getAllByRole('listitem');
+    const drawer = within(await manage(user, 'Claude Code laptop'));
+    const items = within(drawer.getByRole('list', { name: 'Access for Claude Code laptop' })).getAllByRole('listitem');
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent('Token gp_agt_aaaaaaaaaaaa…');
     expect(items[0]).toHaveTextContent(/Last used 3 h ago/);
     expect(items[1]).toHaveTextContent(/Last used never/);
     expect(screen.queryByText(/cccccccccccc/)).not.toBeInTheDocument();
 
-    const app = within(await screen.findByRole('list', { name: 'Access for Claude' }));
-    expect(app.getByText('App sign-in')).toBeInTheDocument();
-  });
+    expect(drawer.getByRole('link', { name: /Review permissions/ })).toHaveAttribute(
+      'href',
+      '/permissions#agent-a-code',
+    );
+    expect(drawer.getByRole('link', { name: /View activity/ })).toHaveAttribute('href', '/activity');
 
-  it("doesn't hide the other agents when one agent's grants fail to load", async () => {
-    renderPage({ routes: { 'GET /v1/dashboard/agents/a-code/grants': () => apiError(500, 'internal_error') } });
-
-    expect(
-      within(await card('Claude Code laptop')).getByText("Couldn't load the tokens for this agent."),
-    ).toBeInTheDocument();
-    expect(within(await card('Claude')).getByText('App sign-in')).toBeInTheDocument();
+    await user.click(drawer.getByRole('link', { name: /Review permissions/ }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/permissions#agent-a-code');
   });
 
   it('offers Create token for token agents, not for OAuth apps', async () => {
+    const user = userEvent.setup();
     renderPage();
 
+    const app = within(await manage(user, 'Claude'));
+    expect(app.getByText('App sign-in')).toBeInTheDocument();
+    expect(app.queryByRole('button', { name: /Create token/ })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
     expect(
-      within(await card('Claude Code laptop')).getByRole('button', { name: 'Create token for Claude Code laptop' }),
+      within(await manage(user, 'Claude Code laptop')).getByRole('button', {
+        name: 'Create token for Claude Code laptop',
+      }),
     ).toBeInTheDocument();
-    expect(within(await card('Claude')).queryByRole('button', { name: /Create token/ })).not.toBeInTheDocument();
   });
 
-  it('shows a load failure', async () => {
-    renderPage({ routes: { 'GET /v1/dashboard/agents': () => apiError(500, 'internal_error', 'Server broke') } });
+  it('shows an empty state with Add agent inside the panel, and still one primary action', async () => {
+    renderPage({ agents: [] });
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the agents: Server broke');
+    const panel = await screen.findByRole('region', { name: 'Agents' });
+    expect(await within(panel).findByRole('heading', { name: 'No agents yet' })).toBeInTheDocument();
+    const links = screen.getAllByRole('link', { name: 'Add agent' });
+    for (const link of links) expect(link).toHaveAttribute('href', '/connect');
+    expect(within(panel).getByRole('link', { name: 'Add agent' })).not.toHaveClass('bg-gp-primary');
+    expect(links.filter((link) => link.classList.contains('bg-gp-primary'))).toHaveLength(1);
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+  });
+
+  it('shows a load failure with a retry', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    renderPage({
+      routes: {
+        'GET /v1/dashboard/agents': () =>
+          fail ? apiError(500, 'internal_error', 'Server broke') : json(200, { agents: AGENTS }),
+      },
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load the agents: Server broke");
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await row('Claude')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 
@@ -211,10 +280,17 @@ describe('Create token', () => {
       }),
   });
 
+  /** Opens the Create token dialog from the agent's drawer (opening the drawer first if needed). */
   const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
+    if (!screen.queryByRole('dialog', { name: 'Claude Code laptop' })) await manage(user, 'Claude Code laptop');
     await user.click(await screen.findByRole('button', { name: 'Create token for Claude Code laptop' }));
     return screen.findByRole('dialog', { name: 'Create a token for Claude Code laptop' });
   };
+
+  const tokenDialogGone = () =>
+    waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /token for Claude Code laptop/i })).not.toBeInTheDocument(),
+    );
 
   const storedText = () =>
     JSON.stringify([
@@ -233,7 +309,7 @@ describe('Create token', () => {
     expect(api.calls.some((call) => call.method === 'POST')).toBe(false);
 
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await tokenDialogGone();
     expect(api.calls.some((call) => call.method === 'POST')).toBe(false);
   });
 
@@ -271,7 +347,7 @@ describe('Create token', () => {
     expect(storedText()).not.toContain(`gp_agt_${NEW_ID}_`);
 
     await user.click(within(shown).getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await tokenDialogGone();
     expect(document.body).not.toHaveTextContent(TOKEN);
     expect(document.body).not.toHaveTextContent('claude mcp add');
 
@@ -293,7 +369,7 @@ describe('Create token', () => {
     unmount();
     expect(document.body).not.toHaveTextContent(TOKEN);
     renderPage({ routes: tokenRoutes() });
-    await card('Claude Code laptop');
+    await row('Claude Code laptop');
     expect(document.body).not.toHaveTextContent(TOKEN);
     expect(storedText()).not.toContain(`gp_agt_${NEW_ID}_`);
   });
@@ -306,7 +382,7 @@ describe('Create token', () => {
     await screen.findByText(TOKEN);
     await user.keyboard('{Escape}');
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await tokenDialogGone();
     expect(document.body).not.toHaveTextContent(TOKEN);
   });
 
@@ -330,6 +406,8 @@ describe('Create token', () => {
 });
 
 describe('Revoke', () => {
+  const REVOKE_G1 = 'Revoke Token gp_agt_aaaaaaaaaaaa… for Claude Code laptop';
+
   it('asks first, then calls DELETE for that grant and refreshes the list', async () => {
     const user = userEvent.setup();
     let revoked = false;
@@ -348,9 +426,7 @@ describe('Revoke', () => {
       },
     });
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Revoke Token gp_agt_aaaaaaaaaaaa… for Claude Code laptop' }),
-    );
+    await user.click(within(await manage(user, 'Claude Code laptop')).getByRole('button', { name: REVOKE_G1 }));
     const dialog = await screen.findByRole('dialog', { name: 'Revoke Token gp_agt_aaaaaaaaaaaa…?' });
     expect(dialog).toHaveTextContent('stops working straight away');
     expect(api.calls.some((call) => call.method === 'DELETE')).toBe(false);
@@ -369,13 +445,13 @@ describe('Revoke', () => {
     const user = userEvent.setup();
     const { api } = renderPage();
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Revoke Token gp_agt_aaaaaaaaaaaa… for Claude Code laptop' }),
-    );
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(await manage(user, 'Claude Code laptop')).getByRole('button', { name: REVOKE_G1 }));
+    const dialog = await screen.findByRole('dialog', { name: /^Revoke / });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Revoke / })).not.toBeInTheDocument());
     expect(api.calls.some((call) => call.method === 'DELETE')).toBe(false);
+    expect(screen.getByText('Token gp_agt_aaaaaaaaaaaa…')).toBeInTheDocument();
   });
 
   it('keeps the grant and says why when the gateway refuses', async () => {
@@ -387,10 +463,8 @@ describe('Revoke', () => {
       },
     });
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Revoke Token gp_agt_aaaaaaaaaaaa… for Claude Code laptop' }),
-    );
-    const dialog = await screen.findByRole('dialog');
+    await user.click(within(await manage(user, 'Claude Code laptop')).getByRole('button', { name: REVOKE_G1 }));
+    const dialog = await screen.findByRole('dialog', { name: /^Revoke / });
     await user.click(within(dialog).getByRole('button', { name: 'Revoke' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
@@ -400,66 +474,18 @@ describe('Revoke', () => {
   });
 });
 
-describe('New token agent', () => {
-  it('is for admins only', async () => {
-    renderPage({ admin: false });
-
-    await card('Claude');
-    expect(screen.queryByRole('button', { name: 'New token agent' })).not.toBeInTheDocument();
-  });
-
-  it('creates the agent with its name through POST /v1/dashboard/agents, then goes on to its token', async () => {
-    const user = userEvent.setup();
-    const { api } = renderPage({
-      admin: true,
-      routes: {
-        'POST /v1/dashboard/agents': () => json(201, { agent: wireAgent('a-new', 'Build bot') }),
-        'GET /v1/dashboard/agents/a-new/grants': () => json(200, { grants: [] }),
-      },
-    });
-
-    await user.click(await screen.findByRole('button', { name: 'New token agent' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New token agent' });
-    await user.type(within(dialog).getByLabelText('Name'), '  Build bot ');
-    await user.click(within(dialog).getByRole('button', { name: 'Create agent' }));
-
-    const post = api.calls.find((call) => call.method === 'POST' && call.path === '/v1/dashboard/agents');
-    await waitFor(() => expect(post).toBeDefined());
-    expect(post?.body).toEqual({ name: 'Build bot' });
-    expect(post?.headers['x-csrf-token']).toBe('csrf-token');
-    expect(await screen.findByRole('dialog', { name: 'Create a token for Build bot' })).toBeInTheDocument();
-    // Only the agent exists so far: no token was created without a click.
-    expect(api.calls.filter((call) => call.path.endsWith('/grants') && call.method === 'POST')).toHaveLength(0);
-  });
-
-  it('shows the gateway message when it refuses', async () => {
-    const user = userEvent.setup();
-    renderPage({
-      admin: true,
-      routes: {
-        'POST /v1/dashboard/agents': () =>
-          apiError(400, 'invalid_request', 'Agent name must be at most 128 characters'),
-      },
-    });
-
-    await user.click(await screen.findByRole('button', { name: 'New token agent' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New token agent' });
-    await user.click(within(dialog).getByRole('button', { name: 'Create agent' }));
-
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Agent name must be at most 128 characters');
-  });
-});
-
 // Deleting an agent lived on the old /agents/:id/settings page, which now redirects here.
 describe('Delete agent', () => {
-  it('is for admins only', async () => {
+  it('is for admins only, and tells everyone else who can do it', async () => {
+    const user = userEvent.setup();
     renderPage({ admin: false });
 
-    await card('Claude');
-    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument();
+    const drawer = within(await manage(user, 'Claude Code laptop'));
+    expect(drawer.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument();
+    expect(drawer.getByText('Only workspace admins can delete an agent.')).toBeInTheDocument();
   });
 
-  it('asks first, then calls DELETE for that agent and drops it from the list', async () => {
+  it('asks first, then calls DELETE for that agent, closes the drawer and drops it from the list', async () => {
     const user = userEvent.setup();
     let deleted = false;
     const { api } = renderPage({
@@ -473,18 +499,23 @@ describe('Delete agent', () => {
       },
     });
 
-    await user.click(await screen.findByRole('button', { name: 'Delete Claude Code laptop' }));
+    await user.click(
+      within(await manage(user, 'Claude Code laptop')).getByRole('button', { name: 'Delete Claude Code laptop' }),
+    );
     const dialog = await screen.findByRole('dialog', { name: 'Delete Claude Code laptop?' });
     expect(dialog).toHaveTextContent('its tokens and its own rules');
     expect(api.calls.some((call) => call.method === 'DELETE')).toBe(false);
 
     await user.click(within(dialog).getByRole('button', { name: 'Delete agent' }));
 
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Claude Code laptop' })).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByText('Claude Code laptop', { selector: 'th[scope="row"] span' })).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const deletes = api.calls.filter((call) => call.method === 'DELETE');
     expect(deletes.map((call) => call.path)).toEqual(['/v1/dashboard/agents/a-code']);
     expect(deletes[0].headers['x-csrf-token']).toBe('csrf-token');
-    expect(screen.getByRole('heading', { name: 'Claude' })).toBeInTheDocument();
+    expect(await row('Claude')).toBeInTheDocument();
   });
 
   it('sends nothing when the person cancels, and keeps the agent when the gateway refuses', async () => {
@@ -494,16 +525,20 @@ describe('Delete agent', () => {
       routes: { 'DELETE /v1/dashboard/agents/a-code': () => apiError(500, 'internal', 'Gateway unavailable.') },
     });
 
-    await user.click(await screen.findByRole('button', { name: 'Delete Claude Code laptop' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(
+      within(await manage(user, 'Claude Code laptop')).getByRole('button', { name: 'Delete Claude Code laptop' }),
+    );
+    const confirm = await screen.findByRole('dialog', { name: 'Delete Claude Code laptop?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Delete Claude Code laptop?' })).not.toBeInTheDocument(),
+    );
     expect(api.calls.some((call) => call.method === 'DELETE')).toBe(false);
 
     await user.click(screen.getByRole('button', { name: 'Delete Claude Code laptop' }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog', { name: 'Delete Claude Code laptop?' });
     await user.click(within(dialog).getByRole('button', { name: 'Delete agent' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Gateway unavailable.');
-    // Behind the open dialog, so outside the accessibility tree for now.
-    expect(screen.getByRole('heading', { name: 'Claude Code laptop', hidden: true })).toBeInTheDocument();
+    expect(screen.getByText('Claude Code laptop', { selector: 'th[scope="row"] span' })).toBeInTheDocument();
   });
 });

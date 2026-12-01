@@ -7,10 +7,9 @@ import DemoWelcome from './pages/demo/DemoWelcome';
 import DemoSetupPage from './app/pages/demo/DemoSetupPage';
 import RequireAuth from './components/auth/RequireAuth';
 import AppShell from './app/shell/AppShell';
-import HomePage from './app/pages/HomePage';
+import OverviewPage from './app/pages/overview/OverviewPage';
 import PermissionsPage from './app/pages/permissions/PermissionsPage';
 import ApprovalsPage from './app/pages/approvals/ApprovalsPage';
-import ApprovalPage from './app/pages/approvals/ApprovalPage';
 import ActivityPage from './app/pages/activity/ActivityPage';
 import ConnectPage from './app/pages/connect/ConnectPage';
 import ConnectionsPage from './app/pages/connections/ConnectionsPage';
@@ -38,20 +37,21 @@ export function AppRoutes() {
           </RequireAuth>
         }
       >
-        <Route path="/home" element={<HomePage />} />
+        <Route path="/overview" element={<OverviewPage />} />
         <Route path="/connect" element={<ConnectPage />} />
         <Route path="/demo/setup" element={<DemoSetupPage />} />
         <Route path="/connections" element={<ConnectionsPage />} />
         <Route path="/agents" element={<AgentsPage />} />
         <Route path="/permissions" element={<PermissionsPage />} />
         <Route path="/approvals" element={<ApprovalsPage />} />
-        <Route path="/approvals/:approvalId" element={<ApprovalPage />} />
+        <Route path="/approvals/:approvalId" element={<ApprovalsPage />} />
         <Route path="/activity" element={<ActivityPage />} />
         <Route path="/workspace/settings" element={<SettingsPage />} />
       </Route>
       {/* Screens from the old dashboard, and where their replacements live. */}
+      <Route path="/home" element={<Moved to="/overview" />} />
       <Route path="/settings" element={<Moved to="/workspace/settings" />} />
-      <Route path="/workspace/people" element={<Moved to="/home" />} />
+      <Route path="/workspace/people" element={<Moved to="/overview" />} />
       <Route path="/agents/:agentId" element={<Moved to="/agents" />} />
       <Route path="/agents/:agentId/settings" element={<Moved to="/agents" />} />
       <Route path="/agents/:agentId/monitor" element={<Moved to="/activity" />} />

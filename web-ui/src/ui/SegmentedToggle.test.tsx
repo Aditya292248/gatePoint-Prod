@@ -36,7 +36,7 @@ describe('SegmentedToggle', () => {
     render(<Harness />);
     expect(screen.getByRole('radiogroup', { name: 'Send email' })).toBeInTheDocument();
     expect(segment('Allow')).toHaveAttribute('aria-checked', 'false');
-    expect(segment('Ask me')).toHaveAttribute('aria-checked', 'true');
+    expect(segment('Ask for approval')).toHaveAttribute('aria-checked', 'true');
     expect(segment('Block')).toHaveAttribute('aria-checked', 'false');
   });
 
@@ -47,18 +47,18 @@ describe('SegmentedToggle', () => {
 
     await user.click(screen.getByRole('button', { name: 'Before' }));
     await user.tab();
-    expect(segment('Ask me')).toHaveFocus();
+    expect(segment('Ask for approval')).toHaveFocus();
 
     // Arrows move focus only; nothing changes until Space.
     await user.keyboard('{ArrowRight}');
     expect(segment('Block')).toHaveFocus();
     expect(onChange).not.toHaveBeenCalled();
-    expect(segment('Ask me')).toHaveAttribute('aria-checked', 'true');
+    expect(segment('Ask for approval')).toHaveAttribute('aria-checked', 'true');
 
     await user.keyboard(' ');
     expect(onChange).toHaveBeenCalledWith('block');
     expect(segment('Block')).toHaveAttribute('aria-checked', 'true');
-    expect(segment('Ask me')).toHaveAttribute('aria-checked', 'false');
+    expect(segment('Ask for approval')).toHaveAttribute('aria-checked', 'false');
   });
 
   it('wraps around at the ends and supports Home and End', async () => {
@@ -91,12 +91,12 @@ describe('SegmentedToggle', () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);
 
-    await user.click(segment('Ask me'));
+    await user.click(segment('Ask for approval'));
     await user.keyboard(' ');
     await user.keyboard('{Enter}');
 
     expect(onChange).not.toHaveBeenCalled();
-    expect(segment('Ask me')).toHaveAttribute('aria-checked', 'true');
+    expect(segment('Ask for approval')).toHaveAttribute('aria-checked', 'true');
   });
 
   it('requires an accessible name at compile time', () => {

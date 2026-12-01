@@ -5,6 +5,7 @@
 // cell whose policy was written as JSON is a 409, and seeding twice creates nothing.
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
+import { GMAIL_SCOPES } from "@gatepoint/connectors";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -111,7 +112,20 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
 
       expect(response.status, JSON.stringify(response.body)).toBe(200);
       expect(response.body.actions.map((action: { id: string }) => action.id)).toEqual(ACTIONS);
-      expect(response.body.connectors).toEqual([{ id: "gmail", name: "Gmail" }]);
+      // Each connector describes itself from its manifest, so the dashboard needs no per-connector code.
+      expect(response.body.connectors).toEqual([
+        {
+          id: "gmail",
+          name: "Gmail",
+          description: expect.stringContaining("email"),
+          verb_labels: { read: "Read email", create: "Create draft", send: "Forward email" },
+          connect: { provider: "google", path: "/v1/connections/google/start", available: expect.any(Boolean) },
+        },
+      ]);
+      expect(response.body.actions.find((action: { id: string }) => action.id === "gmail.forward").scopes).toEqual([
+        GMAIL_SCOPES.send,
+        GMAIL_SCOPES.readonly,
+      ]);
       expect(
         Object.fromEntries(
           response.body.actions.map((action: { id: string; verb: string }) => [action.id, action.verb]),
