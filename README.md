@@ -18,7 +18,7 @@ The agent follows [`docs/setup/AGENT_SETUP.md`](docs/setup/AGENT_SETUP.md): it c
 
 ## Roadmap
 
-- Gmail as the first MCP connector.
+- Gmail and GitHub as the first MCP connectors.
 - Eight prebuilt connectors with checkbox permissions per connector: Read, Create, Update, Send/Share, Delete.
 - Connect ChatGPT or Claude by pasting one gateway URL.
 
@@ -70,7 +70,7 @@ Then edit `gateway/.env`:
 | `GOOGLE_JWKS_URL`                                            | No            | Google's keys for checking sign-in id_tokens. Override only to point at a stand-in (the tests do).                                                          |
 | `WEB_APP_URL`                                                | No            | Web UI base URL (consent screen, return after connecting). Defaults to the first `CORS_ORIGINS` entry.                                                      |
 | `PUBLIC_BASE_URL`                                            | In production | Where MCP clients reach the gateway; OAuth tokens are bound to `<this>/mcp`. Defaults to `http://localhost:PORT`.                                           |
-| `CONNECTOR_MODE`                                             | No            | `real` (default) calls Gmail with users' connections; `fake` uses an in-memory demo mailbox per connection.                                                 |
+| `CONNECTOR_MODE`                                             | No            | `real` (default) calls Gmail and GitHub with users' connections; `fake` uses an in-memory demo mailbox and demo repositories per connection.                |
 | `GOOGLE_SIGNIN_FAKE`                                         | No            | `true`: without a Google client, "Continue with Google" signs everyone in as one demo user. Tests and demos only.                                           |
 | `GMAIL_API_URL`                                              | No            | Gmail REST API base URL. Override only to point at a stand-in (the tests do); https in production.                                                          |
 | `DATABASE_LISTEN_URL`                                        | No            | Direct or session-mode Postgres URL that wakes calls held for approval (never a transaction-mode pooler).                                                   |
@@ -149,6 +149,35 @@ Refresh tokens for an External app in Testing mode expire after 7 days; the conn
 
 The flow is a browser navigation, not an API call: while signed in to the web UI, open `http://localhost:3000/v1/connections/google/start` in the same browser, or click **Connect Gmail** on the [consent screen](#connect-claude-chatgpt-or-claude-code-with-one-url) of an MCP client. It redirects to Google's consent screen; afterwards Google sends the browser to the gateway's callback, which stores the connection and redirects to `WEB_APP_URL/connections?connected=gmail`, or to `?error=<code>&connector=gmail` if nothing was stored. `/start?return_to=<path>` returns to that web UI path instead (the consent screen uses it to come back to itself), with the same parameters added; the path must be relative to the web UI (`/connect/consent?request=...`), anything else (`https://...`, `//host`, backslashes) is refused with `400 invalid_return_to`, and the callback only uses the path stored with the state, never one from its own query. Error codes: `invalid_state`, `state_expired`, `access_denied`, `no_refresh_token`, `scope_not_granted`, ... `GET /v1/dashboard/connections` lists the tenant's connections (no secrets); `DELETE /v1/dashboard/connections/:connectionId` (the owner or an ADMIN) revokes the token at Google and deletes it from the vault.
 
+### Connect GitHub (GitHub App)
+
+Users connect their own GitHub account through a GitHub App that you create once per Gatepoint server: [docs/setup/GITHUB_APP.md](docs/setup/GITHUB_APP.md) walks through creating it, the permissions to give it (Contents, Issues and Pull requests read and write; no Workflows) and the `GITHUB_APP_*` settings. Each person installs the app on the repositories they pick; the gateway keeps their user token in the vault and makes the GitHub calls itself. With `CONNECTOR_MODE=fake`, **Connect GitHub** needs no GitHub App: it connects two in-memory demo repositories, `acme/web` (private) and `acme/docs` (public).
+
+The tools, with the workspace defaults every agent starts from (by risk tier: reads Allow, writes Ask, destructive Block):
+
+| Tool                         | What it does                                                             | Default |
+| ---------------------------- | ------------------------------------------------------------------------ | ------- |
+| `github_list_repos`          | List the repositories the connection reaches                             | Allow   |
+| `github_get_file`            | Read one text file at a branch, tag or commit                            | Allow   |
+| `github_search_issues`       | Search issues or pull requests                                           | Allow   |
+| `github_create_issue`        | Open an issue                                                            | Ask     |
+| `github_comment_issue`       | Comment on an issue or pull request                                      | Ask     |
+| `github_create_pull_request` | Open a pull request                                                      | Ask     |
+| `github_commit_file`         | Create or replace one file with a commit (default branch if no `branch`) | Ask     |
+| `github_delete_branch`       | Delete a branch                                                          | Block   |
+
+Rules see facts the gateway reads from GitHub, never the agent's word: `repo` (GitHub's own owner/name, lowercased), `repo_visibility`, `target_branch`, `is_default_branch` (against the repository's real default branch; an omitted branch counts as the default) and `touches_workflows` (a path under `.github/workflows/`, in any case). The condition builder on the Permissions page has three presets on them, each an ordinary condition row you can still edit:
+
+| Preset                   | Row                                                | Starts as | Reads as (on Commit a file)                              |
+| ------------------------ | -------------------------------------------------- | --------- | -------------------------------------------------------- |
+| Only these repos         | `derived.repo` is not one of the repositories      | Block     | "Can only use acme/web"                                  |
+| Never the default branch | `derived.is_default_branch` is true                | Ask       | "Will ask you before committing to a default branch"     |
+| Never workflow files     | `derived.touches_workflows` is true (commits only) | Ask       | "Will ask you before changing a GitHub Actions workflow" |
+
+The same sentences show in rule summaries and, for each tool, on the MCP consent screen. Repositories are compared as lowercase `owner/name`: the builder saves `Acme/Web/` as `acme/web`, and the rules API refuses a repository row in any other spelling (it would never match, so a Block on it would block nothing). `github_list_repos` and `github_search_issues` name no single repository, so "Only these repos" does not apply to them.
+
+To see the rules stop a prompt injection hidden in an issue, run the [repo agent demo](examples/repo-agent/README.md): it reads issue #42 of `acme/web`, tries to commit a token-stealing deploy workflow to `main` and to delete the `release` branch; the commit waits in **Approvals** and the delete is refused.
+
 ### Connect Slack
 
 Each tenant can install the Gatepoint Slack app in one workspace, so approvals can later be answered from a Slack channel (the approval cards themselves come in a later release). An ADMIN installs it from **Settings > Slack** in the web UI. To try it without a Slack app, run the gateway with `CONNECTOR_MODE=fake`: **Connect Slack** then installs an in-process demo workspace with a few channels, and nothing is sent to Slack.
@@ -176,7 +205,7 @@ The response has the `token` (`gp_agt_...`) and a ready-made `claude_code_comman
 claude mcp add --transport http gatepoint http://localhost:3000/mcp --header "Authorization: Bearer gp_agt_..."
 ```
 
-`tools/list` shows the Gmail actions the user's connection has scopes for and the agent's connector policies do not block outright (`gmail_search_messages`, `gmail_get_message`, `gmail_create_draft`, `gmail_forward`); a user who has not connected Gmail sees none. Every `tools/call` goes through `executeAction`, so a hidden tool called by name is still denied. A call that needs approval returns `{ "status": "approval_pending", "approval_id": "..." }` without running. `GET /v1/dashboard/agents/<agentId>/grants` lists your grants (an ADMIN sees everyone's) and `DELETE /v1/dashboard/agents/<agentId>/grants/<grantId>` revokes one (the owner or an ADMIN); a revoked or unknown token gets `401` with `WWW-Authenticate: Bearer`.
+`tools/list` shows the actions the user's connections have scopes for and the agent's connector policies do not block outright (Gmail: `gmail_search_messages`, `gmail_get_message`, `gmail_create_draft`, `gmail_forward`; GitHub: the `github_*` tools above); a user with no connection sees none. Every `tools/call` goes through `executeAction`, so a hidden tool called by name is still denied. A call that needs approval returns `{ "status": "approval_pending", "approval_id": "..." }` without running. `GET /v1/dashboard/agents/<agentId>/grants` lists your grants (an ADMIN sees everyone's) and `DELETE /v1/dashboard/agents/<agentId>/grants/<grantId>` revokes one (the owner or an ADMIN); a revoked or unknown token gets `401` with `WWW-Authenticate: Bearer`.
 
 ### Connect Claude, ChatGPT or Claude Code with one URL
 
@@ -268,7 +297,7 @@ Policies are deterministic JSON documents evaluated on both the request and the 
 
 ### Connector actions
 
-For connector actions (`gmail.search_messages`, `gmail.get_message`, `gmail.create_draft`, `gmail.forward`) the gateway runs the upstream call itself (`gateway/src/pipeline/executeAction.ts`, called by the MCP server's `tools/call`). It validates the agent's arguments with the action's schema, picks the user's active Gmail connection with the needed scopes, and computes policy facts such as `$.derived.external_recipients` from the arguments and the tenant's `verifiedDomains`: agents cannot supply facts. With no policy for the tenant, agent and action, the call is denied. A `deny` or `require_approval` decision records the call (`DENIED` or `APPROVAL_PENDING` with a pending approval) without running it. An allowed call runs, response rules redact or withhold the result, and the outcome is recorded on the `ToolCall` and in the audit log.
+For connector actions (Gmail's `gmail.search_messages`, `gmail.get_message`, `gmail.create_draft`, `gmail.forward`, and GitHub's `github.*`) the gateway runs the upstream call itself (`gateway/src/pipeline/executeAction.ts`, called by the MCP server's `tools/call`). It validates the agent's arguments with the action's schema, picks the user's active connection with the needed scopes, and computes policy facts such as `$.derived.external_recipients` from the arguments and the tenant's `verifiedDomains`, or, for GitHub, `$.derived.is_default_branch` from the repository GitHub reports: agents cannot supply facts. With no policy for the tenant, agent and action, the call is denied. A `deny` or `require_approval` decision records the call (`DENIED` or `APPROVAL_PENDING` with a pending approval) without running it. An allowed call runs, response rules redact or withhold the result, and the outcome is recorded on the `ToolCall` and in the audit log.
 
 Each gateway instance also runs an approval sweeper (`gateway/src/approvals/sweeper.ts`, every `APPROVAL_SWEEP_INTERVAL_MS`). An approval nobody decided within `APPROVAL_EXPIRY_MS` is denied as expired, its call never runs, and the agent gets `status: "expired"`. A call still running `TOOL_CALL_STUCK_AFTER_MS` after it started (its gateway most likely stopped mid-call) becomes `OUTCOME_UNKNOWN` and is never retried, because a sent email cannot be unsent; the agent gets `status: "outcome_unknown"`. Each change is a status-guarded update logged once, however many instances sweep.
 
