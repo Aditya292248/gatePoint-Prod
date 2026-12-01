@@ -26,7 +26,12 @@ const isChoice = (value: string | null): value is ConnectChoice =>
 
 const load = async () => {
   const [onboarding, access] = await Promise.all([dashboardApi.getOnboarding(), fetchWorkspaceAccess()]);
-  return { mcpUrl: onboarding.mcp_url, isAdmin: access.isAdmin };
+  return {
+    mcpUrl: onboarding.mcp_url,
+    isAdmin: access.isAdmin,
+    // The tools this gateway governs, for the "switch off the client's own connector" advice.
+    toolNames: access.connectors.map((connector) => connector.name),
+  };
 };
 
 const helpTitle = 'text-[15px]/snug font-semibold text-white';
@@ -39,11 +44,12 @@ const CLIENT_TABS: TabItem<ConnectChoice>[] = [
 ];
 
 /** "Requirements and connection help": the detail that only some people need. */
-const ConnectionHelp: React.FC<{ guide: ClientGuide; isAdmin: boolean; onNewTokenAgent: () => void }> = ({
-  guide,
-  isAdmin,
-  onNewTokenAgent,
-}) => (
+const ConnectionHelp: React.FC<{
+  guide: ClientGuide;
+  isAdmin: boolean;
+  toolNames: string[];
+  onNewTokenAgent: () => void;
+}> = ({ guide, isAdmin, toolNames, onNewTokenAgent }) => (
   <details className="group mt-6 border-t border-gp-line pt-4">
     <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 rounded-sm text-[15px]/normal font-semibold text-gp-link [&::-webkit-details-marker]:hidden">
       <ArrowRight aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-90" />
@@ -98,13 +104,14 @@ const ConnectionHelp: React.FC<{ guide: ClientGuide; isAdmin: boolean; onNewToke
         </section>
       ) : null}
 
-      <section aria-labelledby="connect-gmail-connector">
-        <h3 id="connect-gmail-connector" className={helpTitle}>
-          Switch off the built-in Gmail connector
+      <section aria-labelledby="connect-own-connectors">
+        <h3 id="connect-own-connectors" className={helpTitle}>
+          Switch off the client&apos;s own connectors
         </h3>
         <p className={helpText}>
-          If the client has its own Gmail connector turned on, it can read and send your email without going through
-          Gatepoint. Turn it off so your rules apply to every request.
+          If the client has its own connector for {toolNames.length ? toolNames.join(', ') : 'a tool Gatepoint governs'}{' '}
+          turned on, it can use that account without going through Gatepoint. Turn it off so your rules apply to every
+          request.
         </p>
       </section>
 
@@ -202,7 +209,12 @@ const ConnectPage: React.FC = () => {
               <div className="mt-6">
                 <ClientSteps steps={guide.steps} />
               </div>
-              <ConnectionHelp guide={guide} isAdmin={data.isAdmin} onNewTokenAgent={() => setCreatingAgent(true)} />
+              <ConnectionHelp
+                guide={guide}
+                isAdmin={data.isAdmin}
+                toolNames={data.toolNames}
+                onNewTokenAgent={() => setCreatingAgent(true)}
+              />
             </div>
           ) : (
             <div className={cx(cardPad, 'flex flex-col gap-4')} aria-busy="true">

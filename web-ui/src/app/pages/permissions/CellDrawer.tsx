@@ -454,7 +454,7 @@ const CellDrawer: React.FC<{
   const fallback = resolveCell(data, data.rules, ALL_AGENTS, target.toolId, target.verb);
   const phrase = cellPhrase(base.actions, verb.label);
   const isDefaultRow = target.agentId === ALL_AGENTS;
-  const named = actionLabel(tool.id, verb.id, verb.label);
+  const named = actionLabel(tool, verb.id, verb.label);
   const title = named === verb.label ? `${verb.label} in ${tool.name}` : named;
   const scope = isDefaultRow ? 'Workspace default' : `Exception for ${agent.name}`;
   const fields = cellFields(base.actions);

@@ -5,8 +5,7 @@
 // setup flows (Add agent, Connections); this page only says what is left and links there.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bot, Inbox, Mail, Plus } from 'lucide-react';
-import { consentApi } from '../../../services/consentApi';
+import { Bot, Inbox, Plug, Plus } from 'lucide-react';
 import { dashboardApi } from '../../../services/dashboardApi';
 import { EmptyState, Skeleton } from '../../../ui';
 import { actionLabel } from '../../data/actionLabels';
@@ -29,6 +28,7 @@ import { DECISION_META } from '../../ui/decisions';
 import { LoadError, Notice, Select, Status, Tabs } from '../../ui/kit';
 import { button, card, cellSub, cellTitle, cx, rowHover, table, tableScroll, td, textLink, th } from '../../ui/styles';
 import { fetchConnections, type Connection } from '../connections/api';
+import { connectorIcon } from '../connections/connectors';
 import { timeAgo, useNow } from '../approvals/approvalView';
 import { resolveCell } from '../permissions/rules';
 
@@ -354,37 +354,48 @@ const AgentsSection: React.FC<{ stats: Resource<HomeStats> }> = ({ stats }) => {
   );
 };
 
-const ToolAccountsSection: React.FC<{ connections: Resource<Connection[]> }> = ({ connections }) => (
-  <SideSection title="Tool accounts" to="/connections" linkLabel="Manage">
-    {connections.status === 'loading' ? <SideLoading /> : null}
-    {connections.status === 'error' ? (
-      <p className="text-sm/normal text-gp-block">Couldn&apos;t load tool accounts.</p>
-    ) : null}
-    {connections.status === 'ready' && connections.data.length === 0 ? (
-      <p className="text-sm/normal text-gp-fg-2">No Gmail account connected.</p>
-    ) : null}
-    {connections.status === 'ready' && connections.data.length > 0 ? (
-      <ul className="flex flex-col gap-2.5">
-        {connections.data.map((connection) => (
-          <li key={connection.id} className="flex items-start gap-3">
-            <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-white/[0.06]">
-              <Mail className="h-4 w-4 text-gp-fg-2" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[15px]/snug font-semibold text-white">
-                {connection.connectorId === 'gmail' ? 'Gmail' : connection.connectorId}
+const ToolAccountsSection: React.FC<{
+  connections: Resource<Connection[]>;
+  rules: Resource<PermissionsData>;
+}> = ({ connections, rules }) => {
+  // The tool's name from the gateway's connector list ("Gmail"); its id until that has loaded.
+  const toolName = (id: string) =>
+    (rules.status === 'ready' ? rules.data.tools.find((tool) => tool.id === id)?.name : undefined) ?? id;
+  return (
+    <SideSection title="Tool accounts" to="/connections" linkLabel="Manage">
+      {connections.status === 'loading' ? <SideLoading /> : null}
+      {connections.status === 'error' ? (
+        <p className="text-sm/normal text-gp-block">Couldn&apos;t load tool accounts.</p>
+      ) : null}
+      {connections.status === 'ready' && connections.data.length === 0 ? (
+        <p className="text-sm/normal text-gp-fg-2">No tool account connected.</p>
+      ) : null}
+      {connections.status === 'ready' && connections.data.length > 0 ? (
+        <ul className="flex flex-col gap-2.5">
+          {connections.data.map((connection) => (
+            <li key={connection.id} className="flex items-start gap-3">
+              <span
+                aria-hidden="true"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-white/[0.06] text-gp-fg-2 [&_svg]:h-4 [&_svg]:w-4"
+              >
+                {React.createElement(connectorIcon(connection.connectorId))}
               </span>
-              <span className="block truncate text-[13px]/normal text-gp-fg-2">{connection.accountEmail}</span>
-            </span>
-            <Status tone={connection.status === 'ACTIVE' ? 'done' : 'block'} className="!text-[13px]">
-              {connection.status === 'ACTIVE' ? 'Connected' : 'Error'}
-            </Status>
-          </li>
-        ))}
-      </ul>
-    ) : null}
-  </SideSection>
-);
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px]/snug font-semibold text-white">
+                  {toolName(connection.connectorId)}
+                </span>
+                <span className="block truncate text-[13px]/normal text-gp-fg-2">{connection.accountEmail}</span>
+              </span>
+              <Status tone={connection.status === 'ACTIVE' ? 'done' : 'block'} className="!text-[13px]">
+                {connection.status === 'ACTIVE' ? 'Connected' : 'Error'}
+              </Status>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </SideSection>
+  );
+};
 
 /** "Read email: Allow", one line per action of each tool, for the workspace default row. */
 function defaultsOf(data: PermissionsData) {
@@ -395,7 +406,7 @@ function defaultsOf(data: PermissionsData) {
       return [
         {
           key: `${tool.id}.${verb.id}`,
-          label: actionLabel(tool.id, verb.id, `${tool.name} ${verb.label.toLowerCase()}`),
+          label: actionLabel(tool, verb.id, `${tool.name} ${verb.label.toLowerCase()}`),
           decision: cell.mixed ? null : cell.decision,
           conditions: cell.conditionCount > 0,
         },
@@ -404,8 +415,7 @@ function defaultsOf(data: PermissionsData) {
   );
 }
 
-const DefaultsSection: React.FC = () => {
-  const rules = useResource(fetchPermissions);
+const DefaultsSection: React.FC<{ rules: Resource<PermissionsData> }> = ({ rules }) => {
   const lines = rules.status === 'ready' ? defaultsOf(rules.data) : [];
   return (
     <SideSection title="Workspace defaults" to="/permissions" linkLabel="Review">
@@ -435,35 +445,29 @@ const DefaultsSection: React.FC = () => {
 
 // ---------- Setup ----------
 
-/** What is left before agents can work: one notice that links to the flow that does it. */
-const SetupNotice: React.FC = () => {
+/**
+ * What is left before agents can work: one notice that links to the flow that does it. No tool
+ * account in the workspace yet: Connections, where every tool the gateway supports can be connected.
+ * Then no AI client yet: Add agent.
+ */
+const SetupNotice: React.FC<{ connections: Resource<Connection[]> }> = ({ connections }) => {
   const onboarding = useResource(loadOnboarding);
-  if (onboarding.status !== 'ready') return null;
-  const { gmail, client } = onboarding.data;
-  if (!gmail.connected) {
+  if (connections.status === 'ready' && connections.data.length === 0) {
     return (
       <Notice
-        icon={Mail}
-        title="Connect a Gmail account"
+        icon={Plug}
+        title="Connect a tool account"
         action={
-          gmail.can_connect ? (
-            <a href={consentApi.googleConnectUrl('/overview')} className={button('primary', 'sm')}>
-              Connect Gmail
-            </a>
-          ) : (
-            <Link to="/connections" className={button('default', 'sm')}>
-              Open Connections
-            </Link>
-          )
+          <Link to="/connections" className={button('primary', 'sm')}>
+            Open Connections
+          </Link>
         }
       >
-        {gmail.can_connect
-          ? 'Agents act in Gmail through Gatepoint, so connect the mailbox they should use.'
-          : 'Gmail sign-in is not set up on this gateway yet. Connections says who can fix it.'}
+        Agents act in your tools through Gatepoint, so connect the accounts they should use.
       </Notice>
     );
   }
-  if (!client.connected) {
+  if (onboarding.status === 'ready' && !onboarding.data.client.connected) {
     return (
       <Notice
         icon={Plus}
@@ -487,6 +491,7 @@ const OverviewPage: React.FC = () => {
   const { count: badge, setCount } = usePendingApprovals();
   const stats = useResource(fetchHomeStats);
   const connections = useResource(fetchConnections);
+  const rules = useResource(fetchPermissions);
   const agentOptions = useResource(loadAgents);
   const [waiting, reloadWaiting] = useReloadableResource(loadWaiting);
   const [recent, reloadRecent] = useReloadableResource(loadRecent);
@@ -537,7 +542,7 @@ const OverviewPage: React.FC = () => {
         </Notice>
       ) : null}
 
-      <SetupNotice />
+      <SetupNotice connections={connections} />
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 min-[1180px]:grid-cols-[minmax(0,1fr)_280px]">
         <RequestsPanel
@@ -555,8 +560,8 @@ const OverviewPage: React.FC = () => {
           className="grid gap-5 min-[1180px]:flex min-[1180px]:flex-col md:max-[1179px]:grid-cols-3 md:max-[1179px]:gap-6 [&>section]:md:max-[1179px]:border-b-0"
         >
           <AgentsSection stats={stats} />
-          <ToolAccountsSection connections={connections} />
-          <DefaultsSection />
+          <ToolAccountsSection connections={connections} rules={rules} />
+          <DefaultsSection rules={rules} />
         </aside>
       </div>
     </>

@@ -1,9 +1,10 @@
-// The Connections page against a stubbed gateway: a Gmail panel listing the workspace's connections
-// (account, plain-word permissions, status, last used, owner); Connect account and Reconnect go to the
-// gateway's start URL with return_to=/connections; each error code from the callback shows its own
-// message; Disconnect asks first, says it revokes at Google, then calls DELETE
-// /v1/dashboard/connections/:id. When the gateway can't connect Gmail, admins get the setup steps and
-// members are told who can fix it.
+// The Connections page against a stubbed gateway. Every tool, its connect flow and its actions come
+// from GET /v1/dashboard/rules (the connector manifests), the accounts from GET /v1/dashboard/connections:
+// one panel per tool listing its accounts (account, what agents can do, status, last used, owner);
+// Connect account and Reconnect go to the connector's connect path with return_to=/connections; each
+// error code from the callback shows its own message; Disconnect asks first, says it revokes at the
+// provider, then calls DELETE /v1/dashboard/connections/:id. When the gateway can't run a provider's
+// connect flow, admins get the setup steps and members are told who can fix it.
 // Negative cases: Cancel sends nothing; a member who is neither the owner nor an admin sees no
 // Disconnect (and only the owner gets Reconnect); a refused disconnect keeps the row and says why;
 // an unknown or inherited error code (?error=constructor) gets the generic message, not a crash; a
@@ -49,6 +50,41 @@ const OTHERS = wire({
   last_used_at: null,
 });
 
+const action = (id: string, verb: string, title: string, scopes: string[]) => ({
+  id,
+  connector_id: id.split('.')[0],
+  verb,
+  title,
+  risk_tier: 'READ',
+  default_effect: 'ALLOW',
+  args: [],
+  scopes,
+  condition_fields: [],
+});
+
+const GMAIL_CONNECTOR = (available: boolean) => ({
+  id: 'gmail',
+  name: 'Gmail',
+  description: 'Agents can search and read email, write drafts and forward messages.',
+  verb_labels: { read: 'Read email', create: 'Create draft', send: 'Forward email' },
+  connect: { provider: 'google', path: '/v1/connections/google/start', available },
+});
+
+const GMAIL_ACTIONS = [
+  action('gmail.search_messages', 'read', 'Search email', [`${GMAIL}.readonly`]),
+  action('gmail.get_message', 'read', 'Read an email', [`${GMAIL}.readonly`]),
+  action('gmail.create_draft', 'create', 'Create a draft', [`${GMAIL}.compose`]),
+  action('gmail.forward', 'send', 'Forward an email', [`${GMAIL}.send`, `${GMAIL}.readonly`]),
+];
+
+/** GET /v1/dashboard/rules as the gateway sends it, with the given connectors and actions. */
+const rules = ({
+  admin = false,
+  canConnect = true,
+  connectors = [GMAIL_CONNECTOR(canConnect)] as unknown[],
+  actions = GMAIL_ACTIONS as unknown[],
+} = {}) => ({ can_edit: admin, organization_domains: [], connectors, agents: [], actions, cells: [] });
+
 const Where: React.FC = () => <p data-testid="where">{useLocation().pathname + useLocation().search}</p>;
 
 function renderPage({
@@ -67,7 +103,7 @@ function renderPage({
   const api = stubFetch({
     'GET /v1/dashboard/tenant': () => json(200, { tenant: { id: 't1', name: 'Acme' } }),
     'GET /v1/dashboard/connections': () => json(200, { connections }),
-    'GET /v1/dashboard/rules': () => json(200, { can_edit: admin, agents: [] }),
+    'GET /v1/dashboard/rules': () => json(200, rules({ admin, canConnect })),
     'GET /v1/dashboard/onboarding': () =>
       json(200, {
         mcp_url: 'https://gatepoint.test/mcp',
@@ -111,7 +147,7 @@ describe('ConnectionsPage', () => {
 
     const mine = within(await row('priya@acme.test'));
     expect(mine.getByText('Connected')).toBeInTheDocument();
-    expect(mine.getByText(/Read your email · Send email/)).toBeInTheDocument();
+    expect(mine.getByText(/Search email · Read an email · Forward an email/)).toBeInTheDocument();
     expect(mine.getByText(/Connected by me@acme\.test \(you\)/)).toBeInTheDocument();
     expect(mine.getByText(/Last used 2 h ago/)).toBeInTheDocument();
     // The sign-in scopes only identify the account: they are not listed as permissions.
@@ -121,7 +157,8 @@ describe('ConnectionsPage', () => {
     expect(theirs.getByText(/Connected by sam@acme\.test/)).toBeInTheDocument();
     expect(theirs.queryByText(/\(you\)/)).not.toBeInTheDocument();
     expect(theirs.getByText(/Last used never/)).toBeInTheDocument();
-    expect(theirs.getByText(/Read your email$/)).toBeInTheDocument();
+    // Read-only: no draft and no forward (which also needs the send scope).
+    expect(theirs.getByText(/Search email · Read an email$/)).toBeInTheDocument();
   });
 
   it('hides disconnected accounts', async () => {
@@ -156,13 +193,23 @@ describe('ConnectionsPage', () => {
   });
 
   describe('tools come from the gateway, not from the page', () => {
-    const rules = (connectors: Array<{ id: string; name: string }>) => ({
-      'GET /v1/dashboard/rules': () => json(200, { can_edit: false, agents: [], connectors }),
+    const withTools = (connectors: Array<{ id: string; name: string }>) => ({
+      'GET /v1/dashboard/rules': () =>
+        json(
+          200,
+          rules({
+            connectors: connectors.map((tool) =>
+              tool.id === 'gmail'
+                ? GMAIL_CONNECTOR(true)
+                : { ...tool, description: null, verb_labels: {}, connect: null },
+            ),
+          }),
+        ),
     });
 
     it('shows one panel per tool the gateway supports, in its order', async () => {
       renderPage({
-        routes: rules([
+        routes: withTools([
           { id: 'gmail', name: 'Gmail' },
           { id: 'calendar', name: 'Google Calendar' },
         ]),
@@ -175,7 +222,7 @@ describe('ConnectionsPage', () => {
 
     it('says a tool this page cannot connect yet is not available here, with no Connect button (negative case)', async () => {
       renderPage({
-        routes: rules([
+        routes: withTools([
           { id: 'gmail', name: 'Gmail' },
           { id: 'calendar', name: 'Google Calendar' },
         ]),
@@ -196,7 +243,7 @@ describe('ConnectionsPage', () => {
     it('lists an account under its own tool, and still shows a tool the gateway no longer lists when an account uses it', async () => {
       renderPage({
         connections: [wire(), wire({ id: 'c-cal', connector_id: 'calendar', external_email: 'team@acme.test' })],
-        routes: rules([{ id: 'gmail', name: 'Gmail' }]),
+        routes: withTools([{ id: 'gmail', name: 'Gmail' }]),
       });
 
       await row('priya@acme.test');
@@ -205,6 +252,44 @@ describe('ConnectionsPage', () => {
       expect(
         within(screen.getByRole('region', { name: 'Gmail' })).queryByText('team@acme.test'),
       ).not.toBeInTheDocument();
+    });
+
+    it('words the callback for the connected tool, and connects a new tool through its own connect path', async () => {
+      renderPage({
+        path: '/connections?connected=calendar',
+        routes: {
+          'GET /v1/dashboard/rules': () =>
+            json(
+              200,
+              rules({
+                connectors: [
+                  GMAIL_CONNECTOR(true),
+                  {
+                    id: 'calendar',
+                    name: 'Google Calendar',
+                    description: 'Agents can read and add events.',
+                    verb_labels: { read: 'Read events' },
+                    connect: { provider: 'google', path: '/v1/connections/google-calendar/start', available: true },
+                  },
+                ],
+              }),
+            ),
+        },
+      });
+
+      expect(
+        await screen.findByText('Google Calendar is connected. Your agents can use it now, within your rules.'),
+      ).toBeInTheDocument();
+      const calendar = screen.getByRole('region', { name: 'Google Calendar' });
+      expect(within(calendar).getByRole('link', { name: 'Connect account for Google Calendar' })).toHaveAttribute(
+        'href',
+        'http://gateway.test/v1/connections/google-calendar/start?return_to=%2Fconnections',
+      );
+      expect(within(calendar).getByText('Agents can read and add events.')).toBeInTheDocument();
+      // One Google setup row serves both tools.
+      const setup = screen.getByText('Gateway setup').closest('details') as HTMLElement;
+      expect(within(setup).getAllByRole('heading', { level: 3 })).toHaveLength(1);
+      expect(setup).toHaveTextContent('Used by Gmail, Google Calendar');
     });
   });
 
@@ -323,14 +408,14 @@ describe('Missing gateway configuration', () => {
     expect(screen.queryByRole('link', { name: CONNECT })).not.toBeInTheDocument();
   });
 
-  it('keeps Connect account when the gateway setup cannot be read', async () => {
-    renderPage({ routes: { 'GET /v1/dashboard/onboarding': () => apiError(500, 'internal_error') } });
+  it('still lists the accounts when the tools cannot be read, and says so (negative case)', async () => {
+    renderPage({ routes: { 'GET /v1/dashboard/rules': () => apiError(500, 'internal_error', 'Rules broke') } });
 
     await row('priya@acme.test');
-    expect(screen.getByRole('link', { name: CONNECT })).toHaveAttribute('href', START_URL);
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load the tools this Gatepoint supports: Rules broke");
+    // Without the connector's connect flow there is nothing safe to link to.
+    expect(screen.queryByRole('link', { name: CONNECT })).not.toBeInTheDocument();
     expect(screen.queryByText(/isn't set up on this Gatepoint yet/)).not.toBeInTheDocument();
-    const setup = screen.getByText('Gateway setup').closest('details') as HTMLElement;
-    expect(within(setup).getByText('Unknown')).toBeInTheDocument();
   });
 });
 

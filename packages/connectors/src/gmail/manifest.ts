@@ -6,4 +6,8 @@ export const gmailConnector: ConnectorManifest<GmailClient> = {
   id: "gmail",
   name: "Gmail",
   actions: [searchMessages, getMessage, createDraft, forward],
+  description:
+    "Agents can search and read email, write drafts and forward messages, with every request going through your rules.",
+  verbLabels: { read: "Read email", create: "Create draft", send: "Forward email" },
+  connect: { provider: "google", path: "/v1/connections/google/start" },
 };

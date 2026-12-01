@@ -141,3 +141,12 @@ describe("defineAction", () => {
     expect(() => defineAction({ ...gmailForward, connectorId: "slack" })).toThrow(/must start with "slack\."/);
   });
 });
+
+describe("connector manifests describe themselves for the dashboard", () => {
+  it.each([gmailConnector])("$id names only verbs it has, and connects through a gateway path", (manifest) => {
+    const verbs = new Set(manifest.actions.map((action) => action.verb));
+    for (const verb of Object.keys(manifest.verbLabels ?? {})) expect(verbs).toContain(verb);
+    if (manifest.connect) expect(manifest.connect.path).toMatch(/^\/v1\//);
+    expect(manifest.description?.length ?? 1).toBeGreaterThan(0);
+  });
+});

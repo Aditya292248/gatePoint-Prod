@@ -10,7 +10,7 @@ export interface WorkspaceAccess {
   /** agent id -> kind. Empty when the rules could not be read. */
   agentKinds: Record<string, AgentKind>;
   /** The tools (connectors) this gateway supports, from its connector manifests. Empty when the rules could not be read. */
-  connectors: Array<{ id: string; name: string }>;
+  connectors: RulesResponse['connectors'];
 }
 
 export async function fetchWorkspaceAccess(): Promise<WorkspaceAccess> {

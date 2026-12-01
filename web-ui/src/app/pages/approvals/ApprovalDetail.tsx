@@ -93,15 +93,10 @@ function contentOf(approval: Detail['approval']) {
 
 /** What approving lets happen, in the action's own terms. */
 function consequenceOf(approval: Detail['approval'], to: string[]): string {
-  const who = to.length ? to.join(', ') : 'the recipient';
-  switch (approval.actionId) {
-    case 'gmail.forward':
-      return `Approving lets Gatepoint forward this message, with its attachments, to ${who} once, when the agent picks up your answer.`;
-    case 'gmail.create_draft':
-      return 'Approving creates a draft in the mailbox. It does not send an email.';
-    default:
-      return `Approving lets ${approval.actionTitle.toLowerCase()} run once, when the agent picks up your answer.`;
-  }
+  // Worded from the connector's action title, so any connector's actions read right.
+  const what = approval.actionTitle.charAt(0).toLowerCase() + approval.actionTitle.slice(1);
+  const where = to.length ? ` to ${to.join(', ')}` : '';
+  return `Approving lets Gatepoint ${what}${where} once, when ${approval.agentName} picks up your answer. Nothing else is allowed by it.`;
 }
 
 const Countdown: React.FC<{ expiresAt: string | null }> = ({ expiresAt }) => {
@@ -262,7 +257,7 @@ const ApprovalDetail: React.FC<{
         {item.summary}
       </h2>
       <p className="mt-2 text-[15px]/normal text-gp-fg-2">
-        <b className="font-semibold text-white">{item.agentName}</b> asked to {item.actionTitle.toLowerCase()} in Gmail{' '}
+        <b className="font-semibold text-white">{item.agentName}</b> asked to {item.actionTitle.toLowerCase()}{' '}
         {timeAgo(item.createdAt, now)}
         {item.userEmail ? `, acting for ${item.userEmail}` : ''}.
       </p>
@@ -290,7 +285,7 @@ const ApprovalDetail: React.FC<{
         <div className="mt-4 text-[15px]/normal">
           <h3 className="text-base/snug font-semibold text-white">{content.subject ? 'Draft' : 'Message'}</h3>
           <p className="mt-1 break-words text-gp-fg-2">
-            {content.subject ? `Subject: ${content.subject}` : `Message ${content.messageId}, with its attachments`}
+            {content.subject ? `Subject: ${content.subject}` : `Message ${content.messageId}`}
           </p>
         </div>
       ) : null}

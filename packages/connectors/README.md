@@ -25,6 +25,26 @@ An action (`ActionDefinition`, `src/types.ts`) has:
 
 `runAction` validates, derives and executes with no policy step, for tests and the fake.
 
+## Connectors and the dashboard
+
+A connector (`ConnectorManifest`) lists its actions and describes itself to the web dashboard, which
+reads everything per connector from `GET /v1/dashboard/rules` (`connectors[]`, and each action's
+`scopes`). A new connector needs no web UI change:
+
+| Field         | Dashboard use                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| `id`, `name`  | Its Connections panel and its column group in Permissions.                                         |
+| `description` | One sentence on what connecting an account lets agents do (an empty Connections panel).            |
+| `verbLabels`  | Permission column names per verb, e.g. `{ read: "Read email" }`; others keep "Read", "Create"...   |
+| `connect`     | `{ provider, path }`: the gateway route that starts "Connect account". Omit it until there is one. |
+
+The connect route returns to the web app with `?connected=<id>` or `?error=<code>&connector=<id>`. Without
+`connect`, the Connections panel says connecting isn't available yet. The gateway reports whether the
+provider is set up (`connect.available`: for `google`, a Google OAuth client and a vault key).
+
+On Connections, "Agents can" lists the action titles whose `scopes` the account granted. Approvals word
+what approving does from the action's `title`.
+
 ## Gmail
 
 | Action                  | Verb   | Tier  | Google scopes                     |

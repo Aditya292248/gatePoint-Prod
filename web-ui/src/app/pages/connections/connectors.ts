@@ -1,32 +1,24 @@
-// What the Connections page knows about each tool beyond what the gateway reports. The gateway lists
-// the tools it supports (its connector manifests, via GET /v1/dashboard/rules) and the accounts
-// connected to them; this table adds how to connect an account in the browser, its permissions in
-// words, and what the gateway needs to be set up. A tool missing from this table still gets its own
-// panel and its accounts, but no Connect button: the page says connecting it here isn't available yet.
+// What the Connections page shows for each tool, read from the gateway rather than written here:
+// the connectors it supports and how each connects (GET /v1/dashboard/rules → connectors, from the
+// connector manifests), each action's scopes (→ actions[].scopes), and the accounts connected
+// (GET /v1/dashboard/connections). Adding a connector to the gateway adds its panel here with no
+// change to this file. The only per-provider knowledge is below (PROVIDERS): who signs the person in,
+// where to remove access by hand, and the gateway settings a provider's connect flow needs. Many
+// connectors share one provider (Gmail, Calendar and Drive would all be "google").
 import { Calendar, HardDrive, Mail, Plug, type LucideIcon } from 'lucide-react';
-import { consentApi } from '../../../services/consentApi';
-import type { OnboardingState } from '../../../services/dashboardApi';
-import { CONNECT_ERROR_FALLBACK, connectErrorMessage, scopesInWords } from './messages';
+import { API_BASE_URL } from '../../../config';
+import type { PermissionAction, Tool } from '../../data/types';
+import { scopesInWords } from './messages';
 
 /** Whether this gateway can connect accounts for a tool: unknown when it could not be told. */
 export type Setup = 'ready' | 'missing' | 'unknown';
 
-export interface ConnectorUi {
-  /** Where the account lives, for revoke wording: "Google". */
-  provider: string;
-  /** Sends the browser to the gateway, which signs in at the provider and returns to `returnPath`. */
-  connectUrl: (returnPath: string) => string;
-  /** From the onboarding answer; null when it could not be read. */
-  setup: (onboarding: OnboardingState | null) => Setup;
-  /** One line for an empty panel: what connecting this tool lets agents do. */
-  pitch: string;
-  /** The granted scopes as things agents can do. */
-  scopesInWords: (scopes: string[]) => string[];
-  /** A failed connect, from the callback's ?error=<code>. */
-  connectError: (code: string) => string;
+export interface Provider {
+  /** "Google" */
+  name: string;
   /** Where to remove access by hand when the provider did not confirm a revoke. */
   revokeHint: string;
-  /** What the gateway needs before anyone can connect an account. */
+  /** What the gateway needs before anyone can connect an account through this provider. */
   requirement: {
     title: string;
     description: string;
@@ -35,17 +27,13 @@ export interface ConnectorUi {
     /** For everyone else: "Google sign-in and the credential vault". */
     memberNeeds: string;
   };
+  /** Granted scopes in words, for when the gateway's action list is not available. */
+  scopesInWords: (scopes: string[]) => string[];
 }
 
-const KNOWN: Record<string, ConnectorUi> = {
-  gmail: {
-    provider: 'Google',
-    connectUrl: (returnPath) => consentApi.googleConnectUrl(returnPath),
-    setup: (onboarding) => (!onboarding ? 'unknown' : onboarding.gmail.can_connect ? 'ready' : 'missing'),
-    pitch:
-      'Connect a Gmail account so your agents can read, draft and send email, with every request going through your rules.',
-    scopesInWords,
-    connectError: connectErrorMessage,
+const PROVIDERS: Record<string, Provider> = {
+  google: {
+    name: 'Google',
     revokeHint: 'Also remove Gatepoint at myaccount.google.com/permissions to be sure.',
     requirement: {
       title: 'Google sign-in and credential vault',
@@ -53,40 +41,78 @@ const KNOWN: Record<string, ConnectorUi> = {
       adminNeeds: 'a Google OAuth client and a credential vault key',
       memberNeeds: 'Google sign-in and the credential vault',
     },
+    scopesInWords,
   },
 };
 
-export const connectorUi = (id: string): ConnectorUi | null =>
-  Object.prototype.hasOwnProperty.call(KNOWN, id) ? KNOWN[id] : null;
+const titleCase = (id: string) => id.charAt(0).toUpperCase() + id.slice(1).replace(/[_-]+/g, ' ');
+
+/** The provider a tool connects through, or null when it has no connect flow. Unknown providers get plain wording. */
+export function providerOf(tool: Pick<Tool, 'connect'>): Provider | null {
+  if (!tool.connect) return null;
+  const known = Object.prototype.hasOwnProperty.call(PROVIDERS, tool.connect.provider)
+    ? PROVIDERS[tool.connect.provider]
+    : null;
+  if (known) return known;
+  const name = titleCase(tool.connect.provider);
+  return {
+    name,
+    revokeHint: `Also remove Gatepoint from your ${name} account settings to be sure.`,
+    requirement: {
+      title: `${name} sign-in and credential vault`,
+      description: `Connect account needs ${name} sign-in set up on the gateway and the vault key that encrypts saved sign-ins.`,
+      adminNeeds: `${name} sign-in and a credential vault key`,
+      memberNeeds: `${name} sign-in and the credential vault`,
+    },
+    scopesInWords: (scopes) => scopes,
+  };
+}
+
+/** Whether "Connect account" can run for this tool on this gateway. */
+export const setupOf = (tool: Pick<Tool, 'connect'>): Setup =>
+  !tool.connect ? 'unknown' : tool.connect.available ? 'ready' : 'missing';
+
+/** The gateway URL that starts connecting an account, returning to `returnPath` in the web app. */
+export const connectUrl = (tool: Pick<Tool, 'connect'>, returnPath: string): string | null =>
+  tool.connect
+    ? `${API_BASE_URL}${tool.connect.path}?${new URLSearchParams({ return_to: returnPath }).toString()}`
+    : null;
+
+/**
+ * What agents can do with an account: the titles of the tool's actions whose scopes the account
+ * granted, in the gateway's order. Without the gateway's action list, the provider's scope words.
+ */
+export function grantedActions(tool: Tool, actions: PermissionAction[] | null, granted: string[]): string[] {
+  const own = actions?.filter((action) => action.toolId === tool.id) ?? [];
+  if (own.length && own.some((action) => action.scopes.length)) {
+    const have = new Set(granted);
+    return own.filter((action) => action.scopes.every((scope) => have.has(scope))).map((action) => action.title);
+  }
+  return providerOf(tool)?.scopesInWords(granted) ?? granted;
+}
 
 const ICONS: Record<string, LucideIcon> = { gmail: Mail, calendar: Calendar, drive: HardDrive };
 
 export const connectorIcon = (id: string): LucideIcon => ICONS[id] ?? Plug;
 
-export interface Tool {
-  id: string;
-  name: string;
-}
-
-/** "gmail" -> "Gmail" when the gateway did not name it. */
-const nameFromId = (id: string) => id.charAt(0).toUpperCase() + id.slice(1).replace(/[_-]+/g, ' ');
+/** A tool the page only knows from an account connected to it (the gateway no longer lists it, or the list failed). */
+export const unlistedTool = (id: string): Tool => ({
+  id,
+  name: titleCase(id),
+  icon: 'activity',
+  description: null,
+  verbLabels: {},
+  connect: null,
+});
 
 /**
  * The tools to show, in the gateway's order: every tool it supports, then any tool an account is
- * connected to that it no longer lists. Without the gateway's list (the rules could not be read),
- * the tools this page knows how to connect stand in for it.
+ * connected to that it no longer lists.
  */
 export function toolsToShow(supported: Tool[], connectedIds: string[]): Tool[] {
-  const base = supported.length ? supported : Object.keys(KNOWN).map((id) => ({ id, name: nameFromId(id) }));
-  const tools = [...base];
+  const tools = [...supported];
   for (const id of connectedIds) {
-    if (!tools.some((tool) => tool.id === id)) tools.push({ id, name: nameFromId(id) });
+    if (!tools.some((tool) => tool.id === id)) tools.push(unlistedTool(id));
   }
   return tools;
 }
-
-/** A failed connect for a tool this page does not know: a plain fallback. */
-export const connectErrorFor = (id: string | null, code: string): string =>
-  id
-    ? (connectorUi(id)?.connectError(code) ?? CONNECT_ERROR_FALLBACK.replace('Gmail', nameFromId(id)))
-    : connectErrorMessage(code);

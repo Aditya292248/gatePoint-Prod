@@ -218,7 +218,7 @@ const RulesTable: React.FC<{
                 scope="col"
                 className="whitespace-nowrap bg-gp-raised px-4 py-2.5 text-[13px]/normal font-medium text-gp-fg-2 last:pr-5"
               >
-                {actionLabel(tool.id, verb.id, verb.label)}
+                {actionLabel(tool, verb.id, verb.label)}
               </th>
             ))}
           </tr>
@@ -238,7 +238,7 @@ const RulesTable: React.FC<{
                 <span className="mt-0.5 block text-[13px]/normal text-gp-fg-2">{rowSub(agent)}</span>
               </th>
               {verbs.map((verb, col) => {
-                const action = actionLabel(tool.id, verb.id, verb.label);
+                const action = actionLabel(tool, verb.id, verb.label);
                 return (
                   <td
                     key={verb.id}

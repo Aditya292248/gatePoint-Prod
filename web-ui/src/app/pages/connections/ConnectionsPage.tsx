@@ -1,65 +1,70 @@
-// /connections: the tool accounts agents can use, one panel per tool the gateway supports (its
-// connector manifests, from GET /v1/dashboard/rules), each with the accounts connected to it. How to
-// connect a tool in the browser lives in ./connectors.ts; for Gmail, "Connect account" is a browser
-// navigation to the gateway, which sends the person to Google and back here with ?connected=gmail or
-// ?error=<code>&connector=gmail. A tool the page cannot connect yet says so. Disconnect asks first,
-// because it revokes the access at the provider. When the gateway lacks what a tool needs to connect,
+// /connections: the tool accounts agents can use. One panel per tool the gateway supports, in its
+// order, each with the accounts connected to it. Everything per tool comes from the gateway (GET
+// /v1/dashboard/rules: the connector manifests' names, descriptions, connect flows and action scopes;
+// GET /v1/dashboard/connections: the accounts), so a new connector appears here with no change to
+// this page. See ./connectors.ts.
+//
+// "Connect account" is a browser navigation to the connector's connect path on the gateway, which
+// sends the person to the provider and back here with ?connected=<tool> or ?error=<code>&connector=
+// <tool>. A tool without a connect flow says connecting it here isn't available yet. Disconnect asks
+// first, because it revokes the access at the provider. When the gateway lacks what a provider needs,
 // admins get the setup steps and everyone else is told who can fix it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Plus, RefreshCw, Settings, X } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
-import { dashboardApi } from '../../../services/dashboardApi';
 import { Button, Dialog, DialogClose, EmptyState, Skeleton, useToast } from '../../../ui';
+import { fetchPermissions } from '../../data/api';
 import { lastUsedText } from '../../data/relativeTime';
+import type { PermissionAction, Tool } from '../../data/types';
 import { useReloadableResource } from '../../data/useReloadableResource';
-import { fetchWorkspaceAccess } from '../../data/workspace';
 import PageHead from '../../shell/PageHead';
 import { LoadError, Notice, Panel, Status, type StatusTone } from '../../ui/kit';
 import { card, cx, iconButton, textLink } from '../../ui/styles';
 import { disconnectConnection, fetchConnections, type Connection } from './api';
 import {
-  connectErrorFor,
+  connectUrl,
   connectorIcon,
-  connectorUi,
+  grantedActions,
+  providerOf,
+  setupOf,
   toolsToShow,
-  type ConnectorUi,
+  unlistedTool,
+  type Provider,
   type Setup,
-  type Tool,
 } from './connectors';
-import { connectionErrorMessage } from './messages';
+import { connectErrorMessage, connectionErrorMessage } from './messages';
 
-/** Where Google sends the person back to. */
+/** Where the provider sends the person back to. */
 const RETURN_PATH = '/connections';
 
-type CallbackNotice = { tone: 'success' | 'error'; text: string };
+/** What the gateway's callback put in the address, kept raw until the tools are known. */
+type Callback = { kind: 'connected'; tool: string } | { kind: 'error'; code: string; tool: string | null };
 
-/** What the gateway's callback put in the address: ?connected=<tool>, or ?error=<code>&connector=<tool>. */
-function noticeFrom(params: URLSearchParams): CallbackNotice | null {
+function callbackFrom(params: URLSearchParams): Callback | null {
   const error = params.get('error');
-  if (error) return { tone: 'error', text: connectErrorFor(params.get('connector'), error) };
+  if (error) return { kind: 'error', code: error, tool: params.get('connector') };
   const connected = params.get('connected');
-  if (connected) {
-    const name = connected === 'gmail' ? 'Gmail' : connected;
-    return { tone: 'success', text: `${name} is connected. Your agents can use it now, within your rules.` };
-  }
-  return null;
+  return connected ? { kind: 'connected', tool: connected } : null;
 }
 
 const load = async () => {
-  const [connections, access, onboarding] = await Promise.all([
+  const [connections, rules] = await Promise.all([
     fetchConnections(),
-    fetchWorkspaceAccess(),
-    // Only to learn whether this gateway can connect each tool; the page works without it.
-    dashboardApi.getOnboarding().catch(() => null),
+    // The tools, how each connects and its actions; the accounts still show if this fails.
+    fetchPermissions().catch((error: unknown) => (error instanceof Error ? error : new Error(String(error)))),
   ]);
-  const tools = toolsToShow(
-    access.connectors,
-    connections.map((connection) => connection.connectorId),
-  );
-  const setups: Record<string, Setup> = {};
-  for (const tool of tools) setups[tool.id] = connectorUi(tool.id)?.setup(onboarding) ?? 'unknown';
-  return { connections, isAdmin: access.isAdmin, tools, setups };
+  const supported = rules instanceof Error ? [] : rules.tools;
+  return {
+    connections,
+    isAdmin: rules instanceof Error ? false : rules.canEdit,
+    tools: toolsToShow(
+      supported,
+      connections.map((connection) => connection.connectorId),
+    ),
+    actions: rules instanceof Error ? null : rules.actions,
+    toolsError: rules instanceof Error ? rules : null,
+  };
 };
 
 const sameEmail = (a: string | undefined, b: string) => !!a && a.toLowerCase() === b.toLowerCase();
@@ -67,15 +72,17 @@ const sameEmail = (a: string | undefined, b: string) => !!a && a.toLowerCase() =
 const ConnectionRow: React.FC<{
   connection: Connection;
   tool: Tool;
-  ui: ConnectorUi | null;
+  actions: PermissionAction[] | null;
   isOwner: boolean;
   canDisconnect: boolean;
   canReconnect: boolean;
   canConnect: boolean;
   onDisconnect: (connection: Connection) => void;
-}> = ({ connection, tool, ui, isOwner, canDisconnect, canReconnect, canConnect, onDisconnect }) => {
-  const scopes = ui ? ui.scopesInWords(connection.scopes) : connection.scopes;
+}> = ({ connection, tool, actions, isOwner, canDisconnect, canReconnect, canConnect, onDisconnect }) => {
+  const can = grantedActions(tool, actions, connection.scopes);
   const broken = connection.status === 'ERROR';
+  const provider = providerOf(tool);
+  const reconnectHref = connectUrl(tool, RETURN_PATH);
   return (
     <li className="flex flex-wrap items-start gap-x-4 gap-y-3 border-t border-gp-line px-5 py-4 first:border-t-0 max-md:px-4">
       <span
@@ -92,20 +99,20 @@ const ConnectionRow: React.FC<{
         </p>
         <p className="mt-1.5 text-sm/normal text-gp-fg-2">
           <span className="text-gp-fg-3">Agents can: </span>
-          {scopes.length ? scopes.join(' · ') : `Nothing yet. No ${tool.name} permissions were granted.`}
+          {can.length ? can.join(' · ') : `Nothing yet. No ${tool.name} permissions were granted.`}
         </p>
         {broken ? (
           <p role="note" className="mt-1.5 text-sm/normal text-gp-block">
-            {connectionErrorMessage(connection.lastError)}
+            {connectionErrorMessage(connection.lastError, provider?.name ?? 'The provider')}
             {canReconnect ? ' Reconnect to fix it.' : ' Only the person who connected it can reconnect.'}
           </p>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Status tone={broken ? 'block' : 'done'}>{broken ? 'Error' : 'Connected'}</Status>
-        {broken && canReconnect && canConnect && ui ? (
+        {broken && canReconnect && canConnect && reconnectHref ? (
           <Button asChild variant="primary" size="sm">
-            <a href={ui.connectUrl(RETURN_PATH)} aria-label={`Reconnect ${connection.accountEmail}`}>
+            <a href={reconnectHref} aria-label={`Reconnect ${connection.accountEmail}`}>
               <RefreshCw aria-hidden="true" />
               Reconnect
             </a>
@@ -128,7 +135,7 @@ const ConnectionRow: React.FC<{
 
 const DisconnectDialog: React.FC<{
   connection: Connection | null;
-  /** Where the account lives, e.g. Google; null when the page does not know the tool. */
+  /** Where the account lives, e.g. Google; null when the tool has no known provider. */
   provider: string | null;
   onClose: () => void;
   onDone: (upstreamRevoked: boolean) => void;
@@ -191,15 +198,15 @@ const DisconnectDialog: React.FC<{
   );
 };
 
-/** The gateway settings Gmail's Connect account needs, for admins. */
-const GmailSetupSteps: React.FC = () => (
+/** The gateway settings Google sign-in needs, for admins. */
+const GoogleSetupSteps: React.FC = () => (
   <>
     <p className="font-semibold text-white">Set these on the gateway, then restart it:</p>
     <ul className="mt-2 flex flex-col gap-1.5">
       <li>
         <code className="font-mono text-[13px] text-white">GOOGLE_CLIENT_ID</code> and{' '}
         <code className="font-mono text-[13px] text-white">GOOGLE_CLIENT_SECRET</code>: a Google OAuth web client with
-        the Gmail scopes and Gatepoint&apos;s redirect URIs.
+        the connectors&apos; scopes and Gatepoint&apos;s redirect URIs.
       </li>
       <li>
         <code className="font-mono text-[13px] text-white">VAULT_KEK_V1</code>: 32 random bytes, base64 (
@@ -208,7 +215,7 @@ const GmailSetupSteps: React.FC = () => (
     </ul>
     <p className="mt-2">
       With Docker Compose, put them in <code className="font-mono text-[13px] text-white">.env</code> with the{' '}
-      <code className="font-mono text-[13px] text-white">GATEPOINT_</code> prefix. The README&apos;s Gmail section and{' '}
+      <code className="font-mono text-[13px] text-white">GATEPOINT_</code> prefix. The README and{' '}
       <code className="font-mono text-[13px] text-white">docs/deploy.md</code> (step 5) walk through creating the Google
       client.
     </p>
@@ -221,62 +228,69 @@ const SETUP_STATUS: Record<Setup, { tone: StatusTone; label: string }> = {
   unknown: { tone: 'neutral', label: 'Unknown' },
 };
 
-/** The gateway's settings behind each tool's Connect account, and (for admins) how to add them. */
-const GatewaySetup = React.forwardRef<
-  HTMLDetailsElement,
-  { items: Array<{ tool: Tool; ui: ConnectorUi; setup: Setup }>; isAdmin: boolean }
->(({ items, isAdmin }, ref) => (
-  <details ref={ref} className="group border-t border-gp-line pt-4">
-    <summary className="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm text-[15px]/normal font-semibold text-gp-link">
-      Gateway setup
-    </summary>
-    <div className={cx(card, 'mt-3')}>
-      {items.map(({ tool, ui, setup }) => {
-        const status = SETUP_STATUS[setup];
-        return (
-          <div key={tool.id} className="border-t border-gp-line first:border-t-0">
-            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-4 max-md:px-4">
-              <div className="min-w-0 flex-1 basis-64">
-                <h3 className="text-base/snug font-semibold text-white">
-                  {tool.name}: {ui.requirement.title}
-                </h3>
-                <p className="mt-1 text-sm/normal text-gp-fg-2">{ui.requirement.description}</p>
+/** One row per sign-in provider the tools use: Gmail, Calendar and Drive would share "google". */
+interface ProviderSetup {
+  key: string;
+  provider: Provider;
+  tools: Tool[];
+  setup: Setup;
+}
+
+/** The gateway's settings behind each provider's Connect account, and (for admins) how to add them. */
+const GatewaySetup = React.forwardRef<HTMLDetailsElement, { items: ProviderSetup[]; isAdmin: boolean }>(
+  ({ items, isAdmin }, ref) => (
+    <details ref={ref} className="group border-t border-gp-line pt-4">
+      <summary className="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm text-[15px]/normal font-semibold text-gp-link">
+        Gateway setup
+      </summary>
+      <div className={cx(card, 'mt-3')}>
+        {items.map(({ key, provider, tools, setup }) => {
+          const status = SETUP_STATUS[setup];
+          return (
+            <div key={key} className="border-t border-gp-line first:border-t-0">
+              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-4 max-md:px-4">
+                <div className="min-w-0 flex-1 basis-64">
+                  <h3 className="text-base/snug font-semibold text-white">{provider.requirement.title}</h3>
+                  <p className="mt-1 text-sm/normal text-gp-fg-2">
+                    {provider.requirement.description} Used by {tools.map((tool) => tool.name).join(', ')}.
+                  </p>
+                </div>
+                <Status tone={status.tone}>{status.label}</Status>
               </div>
-              <Status tone={status.tone}>{status.label}</Status>
-            </div>
-            {setup !== 'ready' ? (
-              <div className="border-t border-gp-line px-5 py-4 text-sm/normal text-gp-fg-2 max-md:px-4">
-                {isAdmin ? (
-                  tool.id === 'gmail' ? (
-                    <GmailSetupSteps />
+              {setup !== 'ready' ? (
+                <div className="border-t border-gp-line px-5 py-4 text-sm/normal text-gp-fg-2 max-md:px-4">
+                  {isAdmin ? (
+                    key === 'google' ? (
+                      <GoogleSetupSteps />
+                    ) : (
+                      <p>See the README for the gateway settings {provider.name} sign-in needs.</p>
+                    )
                   ) : (
-                    <p>See the {tool.name} section of the README for the settings it needs.</p>
-                  )
-                ) : (
-                  <p>Only a workspace admin or whoever runs this Gatepoint server can change these settings.</p>
-                )}
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  </details>
-));
+                    <p>Only a workspace admin or whoever runs this Gatepoint server can change these settings.</p>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </details>
+  ),
+);
 GatewaySetup.displayName = 'GatewaySetup';
 
-/** One tool's panel: its Connect button (when this page can connect it) and its connected accounts. */
+/** One tool's panel: its Connect button (when it has a connect flow that is set up) and its accounts. */
 const ToolPanel: React.FC<{
   tool: Tool;
   connections: Connection[];
-  setup: Setup;
+  actions: PermissionAction[] | null;
   isAdmin: boolean;
   onDisconnect: (connection: Connection) => void;
-}> = ({ tool, connections, setup, isAdmin, onDisconnect }) => {
+}> = ({ tool, connections, actions, isAdmin, onDisconnect }) => {
   const { user } = useAuth();
-  const ui = connectorUi(tool.id);
-  const Icon = connectorIcon(tool.id);
-  const canConnect = !!ui && setup !== 'missing';
+  const setup = setupOf(tool);
+  const href = connectUrl(tool, RETURN_PATH);
+  const canConnect = !!href && setup !== 'missing';
   // A Google sign-in stores no email in the browser, so ownership is unknown there:
   // offer the buttons and let the gateway refuse anyone who is not the owner or an admin.
   const identityKnown = !!user?.email;
@@ -285,9 +299,9 @@ const ToolPanel: React.FC<{
       title={tool.name}
       headingId={`tool-${tool.id}-title`}
       actions={
-        canConnect ? (
+        canConnect && href ? (
           <Button asChild variant="primary" size="sm">
-            <a href={ui.connectUrl(RETURN_PATH)}>
+            <a href={href}>
               <Plus aria-hidden="true" />
               Connect account<span className="sr-only"> for {tool.name}</span>
             </a>
@@ -305,7 +319,7 @@ const ToolPanel: React.FC<{
                 key={connection.id}
                 connection={connection}
                 tool={tool}
-                ui={ui}
+                actions={actions}
                 isOwner={isOwner}
                 canDisconnect={mayManage || isAdmin}
                 canReconnect={mayManage}
@@ -317,13 +331,13 @@ const ToolPanel: React.FC<{
         </ul>
       ) : (
         <EmptyState
-          icon={Icon}
+          icon={connectorIcon(tool.id)}
           title="No accounts connected yet"
           description={
-            !ui
+            !tool.connect
               ? `Connecting ${tool.name} from this page isn't available yet. Its actions are already listed in Permissions.`
               : canConnect
-                ? ui.pitch
+                ? (tool.description ?? `Connect a ${tool.name} account so your agents can use it, within your rules.`)
                 : `Accounts can be connected once ${tool.name} is set up on this Gatepoint.`
           }
         />
@@ -336,7 +350,7 @@ const ConnectionsPage: React.FC = () => {
   const { toast } = useToast();
   const [resource, reload] = useReloadableResource(load);
   const [params, setParams] = useSearchParams();
-  const [notice, setNotice] = useState<CallbackNotice | null>(() => noticeFrom(params));
+  const [callback, setCallback] = useState<Callback | null>(() => callbackFrom(params));
   const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
   const setupRef = useRef<HTMLDetailsElement>(null);
 
@@ -348,25 +362,28 @@ const ConnectionsPage: React.FC = () => {
     }
   }, [params, setParams]);
 
-  const disconnectingUi = disconnecting ? connectorUi(disconnecting.connectorId) : null;
+  const data = resource.status === 'ready' ? resource.data : null;
+  const toolById = (id: string | null) =>
+    id ? (data?.tools.find((tool) => tool.id === id) ?? unlistedTool(id)) : null;
+  const disconnectingTool = disconnecting ? toolById(disconnecting.connectorId) : null;
 
   const onDisconnected = useCallback(
     (upstreamRevoked: boolean) => {
-      const ui = disconnecting ? connectorUi(disconnecting.connectorId) : null;
+      const provider = disconnectingTool ? providerOf(disconnectingTool) : null;
       setDisconnecting(null);
       toast(
         upstreamRevoked
           ? { title: 'Disconnected', description: 'Gatepoint no longer has access to this account.', tone: 'success' }
           : {
-              title: `Disconnected, but ${ui?.provider ?? 'the provider'} did not confirm`,
-              description: ui?.revokeHint ?? 'Also remove Gatepoint from the account itself to be sure.',
+              title: `Disconnected, but ${provider?.name ?? 'the provider'} did not confirm`,
+              description: provider?.revokeHint ?? 'Also remove Gatepoint from the account itself to be sure.',
               tone: 'warning',
               duration: 10000,
             },
       );
       void reload();
     },
-    [disconnecting, reload, toast],
+    [disconnectingTool, reload, toast],
   );
 
   const showSetup = () => {
@@ -377,15 +394,29 @@ const ConnectionsPage: React.FC = () => {
     details.scrollIntoView?.({ block: 'start' });
   };
 
-  const data = resource.status === 'ready' ? resource.data : null;
-  // Tools the page can connect, with what the gateway needs for each.
-  const setupItems = data
-    ? data.tools.flatMap((tool) => {
-        const ui = connectorUi(tool.id);
-        return ui ? [{ tool, ui, setup: data.setups[tool.id] }] : [];
-      })
-    : [];
-  const missing = setupItems.filter((item) => item.setup === 'missing');
+  // The callback's message, worded for its tool once the tools are known.
+  let notice: { tone: 'success' | 'error'; text: string } | null = null;
+  if (callback) {
+    const tool = toolById(callback.tool);
+    const toolName = tool?.name ?? 'The account';
+    if (callback.kind === 'connected') {
+      notice = { tone: 'success', text: `${toolName} is connected. Your agents can use it now, within your rules.` };
+    } else {
+      const provider = (tool && providerOf(tool)?.name) ?? 'the provider';
+      notice = { tone: 'error', text: connectErrorMessage(callback.code, tool?.name ?? 'the account', provider) };
+    }
+  }
+
+  // One setup row per provider, for the tools that connect through it.
+  const providerSetups: ProviderSetup[] = [];
+  for (const tool of data?.tools ?? []) {
+    const provider = providerOf(tool);
+    if (!provider || !tool.connect) continue;
+    const existing = providerSetups.find((item) => item.key === tool.connect!.provider);
+    if (existing) existing.tools.push(tool);
+    else providerSetups.push({ key: tool.connect.provider, provider, tools: [tool], setup: setupOf(tool) });
+  }
+  const missing = providerSetups.filter((item) => item.setup === 'missing');
 
   let panels: React.ReactNode;
   if (resource.status === 'error') {
@@ -402,16 +433,25 @@ const ConnectionsPage: React.FC = () => {
       </section>
     );
   } else {
-    panels = data.tools.map((tool) => (
-      <ToolPanel
-        key={tool.id}
-        tool={tool}
-        connections={data.connections.filter((connection) => connection.connectorId === tool.id)}
-        setup={data.setups[tool.id]}
-        isAdmin={data.isAdmin}
-        onDisconnect={setDisconnecting}
-      />
-    ));
+    panels = (
+      <>
+        {data.toolsError ? (
+          <section className={card}>
+            <LoadError what="the tools this Gatepoint supports" error={data.toolsError} onRetry={() => void reload()} />
+          </section>
+        ) : null}
+        {data.tools.map((tool) => (
+          <ToolPanel
+            key={tool.id}
+            tool={tool}
+            connections={data.connections.filter((connection) => connection.connectorId === tool.id)}
+            actions={data.actions}
+            isAdmin={data.isAdmin}
+            onDisconnect={setDisconnecting}
+          />
+        ))}
+      </>
+    );
   }
 
   return (
@@ -436,7 +476,7 @@ const ConnectionsPage: React.FC = () => {
           <p className="flex-1">{notice.text}</p>
           <button
             type="button"
-            onClick={() => setNotice(null)}
+            onClick={() => setCallback(null)}
             aria-label="Dismiss this message"
             className={cx(iconButton, '-my-1.5 text-current')}
           >
@@ -445,25 +485,28 @@ const ConnectionsPage: React.FC = () => {
         </div>
       ) : null}
 
-      {data && missing.length
-        ? missing.map(({ tool, ui }) => (
-            <Notice
-              key={tool.id}
-              icon={Settings}
-              title={`Connecting ${tool.name} isn't set up on this Gatepoint yet.`}
-              action={
-                data.isAdmin ? (
-                  <Button variant="secondary" size="sm" onClick={showSetup}>
-                    Show setup steps
-                  </Button>
-                ) : undefined
-              }
-            >
-              {data.isAdmin
-                ? `The gateway needs ${ui.requirement.adminNeeds} before anyone can connect an account.`
-                : `Ask a workspace admin, or whoever runs this Gatepoint server, to set up ${ui.requirement.memberNeeds}.`}
-            </Notice>
-          ))
+      {data
+        ? missing.map(({ key, provider, tools }) => {
+            const names = tools.map((tool) => tool.name).join(' and ');
+            return (
+              <Notice
+                key={key}
+                icon={Settings}
+                title={`Connecting ${names} isn't set up on this Gatepoint yet.`}
+                action={
+                  data.isAdmin ? (
+                    <Button variant="secondary" size="sm" onClick={showSetup}>
+                      Show setup steps
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {data.isAdmin
+                  ? `The gateway needs ${provider.requirement.adminNeeds} before anyone can connect an account.`
+                  : `Ask a workspace admin, or whoever runs this Gatepoint server, to set up ${provider.requirement.memberNeeds}.`}
+              </Notice>
+            );
+          })
         : null}
 
       <div className="flex flex-col gap-4">
@@ -477,11 +520,13 @@ const ConnectionsPage: React.FC = () => {
         </p>
       </div>
 
-      {setupItems.length ? <GatewaySetup ref={setupRef} items={setupItems} isAdmin={data?.isAdmin ?? false} /> : null}
+      {providerSetups.length ? (
+        <GatewaySetup ref={setupRef} items={providerSetups} isAdmin={data?.isAdmin ?? false} />
+      ) : null}
 
       <DisconnectDialog
         connection={disconnecting}
-        provider={disconnectingUi?.provider ?? null}
+        provider={disconnectingTool ? (providerOf(disconnectingTool)?.name ?? null) : null}
         onClose={() => setDisconnecting(null)}
         onDone={onDisconnected}
       />

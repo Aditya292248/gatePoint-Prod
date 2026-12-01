@@ -113,7 +113,13 @@ interface WireCondition {
 export interface RulesResponse {
   can_edit: boolean;
   organization_domains: string[];
-  connectors: Array<{ id: string; name: string }>;
+  connectors: Array<{
+    id: string;
+    name: string;
+    description?: string | null;
+    verb_labels?: Partial<Record<VerbId, string>>;
+    connect?: { provider: string; path: string; available: boolean } | null;
+  }>;
   agents: Array<{ key: string; name: string; kind: 'SDK' | 'MCP_CLIENT' | null }>;
   actions: Array<{
     id: string;
@@ -123,6 +129,7 @@ export interface RulesResponse {
     risk_tier: string;
     default_effect: WireEffect;
     args: string[];
+    scopes?: string[];
     condition_fields: Array<{
       field: string;
       kind: ConditionField['kind'];
@@ -201,6 +208,7 @@ export function toPermissionsData(response: RulesResponse): PermissionsData {
       verb: action.verb as VerbId,
       title: action.title,
       args: action.args,
+      scopes: action.scopes ?? [],
       conditionFields: action.condition_fields.map((field) => ({
         field: field.field,
         kind: field.kind,
@@ -229,6 +237,9 @@ export function toPermissionsData(response: RulesResponse): PermissionsData {
       id: connector.id,
       name: connector.name,
       icon: TOOL_ICONS[connector.id] ?? 'activity',
+      description: connector.description ?? null,
+      verbLabels: connector.verb_labels ?? {},
+      connect: connector.connect ?? null,
     })),
     verbs: VERBS,
     agents: response.agents.map((agent) =>

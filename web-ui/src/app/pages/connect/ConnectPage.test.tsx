@@ -49,7 +49,8 @@ function renderPage(
 ) {
   const api = stubFetch({
     'GET /v1/dashboard/onboarding': respond,
-    'GET /v1/dashboard/rules': () => json(200, { can_edit: admin, agents: [] }),
+    'GET /v1/dashboard/rules': () =>
+      json(200, { can_edit: admin, agents: [], connectors: [{ id: 'gmail', name: 'Gmail' }] }),
     ...routes,
   });
   render(
@@ -210,13 +211,12 @@ describe('ConnectPage', () => {
     expect(choice('Claude Code')).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('keeps the Gmail connector and approval guidance in connection help', async () => {
+  it("names the gateway's tools when it says to switch off the client's own connectors, and keeps the approval guidance", async () => {
     renderPage();
 
     const details = help(await panel('ChatGPT'));
-    expect(
-      within(details).getByRole('heading', { name: 'Switch off the built-in Gmail connector' }),
-    ).toBeInTheDocument();
+    const own = within(details).getByRole('region', { name: "Switch off the client's own connectors" });
+    expect(own).toHaveTextContent('If the client has its own connector for Gmail turned on');
     const needsYou = within(details).getByRole('region', { name: 'When a request needs you' });
     expect(needsYou).toHaveTextContent('waits in Approvals until you approve or deny it');
     expect(within(needsYou).getByRole('link', { name: 'Open Approvals' })).toHaveAttribute('href', '/approvals');

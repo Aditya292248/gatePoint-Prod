@@ -91,7 +91,7 @@ describe('ApprovalDetail', () => {
     expect(screen.getByText(/^Expires in 1[23]:\d\d$/)).toBeInTheDocument();
     expect(
       screen.getByText(
-        /Approving lets Gatepoint forward this message, with its attachments, to billing@evil-payments.com once/,
+        /Approving lets Gatepoint forward an email to billing@evil-payments.com once, when Inbox agent picks up your answer/,
       ),
     ).toBeInTheDocument();
 
