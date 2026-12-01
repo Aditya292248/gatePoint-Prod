@@ -713,20 +713,25 @@ async function refreshTokens(github: GitHubAppConfig, refreshToken: string): Pro
  * vault while it is unexpired, or by refreshing (and vaulting the new single-use refresh token).
  * Concurrent calls for one connection share a single refresh. Throws GitHubConnectionError; on
  * bad_refresh_token the Connection is marked ERROR.
+ *
+ * `rejectedAccessToken` is a token GitHub just answered 401 to. It is not handed out again from the
+ * cache or the vault, so the caller gets a refreshed token (or a newer one another instance vaulted).
  */
 export async function getGitHubAccessToken(
   ref: { tenantId: string; connectionId: string },
-  options: { log?: Logger } = {},
+  options: { log?: Logger; rejectedAccessToken?: string } = {},
 ): Promise<GitHubAccessToken> {
+  const rejected = options.rejectedAccessToken;
   const cached = accessTokens.get(ref.connectionId);
-  if (cached && cached.tenantId === ref.tenantId && cached.expiresAt > Date.now()) {
+  if (cached && cached.tenantId === ref.tenantId && cached.expiresAt > Date.now() && cached.accessToken !== rejected) {
     return { accessToken: cached.accessToken, expiresAt: new Date(cached.expiresAt) };
   }
 
-  const key = `${ref.tenantId}|${ref.connectionId}`;
+  // A load after a 401 does not join an ordinary one, which could still return the rejected token.
+  const key = `${ref.tenantId}|${ref.connectionId}${rejected === undefined ? "" : "|after-401"}`;
   let pending = refreshes.get(key);
   if (!pending) {
-    pending = loadAccessToken(ref, options.log ?? defaultLogger).finally(() => refreshes.delete(key));
+    pending = loadAccessToken(ref, options.log ?? defaultLogger, rejected).finally(() => refreshes.delete(key));
     refreshes.set(key, pending);
   }
   return pending;
@@ -749,6 +754,7 @@ function cacheAndReturn(connection: Connection, tokens: VaultedTokens): GitHubAc
 async function loadAccessToken(
   ref: { tenantId: string; connectionId: string },
   baseLog: Logger,
+  rejectedAccessToken?: string,
 ): Promise<GitHubAccessToken> {
   const github = getConfig().github;
   if (!github) {
@@ -774,7 +780,7 @@ async function loadAccessToken(
     await markConnectionError(connection, "credential_missing");
     throw new GitHubConnectionError("credential_missing", "The connection has no stored GitHub token; reconnect it.");
   }
-  if (isFresh(stored.data)) {
+  if (isFresh(stored.data) && stored.data.accessToken !== rejectedAccessToken) {
     return cacheAndReturn(connection, stored.data);
   }
 

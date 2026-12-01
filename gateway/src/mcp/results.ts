@@ -37,6 +37,17 @@ export function rejectionResult(toolName: string, error: ExecuteActionError, con
         status: "connection_required",
         ...(error.details as Record<string, unknown>),
       });
+    case "upstream_failed": {
+      const { code, message } = error.details as { code: string; message: string };
+      const hint =
+        code === "upstream_error"
+          ? " Check the arguments (does the repository exist, and can the user reach it?) before trying again."
+          : " It did not run; you may try again shortly.";
+      return errorResult(
+        `${toolName} did not run: Gatepoint could not read what it needs to check the user's rules (${message}).${hint}`,
+        { status: "failed", code, message },
+      );
+    }
     case "unknown_action":
       return errorResult(`There is no tool called ${toolName}. Use one of the tools from tools/list.`);
     case "unknown_agent":
@@ -91,13 +102,13 @@ export function outcomeResult(toolName: string, outcome: HeldOutcome, connection
     case "failed": {
       if (outcome.code === "outcome_unknown") {
         return errorResult(
-          `${toolName} may or may not have happened: ${outcome.message} Do not call ${toolName} again. Tell the user, so they can check (for example, Gmail's Sent folder) before anyone tries it again.`,
+          `${toolName} may or may not have happened: ${outcome.message} Do not call ${toolName} again. Tell the user, so they can check (for example, Gmail's Sent folder or the GitHub repository) before anyone tries it again.`,
           { status: "outcome_unknown", code: outcome.code, message: outcome.message, tool_call_id: outcome.toolCallId },
         );
       }
       const hint =
         outcome.code === "connection_required"
-          ? ` Ask the user to reconnect Gmail at ${connectionsUrl}.`
+          ? ` Ask the user to reconnect the account at ${connectionsUrl}.`
           : outcome.code === "upstream_timeout"
             ? " It may or may not have happened: check before trying again."
             : "";
