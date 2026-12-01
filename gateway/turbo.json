@@ -3,7 +3,11 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/examples/inbox-agent/src/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/examples/inbox-agent/src/**",
+        "$TURBO_ROOT$/examples/repo-agent/src/**"
+      ]
     }
   }
 }

@@ -5,10 +5,12 @@
 //   node scripts/setup/demo.mjs [--url http://localhost:3000]
 //
 // 1. signs up a demo workspace and user (random password, saved to .gatepoint/demo-account.txt),
-// 2. creates an agent and a rule for it: allow, but ask before mail goes outside the workspace,
+// 2. creates an agent and rules for it: allow, but ask before mail goes outside the workspace, and
+//    let it commit only to the demo repositories, asking before a default branch or a workflow file,
 // 3. gives the user a demo Gmail connection (the fake connector's in-memory mailbox; dev databases only),
-// 4. mints an agent grant token and saves it to .gatepoint/demo-agent-token,
-// 5. checks the token by listing the tools over MCP.
+// 4. connects the fake GitHub (its demo repositories) through the gateway's own Connect GitHub flow,
+// 5. mints an agent grant token and saves it to .gatepoint/demo-agent-token,
+// 6. checks the token by listing the tools over MCP.
 //
 // The password and token are written to files and never printed.
 import { spawnSync } from "node:child_process";
@@ -41,15 +43,61 @@ export function gatewayUrl(argv, envText) {
 const MAIL_OUT_ACTIONS = new Set(["gmail.create_draft", "gmail.forward"]);
 const EXTERNAL_ASK = { field: "derived.external_recipients", operator: "equals", value: true, effect: "ASK" };
 
+// github.commit_file with the condition builder's GitHub presets: Only these repos (the fake GitHub's
+// two demo repositories), Never the default branch and Never workflow files.
+const DEMO_REPOS = ["acme/web", "acme/docs"];
+const GITHUB_COMMIT_RULE = {
+  effect: "ALLOW",
+  conditions: [
+    { field: "derived.repo", operator: "not_in", value: DEMO_REPOS, effect: "BLOCK" },
+    { field: "derived.is_default_branch", operator: "equals", value: true, effect: "ASK" },
+    { field: "derived.touches_workflows", operator: "equals", value: true, effect: "ASK" },
+  ],
+};
+
 /**
- * The demo agent's permission-grid rules (PUT /v1/dashboard/rules/:agentId/:actionId bodies): every
- * action allowed, but mail to anyone outside the workspace waits for approval.
+ * The demo agent's permission-grid rules (PUT /v1/dashboard/rules/:agentId/:actionId bodies):
+ * - Gmail: every action allowed, but mail to anyone outside the workspace waits for approval;
+ * - GitHub: commits allowed to a feature branch of the demo repositories, but a commit to a default
+ *   branch or a workflow file waits for approval; the other GitHub actions keep the workspace
+ *   defaults (reads allowed, issues and pull requests ask, deleting a branch blocked).
  */
 export function demoRules(actionIds) {
-  return actionIds.map((actionId) => ({
-    actionId,
-    body: { effect: "ALLOW", conditions: MAIL_OUT_ACTIONS.has(actionId) ? [EXTERNAL_ASK] : [] },
-  }));
+  return actionIds.flatMap((actionId) => {
+    if (actionId === "github.commit_file") return [{ actionId, body: GITHUB_COMMIT_RULE }];
+    if (actionId.startsWith("github.")) return [];
+    return [{ actionId, body: { effect: "ALLOW", conditions: MAIL_OUT_ACTIONS.has(actionId) ? [EXTERNAL_ASK] : [] } }];
+  });
+}
+
+/**
+ * Connects the fake GitHub for the signed-in user: the gateway's own Connect GitHub flow, which in
+ * CONNECTOR_MODE=fake sends /start straight to /callback with a one-time code. Both requests go to the
+ * gateway itself (the redirect may name the web origin, whose proxy refuses the admin header).
+ */
+export async function connectFakeGitHub(base, session, fetchImpl = fetch) {
+  const headers = { "X-Root-Admin-Token": session };
+  const start = await fetchImpl(`${base}/v1/connections/github/start`, { headers, redirect: "manual" });
+  const callback = start.headers.get("location");
+  const cookie = start.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .find((value) => value.startsWith("gp_github_oauth="));
+  if (start.status !== 302 || !callback || !cookie) {
+    throw new Error(`GET /v1/connections/github/start answered ${start.status}; is GitHub's fake mode on (step 4)?`);
+  }
+  const { pathname, search } = new URL(callback);
+  if (pathname !== "/v1/connections/github/callback") {
+    throw new Error(`Connect GitHub went to ${pathname}, not the fake callback: the gateway is not in fake mode.`);
+  }
+  const done = await fetchImpl(`${base}${pathname}${search}`, {
+    headers: { ...headers, Cookie: cookie },
+    redirect: "manual",
+  });
+  const back = done.headers.get("location") ?? "";
+  if (done.status !== 302 || new URL(back, base).searchParams.get("connected") !== "github") {
+    throw new Error(`Connect GitHub did not finish (${done.status} ${back.slice(0, 200)}).`);
+  }
 }
 
 /** Reads a JSON-RPC result from a JSON or an SSE (text/event-stream) response body. */
@@ -161,6 +209,7 @@ VALUES ('demo-mailbox-${userId}', '${tenantId}', '${userId}', 'gmail', 'demo-mai
         ARRAY[${GMAIL_SCOPES.map((scope) => `'${scope}'`).join(", ")}], now())
 ON CONFLICT DO NOTHING;`;
   compose(["exec", "-T", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-q", "-U", "gatepoint", "-d", "gatepoint"], sql);
+  await connectFakeGitHub(base, session);
 
   const grant = await call(base, "POST", `/v1/dashboard/agents/${agentId}/grants`, { session });
   writeFileSync(TOKEN_FILE, grant.json.token, { mode: 0o600 });
