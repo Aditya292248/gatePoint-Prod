@@ -1,7 +1,19 @@
 // The shape every connector action has. The gateway lists actions as MCP tools, validates the agent's
 // arguments with `args`, computes policy facts with `derive`, evaluates policy, and only then calls
 // `execute`. Nothing here touches a database, a token vault or HTTP routes.
-import type { GridConditionField, GridFieldKind } from "@gatepoint/policy";
+import {
+  GRID_LIST_OPERATORS,
+  gridConditionFormatProblem,
+  gridConditionKindProblem,
+  gridConditionSchema,
+  normalizeRepositoryName,
+  type GridCondition,
+  type GridConditionField,
+  type GridConditionOperator,
+  type GridEffect,
+  type GridFieldKind,
+  type GridValueFormat,
+} from "@gatepoint/policy";
 import type { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 
@@ -30,6 +42,33 @@ export interface FactDeclaration {
   label: string;
   // For a boolean fact: how it reads when false.
   falseLabel?: string;
+  // For a text fact derived in a canonical form (a lowercased owner/name): conditions on it must
+  // use that form, and the gateway refuses any other spelling.
+  format?: GridValueFormat;
+}
+
+// A condition row the builder offers by name ("Only these repos"), on top of the generic field,
+// operator and value controls. Choosing one adds an ordinary row, so it is saved, validated and
+// compiled like any other; a saved row that matches a preset reads as the preset's sentence.
+export interface ConditionPreset {
+  // Stable within the action, e.g. "only_repos".
+  id: string;
+  // The builder's button, e.g. "Only these repos".
+  label: string;
+  // One line under the button.
+  description: string;
+  // One of the action's condition fields, e.g. "derived.repo".
+  field: string;
+  operator: GridConditionOperator;
+  // The fixed value of a preset on a boolean fact. Omitted for a list operator: the admin enters it.
+  value?: boolean;
+  // The effect the row starts with; the admin may change it.
+  effect: GridEffect;
+  // For a list preset: what each entry is, e.g. "Repositories (owner/name)".
+  entryLabel?: string;
+  // The row as one plain sentence per effect, said of the agent. "{values}" stands for a list
+  // preset's entries ("acme/web or acme/docs").
+  sentences: Readonly<Record<GridEffect, string>>;
 }
 
 // Upstream state an action's `lookup` read before `derive` (a repository's real default branch, for
@@ -79,6 +118,8 @@ export interface ActionDefinition<
   // The top-level arguments worth a condition, by name, with their label ("Subject"). Their kind
   // comes from the args JSON Schema (string -> text, number -> number, boolean -> boolean).
   conditionArgs: Readonly<Record<string, string>>;
+  // Named condition rows for this action's fields, in the order the builder lists them.
+  presets?: readonly ConditionPreset[];
   execute(ctx: ActionContext<TClient>, args: z.output<TArgs>): Promise<z.input<TResult>>;
 }
 
@@ -161,6 +202,7 @@ export function conditionFields(action: AnyActionDefinition): GridConditionField
     kind: fact.kind,
     label: fact.label,
     ...(fact.falseLabel ? { falseLabel: fact.falseLabel } : {}),
+    ...(fact.format ? { format: fact.format } : {}),
   }));
   const args = Object.entries(action.conditionArgs).map(([name, label]) => {
     const kind = argKind(properties[name]);
@@ -205,4 +247,84 @@ export async function runAction<TClient>(
   const facts = await deriveFacts(action, args, ctx);
   const result = action.result.parse(await action.execute(ctx, args));
   return { facts, result };
+}
+
+// ---- Condition presets ---------------------------------------------------------------------------
+
+// Whether a saved row is the preset's: same field and operator, and for a boolean preset, the same
+// value. The effect may differ (the sentence follows it); a list preset matches any entries.
+export function presetMatches(preset: ConditionPreset, condition: GridCondition): boolean {
+  if (condition.field !== preset.field || condition.operator !== preset.operator) return false;
+  return preset.value === undefined ? Array.isArray(condition.value) : condition.value === preset.value;
+}
+
+// The action's preset a saved row matches, if any.
+export function presetFor(action: AnyActionDefinition, condition: GridCondition): ConditionPreset | undefined {
+  return action.presets?.find((preset) => presetMatches(preset, condition));
+}
+
+// "acme/web", "acme/web or acme/docs", "a, b or c".
+export function joinOr(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}
+
+// A saved row of the preset as its plain sentence, e.g. "Can only use acme/web".
+export function presetSentence(preset: ConditionPreset, condition: GridCondition): string {
+  const values = Array.isArray(condition.value) ? condition.value.map(String) : [];
+  return preset.sentences[condition.effect].replace("{values}", joinOr(values));
+}
+
+// Every row on an action that matches one of its presets, as plain sentences, without repeats.
+export function presetSentences(action: AnyActionDefinition, conditions: readonly GridCondition[]): string[] {
+  const sentences = new Set<string>();
+  for (const condition of conditions) {
+    const preset = presetFor(action, condition);
+    if (preset) sentences.add(presetSentence(preset, condition));
+  }
+  return [...sentences];
+}
+
+export interface PresetInput {
+  // For a list preset: the entries as typed. Entries of a formatted field are put in canonical form
+  // ("Acme/Web/" -> "acme/web"); duplicates are dropped.
+  values?: readonly string[];
+  effect?: GridEffect;
+}
+
+export class PresetInputError extends Error {}
+
+// The condition row a preset stands for, validated as the gateway validates a saved row (schema,
+// field kind and value format). Throws PresetInputError for input it cannot use.
+export function presetCondition(action: AnyActionDefinition, presetId: string, input: PresetInput = {}): GridCondition {
+  const preset = action.presets?.find((candidate) => candidate.id === presetId);
+  if (!preset) throw new PresetInputError(`${action.id} has no preset "${presetId}"`);
+  const field = conditionFields(action).find((candidate) => candidate.field === preset.field);
+  if (!field) throw new Error(`${action.id}: preset ${preset.id} tests ${preset.field}, which is not a field of it`);
+
+  let value: GridCondition["value"];
+  if (GRID_LIST_OPERATORS.has(preset.operator)) {
+    const typed = (input.values ?? []).map((entry) => entry.trim()).filter((entry) => entry !== "");
+    const entries = field.format === "repository" ? typed.map(normalizeRepositoryName) : typed;
+    value = [...new Set(entries)];
+    if (value.length === 0) throw new PresetInputError(`${preset.label}: enter at least one entry`);
+  } else {
+    if (input.values?.length) throw new PresetInputError(`${preset.label} takes no entries`);
+    value = preset.value;
+  }
+
+  const parsed = gridConditionSchema.safeParse({
+    field: preset.field,
+    operator: preset.operator,
+    value,
+    effect: input.effect ?? preset.effect,
+  });
+  if (!parsed.success) {
+    throw new PresetInputError(`${preset.label}: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
+  }
+  const problem =
+    gridConditionKindProblem(parsed.data, field.kind) ??
+    (field.format ? gridConditionFormatProblem(parsed.data, field.format) : null);
+  if (problem) throw new PresetInputError(`${preset.label}: ${problem}`);
+  return parsed.data;
 }

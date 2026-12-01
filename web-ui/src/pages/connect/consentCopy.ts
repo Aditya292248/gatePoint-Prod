@@ -10,6 +10,8 @@ export interface ToolLine {
   tone: Tone;
   text: string;
   detail?: string;
+  /** What the rule presets on it say, e.g. "Will ask you before committing to a default branch". */
+  limits: string[];
   risk: string;
   /** Needs a connection before the app can use it. */
   needsConnection: boolean;
@@ -41,13 +43,15 @@ export function describeTool(tool: ConsentTool): ToolLine {
     key: tool.name,
     risk: RISK_LABEL[tool.risk_tier] ?? tool.risk_tier,
     needsConnection: !tool.available && !tool.blocked,
+    limits: tool.blocked ? [] : (tool.limits ?? []),
   };
 
   if (tool.blocked) return { ...base, tone: 'block', text: `Can't ${what}` };
   if (tool.default_effect === 'deny') {
     return { ...base, tone: 'block', text: `Can't ${what}`, detail: 'Except where your rules allow it.' };
   }
-  const detail = tool.has_exceptions ? 'Your rules treat some requests differently.' : undefined;
+  // The limits say which requests the rules treat differently; without any, say only that some are.
+  const detail = tool.has_exceptions && !base.limits.length ? 'Your rules treat some requests differently.' : undefined;
   if (tool.default_effect === 'require_approval') {
     return { ...base, tone: 'ask', text: `Will ask you before it can ${what}`, detail };
   }

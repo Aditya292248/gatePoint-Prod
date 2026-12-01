@@ -135,7 +135,19 @@ export interface RulesResponse {
       kind: ConditionField['kind'];
       label: string;
       false_label: string | null;
+      format?: 'repository' | null;
       operators: string[];
+    }>;
+    condition_presets?: Array<{
+      id: string;
+      label: string;
+      description: string;
+      field: string;
+      operator: string;
+      value: boolean | null;
+      effect: WireEffect;
+      entry_label: string | null;
+      sentences: Record<WireEffect, string>;
     }>;
   }>;
   cells: Array<{
@@ -215,6 +227,24 @@ export function toPermissionsData(response: RulesResponse): PermissionsData {
         label: field.label,
         falseLabel: field.false_label,
         operators: field.operators,
+        format: field.format ?? null,
+        presets: (action.condition_presets ?? [])
+          .filter((preset) => preset.field === field.field)
+          .map((preset) => ({
+            id: preset.id,
+            label: preset.label,
+            description: preset.description,
+            field: preset.field,
+            operator: preset.operator,
+            value: preset.value,
+            decision: FROM_WIRE[preset.effect],
+            entryLabel: preset.entry_label,
+            sentences: {
+              allow: preset.sentences.ALLOW,
+              ask: preset.sentences.ASK,
+              block: preset.sentences.BLOCK,
+            },
+          })),
       })),
     }));
 

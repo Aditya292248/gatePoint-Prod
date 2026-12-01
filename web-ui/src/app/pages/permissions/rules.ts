@@ -8,6 +8,7 @@ import {
   type ActionRuleUpdate,
   type ConditionField,
   type ConditionFieldKind,
+  type ConditionPreset,
   type Decision,
   type PermissionAction,
   type PermissionsData,
@@ -141,6 +142,8 @@ export const OPERATOR_WORDS: Record<ConditionFieldKind, Record<string, string>> 
     equals: 'is exactly',
     prefix: 'starts with',
     suffix: 'ends with',
+    in: 'is one of',
+    not_in: 'is not one of',
   },
   domains: { any_domain_not_in: 'include one outside', any_domain_in: 'include one at' },
 };
@@ -180,7 +183,7 @@ export function fitsField(condition: RuleCondition, field: ConditionField | unde
     case 'number':
       return typeof value === 'number' && value >= 0;
     case 'text':
-      return condition.operator === 'contains_any'
+      return isListOperator(condition.operator)
         ? Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string' && v.trim() !== '')
         : typeof value === 'string' && value.trim() !== '';
     case 'domains':
@@ -215,9 +218,32 @@ export function conditionPhrase(condition: RuleCondition, field: ConditionField 
 export const fieldOf = (actions: readonly PermissionAction[], condition: RuleCondition) =>
   actions.flatMap((action) => action.conditionFields).find((field) => field.field === condition.field);
 
-/** A row as one sentence, e.g. "Ask for approval when any recipient is outside my organization". */
-export const conditionSentence = (condition: RuleCondition, field: ConditionField | undefined) =>
-  `${EFFECT_LEAD[condition.decision]} ${conditionPhrase(condition, field)}`;
+/**
+ * The field's preset a stored row matches: same field and operator, and for a boolean preset the same
+ * value. The effect may differ (the preset has a sentence for each); a list preset takes any entries.
+ */
+export function presetOf(condition: RuleCondition, field: ConditionField | undefined): ConditionPreset | undefined {
+  if (!fitsField(condition, field)) return undefined;
+  return field.presets?.find(
+    (preset) =>
+      preset.operator === condition.operator &&
+      (preset.value === null ? Array.isArray(condition.value) : condition.value === preset.value),
+  );
+}
+
+/**
+ * A row as one sentence, e.g. "Ask for approval when any recipient is outside my organization". A row
+ * that matches a preset reads as the preset says: "Can only use acme/web".
+ */
+export function conditionSentence(condition: RuleCondition, field: ConditionField | undefined): string {
+  const preset = presetOf(condition, field);
+  if (preset) return preset.sentences[condition.decision].replace('{values}', joinWords(asList(condition.value), 'or'));
+  return `${EFFECT_LEAD[condition.decision]} ${conditionPhrase(condition, field)}`;
+}
+
+/** The presets the builder offers on a cell: those of its fields (see cellFields), in field order. */
+export const cellPresets = (fields: readonly ConditionField[]): ConditionPreset[] =>
+  fields.flatMap((field) => field.presets ?? []);
 
 /** Every distinct condition row on a cell (own, then those from the workspace default), each as a sentence. */
 export function cellConditionSentences(cell: Pick<ResolvedCell, 'actions' | 'perAction'>): string[] {
@@ -260,7 +286,13 @@ export function describeCondition(condition: RuleCondition): string {
  * save and never joins them into one text: an entry such as “Acme, Inc.” stays one entry, so
  * editing anything else on the cell cannot split it into “Acme” and “Inc.” (which would match more).
  */
-const LIST_OPERATORS: ReadonlySet<string> = new Set(['contains_any', 'any_domain_in', 'any_domain_not_in']);
+const LIST_OPERATORS: ReadonlySet<string> = new Set([
+  'contains_any',
+  'in',
+  'not_in',
+  'any_domain_in',
+  'any_domain_not_in',
+]);
 
 export const isListOperator = (operator: string) => LIST_OPERATORS.has(operator);
 
@@ -304,6 +336,37 @@ export function newDraftRow(
     decision: decision === 'ask' ? 'block' : 'ask',
   };
 }
+
+/** The row a preset adds: its field, operator and effect, with no entries yet for a list preset. */
+export function presetDraftRow(key: number, preset: ConditionPreset): DraftRow {
+  return {
+    key,
+    field: preset.field,
+    operator: preset.operator,
+    truth: preset.value ?? true,
+    input: '',
+    entries: [],
+    decision: preset.decision,
+  };
+}
+
+// GitHub's rules, lowercased: owner/name. The gateway checks again (@gatepoint/policy isRepositoryName).
+const REPOSITORY_NAME = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}\/(?!\.{1,2}$)[a-z0-9._-]{1,100}$/;
+
+/**
+ * A repository as typed ("Acme/Web", "acme/web/", "acme/web.git", "https://github.com/acme/web") as
+ * the gateway derives it: lowercase owner/name. Any other spelling would never match.
+ */
+export function normalizeRepository(entry: string): string {
+  return entry
+    .trim()
+    .replace(/^https?:\/\/(?:www\.)?github\.com\//i, '')
+    .replace(/\/+$/, '')
+    .replace(/\.git$/i, '')
+    .toLowerCase();
+}
+
+export const isRepository = (entry: string) => REPOSITORY_NAME.test(entry);
 
 /** A stored row as a draft (only for rows that fit a field; see fitsField). */
 export function draftFromCondition(key: number, condition: RuleCondition, field: ConditionField): DraftRow {
@@ -488,7 +551,8 @@ export function draftToCondition(
       return { condition: { ...base, value } };
     }
     case 'text': {
-      if (row.operator === 'contains_any') {
+      if (field.format === 'repository') return repositoryCondition(row, base);
+      if (isListOperator(row.operator)) {
         const parts = commaParts(row, 'text');
         if (parts) {
           return {
@@ -513,6 +577,29 @@ export function draftToCondition(
       return { condition: { ...base, value: entries } };
     }
   }
+}
+
+/**
+ * A row on a repository field: entries (and what is left in the box, split on commas and spaces,
+ * which a name cannot contain) put in canonical form, without repeats. Prefix, suffix and contains
+ * rows keep part of a name ("acme/"), lowercased.
+ */
+function repositoryCondition(
+  row: DraftRow,
+  base: Pick<RuleCondition, 'field' | 'operator' | 'decision'>,
+): { condition: RuleCondition } | { error: string } {
+  const typed = [...row.entries, ...row.input.split(/[\s,;]+/)].map(normalizeRepository).filter(Boolean);
+  if (isListOperator(row.operator) || row.operator === 'equals') {
+    const bad = typed.find((entry) => !isRepository(entry));
+    if (bad) return { error: `“${bad}” is not a repository. Enter repositories as owner/name, such as acme/web.` };
+    const entries = [...new Set(typed)];
+    if (!entries.length) return { error: 'Enter at least one repository, such as acme/web.' };
+    if (isListOperator(row.operator)) return { condition: { ...base, value: entries } };
+    if (entries.length > 1) return { error: 'Enter one repository, or choose “is one of”.' };
+    return { condition: { ...base, value: entries[0] } };
+  }
+  const value = row.input.trim().toLowerCase();
+  return value ? { condition: { ...base, value } } : { error: 'Enter the text to look for.' };
 }
 
 /**

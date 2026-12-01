@@ -123,6 +123,30 @@ export interface ConditionField {
   falseLabel: string | null;
   /** The operators the gateway accepts for this field. */
   operators: string[];
+  /** Values must be in this canonical form: "repository" is lowercase owner/name ("acme/web"). */
+  format?: 'repository' | null;
+  /** Named rows the builder offers for this field, such as "Only these repos". */
+  presets?: ConditionPreset[];
+}
+
+/**
+ * A condition row the builder offers by name ("Only these repos"). Adding one adds an ordinary row;
+ * a saved row that matches it (same field and operator, and value for a boolean) reads as its sentence.
+ */
+export interface ConditionPreset {
+  id: string;
+  label: string;
+  description: string;
+  field: string;
+  operator: string;
+  /** The fixed value of a boolean preset; null when the admin enters a list. */
+  value: boolean | null;
+  /** The effect the row starts with. */
+  decision: Decision;
+  /** For a list preset: what each entry is, e.g. "Repositories (owner/name)". */
+  entryLabel: string | null;
+  /** The row as a sentence per effect; "{values}" stands for the entries. */
+  sentences: Record<Decision, string>;
 }
 
 /** One condition row of a rule, as the gateway's grid conditions express it. */

@@ -214,7 +214,22 @@ router.get(
           kind: field.kind,
           label: field.label,
           false_label: field.falseLabel ?? null,
+          // Values must be in this canonical form ("repository": lowercase owner/name), or null.
+          format: field.format ?? null,
           operators: GRID_KIND_OPERATORS[field.kind],
+        })),
+        // Named rows the builder offers for this action ("Only these repos"). Each is an ordinary
+        // row once added; `sentences` is how a saved row that matches it reads, per effect.
+        condition_presets: (action.presets ?? []).map((preset) => ({
+          id: preset.id,
+          label: preset.label,
+          description: preset.description,
+          field: preset.field,
+          operator: preset.operator,
+          value: preset.value ?? null,
+          effect: preset.effect,
+          entry_label: preset.entryLabel ?? null,
+          sentences: preset.sentences,
         })),
       })),
       cells: views,

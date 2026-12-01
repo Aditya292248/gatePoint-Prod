@@ -5,6 +5,7 @@ import { actionLabel } from '../../data/actionLabels';
 import {
   ALL_AGENTS,
   type ConditionField,
+  type ConditionPreset,
   type Decision,
   type PermissionsData,
   type RuleCondition,
@@ -19,6 +20,7 @@ import {
   ORGANIZATION_FIELD,
   cellFields,
   cellPhrase,
+  cellPresets,
   cellUpdates,
   conditionPhrase,
   conditionSentence,
@@ -33,6 +35,7 @@ import {
   newDraftRow,
   operatorsFor,
   ownConditions,
+  presetDraftRow,
   resolveCell,
   ruleOf,
   sameAsSaved,
@@ -47,6 +50,7 @@ import {
   withoutEntry,
   type DraftRow,
 } from './rules';
+import ConditionPresets from './ConditionPresets';
 import RulePreviewSection from './RulePreviewSection';
 
 export interface CellTarget {
@@ -155,7 +159,8 @@ const fieldOption = (field: string, truth: boolean) => `${field}::${truth ? 'tru
 const placeholderFor = (field: ConditionField, operator: string, entries: number) => {
   if (field.kind === 'number') return '0';
   if (field.kind === 'domains') return entries ? 'Add a domain' : 'acme.com';
-  if (operator === 'contains_any') return entries ? 'Add a word or phrase' : 'A word or phrase, then Enter';
+  if (field.format === 'repository') return entries ? 'Add a repository' : 'owner/name, such as acme/web';
+  if (isListOperator(operator)) return entries ? 'Add a word or phrase' : 'A word or phrase, then Enter';
   return 'Text to look for';
 };
 
@@ -545,6 +550,13 @@ const CellDrawer: React.FC<{
     pendingFocus.current = { key: row.key };
   };
 
+  const addPreset = (preset: ConditionPreset) => {
+    const row = presetDraftRow(nextKey.current++, preset);
+    setRows((list) => [...list, row]);
+    setInherit(false);
+    pendingFocus.current = { key: row.key };
+  };
+
   const changeRow = (next: DraftRow) => {
     setRows((list) => list.map((row) => (row.key === next.key ? next : row)));
     setInherit(false);
@@ -790,6 +802,9 @@ const CellDrawer: React.FC<{
                   Add condition
                 </button>
               </span>
+            ) : null}
+            {fields.length && !readOnly && rows.length < MAX_ROWS ? (
+              <ConditionPresets presets={cellPresets(fields)} rows={rows} onAdd={addPreset} />
             ) : null}
             {keptOthers.length ? (
               <>
