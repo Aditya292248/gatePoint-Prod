@@ -6,7 +6,10 @@
  *   1. find the action in the connector registry           (unknown_action)
  *   2. validate the arguments with its zod schema           (invalid_args; nothing recorded but audit)
  *   3. pick the user's ACTIVE connection with the scopes    (connection_required)
- *   4. derive policy facts server-side, from validated args only
+ *   4. derive policy facts server-side, from validated args and, for an action with a `lookup`,
+ *      upstream state read through the connection (a repository's real default branch)
+ *                                                           (upstream_failed when that read fails;
+ *                                                            skipped when no rule could allow the call)
  *   5. evaluate the tenant's policies (request phase)
  *        deny             -> ToolCall DENIED, nothing executed
  *        require_approval -> ToolCall APPROVAL_PENDING + Approval PENDING, nothing executed;
@@ -28,10 +31,11 @@
  * and recordOutcome() like an allowed call does here.
  */
 import { createHash } from "crypto";
-import type { AnyActionDefinition, DerivedFacts } from "@gatepoint/connectors";
+import { deriveFacts, type AnyActionDefinition, type DerivedFacts } from "@gatepoint/connectors";
 import {
   applyRedactionsToPayload,
   evaluatePolicies,
+  summarizeRequestPolicies,
   type EvaluationResult,
   type LoadedPolicy,
 } from "@gatepoint/policy";
@@ -54,7 +58,12 @@ import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { loadActivePolicies } from "../policies/load";
 import { prisma } from "../prisma";
 import { logAuditEvent, type AuditEventType } from "../services/auditLog";
-import { clientFactoryFor, type ClientFactoryOverrides, type UpstreamFailureCode } from "./connectorRegistry";
+import {
+  clientFactoryFor,
+  type ClientFactoryOverrides,
+  type UpstreamFailure,
+  type UpstreamFailureCode,
+} from "./connectorRegistry";
 import { connectorRegistry } from "./connectors";
 
 export interface ExecuteActionInput {
@@ -76,11 +85,17 @@ export interface ExecuteActionDeps {
   log?: Logger;
 }
 
-export type ExecuteActionErrorCode = "unknown_action" | "unknown_agent" | "invalid_args" | "connection_required";
+/**
+ * upstream_failed: reading the upstream state a fact depends on (the action's `lookup`, such as a
+ * repository's default branch) failed, so there were no facts to decide with and nothing ran.
+ */
+export type ExecuteActionErrorCode =
+  "unknown_action" | "unknown_agent" | "invalid_args" | "connection_required" | "upstream_failed";
 
 /**
  * The call was refused before policy evaluation, so no ToolCall was recorded (an audit
- * entry was). `details` is safe to show the agent: zod issues, or why no connection fits.
+ * entry was). `details` is safe to show the agent: zod issues, why no connection fits, or the
+ * upstream failure ({ code, message }) that kept the facts from being derived.
  */
 export class ExecuteActionError extends Error {
   constructor(
@@ -103,6 +118,11 @@ export type ExecutionFailureCode =
   | "result_invalid"
   /** An approved call's stored args no longer match what the reviewer approved; it did not run. */
   | "args_mismatch"
+  /**
+   * An approved call's facts, read from upstream again just before it ran, differ from the ones the
+   * reviewer saw (the repository's default branch changed, say); it did not run.
+   */
+  | "facts_changed"
   /** The gateway stopped while the call was running: it may or may not have happened. */
   | "outcome_unknown"
   | "internal_error";
@@ -227,6 +247,50 @@ async function selectConnection(input: ExecuteActionInput, action: AnyActionDefi
 
 const INTERNAL_FAILURE = { code: "internal_error", message: "The action failed inside the gateway." } as const;
 
+export type DerivedFactsResult =
+  { ok: true; derived: DerivedFacts } | { ok: false; failure: UpstreamFailure | typeof INTERNAL_FAILURE };
+
+/**
+ * The facts policy sees for validated args (deriveFacts). An action without a `lookup` derives from
+ * its args and tenant settings alone, with no client built. One with a lookup reads upstream through
+ * the connection's client first; an error there is mapped by the connector (connectorRegistry.ts),
+ * or is internal_error.
+ */
+export async function derivePolicyFacts(options: {
+  action: AnyActionDefinition;
+  args: unknown;
+  connection: Pick<Connection, "id" | "tenantId">;
+  tenantVerifiedDomains: readonly string[];
+  clients?: ClientFactoryOverrides;
+  log: Logger;
+}): Promise<DerivedFactsResult> {
+  const { action, args, connection, tenantVerifiedDomains, log } = options;
+  if (!action.lookup) {
+    return { ok: true, derived: action.derive(args, { tenantVerifiedDomains }) };
+  }
+  const connector = connectorRegistry.connector(action.connectorId);
+  if (!connector) {
+    log.error({ connectorId: action.connectorId }, "Connector action has no registered connector");
+    return { ok: false, failure: INTERNAL_FAILURE };
+  }
+  try {
+    const client = clientFactoryFor(connector, options.clients)(
+      { tenantId: connection.tenantId, connectionId: connection.id },
+      log,
+    );
+    return { ok: true, derived: await deriveFacts(action, args, { client, tenantVerifiedDomains }) };
+  } catch (error) {
+    const failure = connector.upstreamFailure(error);
+    if (!failure) {
+      log.error(
+        { err: error instanceof Error ? error.name : "unknown" },
+        "Deriving facts for a connector action threw",
+      );
+    }
+    return { ok: false, failure: failure ?? INTERNAL_FAILURE };
+  }
+}
+
 export async function executeAction(
   input: ExecuteActionInput,
   deps: ExecuteActionDeps = {},
@@ -260,10 +324,39 @@ export async function executeAction(
 
   const connection = await selectConnection(input, action);
 
-  // Facts come from the validated args and tenant settings only, never from the agent.
   const tenant = await prisma.tenant.findUnique({ where: { id: input.tenantId }, select: { verifiedDomains: true } });
   const tenantVerifiedDomains = tenant?.verifiedDomains ?? [];
-  const derived: DerivedFacts = action.derive(args, { tenantVerifiedDomains });
+  const policies = await loadActivePolicies(input.tenantId, input.agentId, action.id);
+
+  // Facts come from the validated args, tenant settings and (through the action's lookup) the
+  // upstream API, never from the agent. A call no rule could let through is denied whatever the
+  // facts, so it does not cost an upstream read (or fail on one).
+  const hardBlocked =
+    action.lookup !== undefined &&
+    summarizeRequestPolicies(policies, { tenantId: input.tenantId, agentId: input.agentId, toolId: action.id })
+      .hardBlocked;
+  let derived: DerivedFacts = {};
+  if (!hardBlocked) {
+    const facts = await derivePolicyFacts({
+      action,
+      args,
+      connection,
+      tenantVerifiedDomains,
+      clients: deps.clients,
+      log,
+    });
+    if (!facts.ok) {
+      const { failure } = facts;
+      if (failure.code === "connection_required") {
+        return reject(input, "connection_required", `${failure.message} Reconnect ${action.connectorId}.`, {
+          connectorId: action.connectorId,
+          reason: "connection_broken",
+        });
+      }
+      return reject(input, "upstream_failed", failure.message, { code: failure.code, message: failure.message });
+    }
+    derived = facts.derived;
+  }
 
   const requestPayload = {
     tenant_id: input.tenantId,
@@ -275,7 +368,6 @@ export async function executeAction(
     derived,
   };
 
-  const policies = await loadActivePolicies(input.tenantId, input.agentId, action.id);
   const evaluation = evaluatePolicies(policies, {
     tenantId: input.tenantId,
     agentId: input.agentId,
