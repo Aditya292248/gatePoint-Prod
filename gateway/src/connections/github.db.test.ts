@@ -55,6 +55,7 @@ const testLogger = createLogger({ level: "trace", destination: { write: (line: s
 const { createApp } = await import("../app");
 const github = await import("./github");
 const { connectAvailable } = await import("./providers");
+const { githubUpstreamFailure, realGitHubClientFactory } = await import("../pipeline/connectors/github");
 
 let nextUserId = 1000;
 const newUser = (login = `octo-${randomBytes(3).toString("hex")}`): FakeGitHubUser => ({ id: nextUserId++, login });
@@ -533,6 +534,44 @@ describe.skipIf(!databaseUrl)("GitHub connections (real database, fake GitHub)",
       const again = await github.getGitHubAccessToken({ tenantId: t.tenantId, connectionId: connection.id });
       expect(again.accessToken).toBe(a.accessToken);
       expect(fake.requestsTo("/login/oauth/access_token", "refresh_token")).toHaveLength(count);
+    });
+
+    it("the real client refreshes once when GitHub answers 401 to an unexpired token, then retries", async () => {
+      const user = newUser();
+      await connect(t.tokens.viewer, user);
+      const connection = await connectionOf(user);
+      const ref = { tenantId: t.tenantId, connectionId: connection.id };
+      const revoked = (await github.getGitHubAccessToken(ref)).accessToken;
+      // GitHub stops accepting the token before it expires; the vault still says it is fresh.
+      fake.rejectAccessToken(revoked);
+      const refreshesBefore = fake.requestsTo("/login/oauth/access_token", "refresh_token").length;
+
+      const repo = await realGitHubClientFactory()(ref, testLogger).getRepo({ owner: "acme", repo: "web" });
+
+      expect(repo).toMatchObject({ fullName: "acme/web", defaultBranch: "main" });
+      expect(fake.requestsTo("/login/oauth/access_token", "refresh_token")).toHaveLength(refreshesBefore + 1);
+      const calls = fake.requests.filter((r) => r.path === "/repos/acme/web").map((r) => r.authorization);
+      expect(calls).toEqual([`Bearer ${revoked}`, expect.not.stringContaining(revoked)]);
+      // The new token is the cached one now.
+      expect((await github.getGitHubAccessToken(ref)).accessToken).not.toBe(revoked);
+    });
+
+    it("the real client gives up after one retry, as connection_required", async () => {
+      const user = newUser();
+      await connect(t.tokens.viewer, user);
+      const connection = await connectionOf(user);
+      const ref = { tenantId: t.tenantId, connectionId: connection.id };
+      const client = realGitHubClientFactory()(ref, testLogger);
+      const before = fake.requests.filter((r) => r.path === "/repos/acme/web").length;
+      // Every token is refused, the refreshed one too.
+      fake.refuseRepoReads = true;
+      try {
+        const error = await client.getRepo({ owner: "acme", repo: "web" }).catch((caught: unknown) => caught);
+        expect(githubUpstreamFailure(error)).toMatchObject({ code: "connection_required" });
+        expect(fake.requests.filter((r) => r.path === "/repos/acme/web")).toHaveLength(before + 2);
+      } finally {
+        fake.refuseRepoReads = false;
+      }
     });
 
     it("marks the connection ERROR when GitHub rejects the refresh token", async () => {

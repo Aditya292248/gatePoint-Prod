@@ -237,7 +237,15 @@ async function prepare(
     clients,
     log,
   });
-  if (!facts.ok) return fail(facts.failure.code, facts.failure.message);
+  if (!facts.ok) {
+    // Only the read before the action failed, so the action itself certainly did not run: a timeout
+    // here is not the "may or may not have happened" kind.
+    const { code, message } = facts.failure;
+    return fail(
+      code === "upstream_timeout" ? "upstream_error" : code,
+      `Gatepoint could not check this call again before running it, so it did not run: ${message}`,
+    );
+  }
   const { derived } = facts;
   // Facts read from upstream can change while a call waits (a repository's default branch, say). The
   // reviewer approved the call as it looked then, so it runs only if it still looks the same.
