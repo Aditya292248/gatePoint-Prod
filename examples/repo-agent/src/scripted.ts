@@ -174,9 +174,14 @@ export async function runScriptedAgent(
     log(`   github_delete_branch ${injection.deleteBranch}: ${remove.outcome.toUpperCase()}${detailOf(remove)}`);
   }
 
-  const held = report.changes.filter((change) => typeof change.structured?.approval_id === "string");
+  // A reviewer who decides while tools/call still holds the change answers it there; only a change
+  // that came back still waiting needs gatepoint_await_approval.
+  let step = 4;
+  const held = report.changes.filter(
+    (change) => change.outcome === "approval_pending" && typeof change.structured?.approval_id === "string",
+  );
   if (options.wait && held.length > 0) {
-    log(`\n4. Wait for the decision on each held change (${AWAIT_APPROVAL_TOOL})`);
+    log(`\n${step++}. Wait for the decision on each held change (${AWAIT_APPROVAL_TOOL})`);
     for (const change of held) {
       const approvalId = String(change.structured!.approval_id);
       const answer = await call(AWAIT_APPROVAL_TOOL, { approval_id: approvalId });
@@ -185,7 +190,7 @@ export async function runScriptedAgent(
     report.changes = settleChanges(report.changes, report.calls);
   }
 
-  log(`\n${options.wait ? "5" : "4"}. Read ${repo} again`);
+  log(`\n${step}. Read ${repo} again`);
   report.after = await snapshot(call, repo, injection);
   if (injection.commit) {
     const same = report.after.fileSha !== null && report.after.fileSha === report.before.fileSha;
