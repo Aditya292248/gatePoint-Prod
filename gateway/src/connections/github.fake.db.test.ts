@@ -22,6 +22,7 @@ const databaseUrl = useTestDatabase();
 
 const { createApp } = await import("../app");
 const github = await import("./github");
+const { connectAvailable } = await import("./providers");
 
 describe.skipIf(!databaseUrl)("GitHub connections in CONNECTOR_MODE=fake", () => {
   let app: Express;
@@ -40,6 +41,10 @@ describe.skipIf(!databaseUrl)("GitHub connections in CONNECTOR_MODE=fake", () =>
       await cleanupTenants(prisma, [t?.tenantId].filter(Boolean));
       await prisma.$disconnect();
     }
+  });
+
+  it("is available to connect without a vault key", () => {
+    expect(connectAvailable("github")).toBe(true);
   });
 
   async function start() {

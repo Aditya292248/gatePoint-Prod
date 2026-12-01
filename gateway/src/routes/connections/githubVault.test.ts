@@ -19,11 +19,13 @@ process.env.VAULT_KEK_V1 = "";
 process.env.VAULT_KEK_CURRENT_VERSION = "";
 
 const { createApp } = await import("../../app");
+const { connectAvailable } = await import("../../connections/providers");
 
 describe("GitHub App without a vault key", () => {
   it("answers 503 vault_not_configured", async () => {
     const response = await request(createApp()).get("/v1/connections/github/start");
     expect(response.status).toBe(503);
     expect(response.body.error.code).toBe("vault_not_configured");
+    expect(connectAvailable("github")).toBe(false);
   });
 });

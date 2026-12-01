@@ -4,6 +4,7 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 
 import { permissionScopes } from "../../connections/github";
+import { connectAvailable } from "../../connections/providers";
 
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
 process.env.ROOT_ADMIN_TOKEN ??= "test-root-admin-token";
@@ -27,6 +28,10 @@ describe("GitHub App not configured", () => {
       expect(response.headers.location).toBeUndefined();
     },
   );
+
+  it("is listed as not available to connect", () => {
+    expect(connectAvailable("github")).toBe(false);
+  });
 });
 
 describe("permissionScopes", () => {

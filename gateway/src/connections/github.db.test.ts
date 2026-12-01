@@ -54,6 +54,7 @@ const testLogger = createLogger({ level: "trace", destination: { write: (line: s
 
 const { createApp } = await import("../app");
 const github = await import("./github");
+const { connectAvailable } = await import("./providers");
 
 let nextUserId = 1000;
 const newUser = (login = `octo-${randomBytes(3).toString("hex")}`): FakeGitHubUser => ({ id: nextUserId++, login });
@@ -155,6 +156,10 @@ describe.skipIf(!databaseUrl)("GitHub connections (real database, fake GitHub)",
     prisma.connection.findFirstOrThrow({
       where: { tenantId: t.tenantId, connectorId: "github", externalAccountId: String(user.id) },
     });
+
+  it("is available to connect with the app and a vault key configured", () => {
+    expect(connectAvailable("github")).toBe(true);
+  });
 
   describe("GET /v1/connections/github/start", () => {
     it("redirects to GitHub's authorize page with PKCE and binds the state to the user and the browser", async () => {
