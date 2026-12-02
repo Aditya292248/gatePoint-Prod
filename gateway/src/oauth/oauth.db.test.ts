@@ -447,8 +447,18 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
         workspace: { tenant_id: t.tenantId, name: t.tenantName },
         user: { id: t.userIds.admin },
         agent: { id: null, exists: false },
-        connections: { gmail: { connected: true, email: "priya@acme.com" } },
       });
+      expect(details.body.connectors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            connector_id: "gmail",
+            state: "connected",
+            usable: true,
+            account: "priya@acme.com",
+          }),
+          expect.objectContaining({ connector_id: "github", state: "not_connected", usable: false }),
+        ]),
+      );
       expect(details.body.agent.name).toMatch(/^Claude · /);
       expect(details.body.tools).toContainEqual(
         expect.objectContaining({
@@ -460,6 +470,7 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
           has_exceptions: false,
           blocked: false,
           available: true,
+          availability: "available",
         }),
       );
 
@@ -862,9 +873,19 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       expect(details.status).toBe(200);
       expect(details.body.tools.length).toBeGreaterThan(0);
       for (const tool of details.body.tools) {
-        expect(tool).toMatchObject({ default_effect: "deny", blocked: true, has_exceptions: false });
+        expect(tool).toMatchObject({
+          default_effect: "deny",
+          blocked: true,
+          has_exceptions: false,
+          availability: "blocked",
+        });
       }
-      expect(details.body.connections.gmail).toMatchObject({ connected: false, can_connect: false });
+      const gmail = details.body.connectors.find((c: { connector_id: string }) => c.connector_id === "gmail");
+      expect(gmail).toMatchObject({
+        state: "not_connected",
+        usable: false,
+        connect: { provider: "google", path: "/v1/connections/google/start", available: false },
+      });
     });
 
     it("shows the Gmail connection a call would use, and exceptions from every applicable policy", async () => {
@@ -936,11 +957,8 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
         const requestId = await pendingRequest();
         const details = await consentGet(requestId, third.tokens.admin);
         expect(details.status).toBe(200);
-        expect(details.body.connections.gmail).toMatchObject({
-          connected: true,
-          status: "ACTIVE",
-          email: "works@acme.com",
-        });
+        const gmail = details.body.connectors.find((c: { connector_id: string }) => c.connector_id === "gmail");
+        expect(gmail).toMatchObject({ state: "connected", status: "ACTIVE", account: "works@acme.com" });
         const forward = details.body.tools.find((tool: { action_id: string }) => tool.action_id === "gmail.forward");
         expect(forward).toMatchObject({ default_effect: "allow", has_exceptions: true, blocked: false });
       } finally {
@@ -996,6 +1014,83 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
         expect(byAction("gmail.forward")).toMatchObject({ limits: [] });
       } finally {
         await cleanupTenants(prisma, [fourth.tenantId]);
+      }
+    });
+
+    it("a GitHub-only user: GitHub is usable, Gmail optional, and approving gives the client GitHub tools", async () => {
+      const ghOnly = await seedTenant(prisma, "oauth-github-only");
+      try {
+        const { seedGridDefaults } = await import("../policies/gridCells");
+        await prisma.$transaction((tx) => seedGridDefaults(tx, ghOnly.tenantId));
+        const connection = await prisma.connection.create({
+          data: {
+            tenantId: ghOnly.tenantId,
+            userId: ghOnly.userIds.admin,
+            connectorId: "github",
+            externalAccountId: String(randomBytes(3).readUIntBE(0, 3)),
+            externalEmail: "priya-acme",
+            grantedScopes: Object.values(GITHUB_PERMISSIONS),
+          },
+        });
+        const connectorOf = (body: { connectors: Array<{ connector_id: string }> }, id: string) =>
+          body.connectors.find((connector) => connector.connector_id === id);
+        const toolOf = (body: { tools: Array<{ action_id: string }> }, id: string) =>
+          body.tools.find((tool) => tool.action_id === id);
+
+        const details = await consentGet(await pendingRequest(), ghOnly.tokens.admin);
+        expect(details.status).toBe(200);
+        expect(connectorOf(details.body, "github")).toMatchObject({
+          name: "GitHub",
+          state: "connected",
+          usable: true,
+          status: "ACTIVE",
+          account: "priya-acme",
+          connect: { provider: "github", path: "/v1/connections/github/start" },
+        });
+        expect(connectorOf(details.body, "gmail")).toMatchObject({ state: "not_connected", usable: false });
+        expect(toolOf(details.body, "github.get_file")).toMatchObject({ available: true, availability: "available" });
+        expect(toolOf(details.body, "github.delete_branch")).toMatchObject({ blocked: true, availability: "blocked" });
+        expect(toolOf(details.body, "gmail.search_messages")).toMatchObject({
+          available: false,
+          availability: "needs_connection",
+        });
+
+        // Approve and swap the code: the client sees GitHub's allowed and ask-first tools, and no Gmail.
+        const ghClientId = await registerPublicClient();
+        const { verifier, challenge } = pkce();
+        const code = await approvedCode({ clientId: ghClientId, challenge, sessionToken: ghOnly.tokens.admin });
+        const tokens = await exchange(ghClientId, code, verifier);
+        expect(tokens.status).toBe(200);
+        const tools = await mcpTools(tokens.body.access_token);
+        expect(tools).toEqual(expect.arrayContaining(["github_get_file", "github_commit_file"]));
+        expect(tools).not.toContain("github_delete_branch");
+        expect(tools.filter((name) => name.startsWith("gmail_"))).toEqual([]);
+
+        // Partial scopes: reading still works, writing contents needs a reconnect.
+        await prisma.connection.update({
+          where: { id: connection.id },
+          data: { grantedScopes: [GITHUB_PERMISSIONS.metadataRead, GITHUB_PERMISSIONS.contentsRead] },
+        });
+        const partial = await consentGet(await pendingRequest(), ghOnly.tokens.admin);
+        expect(connectorOf(partial.body, "github")).toMatchObject({ state: "partial", usable: true });
+        expect(toolOf(partial.body, "github.get_file")).toMatchObject({ availability: "available" });
+        expect(toolOf(partial.body, "github.commit_file")).toMatchObject({
+          available: false,
+          availability: "needs_scopes",
+        });
+
+        // Revoked: nothing is usable any more, and the screen asks for a reconnect.
+        await prisma.connection.update({ where: { id: connection.id }, data: { status: "REVOKED" } });
+        const revoked = await consentGet(await pendingRequest(), ghOnly.tokens.admin);
+        expect(connectorOf(revoked.body, "github")).toMatchObject({
+          state: "reconnect",
+          usable: false,
+          status: "REVOKED",
+          account: "priya-acme",
+        });
+        expect(toolOf(revoked.body, "github.get_file")).toMatchObject({ availability: "needs_connection" });
+      } finally {
+        await cleanupTenants(prisma, [ghOnly.tenantId]);
       }
     });
 

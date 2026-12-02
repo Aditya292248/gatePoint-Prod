@@ -38,7 +38,7 @@ router.get(
           connectorId: GMAIL_CONNECTOR_ID,
           status: ConnectionStatus.ACTIVE,
         },
-        // Newest first, as tool calls pick (connections/usable.ts).
+        // Newest first, as tool calls pick (pipeline/executeAction.ts selectConnection).
         orderBy: { createdAt: "desc" },
         select: { externalEmail: true },
       }),

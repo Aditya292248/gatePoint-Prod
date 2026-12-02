@@ -1,7 +1,8 @@
 // /connect/consent?request=<id>: the screen an MCP client (Claude, ChatGPT, Claude Code) sends
 // the user to from the gateway's /authorize. It shows who is asking, in which workspace, and
-// what the app could do (from the consent API's tool list), offers "Connect Gmail" inline when
-// that is missing, and posts Allow or Deny, then follows the gateway's redirect back to the app.
+// what the app could do (from the consent API's tool list), lists every connector the gateway runs
+// with the user's account for it and an inline Connect or Reconnect, and posts Allow or Deny, then
+// follows the gateway's redirect back to the app. Allow needs one usable account, of any connector.
 //
 // Signed out (401): offers "Continue with Google" or email sign-in, both coming back here afterwards.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -12,18 +13,23 @@ import type { LucideIcon } from 'lucide-react';
 import GoogleSignInButton from '../../components/auth/GoogleSignInButton';
 import GatepointBrand from '../../components/ui/GatepointBrand';
 import { useAuth } from '../../context/AuthContext';
-import { ConsentApiError, consentApi, type ConsentDetails } from '../../services/consentApi';
+import { ConsentApiError, consentApi, type ConsentConnector, type ConsentDetails } from '../../services/consentApi';
 import { demoApi } from '../../services/demoApi';
+import { connectorIcon, providerOf } from '../../app/pages/connections/connectors';
 import CopyField from '../../app/ui/CopyField';
 import { button, card, cx, tone as toneClasses } from '../../app/ui/styles';
 import { goTo } from '../../utils/browserNavigation';
 import { LOGIN_PATH, loginPathFor } from '../../utils/returnTo';
 import {
+  canAllow,
+  connectErrorCopy,
+  connectorCopy,
+  connectReturnFrom,
   errorCopy,
   errorKindOf,
-  gmailErrorCopy,
   groupTools,
   isNavigableRedirect,
+  type ConnectReturn,
   type ErrorKind,
   type Tone,
 } from './consentCopy';
@@ -40,7 +46,8 @@ type Phase =
   | { kind: 'loading' }
   | { kind: 'ready'; details: ConsentDetails }
   | { kind: 'error'; error: ErrorKind; clientName?: string }
-  | { kind: 'leaving'; to: 'app' | 'google'; clientName?: string }
+  /** to: 'app' goes back to the client; 'provider' to a connector's sign-in (providerName: "GitHub"). */
+  | { kind: 'leaving'; to: 'app' | 'provider'; clientName?: string; providerName?: string }
   | { kind: 'signed_out' }
   /** demo: this gateway is the hosted demo, where the invitation is the only way in. */
   | { kind: 'sign_in'; demo: boolean };
@@ -48,15 +55,6 @@ type Phase =
 function phaseForError(error: unknown, clientName?: string): Phase {
   if (error instanceof ConsentApiError && error.status === 401) return { kind: 'signed_out' };
   return { kind: 'error', error: error instanceof ConsentApiError ? errorKindOf(error) : 'unknown', clientName };
-}
-
-type GmailReturn = { kind: 'connected' } | { kind: 'error'; code: string } | null;
-
-function gmailReturnFrom(params: URLSearchParams): GmailReturn {
-  if (params.get('connected') === 'gmail') return { kind: 'connected' };
-  const error = params.get('error');
-  if (error && params.get('connector') === 'gmail') return { kind: 'error', code: error };
-  return null;
 }
 
 const Spinner: React.FC<{ className?: string }> = ({ className }) => (
@@ -129,12 +127,67 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </div>
 );
 
+/**
+ * One connector: its name, the user's account and what is missing, and Connect or Reconnect (or why
+ * this gateway can't connect it). `primary` styles the button as the page's next step.
+ */
+const ConnectorRow: React.FC<{
+  connector: ConsentConnector;
+  clientName: string;
+  primary: boolean;
+  busy: boolean;
+  onConnect: () => void;
+}> = ({ connector, clientName, primary, busy, onConnect }) => {
+  const copy = connectorCopy(connector, clientName);
+  const provider = connector.connect ? providerOf({ connect: connector.connect }) : null;
+  // A missing or unavailable flow: say so rather than show a button that can't work.
+  const cannotConnect = copy.action !== null && !connector.connect?.available;
+  return (
+    <li className="flex flex-wrap items-center gap-3 rounded-xl border border-gp-muted/60 bg-[#070707] px-4 py-3">
+      {React.createElement(connectorIcon(connector.connector_id), {
+        'aria-hidden': true,
+        className: 'h-4 w-4 shrink-0 text-gp-primary',
+      })}
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-white">{connector.name}</p>
+        <p
+          className={cx(
+            'text-xs/relaxed',
+            copy.tone === 'ok' && 'text-gp-allow',
+            copy.tone === 'warn' && 'text-gp-ask',
+            copy.tone === 'muted' && 'text-gray-400',
+          )}
+        >
+          {copy.status}
+        </p>
+        {cannotConnect ? (
+          <p className="mt-1 text-xs/relaxed text-gp-ask">
+            {provider
+              ? `This Gatepoint server can't connect ${connector.name} yet: it needs ${provider.requirement.memberNeeds}. Ask whoever runs it to set that up, then check again.`
+              : `This Gatepoint server has no way to connect ${connector.name} yet.`}
+          </p>
+        ) : null}
+      </div>
+      {copy.action && !cannotConnect ? (
+        <button
+          type="button"
+          className={cx(button(primary ? 'primary' : 'default', 'sm'), focusRing)}
+          onClick={onConnect}
+          disabled={busy}
+        >
+          {copy.action}
+        </button>
+      ) : null}
+    </li>
+  );
+};
+
 const ConsentView: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const { signOut, forgetSession } = useAuth();
   const requestId = params.get('request')?.trim() || '';
-  const [gmailReturn] = useState<GmailReturn>(() => gmailReturnFrom(params));
+  const [connectReturn] = useState<ConnectReturn | null>(() => connectReturnFrom(params));
   const [phase, setPhase] = useState<Phase>(() =>
     requestId ? { kind: 'loading' } : { kind: 'error', error: 'missing_request' },
   );
@@ -144,7 +197,7 @@ const ConsentView: React.FC = () => {
   const [loadCount, setLoadCount] = useState(0);
   const errorHeading = useRef<HTMLHeadingElement>(null);
 
-  // This page without the Gmail result parameters: where sign-in and "Connect Gmail" return to.
+  // This page without the connect result parameters: where sign-in and "Connect GitHub" return to.
   const selfPath = `${CONSENT_PATH}?${new URLSearchParams({ request: requestId }).toString()}`;
 
   useEffect(() => {
@@ -186,8 +239,8 @@ const ConsentView: React.FC = () => {
 
   // Drop ?connected / ?error once read, so a reload does not show the message again.
   useEffect(() => {
-    if (gmailReturn && requestId) setParams({ request: requestId }, { replace: true });
-  }, [gmailReturn, requestId, setParams]);
+    if (connectReturn && requestId) setParams({ request: requestId }, { replace: true });
+  }, [connectReturn, requestId, setParams]);
 
   useEffect(() => {
     if (phase.kind === 'error') errorHeading.current?.focus();
@@ -229,9 +282,12 @@ const ConsentView: React.FC = () => {
     setLoadCount((count) => count + 1);
   };
 
-  const connectGmail = () => {
-    setPhase({ kind: 'leaving', to: 'google' });
-    goTo(consentApi.googleConnectUrl(selfPath));
+  const connect = (connector: ConsentConnector) => {
+    const url = consentApi.connectUrl(connector, selfPath);
+    if (!url) return;
+    const providerName = connector.connect ? providerOf({ connect: connector.connect })?.name : undefined;
+    setPhase({ kind: 'leaving', to: 'provider', providerName: providerName ?? connector.name });
+    goTo(url);
   };
 
   const [switchFailed, setSwitchFailed] = useState(false);
@@ -253,8 +309,8 @@ const ConsentView: React.FC = () => {
         ? 'Loading the request…'
         : phase.kind === 'signed_out'
           ? 'Taking you to sign in…'
-          : phase.to === 'google'
-            ? 'Opening Google…'
+          : phase.to === 'provider'
+            ? `Opening ${phase.providerName ?? 'sign-in'}…`
             : `Taking you back to ${phase.clientName ?? 'the app'}…`;
     return (
       <Shell>
@@ -355,11 +411,14 @@ const ConsentView: React.FC = () => {
   }
 
   const { details } = phase;
-  const { client, workspace, user, agent, connections } = details;
-  const gmail = connections.gmail;
-  const needsGmail = !gmail.connected;
-  // Explicitly false only: an older gateway that does not report it still gets the button.
-  const gmailUnavailable = needsGmail && gmail.can_connect === false;
+  const { client, workspace, user, agent } = details;
+  const connectors = details.connectors ?? [];
+  const allowReady = canAllow(details);
+  const needsAction = connectors.some((connector) => connector.state !== 'connected');
+  // Back from a provider's sign-in, for a connector this gateway lists.
+  const returned = connectReturn
+    ? connectors.find((connector) => connector.connector_id === connectReturn.connector)
+    : undefined;
   const groups = groupTools(details.tools);
   const usableTools = details.tools.filter((tool) => !tool.blocked);
   const busy = pending !== null;
@@ -381,55 +440,54 @@ const ConsentView: React.FC = () => {
         </div>
 
         <div className="space-y-6 p-6 sm:p-8">
-          {gmailReturn?.kind === 'connected' && gmail.connected ? (
+          {connectReturn?.kind === 'connected' && returned?.usable ? (
             <Notice tone="ok" icon={Check}>
-              Gmail is connected{gmail.email ? ` as ${gmail.email}` : ''}.
+              {returned.name} is connected{returned.account ? ` as ${returned.account}` : ''}.
             </Notice>
           ) : null}
-          {gmailReturn?.kind === 'error' && needsGmail ? (
+          {connectReturn?.kind === 'error' && returned && !returned.usable ? (
             <Notice tone="error" icon={AlertTriangle}>
-              {gmailErrorCopy(gmailReturn.code)}
+              {connectErrorCopy(connectReturn.code, returned)}
             </Notice>
           ) : null}
 
-          {needsGmail ? (
-            <div className="rounded-xl border border-gp-primary/40 bg-gp-primary/[0.06] p-5">
-              <h2 className="flex items-center gap-2 text-base font-semibold text-white">
-                <Mail aria-hidden="true" className="h-4 w-4 text-gp-primary" />
-                {gmail.status ? 'Reconnect Gmail first' : 'Connect Gmail first'}
+          {connectors.length ? (
+            <div
+              className={cx(
+                'rounded-xl border p-5',
+                allowReady ? 'border-gp-muted/60 bg-[#070707]' : 'border-gp-primary/40 bg-gp-primary/[0.06]',
+              )}
+            >
+              <h2 className="text-base font-semibold text-white">
+                {allowReady ? 'Your accounts' : 'Connect an account first'}
               </h2>
-              <p id="consent-gmail-hint" className="mt-1.5 text-sm/relaxed text-gray-300">
-                {gmail.status
-                  ? `Gatepoint lost access to ${gmail.email ?? 'your Gmail account'}. Reconnect it so ${client.name} can use your email through Gatepoint.`
-                  : `${client.name} works with your email through Gatepoint. Gatepoint keeps the Google credential; ${client.name} never sees it.`}
+              <p id="consent-connect-hint" className="mt-1.5 text-sm/relaxed text-gray-300">
+                {allowReady
+                  ? `${client.name} uses these through Gatepoint. Gatepoint keeps the credentials; ${client.name} never sees them.`
+                  : `${client.name} works with your accounts through Gatepoint. Connect at least one to continue. Gatepoint keeps the credential; ${client.name} never sees it.`}
               </p>
-              {gmailUnavailable ? (
-                <p className="mt-3 text-sm/relaxed text-gp-ask">
-                  This Gatepoint server can't connect Gmail yet: it has no Google sign-in set up. Ask whoever runs it to
-                  configure Google OAuth, then check again.
-                </p>
-              ) : null}
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                {gmailUnavailable ? null : (
-                  <button
-                    type="button"
-                    className={cx(button('primary'), focusRing)}
-                    onClick={connectGmail}
-                    disabled={busy}
-                  >
-                    <Mail aria-hidden="true" />
-                    {gmail.status ? 'Reconnect Gmail' : 'Connect Gmail'}
-                  </button>
-                )}
+              <ul className="mt-4 space-y-2" aria-label="Accounts">
+                {connectors.map((connector) => (
+                  <ConnectorRow
+                    key={connector.connector_id}
+                    connector={connector}
+                    clientName={client.name}
+                    primary={!allowReady}
+                    busy={busy}
+                    onConnect={() => connect(connector)}
+                  />
+                ))}
+              </ul>
+              {needsAction ? (
                 <button
                   type="button"
-                  className={cx(button('ghost'), focusRing)}
+                  className={cx(button('ghost'), focusRing, 'mt-3')}
                   onClick={() => reload('refresh')}
                   disabled={busy}
                 >
                   {pending === 'refresh' ? <Spinner /> : <RefreshCw aria-hidden="true" />}I connected it, check again
                 </button>
-              </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -446,7 +504,7 @@ const ConsentView: React.FC = () => {
                 {groups.map((group) => (
                   <div key={group.connector}>
                     <h3 className="mb-2 text-sm font-semibold text-gray-200">{group.connector}</h3>
-                    <ul className="space-y-2">
+                    <ul className="space-y-2" aria-label={`${group.connector} tools`}>
                       {group.lines.map((line) => {
                         const Icon = TONE_ICON[line.tone];
                         return (
@@ -467,6 +525,9 @@ const ConsentView: React.FC = () => {
                               <span className="block text-sm/relaxed text-white">{line.text}</span>
                               {line.detail ? (
                                 <span className="block text-xs/relaxed text-gray-400">{line.detail}</span>
+                              ) : null}
+                              {line.setup ? (
+                                <span className="block text-xs/relaxed text-gp-ask">{line.setup}</span>
                               ) : null}
                               {line.limits.length ? (
                                 <ul className="mt-1 space-y-0.5" aria-label="Limits">
@@ -538,8 +599,8 @@ const ConsentView: React.FC = () => {
               'h-11 disabled:cursor-not-allowed disabled:bg-[#2e2e2e] disabled:text-white/60 sm:h-[38px]',
             )}
             onClick={() => void decide('approve')}
-            disabled={busy || needsGmail}
-            aria-describedby={needsGmail ? 'consent-gmail-hint' : undefined}
+            disabled={busy || !allowReady}
+            aria-describedby={allowReady ? undefined : 'consent-connect-hint'}
           >
             {pending === 'approve' ? <Spinner /> : null}
             Allow

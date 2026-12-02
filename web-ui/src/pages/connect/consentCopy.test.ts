@@ -1,9 +1,18 @@
 // Consent lines for tools narrowed by rule presets: the preset sentences the API sends show under the
-// tool, replacing the vague "some requests differ" note, and a blocked tool shows none.
+// tool, replacing the vague "some requests differ" note, and a blocked tool shows none. Also what
+// each tool still needs, when Allow is possible (any usable connector), each connector's line and
+// button, and reading the return from a provider's sign-in.
 import { describe, expect, it } from 'vitest';
 
-import type { ConsentTool } from '../../services/consentApi';
-import { describeTool } from './consentCopy';
+import type { ConsentConnector, ConsentTool } from '../../services/consentApi';
+import {
+  availabilityOf,
+  canAllow,
+  connectErrorCopy,
+  connectorCopy,
+  connectReturnFrom,
+  describeTool,
+} from './consentCopy';
 
 const commitFile: ConsentTool = {
   name: 'github_commit_file',
@@ -39,5 +48,118 @@ describe('describeTool with limits', () => {
 
   it('shows no limits on a blocked tool', () => {
     expect(describeTool({ ...commitFile, blocked: true }).limits).toEqual([]);
+  });
+});
+
+describe('describeTool setup notes', () => {
+  it('says which connector a tool needs, or that it needs more access', () => {
+    expect(describeTool({ ...commitFile, available: false, availability: 'needs_connection' })).toMatchObject({
+      needsConnection: true,
+      setup: 'Needs GitHub connected',
+    });
+    expect(describeTool({ ...commitFile, available: false, availability: 'needs_scopes' }).setup).toBe(
+      'Needs more GitHub access',
+    );
+    expect(describeTool(commitFile).setup).toBeUndefined();
+  });
+
+  it('says nothing about setup for a blocked tool: the rules decide, not the connection', () => {
+    const line = describeTool({ ...commitFile, blocked: true, available: false, availability: 'blocked' });
+    expect(line).toMatchObject({ tone: 'block', needsConnection: false, setup: undefined });
+  });
+
+  it('falls back to available and blocked from a gateway that sends no availability', () => {
+    expect(availabilityOf({ ...commitFile, availability: undefined, available: false })).toBe('needs_connection');
+    expect(availabilityOf({ ...commitFile, availability: undefined, blocked: true })).toBe('blocked');
+    expect(availabilityOf({ ...commitFile, availability: undefined })).toBe('available');
+  });
+});
+
+const github = (overrides: Partial<ConsentConnector> = {}): ConsentConnector => ({
+  connector_id: 'github',
+  name: 'GitHub',
+  state: 'connected',
+  usable: true,
+  status: 'ACTIVE',
+  account: 'priya-acme',
+  connect: { provider: 'github', path: '/v1/connections/github/start', available: true },
+  tools: { available: 8, needs_connection: 0, needs_scopes: 0, blocked: 0 },
+  ...overrides,
+});
+const gmailMissing = (): ConsentConnector => ({
+  ...github(),
+  connector_id: 'gmail',
+  name: 'Gmail',
+  state: 'not_connected',
+  usable: false,
+  status: null,
+  account: null,
+  connect: { provider: 'google', path: '/v1/connections/google/start', available: true },
+});
+
+describe('canAllow', () => {
+  it('allows once any connector is usable, whichever it is', () => {
+    expect(canAllow({ connectors: [gmailMissing(), github()] })).toBe(true);
+    expect(canAllow({ connectors: [gmailMissing(), github({ state: 'partial' })] })).toBe(true);
+  });
+
+  it('waits while no connector is usable', () => {
+    expect(canAllow({ connectors: [gmailMissing(), github({ state: 'reconnect', usable: false })] })).toBe(false);
+    expect(canAllow({ connectors: [gmailMissing()] })).toBe(false);
+  });
+
+  it('has nothing to wait for on a gateway with no connectors', () => {
+    expect(canAllow({ connectors: [] })).toBe(true);
+  });
+});
+
+describe('connectorCopy', () => {
+  it.each([
+    [github(), 'Connected as priya-acme.', null],
+    [
+      github({ state: 'partial', tools: { available: 5, needs_connection: 0, needs_scopes: 3, blocked: 0 } }),
+      'Connected as priya-acme. 3 tools need more access; reconnect to grant it.',
+      'Reconnect GitHub',
+    ],
+    [
+      github({ state: 'needs_scopes', usable: false }),
+      'Connected as priya-acme, but without the access Claude needs. Reconnect and allow it.',
+      'Reconnect GitHub',
+    ],
+    [
+      github({ state: 'reconnect', usable: false, status: 'REVOKED' }),
+      'priya-acme was disconnected. Reconnect it so Claude can use GitHub.',
+      'Reconnect GitHub',
+    ],
+    [
+      github({ state: 'reconnect', usable: false, status: 'ERROR', account: null }),
+      'Gatepoint lost access to your GitHub account. Reconnect it so Claude can use GitHub.',
+      'Reconnect GitHub',
+    ],
+    [gmailMissing(), 'Not connected.', 'Connect Gmail'],
+  ])('%#: %s', (connector, status, action) => {
+    expect(connectorCopy(connector, 'Claude')).toMatchObject({ status, action });
+  });
+});
+
+describe('connect return', () => {
+  it('reads ?connected and ?error&connector for any connector', () => {
+    expect(connectReturnFrom(new URLSearchParams('request=r&connected=github'))).toEqual({
+      kind: 'connected',
+      connector: 'github',
+    });
+    expect(connectReturnFrom(new URLSearchParams('request=r&error=access_denied&connector=gmail'))).toEqual({
+      kind: 'error',
+      connector: 'gmail',
+      code: 'access_denied',
+    });
+    expect(connectReturnFrom(new URLSearchParams('request=r&error=access_denied'))).toBeNull();
+    expect(connectReturnFrom(new URLSearchParams('request=r'))).toBeNull();
+  });
+
+  it('words errors for the connector and its provider, and never runs an inherited key as a code', () => {
+    expect(connectErrorCopy('access_denied', gmailMissing())).toMatch(/allow access on Google/);
+    expect(connectErrorCopy('access_denied', github())).toMatch(/allow access on GitHub/);
+    expect(connectErrorCopy('constructor', github())).toBe("GitHub couldn't be connected. Try again.");
   });
 });
