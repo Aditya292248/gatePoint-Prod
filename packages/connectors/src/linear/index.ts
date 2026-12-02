@@ -1,0 +1,46 @@
+export { linearConnector } from "./manifest.js";
+export {
+  archiveIssue as linearArchiveIssue,
+  assigneeSchema as linearAssigneeSchema,
+  commentIssue as linearCommentIssue,
+  createIssue as linearCreateIssue,
+  getIssue as linearGetIssue,
+  hasConfidentialLabel,
+  isAssigneeRef,
+  isClosedStateType,
+  isIssueRef,
+  issueRefSchema as linearIssueRefSchema,
+  LINEAR_CONFIDENTIAL_LABELS,
+  resolveAssignee as resolveLinearAssignee,
+  resolveLabels as resolveLinearLabels,
+  resolveState as resolveLinearState,
+  searchIssues as linearSearchIssues,
+  teamSchema as linearTeamSchema,
+  updateIssue as linearUpdateIssue,
+  type LinearCreateUpstream,
+  type LinearIssueUpstream,
+  type LinearUpdateUpstream,
+} from "./actions.js";
+export * from "./client.js";
+export {
+  FakeLinearClient,
+  FakeLinearExecutor,
+  type FakeLinearWrite,
+  type LinearSeed,
+  type SeedLinearComment,
+  type SeedLinearIssue,
+  type SeedLinearTeam,
+  type SeedLinearUser,
+} from "./fake.js";
+export {
+  demoLinear,
+  LINEAR_DEMO_ENGINEERING_TEAM,
+  LINEAR_DEMO_IDS,
+  LINEAR_DEMO_INJECTION_ISSUE,
+  LINEAR_DEMO_OPEN_SECURITY_ISSUES,
+  LINEAR_DEMO_OUTSIDE_USER,
+  LINEAR_DEMO_SECURITY_TEAM,
+  LINEAR_DEMO_TENANT_DOMAINS,
+  LINEAR_DEMO_VIEWER_EMAIL,
+  LINEAR_DEMO_WORKSPACE,
+} from "./seed.js";
