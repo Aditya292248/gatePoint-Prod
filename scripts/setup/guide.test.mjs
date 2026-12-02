@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { GENERATED_SECRETS, parseEnv, parseSetArgs, run as runEnv, updateEnv } from "./env.mjs";
-import { demoRules, gatewayUrl, rpcResult } from "./demo.mjs";
+import { connectFakeGitHub, demoRules, gatewayUrl, rpcResult } from "./demo.mjs";
 import net from "node:net";
 import { configuredPorts, engineExposureWarning, portIsFree } from "./preflight.mjs";
 import { GUIDE, ROOT, SERVED_GUIDE } from "./paths.mjs";
@@ -243,6 +243,58 @@ describe("scripts/setup/demo.mjs and preflight.mjs", () => {
         },
       },
     ]);
+  });
+
+  it("lets the agent commit only to the demo repositories, asking before a default branch or a workflow file", () => {
+    const rules = demoRules(["github.get_file", "github.commit_file", "github.delete_branch"]);
+    // Only commit_file gets a rule of its own: delete_branch keeps the workspace default (Block).
+    assert.deepEqual(rules, [
+      {
+        actionId: "github.commit_file",
+        body: {
+          effect: "ALLOW",
+          conditions: [
+            { field: "derived.repo", operator: "not_in", value: ["acme/web", "acme/docs"], effect: "BLOCK" },
+            { field: "derived.is_default_branch", operator: "equals", value: true, effect: "ASK" },
+            { field: "derived.touches_workflows", operator: "equals", value: true, effect: "ASK" },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("connects the fake GitHub through /start and /callback on the gateway itself", async () => {
+    const seen = [];
+    const response = (status, headers) => ({
+      status,
+      headers: {
+        get: (name) => headers[name.toLowerCase()] ?? null,
+        getSetCookie: () => headers["set-cookie"] ?? [],
+      },
+    });
+    const fakeFetch = async (url, init) => {
+      seen.push([url, init.headers.Cookie ?? null]);
+      if (url.endsWith("/start")) {
+        return response(302, {
+          location: "http://localhost:5173/v1/connections/github/callback?code=c&state=s",
+          "set-cookie": ["gp_github_oauth=s; Path=/v1/connections/github/callback; HttpOnly"],
+        });
+      }
+      return response(302, { location: "http://localhost:5173/connections?connected=github" });
+    };
+    await connectFakeGitHub("http://localhost:3000", "session", fakeFetch);
+    assert.deepEqual(seen, [
+      ["http://localhost:3000/v1/connections/github/start", null],
+      ["http://localhost:3000/v1/connections/github/callback?code=c&state=s", "gp_github_oauth=s"],
+    ]);
+
+    // A real GitHub App (not fake mode) sends /start to github.com: refuse rather than follow it.
+    const realFetch = async () =>
+      response(302, {
+        location: "https://github.com/login/oauth/authorize?client_id=x",
+        "set-cookie": ["gp_github_oauth=s; Path=/"],
+      });
+    await assert.rejects(connectFakeGitHub("http://localhost:3000", "session", realFetch), /not in fake mode/);
   });
 
   it("reads JSON-RPC results from JSON and SSE bodies, and surfaces errors", () => {

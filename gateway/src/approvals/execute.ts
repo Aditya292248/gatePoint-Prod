@@ -9,7 +9,9 @@
  *               everyone else sees 0 and does not execute (they wait for the outcome instead).
  *   2. verify:  the stored args still hash to the argsHash the reviewer approved, on both the
  *               ToolCall and the Approval, and still pass the action's schema. Anything else
- *               fails closed (args_mismatch) without calling upstream.
+ *               fails closed (args_mismatch) without calling upstream. For an action whose
+ *               facts are read upstream (`lookup`), they are read again and must equal the
+ *               ones the reviewer saw, or it fails closed (facts_changed).
  *   3. execute: runUpstream with those args, through the call's own connection.
  *   4. record:  SUCCEEDED / FAILED with the result, call.executed, and a NOTIFY for waiters.
  *
@@ -17,17 +19,20 @@
  * (sweeper.ts) marks it OUTCOME_UNKNOWN, because the email may or may not have been sent.
  */
 import type { AnyActionDefinition, DerivedFacts } from "@gatepoint/connectors";
+import { canonicalize } from "json-canonicalize";
 import type { LoadedPolicy } from "@gatepoint/policy";
 import { ApprovalKind, ApprovalStatus, ConnectionStatus, ToolCallStatus, type ToolCall } from "@prisma/client";
 
 import type { Logger } from "../lib/logger";
 import { APPROVAL_EXPIRED, DENIED_BY_REVIEWER } from "./decide";
+import { storedDerivedFacts } from "./summary";
 import { loadActivePolicies } from "../policies/load";
 import { prisma } from "../prisma";
 import type { ClientFactoryOverrides } from "../pipeline/connectorRegistry";
 import { connectorRegistry } from "../pipeline/connectors";
 import { TOO_MANY_PENDING_APPROVALS } from "../pipeline/approvalCap";
 import {
+  derivePolicyFacts,
   hashArgs,
   recordOutcome,
   runUpstream,
@@ -49,6 +54,18 @@ export interface ExecuteApprovedDeps {
 }
 
 type Claimed = ToolCall & { userId: string; actionId: string; connectionId: string; argsHash: string };
+
+/**
+ * The names of the facts that differ between what the reviewer saw (`approved`, from
+ * ToolCall.evaluatedPayload) and `current`. No stored facts at all counts as every fact changed.
+ */
+export function changedFacts(approved: DerivedFacts | null, current: DerivedFacts): string[] {
+  if (!approved) return Object.keys(current).length > 0 ? Object.keys(current).sort() : ["(no stored facts)"];
+  const names = new Set([...Object.keys(approved), ...Object.keys(current)]);
+  return [...names]
+    .filter((name) => canonicalize(approved[name] ?? null) !== canonicalize(current[name] ?? null))
+    .sort();
+}
 
 function stopped(code: ExecutionFailureCode, message: string): UpstreamOutcome {
   return { kind: "failed", code, message, upstreamCompleted: false, durationMs: 0 };
@@ -77,7 +94,7 @@ export async function executeApprovedCall(
   // recorded as FAILED (nothing was sent), so the row does not sit in EXECUTING.
   let prepared: Awaited<ReturnType<typeof prepare>>;
   try {
-    prepared = await prepare(target);
+    prepared = await prepare(target, deps.clients, log);
   } catch (error) {
     log.error({ err: error instanceof Error ? error.name : "unknown" }, "Preparing an approved call failed");
     prepared = {
@@ -156,7 +173,11 @@ type Prepared =
   | { ok: false; call: ToolCall | null; approvalId: string | null; outcome: UpstreamOutcome };
 
 /** Loads the claimed call and checks that it may run exactly as approved. */
-async function prepare(target: { tenantId: string; toolCallId: string }): Promise<Prepared> {
+async function prepare(
+  target: { tenantId: string; toolCallId: string },
+  clients: ClientFactoryOverrides | undefined,
+  log: Logger,
+): Promise<Prepared> {
   const call = await prisma.toolCall.findFirstOrThrow({
     where: { id: target.toolCallId, tenantId: target.tenantId },
     include: {
@@ -208,7 +229,35 @@ async function prepare(target: { tenantId: string; toolCallId: string }): Promis
   const tenant = await prisma.tenant.findUnique({ where: { id: call.tenantId }, select: { verifiedDomains: true } });
   const tenantVerifiedDomains = tenant?.verifiedDomains ?? [];
   const args: unknown = parsed.data;
-  const derived = action.derive(args, { tenantVerifiedDomains });
+  const facts = await derivePolicyFacts({
+    action,
+    args,
+    connection: { id: connection.id, tenantId: call.tenantId },
+    tenantVerifiedDomains,
+    clients,
+    log,
+  });
+  if (!facts.ok) {
+    // Only the read before the action failed, so the action itself certainly did not run: a timeout
+    // here is not the "may or may not have happened" kind.
+    const { code, message } = facts.failure;
+    return fail(
+      code === "upstream_timeout" ? "upstream_error" : code,
+      `Gatepoint could not check this call again before running it, so it did not run: ${message}`,
+    );
+  }
+  const { derived } = facts;
+  // Facts read from upstream can change while a call waits (a repository's default branch, say). The
+  // reviewer approved the call as it looked then, so it runs only if it still looks the same.
+  if (action.lookup) {
+    const changed = changedFacts(storedDerivedFacts(call.evaluatedPayload), derived);
+    if (changed.length > 0) {
+      return fail(
+        "facts_changed",
+        `What this call acts on changed after it was approved (${changed.join(", ")}), so it was not run. Calling it again asks for a new approval.`,
+      );
+    }
+  }
   return {
     ok: true,
     call: call as Claimed,

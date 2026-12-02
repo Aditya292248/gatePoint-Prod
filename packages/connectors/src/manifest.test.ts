@@ -1,4 +1,5 @@
 // The Gmail manifest as the gateway and the rule grid will read it.
+import { GRID_KIND_OPERATORS, GRID_LIST_OPERATORS } from "@gatepoint/policy";
 import { describe, expect, it } from "vitest";
 
 import { GITHUB_PERMISSIONS } from "./github/client.js";
@@ -271,5 +272,34 @@ describe("github condition fields", () => {
       ["args.path", "text"],
       ["args.message", "text"],
     ]);
+  });
+});
+
+describe("condition presets", () => {
+  const actions = [...gmailConnector.actions, ...githubConnector.actions];
+  const withPresets = actions.flatMap((action) =>
+    (action.presets ?? []).map((preset) => [action.id, preset.id, action, preset] as const),
+  );
+
+  it.each(withPresets)("%s preset %s fits one of the action's fields", (_id, _preset, action, preset) => {
+    const field = conditionFields(action).find((candidate) => candidate.field === preset.field);
+    expect(field).toBeDefined();
+    expect(GRID_KIND_OPERATORS[field!.kind] as readonly string[]).toContain(preset.operator);
+    // A list preset takes the admin's entries; any other preset has a fixed value of the field's kind.
+    if (GRID_LIST_OPERATORS.has(preset.operator)) {
+      expect(preset.value).toBeUndefined();
+      expect(preset.entryLabel).toBeTruthy();
+      expect(Object.values(preset.sentences).every((sentence) => sentence.includes("{values}"))).toBe(true);
+    } else {
+      expect(field!.kind).toBe("boolean");
+      expect(typeof preset.value).toBe("boolean");
+    }
+  });
+
+  it("gives each preset a unique id within its action", () => {
+    for (const action of actions) {
+      const ids = (action.presets ?? []).map((preset) => preset.id);
+      expect(new Set(ids).size).toBe(ids.length);
+    }
   });
 });

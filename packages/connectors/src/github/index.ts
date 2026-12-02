@@ -20,6 +20,7 @@ export {
   type GitHubRepoUpstream,
 } from "./actions.js";
 export * from "./client.js";
+export { defaultBranchPreset, ONLY_REPOS_PRESET, WORKFLOW_FILES_PRESET } from "./presets.js";
 export {
   FakeGitHubClient,
   FakeGitHubExecutor,

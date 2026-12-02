@@ -19,6 +19,8 @@ export interface ConsentTool {
   has_exceptions?: boolean;
   /** Every call is denied; the app never sees this tool. */
   blocked?: boolean;
+  /** Rule presets that narrow it, in plain words: "Can only use acme/web". */
+  limits?: string[];
   /** The user's connections cover what this tool needs. */
   available: boolean;
 }

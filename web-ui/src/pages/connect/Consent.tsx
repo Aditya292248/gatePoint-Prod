@@ -468,6 +468,15 @@ const ConsentView: React.FC = () => {
                               {line.detail ? (
                                 <span className="block text-xs/relaxed text-gray-400">{line.detail}</span>
                               ) : null}
+                              {line.limits.length ? (
+                                <ul className="mt-1 space-y-0.5" aria-label="Limits">
+                                  {line.limits.map((limit) => (
+                                    <li key={limit} className="text-xs/relaxed text-gray-300">
+                                      {limit}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : null}
                             </span>
                             <span className="shrink-0 rounded-md border border-gp-muted/60 px-1.5 py-px font-mono text-[11px] text-gray-400">
                               {line.risk}

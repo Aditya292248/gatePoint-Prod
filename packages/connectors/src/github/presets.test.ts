@@ -1,0 +1,216 @@
+// The GitHub condition presets: each builds a valid grid row from the admin's input, refuses input it
+// cannot use, and reads back as a plain sentence. Negative cases: a repository typed in another case or
+// with a trailing slash is put in canonical form (so the row still matches GitHub's name), and a
+// lookalike name never counts as one of the listed repositories.
+import { evaluatePolicies, toLoadedPolicies, type GridCondition } from "@gatepoint/policy";
+import { describe, expect, it } from "vitest";
+
+import {
+  conditionFields,
+  presetCondition,
+  presetFor,
+  PresetInputError,
+  presetSentence,
+  presetSentences,
+} from "../types.js";
+import { commitFile, createPullRequest, deleteBranch, getFile, listRepos, searchIssues } from "./actions.js";
+import { githubConnector } from "./manifest.js";
+
+describe("which actions offer which presets", () => {
+  it("offers each preset only where its fact exists", () => {
+    const offered = Object.fromEntries(
+      githubConnector.actions.map((action) => [action.id, (action.presets ?? []).map((preset) => preset.id)]),
+    );
+    expect(offered).toEqual({
+      "github.list_repos": [],
+      "github.get_file": ["only_repos"],
+      "github.search_issues": [],
+      "github.create_issue": ["only_repos"],
+      "github.comment_issue": ["only_repos"],
+      "github.create_pull_request": ["only_repos", "never_default_branch"],
+      "github.commit_file": ["only_repos", "never_default_branch", "never_workflow_files"],
+      "github.delete_branch": ["only_repos", "never_default_branch"],
+    });
+    // list_repos and search_issues name no single repository, so "only these repos" cannot apply.
+    expect(listRepos.presets).toBeUndefined();
+    expect(searchIssues.presets).toBeUndefined();
+  });
+
+  it("marks the repository fact as canonical owner/name", () => {
+    expect(conditionFields(getFile).find((field) => field.field === "derived.repo")).toMatchObject({
+      kind: "text",
+      format: "repository",
+    });
+  });
+});
+
+describe("Only these repos", () => {
+  it("compiles to a not_in Block row of canonical names", () => {
+    expect(presetCondition(commitFile, "only_repos", { values: ["acme/web", "acme/docs"] })).toEqual({
+      field: "derived.repo",
+      operator: "not_in",
+      value: ["acme/web", "acme/docs"],
+      effect: "BLOCK",
+    });
+  });
+
+  it.each([
+    ["different case", "Acme/Web"],
+    ["a trailing slash", "acme/web/"],
+    ["case and a trailing slash", " ACME/WEB/ "],
+    ["a .git suffix", "acme/web.git"],
+    ["a GitHub URL", "https://github.com/acme/web"],
+  ])("puts %s in canonical form", (_label, typed) => {
+    expect(presetCondition(commitFile, "only_repos", { values: [typed] }).value).toEqual(["acme/web"]);
+  });
+
+  it("drops duplicates that differ only in spelling", () => {
+    expect(presetCondition(commitFile, "only_repos", { values: ["acme/web", "Acme/Web/", "acme/docs"] }).value).toEqual(
+      ["acme/web", "acme/docs"],
+    );
+  });
+
+  it.each([
+    ["no entries", []],
+    ["only blank entries", ["  "]],
+    ["a name without an owner", ["web"]],
+    ["a path inside a repository", ["acme/web/src"]],
+    ["a wildcard", ["acme/*"]],
+  ])("refuses %s", (_label, values) => {
+    expect(() => presetCondition(commitFile, "only_repos", { values })).toThrow(PresetInputError);
+  });
+
+  it("can ask instead of block", () => {
+    expect(presetCondition(getFile, "only_repos", { values: ["acme/web"], effect: "ASK" }).effect).toBe("ASK");
+  });
+
+  it.each([
+    ["BLOCK", ["acme/web"], "Can only use acme/web"],
+    ["BLOCK", ["acme/web", "acme/docs"], "Can only use acme/web or acme/docs"],
+    ["BLOCK", ["a/x", "a/y", "a/z"], "Can only use a/x, a/y or a/z"],
+    ["ASK", ["acme/web"], "Will ask you before using a repository other than acme/web"],
+    ["ALLOW", ["acme/web"], "Won't ask before using a repository other than acme/web"],
+  ] as const)("reads as a sentence (%s %j)", (effect, values, sentence) => {
+    const condition = presetCondition(commitFile, "only_repos", { values: [...values], effect });
+    expect(presetSentence(presetFor(commitFile, condition)!, condition)).toBe(sentence);
+  });
+
+  // The row runs on derived.repo, which is GitHub's own name lowercased. Compiled the way the
+  // gateway compiles a grid row, it lets the listed repository through and nothing that only looks
+  // like it.
+  it.each([
+    ["the listed repository", "acme/web", "allow"],
+    ["a lookalike with a suffix", "acme/web-evil", "deny"],
+    ["a lookalike prefix", "acme/we", "deny"],
+    ["another owner", "evil/web", "deny"],
+  ])("as a policy: %s -> %s", (_label, repo, effect) => {
+    const row = presetCondition(commitFile, "only_repos", { values: ["Acme/Web/"] });
+    expect(decide(row, { repo })).toBe(effect);
+  });
+});
+
+describe("Never the default branch", () => {
+  it("compiles to an Ask row on is_default_branch", () => {
+    expect(presetCondition(commitFile, "never_default_branch")).toEqual({
+      field: "derived.is_default_branch",
+      operator: "equals",
+      value: true,
+      effect: "ASK",
+    });
+  });
+
+  it("takes no entries", () => {
+    expect(() => presetCondition(commitFile, "never_default_branch", { values: ["main"] })).toThrow(PresetInputError);
+  });
+
+  it.each([
+    [commitFile, "ASK", "Will ask you before committing to a default branch"],
+    [commitFile, "BLOCK", "Blocked from committing to a default branch"],
+    [createPullRequest, "ASK", "Will ask you before opening a pull request into a default branch"],
+    [deleteBranch, "BLOCK", "Blocked from deleting a default branch"],
+  ] as const)("reads as a sentence for %s (%s)", (action, effect, sentence) => {
+    const condition = presetCondition(action, "never_default_branch", { effect });
+    expect(presetSentence(presetFor(action, condition)!, condition)).toBe(sentence);
+  });
+
+  it("as a policy: holds the default branch, lets another branch through", () => {
+    const row = presetCondition(commitFile, "never_default_branch");
+    expect(decide(row, { is_default_branch: true })).toBe("require_approval");
+    expect(decide(row, { is_default_branch: false })).toBe("allow");
+  });
+});
+
+describe("Never workflow files", () => {
+  it("compiles to an Ask row on touches_workflows", () => {
+    expect(presetCondition(commitFile, "never_workflow_files")).toEqual({
+      field: "derived.touches_workflows",
+      operator: "equals",
+      value: true,
+      effect: "ASK",
+    });
+  });
+
+  it("is only offered where a commit can touch a workflow", () => {
+    expect(() => presetCondition(deleteBranch, "never_workflow_files")).toThrow(PresetInputError);
+  });
+
+  it("reads as a sentence", () => {
+    const condition = presetCondition(commitFile, "never_workflow_files");
+    expect(presetSentence(presetFor(commitFile, condition)!, condition)).toBe(
+      "Will ask you before changing a GitHub Actions workflow",
+    );
+  });
+});
+
+describe("presetSentences", () => {
+  it("reads only the rows that are presets, once each", () => {
+    const rows: GridCondition[] = [
+      presetCondition(commitFile, "only_repos", { values: ["acme/web"] }),
+      presetCondition(commitFile, "never_default_branch"),
+      presetCondition(commitFile, "never_default_branch"),
+      // Not a preset: the false side of the fact.
+      { field: "derived.is_default_branch", operator: "equals", value: false, effect: "ASK" },
+      { field: "args.message", operator: "contains", value: "wip", effect: "BLOCK" },
+    ];
+    expect(presetSentences(commitFile, rows)).toEqual([
+      "Can only use acme/web",
+      "Will ask you before committing to a default branch",
+    ]);
+  });
+});
+
+// One grid row compiled as the gateway's compileGridCell compiles it (default allow, the row as a
+// request rule), then evaluated by the engine.
+function decide(row: GridCondition, derived: Record<string, unknown>) {
+  const effects = { ALLOW: "allow", ASK: "require_approval", BLOCK: "deny" } as const;
+  const match = Array.isArray(row.value)
+    ? { jsonpath: `$.${row.field}`, operator: row.operator, values: row.value }
+    : { jsonpath: `$.${row.field}`, operator: row.operator, value: row.value };
+  const policyJson = {
+    policy_id: "grid:*:github.commit_file",
+    schema_version: "2024-05-01",
+    name: "grid",
+    scope: { tenant_id: "tenant-1", tool_id: "github.commit_file" },
+    default_effect: "allow",
+    rules: [{ id: "condition-1", phase: "request", match: [match], effect: effects[row.effect] }],
+  };
+  const policies = toLoadedPolicies([
+    {
+      id: "p",
+      tenantId: "tenant-1",
+      agentId: null,
+      toolId: "github.commit_file",
+      version: 1,
+      policyIdentifier: "p",
+      name: "p",
+      policyJson,
+    },
+  ]);
+  return evaluatePolicies(policies, {
+    tenantId: "tenant-1",
+    agentId: "agent-1",
+    toolId: "github.commit_file",
+    phase: "request",
+    payload: { derived },
+  }).decision.effect;
+}

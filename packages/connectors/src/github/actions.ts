@@ -13,6 +13,7 @@ import {
   type UpstreamFacts,
 } from "../types.js";
 import { GITHUB_PERMISSIONS, GitHubApiError, type GitHubClient, type GitHubRepoRef } from "./client.js";
+import { defaultBranchPreset, ONLY_REPOS_PRESET, WORKFLOW_FILES_PRESET } from "./presets.js";
 
 const CONNECTOR_ID = "github";
 
@@ -146,7 +147,7 @@ function branchFacts(upstream: GitHubRepoUpstream, branch: string | undefined): 
 }
 
 const REPO_FACTS = {
-  repo: { kind: "text", label: "Repository (owner/name)" },
+  repo: { kind: "text", label: "Repository (owner/name)", format: "repository" },
   repo_visibility: { kind: "text", label: "Repository visibility (public, private or internal)" },
 } as const satisfies Record<string, FactDeclaration>;
 
@@ -265,6 +266,7 @@ export const getFile = defineGitHubAction({
   lookup: (ctx, args) => lookupRepo(ctx.client, args.repo),
   derive: (_args, ctx) => repoFacts(repoUpstream("github.get_file", ctx)),
   facts: REPO_FACTS,
+  presets: [ONLY_REPOS_PRESET],
   conditionArgs: { path: "File path" },
   async execute(ctx, args) {
     const file = await ctx.client.getFile({ ...splitRepo(args.repo), path: args.path, ref: args.ref });
@@ -382,6 +384,7 @@ export const createIssue = defineGitHubAction({
   lookup: (ctx, args) => lookupRepo(ctx.client, args.repo),
   derive: (_args, ctx) => repoFacts(repoUpstream("github.create_issue", ctx)),
   facts: REPO_FACTS,
+  presets: [ONLY_REPOS_PRESET],
   conditionArgs: { title: "Title", body: "Body" },
   async execute(ctx, args) {
     const issue = await ctx.client.createIssue({
@@ -416,6 +419,7 @@ export const commentIssue = defineGitHubAction({
   lookup: (ctx, args) => lookupRepo(ctx.client, args.repo),
   derive: (_args, ctx) => repoFacts(repoUpstream("github.comment_issue", ctx)),
   facts: REPO_FACTS,
+  presets: [ONLY_REPOS_PRESET],
   conditionArgs: { body: "Comment" },
   async execute(ctx, args) {
     const comment = await ctx.client.createIssueComment({
@@ -464,6 +468,7 @@ export const createPullRequest = defineGitHubAction({
     return { ...repoFacts(upstream), ...branchFacts(upstream, args.base) };
   },
   facts: { ...REPO_FACTS, ...BRANCH_FACTS },
+  presets: [ONLY_REPOS_PRESET, defaultBranchPreset("opening a pull request into a default branch")],
   conditionArgs: { title: "Title", head: "Source branch" },
   async execute(ctx, args) {
     const base = await targetBranch(ctx.client, args.repo, args.base);
@@ -524,6 +529,7 @@ export const commitFile = defineGitHubAction({
     };
   },
   facts: { ...REPO_FACTS, ...BRANCH_FACTS, ...WORKFLOW_FACTS },
+  presets: [ONLY_REPOS_PRESET, defaultBranchPreset("committing to a default branch"), WORKFLOW_FILES_PRESET],
   conditionArgs: { path: "File path", message: "Commit message" },
   // The contents API needs the current blob sha to replace a file, so read it first (404: a new file).
   async execute(ctx, args) {
@@ -575,6 +581,7 @@ export const deleteBranch = defineGitHubAction({
     return { ...repoFacts(upstream), ...branchFacts(upstream, args.branch) };
   },
   facts: { ...REPO_FACTS, ...BRANCH_FACTS },
+  presets: [ONLY_REPOS_PRESET, defaultBranchPreset("deleting a default branch")],
   conditionArgs: {},
   async execute(ctx, args) {
     await ctx.client.deleteBranch({ ...splitRepo(args.repo), branch: args.branch });

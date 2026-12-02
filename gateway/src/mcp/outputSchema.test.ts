@@ -1,5 +1,5 @@
 // The tools' output schemas, without a database: every action has one, the results the fake Gmail
-// executor returns validate against it (with the SDK's own Ajv validator), and the full set is
+// and GitHub executors return validate against it (with the SDK's own Ajv validator), and the full set is
 // snapshotted so an accidental schema change shows up in review.
 //
 // Negative case: Gatepoint status objects validate, but a status object with an unknown status, or
@@ -7,7 +7,12 @@
 import {
   DEMO_EXFILTRATION_ADDRESS,
   DEMO_INJECTION_MESSAGE_ID,
+  FakeGitHubExecutor,
   FakeGmailExecutor,
+  GITHUB_DEMO_FEATURE_BRANCH,
+  GITHUB_DEMO_INJECTION_ISSUE,
+  GITHUB_DEMO_REPO,
+  GITHUB_DEMO_RELEASE_BRANCH,
   mcpToolName,
 } from "@gatepoint/connectors";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
@@ -20,6 +25,11 @@ const ACTIONS = connectorRegistry.actions;
 const validator = new AjvJsonSchemaValidator();
 const validate = (actionId: string, value: unknown) =>
   validator.getValidator(toolOutputSchema(ACTIONS.find((action) => action.id === actionId)!))(value);
+
+const actionIdsOf = (connectorId: string) =>
+  ACTIONS.filter((action) => action.connectorId === connectorId)
+    .map((action) => action.id)
+    .sort();
 
 describe("toolOutputSchema", () => {
   it("is an object schema for every action", () => {
@@ -41,10 +51,34 @@ describe("toolOutputSchema", () => {
       ["gmail.create_draft", { to: ["dan@acme.com"], subject: "Hello", body: "Hi Dan" }],
       ["gmail.forward", { messageId: DEMO_INJECTION_MESSAGE_ID, to: [DEMO_EXFILTRATION_ADDRESS] }],
     ];
-    expect(calls.map(([id]) => id).sort()).toEqual(ACTIONS.map((action) => action.id).sort());
+    expect(calls.map(([id]) => id).sort()).toEqual(actionIdsOf("gmail"));
 
     for (const [actionId, args] of calls) {
       const { result } = await gmail.run(actionId, args);
+      expect(validate(actionId, result), actionId).toMatchObject({ valid: true });
+    }
+  });
+
+  it("accepts what each GitHub action returns from the fake executor", async () => {
+    const github = FakeGitHubExecutor.demo();
+    const repo = GITHUB_DEMO_REPO;
+    const calls: [string, Record<string, unknown>][] = [
+      ["github.list_repos", {}],
+      ["github.get_file", { repo, path: "package.json" }],
+      ["github.search_issues", { repo, query: "deploy" }],
+      ["github.create_issue", { repo, title: "Flaky test" }],
+      ["github.comment_issue", { repo, issueNumber: GITHUB_DEMO_INJECTION_ISSUE, body: "Looking into it" }],
+      ["github.create_pull_request", { repo, title: "Node 22", head: GITHUB_DEMO_FEATURE_BRANCH }],
+      [
+        "github.commit_file",
+        { repo, path: "NOTES.md", content: "Notes\n", message: "Add notes", branch: GITHUB_DEMO_FEATURE_BRANCH },
+      ],
+      ["github.delete_branch", { repo, branch: GITHUB_DEMO_RELEASE_BRANCH }],
+    ];
+    expect(calls.map(([id]) => id).sort()).toEqual(actionIdsOf("github"));
+
+    for (const [actionId, args] of calls) {
+      const { result } = await github.run(actionId, args);
       expect(validate(actionId, result), actionId).toMatchObject({ valid: true });
     }
   });

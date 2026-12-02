@@ -62,6 +62,6 @@ describe('DocsPage', () => {
 
   it('links "How it works" back to the landing page section', () => {
     renderDocs();
-    expect(screen.getByRole('link', { name: 'How it works' })).toHaveAttribute('href', '/#demo');
+    expect(screen.getByRole('link', { name: 'How it works' })).toHaveAttribute('href', '/#how-it-works');
   });
 });
