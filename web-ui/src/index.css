@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap');
+/* Fonts load from index.html (a <link> with preconnect), not an @import here, so they don't block first paint. */
 @import './styles/tokens.css';
 
 @tailwind base;
@@ -41,16 +41,6 @@ samp {
   padding-bottom: 0.1em;
 }
 
-/* Animated flow arrows */
-@keyframes flow {
-  0% {
-    stroke-dashoffset: 0;
-  }
-  100% {
-    stroke-dashoffset: -24;
-  }
-}
-
 @keyframes pulse {
   0%,
   100% {
@@ -61,22 +51,6 @@ samp {
     opacity: 1;
     transform: scale(1.1);
   }
-}
-
-/* Scroll animations */
-@keyframes fadeInUp {
-  from {
-    opacity: 0;
-    transform: translateY(30px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-fade-in-up {
-  animation: fadeInUp 0.8s ease-out forwards;
 }
 
 /* Signed-in app: focus ring, and the flash on a permission cell after it changes. */
