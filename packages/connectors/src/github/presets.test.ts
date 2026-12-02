@@ -15,6 +15,7 @@ import {
 } from "../types.js";
 import { commitFile, createPullRequest, deleteBranch, getFile, listRepos, searchIssues } from "./actions.js";
 import { githubConnector } from "./manifest.js";
+import { gmailConnector } from "../gmail/manifest.js";
 
 describe("which actions offer which presets", () => {
   it("offers each preset only where its fact exists", () => {
@@ -109,7 +110,7 @@ describe("Only these repos", () => {
   });
 });
 
-describe("Never the default branch", () => {
+describe("Ask before targeting the default branch", () => {
   it("compiles to an Ask row on is_default_branch", () => {
     expect(presetCondition(commitFile, "never_default_branch")).toEqual({
       field: "derived.is_default_branch",
@@ -140,7 +141,7 @@ describe("Never the default branch", () => {
   });
 });
 
-describe("Never workflow files", () => {
+describe("Ask before changing workflow files", () => {
   it("compiles to an Ask row on touches_workflows", () => {
     expect(presetCondition(commitFile, "never_workflow_files")).toEqual({
       field: "derived.touches_workflows",
@@ -159,6 +160,50 @@ describe("Never workflow files", () => {
     expect(presetSentence(presetFor(commitFile, condition)!, condition)).toBe(
       "Will ask you before changing a GitHub Actions workflow",
     );
+  });
+});
+
+// A preset's label is the button the admin presses, so it must say what the row it adds does. An
+// Ask row says "Ask before ...", and refusing words ("Only", "Never", "Block") are kept for a row
+// that denies the call. Negative case: a label with "Never" or "Block" never compiles to an Ask row.
+describe("preset labels say what the preset does", () => {
+  const everyPreset = [...githubConnector.actions, ...gmailConnector.actions].flatMap((action) =>
+    (action.presets ?? []).map((preset) => ({ action, preset })),
+  );
+  const REFUSING = /\b(only|never|block|blocks|blocked|deny|denies|refuse|refuses)\b/i;
+
+  it("has presets to check", () => {
+    expect(everyPreset.length).toBeGreaterThan(0);
+  });
+
+  it.each(everyPreset.map(({ action, preset }) => [action.id, preset.label, action, preset] as const))(
+    "%s: “%s” compiles to the effect its label names",
+    (_id, label, action, preset) => {
+      const row = presetCondition(action, preset.id, preset.value === undefined ? { values: ["acme/web"] } : {});
+      // The facts that make the row match.
+      const derived = {
+        [row.field.replace(/^derived\./, "")]: preset.value === undefined ? "acme/docs" : preset.value,
+      };
+      const decision = decide(row, derived);
+      if (/^Ask before /.test(label)) {
+        expect(row.effect).toBe("ASK");
+        expect(decision).toBe("require_approval");
+        expect(label).not.toMatch(REFUSING);
+      } else {
+        // Anything else must be a refusal, and must say so.
+        expect(label).toMatch(REFUSING);
+        expect(row.effect).toBe("BLOCK");
+        expect(decision).toBe("deny");
+      }
+    },
+  );
+
+  it("never pairs refusing words with an Ask row", () => {
+    for (const { action, preset } of everyPreset) {
+      const row = presetCondition(action, preset.id, preset.value === undefined ? { values: ["acme/web"] } : {});
+      if (REFUSING.test(preset.label)) expect(row.effect, `${action.id} ${preset.label}`).not.toBe("ASK");
+      if (row.effect === "ASK") expect(preset.label, action.id).toMatch(/^Ask before /);
+    }
   });
 });
 

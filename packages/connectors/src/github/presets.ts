@@ -1,5 +1,7 @@
-// The GitHub condition presets: "Only these repos", "Never the default branch" and "Never workflow
-// files". Each one is an ordinary grid condition row on a fact the gateway derives from GitHub itself
+// The GitHub condition presets: "Only these repos", "Ask before targeting the default branch" and
+// "Ask before changing workflow files". A preset's label says what the row it adds does: "Ask
+// before ..." for an ASK row, and wording that refuses ("Only", "Never", "Block") only for a BLOCK
+// row (presets.test.ts checks every preset). Each one is an ordinary grid condition row on a fact the gateway derives from GitHub itself
 // (see actions.ts), so an agent cannot get around it by misspelling the repository or leaving the
 // branch out.
 import type { ConditionPreset } from "../types.js";
@@ -9,7 +11,7 @@ import type { ConditionPreset } from "../types.js";
 export const ONLY_REPOS_PRESET: ConditionPreset = {
   id: "only_repos",
   label: "Only these repos",
-  description: "Any other repository is refused (or needs your approval, if you choose Ask).",
+  description: "Refuses any other repository. You can change the condition to Ask once it is added.",
   field: "derived.repo",
   operator: "not_in",
   effect: "BLOCK",
@@ -34,8 +36,9 @@ function sentencesFor(doing: string): ConditionPreset["sentences"] {
 export function defaultBranchPreset(doing: string): ConditionPreset {
   return {
     id: "never_default_branch",
-    label: "Never the default branch",
-    description: "Holds a call that targets the repository's default branch, including one that leaves the branch out.",
+    label: "Ask before targeting the default branch",
+    description:
+      "Holds a call that targets the repository's default branch, including one that leaves the branch out, until someone approves it.",
     field: "derived.is_default_branch",
     operator: "equals",
     value: true,
@@ -47,8 +50,8 @@ export function defaultBranchPreset(doing: string): ConditionPreset {
 // Any path under .github/workflows/, in any case.
 export const WORKFLOW_FILES_PRESET: ConditionPreset = {
   id: "never_workflow_files",
-  label: "Never workflow files",
-  description: "Holds a commit that changes a GitHub Actions workflow (.github/workflows/).",
+  label: "Ask before changing workflow files",
+  description: "Holds a commit that changes a GitHub Actions workflow (.github/workflows/) until someone approves it.",
   field: "derived.touches_workflows",
   operator: "equals",
   value: true,
