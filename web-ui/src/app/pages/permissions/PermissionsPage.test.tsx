@@ -69,6 +69,19 @@ async function openPanel(tool: string) {
   return screen.findByRole('dialog', { name: tool });
 }
 
+/** A bulk change waits for a confirmation that names every action it changes; Apply saves it. */
+async function applyBulk(expected?: string[]) {
+  const dialog = await screen.findByRole('dialog');
+  const list = within(dialog).getByTestId('confirm-affected');
+  if (expected)
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(expected);
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+}
+
 const wire = (decision: 'ALLOW' | 'ASK' | 'BLOCK', conditions: unknown[] = []) => ({ effect: decision, conditions });
 
 beforeAll(() => {
@@ -154,6 +167,9 @@ describe('PermissionsPage saving', () => {
     renderPage();
 
     await userEvent.click(await cell('Workspace default · Gmail · Read'));
+    // Two actions change, so it is a bulk edit: nothing is saved until the admin sees both and applies.
+    expect(writes(calls)).toHaveLength(0);
+    await applyBulk(['Search email: Allowed → Off', 'Read an email: Allowed → Off']);
 
     await waitFor(() => expect(writes(calls)).toHaveLength(1));
     const [patch] = writes(calls);
@@ -174,6 +190,7 @@ describe('PermissionsPage saving', () => {
 
     await chooseAgent('OpenClaw · Sam');
     await userEvent.click(await cell('OpenClaw · Sam · Gmail · Read'));
+    await applyBulk();
     await waitFor(() => expect(writes(calls)).toHaveLength(1));
 
     await chooseAgent('All agents (workspace default)');
@@ -336,6 +353,7 @@ describe('PermissionsPage saving', () => {
     renderPage();
 
     await userEvent.click(await cell('Workspace default · Gmail · Read'));
+    await applyBulk();
 
     expect(await screen.findByText('This cell was saved concurrently. Reload and try again.')).toBeInTheDocument();
     expect(refused).toBe(true);

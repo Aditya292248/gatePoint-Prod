@@ -345,6 +345,24 @@ export function presetDraftRow(key: number, preset: ConditionPreset): DraftRow {
   };
 }
 
+/**
+ * The condition a preset on a boolean fact stands for, ready to add as it is ("Ask before targeting
+ * the default branch"). Null for a list preset ("Only these repos"), which needs the admin's entries
+ * first (see presetDraftRow).
+ */
+export function presetConditionOf(preset: ConditionPreset): RuleCondition | null {
+  if (preset.value === null) return null;
+  return { field: preset.field, operator: preset.operator, value: preset.value, decision: preset.decision };
+}
+
+/** Whether an action already has a boolean preset's condition (with any effect). A list preset can be added again. */
+export const hasPreset = (conditions: readonly RuleCondition[], preset: ConditionPreset) =>
+  preset.value !== null &&
+  conditions.some(
+    (condition) =>
+      condition.field === preset.field && condition.operator === preset.operator && condition.value === preset.value,
+  );
+
 // GitHub's rules, lowercased: owner/name. The gateway checks again (@gatepoint/policy isRepositoryName).
 const REPOSITORY_NAME = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}\/(?!\.{1,2}$)[a-z0-9._-]{1,100}$/;
 

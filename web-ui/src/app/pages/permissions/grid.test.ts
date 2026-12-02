@@ -7,10 +7,14 @@ import { describe, expect, it } from 'vitest';
 
 import { toPermissionsData, type RulesResponse } from '../../data/api';
 import { ALL_AGENTS, type RuleCondition } from '../../data/types';
-import { CHATGPT, EXTERNAL_ASK, OPENCLAW, rulesResponse } from '../../../test/rulesFixture';
+import { CHATGPT, EXTERNAL_ASK, OPENCLAW, rulesResponse, rulesWithGithubPresets } from '../../../test/rulesFixture';
 import {
+  affectedSentence,
   agentSummary,
   applyChanges,
+  copyCondition,
+  copyTargets,
+  isBulk,
   currentPreset,
   decisionOf,
   draftChanges,
@@ -84,6 +88,20 @@ describe('verb roll-ups', () => {
     expect(cell(OPENCLAW, 'gmail', 'read')).toMatchObject({ rollUp: 'mixed', allTicked: false, inherits: 'some' });
   });
 
+  it('rolls up Allow next to Ask as Mixed: every action is on, but they decide differently', () => {
+    const data = toPermissionsData(
+      rulesResponse({
+        cells: {
+          [`${CHATGPT} gmail.search_messages`]: own('ALLOW'),
+          [`${CHATGPT} gmail.get_message`]: own('ASK'),
+        },
+      }),
+    );
+    expect(verbCell(data, data.rules, CHATGPT, 'gmail', 'read')).toMatchObject({ rollUp: 'mixed', allTicked: true });
+    // The workspace default is untouched and still reads Allowed.
+    expect(verbCell(data, data.rules, ALL_AGENTS, 'gmail', 'read').rollUp).toBe('allow');
+  });
+
   it('says whether an agent takes a cell from the workspace default, sets it, or partly sets it', () => {
     const data = toPermissionsData(rulesResponse());
     expect(verbCell(data, data.rules, OPENCLAW, 'gmail', 'send').inherits).toBe('all');
@@ -103,6 +121,10 @@ describe('clicking a verb cell', () => {
         { actionId: 'gmail.get_message', decision: 'block', conditions: [] },
       ],
       warnings: [],
+      affected: [
+        { actionId: 'gmail.search_messages', title: 'Search email', from: 'allow', to: 'block', keptConditions: 0 },
+        { actionId: 'gmail.get_message', title: 'Read an email', from: 'allow', to: 'block', keptConditions: 0 },
+      ],
     });
   });
 
@@ -338,5 +360,85 @@ describe('filters and the summary', () => {
       "ChatGPT · Priya can search email, read an email, forward an email and list repositories, will ask you before it can create a draft, forward an email when any recipient is outside my organization, open an issue and commit a file, and can't delete anything.",
     );
     expect(agentSummary(data, data.rules, ALL_AGENTS)).toMatch(/^By default, an agent can search email/);
+  });
+});
+
+describe('bulk edits are explicit', () => {
+  it('lists every action a verb toggle changes, with what it keeps', () => {
+    const data = toPermissionsData(
+      rulesResponse({ cells: { [`${CHATGPT} gmail.search_messages`]: own('BLOCK', [external('BLOCK')]) } }),
+    );
+    const plan = planVerbToggle(data, CHATGPT, verbCell(data, data.rules, CHATGPT, 'gmail', 'read'));
+    expect(isBulk(plan)).toBe(true);
+    expect(plan.affected.map(affectedSentence)).toEqual([
+      'Search email: Off → Allowed, keeps 1 condition',
+      // Followed the default before; gets a rule of its own now.
+      'Read an email: workspace default → Allowed',
+    ]);
+  });
+
+  it('is not bulk when one action changes', () => {
+    const data = toPermissionsData(rulesResponse());
+    const plan = planVerbToggle(data, ALL_AGENTS, verbCell(data, data.rules, ALL_AGENTS, 'gmail', 'send'));
+    expect(plan.changes).toHaveLength(1);
+    expect(isBulk(plan)).toBe(false);
+  });
+});
+
+describe('copying a condition to other actions', () => {
+  const onlyWeb: RuleCondition = { field: 'derived.repo', operator: 'not_in', value: ['acme/web'], decision: 'block' };
+  const titleWip: RuleCondition = { field: 'args.title', operator: 'contains', value: 'wip', decision: 'block' };
+
+  function setupGithub() {
+    const data = toPermissionsData(
+      rulesWithGithubPresets({
+        ['* github.create_issue']: {
+          effect: 'ASK',
+          conditions: [{ field: 'args.title', operator: 'contains', value: 'wip', effect: 'BLOCK' }],
+        },
+      }),
+    );
+    const actions = data.actions.filter((action) => action.toolId === 'github');
+    const drafts = Object.fromEntries(actions.map((action) => [action.id, draftOf(data.rules, ALL_AGENTS, action)]));
+    drafts['github.get_file'] = { ...drafts['github.get_file'], conditions: [onlyWeb] };
+    return { data, actions, drafts };
+  }
+
+  it('offers Only these repos only to actions with the repository fact', () => {
+    const { data, actions, drafts } = setupGithub();
+    const targets = copyTargets(data.rules, ALL_AGENTS, actions, drafts, 'github.get_file', onlyWeb);
+    expect(Object.fromEntries(targets.map((target) => [target.action.id, target.status]))).toEqual({
+      'github.list_repos': 'no-field',
+      'github.search_issues': 'no-field',
+      'github.create_issue': 'ready',
+      'github.create_pull_request': 'ready',
+    });
+  });
+
+  it('negative case: never adds it to a Read action without the fact, even when named, and keeps unrelated conditions', () => {
+    const { data, actions, drafts } = setupGithub();
+    const targets = copyTargets(data.rules, ALL_AGENTS, actions, drafts, 'github.get_file', onlyWeb);
+    const next = copyCondition(
+      drafts,
+      targets,
+      ['github.search_issues', 'github.list_repos', 'github.create_issue'],
+      onlyWeb,
+    );
+    expect(next['github.search_issues']).toEqual(drafts['github.search_issues']);
+    expect(next['github.list_repos']).toEqual(drafts['github.list_repos']);
+    expect(next['github.create_issue']).toEqual({ decision: 'ask', own: true, conditions: [titleWip, onlyWeb] });
+    expect(next['github.create_pull_request']).toEqual(drafts['github.create_pull_request']);
+    // Saved, only the picked action changes, under its own id, for this one scope.
+    expect(draftChanges(data.rules, ALL_AGENTS, actions, next)).toEqual([
+      { actionId: 'github.get_file', decision: 'allow', conditions: [onlyWeb] },
+      { actionId: 'github.create_issue', decision: 'ask', conditions: [titleWip, onlyWeb] },
+    ]);
+  });
+
+  it('does not offer it twice', () => {
+    const { data, actions, drafts } = setupGithub();
+    drafts['github.create_issue'] = { ...drafts['github.create_issue'], conditions: [titleWip, onlyWeb] };
+    const targets = copyTargets(data.rules, ALL_AGENTS, actions, drafts, 'github.get_file', onlyWeb);
+    expect(targets.find((target) => target.action.id === 'github.create_issue')?.status).toBe('has-it');
   });
 });

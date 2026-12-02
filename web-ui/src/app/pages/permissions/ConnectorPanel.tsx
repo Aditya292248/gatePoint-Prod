@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Info, Lock, Plus, RotateCcw, X } from 'lucide-react';
+import { Copy, Info, Lock, Plus, RotateCcw, X } from 'lucide-react';
 import { Dialog, Drawer } from '../../../ui';
 import { actionLabel } from '../../data/actionLabels';
 import {
   ALL_AGENTS,
   type ActionRuleUpdate,
+  type ConditionPreset,
   type PermissionAction,
   type PermissionsData,
   type RuleChange,
@@ -14,9 +15,13 @@ import {
 import { Switch } from '../../ui/primitives';
 import { button, cx, iconButton } from '../../ui/styles';
 import { ConditionRowEditor, RemoveAction } from './ConditionBuilder';
+import ConditionPresets from './ConditionPresets';
 import {
+  MAX_CONDITIONS,
   agentSummary,
   applyChanges,
+  copyCondition,
+  copyTargets,
   decisionOf,
   defaultDraft,
   draftChanges,
@@ -26,24 +31,26 @@ import {
   scopeName,
   ROLL_UP_LABEL,
   stateOf,
+  type CopyTarget,
   type DraftAction,
 } from './grid';
 import RulePreviewSection from './RulePreviewSection';
 import {
+  cellPresets,
   conditionSentence,
   describeCondition,
   draftToCondition,
   fieldOf,
   fitsField,
+  hasPreset,
   looserThan,
   newDraftRow,
+  presetConditionOf,
+  presetDraftRow,
   ruleOf,
   sameCondition,
   type DraftRow,
 } from './rules';
-
-/** The gateway keeps at most this many condition rows per rule. */
-const MAX_CONDITIONS = 25;
 
 const secondary = 'text-[13px]/normal text-gp-fg-2';
 const note = 'flex items-start gap-3 rounded-md border px-4 py-3 text-sm/normal [&>svg]:mt-0.5 [&>svg]:h-4 [&>svg]:w-4';
@@ -54,7 +61,9 @@ const ConditionChip: React.FC<{
   action: PermissionAction;
   inherited?: boolean;
   onRemove?: () => void;
-}> = ({ condition, action, inherited, onRemove }) => {
+  /** Opens the explicit copy to the connector's other actions. */
+  onCopy?: () => void;
+}> = ({ condition, action, inherited, onRemove, onCopy }) => {
   const field = fieldOf([action], condition);
   const text = fitsField(condition, field) ? conditionSentence(condition, field) : describeCondition(condition);
   return (
@@ -62,13 +71,24 @@ const ConditionChip: React.FC<{
       className={cx(
         'flex max-w-full items-center gap-1 rounded border py-0.5 pl-2.5 text-sm/normal',
         inherited ? 'border-dashed border-white/[0.16] text-gp-fg-2' : 'border-white/[0.14] bg-gp-raised text-white',
-        onRemove ? 'pr-0.5' : 'pr-2.5',
+        onRemove || onCopy ? 'pr-0.5' : 'pr-2.5',
       )}
     >
       <span className="min-w-0 break-words">
         {text}
         {inherited ? <span className="text-gp-fg-3"> · from the workspace default</span> : null}
       </span>
+      {onCopy ? (
+        <button
+          type="button"
+          className={cx(iconButton, '!h-7 !w-7 shrink-0 max-md:!h-9 max-md:!w-9')}
+          aria-label={`Copy condition from ${action.title} to other actions: ${text}`}
+          title="Copy to other actions"
+          onClick={onCopy}
+        >
+          <Copy aria-hidden="true" />
+        </button>
+      ) : null}
       {onRemove ? (
         <button
           type="button"
@@ -89,6 +109,25 @@ interface PendingRisk {
   next: DraftAction;
   sentence: string;
 }
+
+/** A condition being copied to other actions: where it comes from and the actions picked so far. */
+interface Copying {
+  source: PermissionAction;
+  condition: RuleCondition;
+  picked: string[];
+}
+
+const COPY_STATUS: Record<Exclude<CopyTarget['status'], 'ready'>, (target: CopyTarget, field: string) => string> = {
+  'has-it': () => 'Already has this condition.',
+  'no-field': (_target, field) => `Can't use it: this action has no “${field}” to check.`,
+  custom: () => 'Custom JSON policy, which this page can’t change.',
+  full: () => `Has ${MAX_CONDITIONS} conditions, the most a rule can have.`,
+};
+
+const keepsSentence = (keeps: number) =>
+  keeps === 0
+    ? 'Adds it as its first condition.'
+    : `Adds it and keeps its ${keeps === 1 ? 'condition' : `${keeps} conditions`}.`;
 
 /**
  * One connector's actions for one scope (the workspace default or one agent): a checkbox per
@@ -122,6 +161,7 @@ const ConnectorPanel: React.FC<{
   const [pendingRisk, setPendingRisk] = useState<PendingRisk | null>(null);
   const [confirmSave, setConfirmSave] = useState<string[] | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [copying, setCopying] = useState<Copying | null>(null);
   const body = useRef<HTMLDivElement>(null);
 
   // Enter on a cell opens the panel at that verb: its first checkbox takes focus.
@@ -172,6 +212,38 @@ const ConnectorPanel: React.FC<{
       const { [actionId]: _gone, ...rest } = all;
       return rest;
     });
+
+  /**
+   * A preset of this action: one on a boolean fact is added as it is; "Only these repos" opens the
+   * builder on its row, for the repositories.
+   */
+  const addPreset = (action: PermissionAction, preset: ConditionPreset) => {
+    const condition = presetConditionOf(preset);
+    if (!condition) {
+      setAdding((all) => ({ ...all, [action.id]: { row: presetDraftRow(nextKey.current++, preset), error: null } }));
+      return;
+    }
+    const draft = drafts[action.id];
+    if (hasPreset(draft.conditions, preset)) return;
+    setDraft(action.id, { ...draft, own: true, conditions: [...draft.conditions, condition] });
+  };
+
+  const copyList = copying
+    ? copyTargets(data.rules, agentId, toolActions, drafts, copying.source.id, copying.condition)
+    : [];
+  const copyField = copying ? (fieldOf([copying.source], copying.condition)?.label ?? copying.condition.field) : '';
+  const copyReady = copyList.filter(
+    (target) => target.status === 'ready' && copying?.picked.includes(target.action.id),
+  );
+
+  const startCopy = (source: PermissionAction, condition: RuleCondition) =>
+    setCopying({ source, condition, picked: [] });
+
+  const finishCopy = () => {
+    if (!copying) return;
+    setDrafts((all) => copyCondition(all, copyList, copying.picked, copying.condition));
+    setCopying(null);
+  };
 
   const commitAdding = (action: PermissionAction) => {
     const entry = adding[action.id];
@@ -379,6 +451,9 @@ const ConnectorPanel: React.FC<{
                                 key={JSON.stringify(condition)}
                                 condition={condition}
                                 action={action}
+                                onCopy={
+                                  readOnly || toolActions.length < 2 ? undefined : () => startCopy(action, condition)
+                                }
                                 onRemove={
                                   readOnly
                                     ? undefined
@@ -435,7 +510,7 @@ const ConnectorPanel: React.FC<{
                             </span>
                           </div>
                         ) : !readOnly && action.conditionFields.length && draft.conditions.length < MAX_CONDITIONS ? (
-                          <span className="pl-[30px]">
+                          <div className="flex flex-wrap items-center gap-2 pl-[30px]">
                             <button
                               type="button"
                               className={cx(button('ghost', 'sm'), '!px-2')}
@@ -445,7 +520,13 @@ const ConnectorPanel: React.FC<{
                               <Plus aria-hidden="true" />
                               Add condition
                             </button>
-                          </span>
+                            <ConditionPresets
+                              actionTitle={action.title}
+                              presets={cellPresets(action.conditionFields)}
+                              added={(preset) => hasPreset(draft.conditions, preset)}
+                              onAdd={(preset) => addPreset(action, preset)}
+                            />
+                          </div>
                         ) : null}
                       </li>
                     );
@@ -492,6 +573,78 @@ const ConnectorPanel: React.FC<{
           </>
         }
       />
+
+      <Dialog
+        open={copying !== null}
+        onOpenChange={(next) => (next ? undefined : setCopying(null))}
+        title={`Copy a condition to other ${tool.name} actions`}
+        description={
+          copying ? (
+            <span data-testid="copy-condition">
+              “{conditionSentence(copying.condition, fieldOf([copying.source], copying.condition))}” from{' '}
+              {copying.source.title}. Pick the actions to add it to. Their other conditions stay as they are.
+            </span>
+          ) : undefined
+        }
+        footer={
+          <>
+            <span className={cx('mr-auto', secondary)} aria-live="polite">
+              {copyReady.length === 0
+                ? 'Nothing picked yet.'
+                : `Changes ${copyReady.length} ${copyReady.length === 1 ? 'action' : 'actions'}: ${copyReady.map((t) => t.action.title).join(', ')}.`}
+            </span>
+            <button type="button" className={button('default')} onClick={() => setCopying(null)}>
+              Cancel
+            </button>
+            <button type="button" className={button('primary')} disabled={!copyReady.length} onClick={finishCopy}>
+              {copyReady.length ? `Add to ${copyReady.length} ${copyReady.length === 1 ? 'action' : 'actions'}` : 'Add'}
+            </button>
+          </>
+        }
+      >
+        <ul className="flex flex-col divide-y divide-gp-line rounded-md border border-gp-line" aria-label="Actions">
+          {copyList.map((target) => {
+            const ready = target.status === 'ready';
+            const picked = copying?.picked.includes(target.action.id) ?? false;
+            return (
+              <li key={target.action.id} className="px-4 py-2.5" data-copy-target={target.action.id}>
+                <label className={cx('flex items-start gap-3', ready ? 'cursor-pointer' : 'cursor-default')}>
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-[18px] w-[18px] shrink-0 accent-[#4263EB] disabled:cursor-not-allowed"
+                    checked={ready && picked}
+                    disabled={!ready}
+                    aria-label={`Copy to ${target.action.title}`}
+                    onChange={(e) =>
+                      setCopying((current) =>
+                        current
+                          ? {
+                              ...current,
+                              picked: e.target.checked
+                                ? [...current.picked, target.action.id]
+                                : current.picked.filter((id) => id !== target.action.id),
+                            }
+                          : current,
+                      )
+                    }
+                  />
+                  <span className="min-w-0">
+                    <span className={cx('block text-[15px]/snug', ready ? 'text-white' : 'text-gp-fg-2')}>
+                      {target.action.title}
+                    </span>
+                    <span className={cx('block', secondary)}>
+                      {target.status === 'ready'
+                        ? keepsSentence(target.keeps)
+                        : COPY_STATUS[target.status](target, copyField)}
+                    </span>
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+        <p className={cx('mt-3', secondary)}>Nothing is saved until you press Save in the panel.</p>
+      </Dialog>
 
       <Dialog
         open={confirmSave !== null}

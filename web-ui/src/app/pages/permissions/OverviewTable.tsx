@@ -219,7 +219,7 @@ const OverviewTable: React.FC<{
                       <button
                         type="button"
                         role="checkbox"
-                        aria-checked={cell.allTicked ? 'true' : cell.rollUp === 'mixed' ? 'mixed' : 'false'}
+                        aria-checked={cell.rollUp === 'mixed' ? 'mixed' : cell.allTicked ? 'true' : 'false'}
                         aria-readonly={readOnly || undefined}
                         aria-label={`${scope} · ${tool.name} · ${verb.label}: ${cellStatus(cell, isDefault)}`}
                         title={`${named}: ${cell.actions.map((a) => a.title).join(', ')}`}
