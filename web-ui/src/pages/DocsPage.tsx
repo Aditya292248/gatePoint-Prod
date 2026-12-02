@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, BookOpen, Check, Copy, FileText, Play, Search, Shield } from 'lucide-react';
-import Navbar from '../components/layout/Navbar';
+import SiteNav from '../landing/SiteNav';
 
 const navigationItems = [
   {
@@ -340,7 +340,7 @@ const DocsPage = () => {
 
   return (
     <div className="min-h-screen bg-gp-background text-white">
-      <Navbar />
+      <SiteNav />
       <div className="mx-auto flex max-w-7xl gap-10 px-6 py-12">
         <aside className="hidden w-72 shrink-0 lg:flex">
           <div className="sticky top-24 flex h-[calc(100vh-6rem)] flex-col rounded-2xl border border-gp-neutral-border bg-[#0f0f0f]/85 p-6">
