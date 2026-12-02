@@ -17,6 +17,7 @@ export {
   searchIssues,
   splitRepo,
   touchesWorkflows,
+  type GitHubBranchTarget,
   type GitHubRepoUpstream,
 } from "./actions.js";
 export * from "./client.js";

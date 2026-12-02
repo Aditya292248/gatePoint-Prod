@@ -431,14 +431,38 @@ export const commentIssue = defineGitHubAction({
   },
 });
 
-// ---- github.create_pull_request ----------------------------------------------------------------
+// ---- Branch targets ----------------------------------------------------------------------------
 
-// The branch an action targets: the one named, or the repository's default branch, read again at execute
-// time. The default cannot have been something else when policy ran: an omitted branch derives
-// is_default_branch: true whichever branch is the default.
-async function targetBranch(client: GitHubClient, repo: string, branch: string | undefined): Promise<string> {
-  return branch ?? (await client.getRepo(splitRepo(repo))).defaultBranch;
+// Where a branch write lands: the repository GitHub named in lookup, and the branch the agent named or,
+// when it named none, the default branch lookup read. It is the same branch the target_branch fact
+// holds, so the write lands where policy decided even if the default branch changes before it runs.
+const branchTargetSchema = z.object({ repo: z.string().min(3), branch: z.string().min(1) }).strict();
+export type GitHubBranchTarget = z.infer<typeof branchTargetSchema>;
+
+function resolveBranchTarget(actionId: string, ctx: DeriveContext, branch: string | undefined): GitHubBranchTarget {
+  const upstream = repoUpstream(actionId, ctx);
+  return { repo: upstream.fullName, branch: branch ?? upstream.defaultBranch };
 }
+
+// The target execute writes to: ctx.target, resolved when policy decided. Throws when it is missing or
+// does not fit the args, so an executor that skipped the policy step writes nowhere rather than reading
+// the default branch on its own.
+function decidedBranchTarget(
+  actionId: string,
+  ctx: { target?: unknown },
+  branch: string | undefined,
+): GitHubBranchTarget {
+  const parsed = branchTargetSchema.safeParse(ctx.target);
+  if (!parsed.success) {
+    throw new Error(`${actionId}: execute needs the target resolved when policy decided (use derivePolicyInputs)`);
+  }
+  if (branch !== undefined && parsed.data.branch !== branch) {
+    throw new Error(`${actionId}: the resolved target is not the branch the arguments name`);
+  }
+  return parsed.data;
+}
+
+// ---- github.create_pull_request ----------------------------------------------------------------
 
 export const createPullRequest = defineGitHubAction({
   id: "github.create_pull_request",
@@ -467,13 +491,16 @@ export const createPullRequest = defineGitHubAction({
     const upstream = repoUpstream("github.create_pull_request", ctx);
     return { ...repoFacts(upstream), ...branchFacts(upstream, args.base) };
   },
+  // The base is the branch target: an omitted base is the default branch lookup read.
+  target: (args, ctx) => resolveBranchTarget("github.create_pull_request", ctx, args.base),
   facts: { ...REPO_FACTS, ...BRANCH_FACTS },
   presets: [ONLY_REPOS_PRESET, defaultBranchPreset("opening a pull request into a default branch")],
   conditionArgs: { title: "Title", head: "Source branch" },
   async execute(ctx, args) {
-    const base = await targetBranch(ctx.client, args.repo, args.base);
+    const target = decidedBranchTarget("github.create_pull_request", ctx, args.base);
+    const base = target.branch;
     const pull = await ctx.client.createPullRequest({
-      ...splitRepo(args.repo),
+      ...splitRepo(target.repo),
       title: args.title,
       head: args.head,
       base,
@@ -528,13 +555,16 @@ export const commitFile = defineGitHubAction({
       touches_workflows: touchesWorkflows(args.path),
     };
   },
+  // An omitted branch is the default branch lookup read.
+  target: (args, ctx) => resolveBranchTarget("github.commit_file", ctx, args.branch),
   facts: { ...REPO_FACTS, ...BRANCH_FACTS, ...WORKFLOW_FACTS },
   presets: [ONLY_REPOS_PRESET, defaultBranchPreset("committing to a default branch"), WORKFLOW_FILES_PRESET],
   conditionArgs: { path: "File path", message: "Commit message" },
   // The contents API needs the current blob sha to replace a file, so read it first (404: a new file).
   async execute(ctx, args) {
-    const ref = splitRepo(args.repo);
-    const branch = await targetBranch(ctx.client, args.repo, args.branch);
+    const target = decidedBranchTarget("github.commit_file", ctx, args.branch);
+    const ref = splitRepo(target.repo);
+    const { branch } = target;
     let sha: string | undefined;
     try {
       sha = (await ctx.client.getFile({ ...ref, path: args.path, ref: branch })).sha;

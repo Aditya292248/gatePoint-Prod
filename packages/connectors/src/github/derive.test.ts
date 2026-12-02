@@ -2,7 +2,7 @@
 // "never the default branch", workflow files), so an argument that slips past them is a policy bypass.
 import { describe, expect, it } from "vitest";
 
-import { deriveFacts, type AnyActionDefinition } from "../types.js";
+import { deriveFacts, derivePolicyInputs, type AnyActionDefinition } from "../types.js";
 import {
   commitFile,
   createIssue,
@@ -249,5 +249,72 @@ describe("issueSearchQuery", () => {
       "deploy repo:acme/web is:issue state:open",
     );
     expect(issueSearchQuery({ query: "", type: "pull_request", state: "all" })).toBe("is:pull-request");
+  });
+});
+
+// The branch a write lands on is the one resolved when policy decided (the target), from the same
+// lookup as the facts. execute never reads the default branch again, and refuses to run without it.
+describe("branch targets", () => {
+  const PULL = { repo: "acme/web", title: "Node 22", head: GITHUB_DEMO_FEATURE_BRANCH };
+
+  it("resolves an omitted branch or base to the default branch lookup read, from the same read as the facts", async () => {
+    const client = new FakeGitHubClient({ repos: demoRepos() });
+    const ctx = { client, tenantVerifiedDomains: [] };
+
+    const commit = await derivePolicyInputs(commitFile, commitFile.args.parse({ ...COMMIT, repo: "ACME/Web" }), ctx);
+    expect(commit.target).toEqual({ repo: "acme/web", branch: "main" });
+    expect(commit.facts).toMatchObject({ target_branch: commit.target?.branch, is_default_branch: true });
+
+    client.setDefaultBranch("acme/web", GITHUB_DEMO_RELEASE_BRANCH);
+    const pull = await derivePolicyInputs(createPullRequest, createPullRequest.args.parse(PULL), ctx);
+    expect(pull.target).toEqual({ repo: "acme/web", branch: GITHUB_DEMO_RELEASE_BRANCH });
+    expect(pull.facts).toMatchObject({ target_branch: GITHUB_DEMO_RELEASE_BRANCH });
+  });
+
+  it("keeps an explicit branch or base exactly as given", async () => {
+    const client = new FakeGitHubClient({ repos: demoRepos() });
+    const ctx = { client, tenantVerifiedDomains: [] };
+
+    const commit = await derivePolicyInputs(
+      commitFile,
+      commitFile.args.parse({ ...COMMIT, branch: GITHUB_DEMO_FEATURE_BRANCH }),
+      ctx,
+    );
+    expect(commit.target).toEqual({ repo: "acme/web", branch: GITHUB_DEMO_FEATURE_BRANCH });
+    const pull = await derivePolicyInputs(
+      createPullRequest,
+      createPullRequest.args.parse({ ...PULL, base: GITHUB_DEMO_RELEASE_BRANCH }),
+      ctx,
+    );
+    expect(pull.target).toEqual({ repo: "acme/web", branch: GITHUB_DEMO_RELEASE_BRANCH });
+  });
+
+  it("writes to the target even after the default branch changed, with no second read", async () => {
+    const client = new FakeGitHubClient({ repos: demoRepos() });
+    const ctx = { client, tenantVerifiedDomains: [] };
+    const args = commitFile.args.parse(COMMIT);
+    const { target } = await derivePolicyInputs(commitFile, args, ctx);
+    client.setDefaultBranch("acme/web", GITHUB_DEMO_RELEASE_BRANCH);
+
+    const result = await commitFile.execute({ ...ctx, target }, args);
+
+    expect(result).toMatchObject({ branch: "main" });
+    expect(client.commits.map((commit) => commit.branch)).toEqual(["main"]);
+  });
+
+  it("refuses to execute without the target, or with one that is not the named branch, and writes nothing", async () => {
+    const client = new FakeGitHubClient({ repos: demoRepos() });
+    const ctx = { client, tenantVerifiedDomains: [] };
+
+    await expect(commitFile.execute(ctx, commitFile.args.parse(COMMIT))).rejects.toThrow(/target/);
+    await expect(createPullRequest.execute(ctx, createPullRequest.args.parse(PULL))).rejects.toThrow(/target/);
+    await expect(
+      commitFile.execute(
+        { ...ctx, target: { repo: "acme/web", branch: "main" } },
+        commitFile.args.parse({ ...COMMIT, branch: GITHUB_DEMO_FEATURE_BRANCH }),
+      ),
+    ).rejects.toThrow(/not the branch/);
+    expect(client.commits).toHaveLength(0);
+    expect(client.pullRequests).toHaveLength(0);
   });
 });

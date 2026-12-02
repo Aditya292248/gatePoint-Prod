@@ -7,7 +7,7 @@
  * characters. Email text (create_draft's body, forward's note) and attachment content never leave
  * the gateway through these routes: the Details view shows only their length.
  */
-import type { DerivedFacts } from "@gatepoint/connectors";
+import type { ActionTarget, DerivedFacts } from "@gatepoint/connectors";
 
 import { connectorRegistry } from "../pipeline/connectors";
 
@@ -61,9 +61,23 @@ function recipientFlags(derived: DerivedFacts): ApprovalFlag[] {
 
 const quoted = (value: unknown) => `"${displayText(value)}"`;
 
+/**
+ * Where a GitHub branch write lands, as policy decided it: the recorded target's repository and branch,
+ * else (a row without one) the args, with an omitted branch read as "the default branch".
+ */
+function branchWhere(args: Record<string, unknown>, branchArg: string, target: ActionTarget | null): string {
+  const repo = displayText(target?.repo ?? args.repo);
+  const branch = target?.branch ?? args[branchArg];
+  return `${repo} on ${branch === undefined ? "the default branch" : `branch ${displayText(branch)}`}`;
+}
+
 /** The sentence for one action, without the flag suffix. */
-function sentence(actionId: string, args: Record<string, unknown>, title: string): string {
+function sentence(actionId: string, args: Record<string, unknown>, title: string, target: ActionTarget | null): string {
   switch (actionId) {
+    case "github.commit_file":
+      return `Commit ${quoted(args.path)} to ${branchWhere(args, "branch", target)}`;
+    case "github.create_pull_request":
+      return `Open pull request ${quoted(args.title)} from ${displayText(args.head)} into ${branchWhere(args, "base", target)}`;
     case "gmail.forward":
       return `Forward message ${quoted(args.messageId)} to ${recipientsText(args)}`;
     case "gmail.create_draft": {
@@ -85,13 +99,14 @@ function sentence(actionId: string, args: Record<string, unknown>, title: string
 /**
  * Summarizes a held call from its validated args and derived facts. `derived` should be what the
  * policy saw (ToolCall.evaluatedPayload.derived); when it is missing (older rows) it is derived again
- * from the args.
+ * from the args. `target` is the target policy decided on (evaluatedPayload.target), when recorded.
  */
 export function summarizeAction(
   actionId: string,
   rawArgs: unknown,
   derived: DerivedFacts | null,
   tenantVerifiedDomains: readonly string[] = [],
+  target: ActionTarget | null = null,
 ): ActionSummary {
   const action = connectorRegistry.findAction(actionId);
   const title = action?.title ?? actionId;
@@ -108,7 +123,7 @@ export function summarizeAction(
   }
   const flags = recipientFlags(facts ?? {});
   const suffix = flags.map((flag) => ` · ${flag.label.toLowerCase()}`).join("");
-  return { title, summary: `${sentence(actionId, args, title)}${suffix}`, flags };
+  return { title, summary: `${sentence(actionId, args, title, target)}${suffix}`, flags };
 }
 
 /** The derived facts a call's policy evaluation saw, from ToolCall.evaluatedPayload. */
@@ -116,6 +131,19 @@ export function storedDerivedFacts(evaluatedPayload: unknown): DerivedFacts | nu
   if (!evaluatedPayload || typeof evaluatedPayload !== "object") return null;
   const derived = (evaluatedPayload as { derived?: unknown }).derived;
   return derived && typeof derived === "object" && !Array.isArray(derived) ? (derived as DerivedFacts) : null;
+}
+
+/**
+ * The target a call's policy evaluation covered (ToolCall.evaluatedPayload.target): what it acts on,
+ * with an omitted branch resolved, e.g. { repo: "acme/web", branch: "main" }. Null for an action
+ * without one, or a row that has none.
+ */
+export function storedTarget(evaluatedPayload: unknown): ActionTarget | null {
+  if (!evaluatedPayload || typeof evaluatedPayload !== "object") return null;
+  const target = (evaluatedPayload as { target?: unknown }).target;
+  if (!target || typeof target !== "object" || Array.isArray(target)) return null;
+  const entries = Object.entries(target);
+  return entries.every(([, value]) => typeof value === "string") ? (Object.fromEntries(entries) as ActionTarget) : null;
 }
 
 /**

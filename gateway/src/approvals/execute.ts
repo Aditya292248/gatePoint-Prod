@@ -11,21 +11,24 @@
  *               ToolCall and the Approval, and still pass the action's schema. Anything else
  *               fails closed (args_mismatch) without calling upstream. For an action whose
  *               facts are read upstream (`lookup`), they are read again and must equal the
- *               ones the reviewer saw, or it fails closed (facts_changed).
- *   3. execute: runUpstream with those args, through the call's own connection.
+ *               ones the reviewer saw, or it fails closed (facts_changed). So must the action's
+ *               resolved target (evaluatedPayload.target, e.g. the branch an omitted one meant).
+ *   3. execute: runUpstream with those args and the approved target, through the call's own
+ *               connection. execute writes to that target and does not resolve it again, so a
+ *               change upstream after this last check cannot move the write.
  *   4. record:  SUCCEEDED / FAILED with the result, call.executed, and a NOTIFY for waiters.
  *
  * If the process dies between 1 and 4 the row stays EXECUTING. It is never retried: the sweeper
  * (sweeper.ts) marks it OUTCOME_UNKNOWN, because the email may or may not have been sent.
  */
-import type { AnyActionDefinition, DerivedFacts } from "@gatepoint/connectors";
+import type { ActionTarget, AnyActionDefinition, DerivedFacts } from "@gatepoint/connectors";
 import { canonicalize } from "json-canonicalize";
 import type { LoadedPolicy } from "@gatepoint/policy";
 import { ApprovalKind, ApprovalStatus, ConnectionStatus, ToolCallStatus, type ToolCall } from "@prisma/client";
 
 import type { Logger } from "../lib/logger";
 import { APPROVAL_EXPIRED, DENIED_BY_REVIEWER } from "./decide";
-import { storedDerivedFacts } from "./summary";
+import { storedDerivedFacts, storedTarget } from "./summary";
 import { loadActivePolicies } from "../policies/load";
 import { prisma } from "../prisma";
 import type { ClientFactoryOverrides } from "../pipeline/connectorRegistry";
@@ -65,6 +68,11 @@ export function changedFacts(approved: DerivedFacts | null, current: DerivedFact
   return [...names]
     .filter((name) => canonicalize(approved[name] ?? null) !== canonicalize(current[name] ?? null))
     .sort();
+}
+
+/** Whether the approved target and the one read again are the same. A missing one never matches. */
+export function sameTarget(approved: ActionTarget | null, current: ActionTarget | undefined): boolean {
+  return approved !== null && current !== undefined && canonicalize(approved) === canonicalize(current);
 }
 
 function stopped(code: ExecutionFailureCode, message: string): UpstreamOutcome {
@@ -133,11 +141,22 @@ export async function executeApprovedCall(
 
   // Only runUpstream itself is past the point of no return: a throw there leaves the row in
   // EXECUTING (the outcome is unknown), which the sweeper turns into OUTCOME_UNKNOWN.
-  const { call, action, args, approvalId, tenantVerifiedDomains, connectionId, derived, requestPayload, policies } =
-    prepared;
+  const {
+    call,
+    action,
+    args,
+    actionTarget,
+    approvalId,
+    tenantVerifiedDomains,
+    connectionId,
+    derived,
+    requestPayload,
+    policies,
+  } = prepared;
   const outcome = await runUpstream({
     action,
     args,
+    target: actionTarget,
     connection: { id: connectionId, tenantId: call.tenantId },
     tenantVerifiedDomains,
     requestPayload,
@@ -151,7 +170,14 @@ export async function executeApprovedCall(
     actionId: action.id,
     connectionId,
     outcome,
-    auditBase: { actionId: action.id, connectionId, derived, approvalId, approved: true },
+    auditBase: {
+      actionId: action.id,
+      connectionId,
+      derived,
+      ...(actionTarget ? { target: actionTarget } : {}),
+      approvalId,
+      approved: true,
+    },
     log,
     approvalId,
   });
@@ -163,6 +189,7 @@ type Prepared =
       call: Claimed;
       action: AnyActionDefinition;
       args: unknown;
+      actionTarget: ActionTarget | undefined;
       approvalId: string;
       tenantVerifiedDomains: readonly string[];
       connectionId: string;
@@ -249,20 +276,24 @@ async function prepare(
   const { derived } = facts;
   // Facts read from upstream can change while a call waits (a repository's default branch, say). The
   // reviewer approved the call as it looked then, so it runs only if it still looks the same.
-  if (action.lookup) {
-    const changed = changedFacts(storedDerivedFacts(call.evaluatedPayload), derived);
-    if (changed.length > 0) {
-      return fail(
-        "facts_changed",
-        `What this call acts on changed after it was approved (${changed.join(", ")}), so it was not run. Calling it again asks for a new approval.`,
-      );
-    }
+  const changed = action.lookup ? changedFacts(storedDerivedFacts(call.evaluatedPayload), derived) : [];
+  // The same goes for the target (the branch an omitted one resolved to). The call then runs on the
+  // approved target, which this read has just confirmed, and execute does not resolve it again.
+  const approvedTarget = storedTarget(call.evaluatedPayload);
+  if (action.target && !sameTarget(approvedTarget, facts.target)) changed.push("target");
+  if (changed.length > 0) {
+    return fail(
+      "facts_changed",
+      `What this call acts on changed after it was approved (${changed.join(", ")}), so it was not run. Calling it again asks for a new approval.`,
+    );
   }
+  const actionTarget = action.target ? (approvedTarget ?? undefined) : undefined;
   return {
     ok: true,
     call: call as Claimed,
     action,
     args,
+    actionTarget,
     approvalId: approval.id,
     tenantVerifiedDomains,
     connectionId: connection.id,
@@ -275,6 +306,7 @@ async function prepare(
       action_id: action.id,
       args,
       derived,
+      ...(actionTarget ? { target: actionTarget } : {}),
     },
     // The response phase uses the tenant's policies as they are now.
     policies: await loadActivePolicies(call.tenantId, call.agentId, action.id),
