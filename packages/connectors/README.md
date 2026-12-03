@@ -22,10 +22,14 @@ An action (`ActionDefinition`, `src/types.ts`) has:
 | `scopes`      | Upstream OAuth scopes (or GitHub App permissions) the action needs.                               |
 | `lookup`      | Optional. Reads upstream state a fact depends on (a repo's default branch) through the client.    |
 | `derive`      | Validated args + tenant settings + `lookup`'s result → facts. Makes no upstream calls itself.     |
-| `execute`     | Calls the upstream service through the connector's client interface.                              |
+| `target`      | Optional. Validated args + `lookup`'s result → the concrete target (`{ repo, branch }`).          |
+| `execute`     | Calls the upstream service through the connector's client interface, on `ctx.target` if set.      |
 
 `deriveFacts(action, args, { client, tenantVerifiedDomains })` runs `lookup` (when the action has one)
-and then `derive`; callers holding a client use it instead of calling `derive` directly. An action with a
+and then `derive`; callers holding a client use it instead of calling `derive` directly.
+`derivePolicyInputs` also returns the action's `target` from the same read (the branch an omitted one
+resolves to). Pass it to `execute` as `ctx.target`: an action with a `target` writes there and resolves
+nothing again, and throws without it, so what runs is what policy decided on. An action with a
 `lookup` throws in `derive` when its result is missing, so skipping it fails closed. `runAction` validates,
 derives and executes with no policy step, for tests and the fake.
 

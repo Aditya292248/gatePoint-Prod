@@ -84,9 +84,17 @@ export interface DeriveContext {
   upstream?: UpstreamFacts;
 }
 
+// The concrete thing a call acts on, as the facts policy decided with describe it: for a GitHub commit,
+// the repository and branch, with an omitted branch already resolved to the default branch `lookup` read.
+// Values are display-safe strings, so the gateway can record them for reviewers.
+export type ActionTarget = Readonly<Record<string, string>>;
+
 // What `execute` gets: the derive context plus an upstream client for this connector.
 export interface ActionContext<TClient> extends DeriveContext {
   client: TClient;
+  // Set for an action with a `target`, to the one resolved when policy decided (derivePolicyInputs).
+  // execute writes there and resolves nothing again, so what runs is what policy decided on.
+  target?: ActionTarget;
 }
 
 export interface ActionDefinition<
@@ -113,6 +121,10 @@ export interface ActionDefinition<
   // when ctx.upstream is missing, so a caller that skips lookup fails closed.
   lookup?(ctx: ActionContext<TClient>, args: z.output<TArgs>): Promise<UpstreamFacts>;
   derive(args: z.output<TArgs>, ctx: DeriveContext): DerivedFacts;
+  // Optional, for an action whose args can leave part of its target to upstream state (a branch that
+  // defaults to the repository's default branch): the concrete target, from the same args and
+  // ctx.upstream `derive` saw. execute then gets it as ctx.target and must throw when it is missing.
+  target?(args: z.output<TArgs>, ctx: DeriveContext): ActionTarget;
   // Every fact `derive` returns, by name. The grid offers each one as a condition field.
   facts: Readonly<Record<string, FactDeclaration>>;
   // The top-level arguments worth a condition, by name, with their label ("Subject"). Their kind
@@ -224,16 +236,33 @@ export function findAction<TClient>(
   return manifest.actions.find((action) => action.id === id);
 }
 
-// The facts policy sees for validated arguments: runs the action's `lookup`, if it has one, then
-// `derive`. Callers holding an upstream client use this rather than calling derive directly.
+// What policy decides with, from one upstream read: the facts, and for an action with a `target`, the
+// concrete target those facts describe.
+export interface PolicyInputs {
+  facts: DerivedFacts;
+  target?: ActionTarget;
+}
+
+// Runs the action's `lookup`, if it has one, then `derive` and `target` on its result. Callers holding
+// an upstream client use this rather than calling derive directly, and pass `target` on to execute.
+export async function derivePolicyInputs<TClient>(
+  action: AnyActionDefinition<TClient>,
+  args: unknown,
+  ctx: ActionContext<TClient>,
+): Promise<PolicyInputs> {
+  const deriveCtx: DeriveContext = { tenantVerifiedDomains: ctx.tenantVerifiedDomains };
+  if (action.lookup) deriveCtx.upstream = await action.lookup(ctx, args);
+  const facts = action.derive(args, deriveCtx);
+  return action.target ? { facts, target: action.target(args, deriveCtx) } : { facts };
+}
+
+// The facts policy sees for validated arguments (derivePolicyInputs without the target).
 export async function deriveFacts<TClient>(
   action: AnyActionDefinition<TClient>,
   args: unknown,
   ctx: ActionContext<TClient>,
 ): Promise<DerivedFacts> {
-  const deriveCtx: DeriveContext = { tenantVerifiedDomains: ctx.tenantVerifiedDomains };
-  if (action.lookup) deriveCtx.upstream = await action.lookup(ctx, args);
-  return action.derive(args, deriveCtx);
+  return (await derivePolicyInputs(action, args, ctx)).facts;
 }
 
 // Validates raw arguments, derives facts and executes, with no policy step in between. The gateway's
@@ -242,11 +271,11 @@ export async function runAction<TClient>(
   action: AnyActionDefinition<TClient>,
   ctx: ActionContext<TClient>,
   rawArgs: unknown,
-): Promise<{ facts: DerivedFacts; result: unknown }> {
+): Promise<{ facts: DerivedFacts; target?: ActionTarget; result: unknown }> {
   const args = action.args.parse(rawArgs);
-  const facts = await deriveFacts(action, args, ctx);
-  const result = action.result.parse(await action.execute(ctx, args));
-  return { facts, result };
+  const { facts, target } = await derivePolicyInputs(action, args, ctx);
+  const result = action.result.parse(await action.execute(target ? { ...ctx, target } : ctx, args));
+  return target ? { facts, target, result } : { facts, result };
 }
 
 // ---- Condition presets ---------------------------------------------------------------------------

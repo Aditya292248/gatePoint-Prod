@@ -10,6 +10,9 @@
  *      upstream state read through the connection (a repository's real default branch)
  *                                                           (upstream_failed when that read fails;
  *                                                            skipped when no rule could allow the call)
+ *      From the same read, an action with a `target` resolves what it acts on (the branch an omitted
+ *      one stands for). It is recorded beside the args (evaluatedPayload.target, call.requested) and
+ *      execute writes to it, so the call runs on what policy decided on, not on a second read.
  *   5. evaluate the tenant's policies (request phase)
  *        deny             -> ToolCall DENIED, nothing executed
  *        require_approval -> ToolCall APPROVAL_PENDING + Approval PENDING, nothing executed;
@@ -27,11 +30,16 @@
  * even when the result was then withheld (errorCode response_withheld / result_invalid).
  *
  * An approved call is executed later by approvals/execute.ts, which claims the APPROVED row
- * (so it runs at most once), checks the stored args against argsHash, then calls runUpstream()
- * and recordOutcome() like an allowed call does here.
+ * (so it runs at most once), checks the stored args against argsHash and its facts and target
+ * against upstream, then calls runUpstream() and recordOutcome() like an allowed call does here.
  */
 import { createHash } from "crypto";
-import { deriveFacts, type AnyActionDefinition, type DerivedFacts } from "@gatepoint/connectors";
+import {
+  derivePolicyInputs,
+  type ActionTarget,
+  type AnyActionDefinition,
+  type DerivedFacts,
+} from "@gatepoint/connectors";
 import {
   applyRedactionsToPayload,
   evaluatePolicies,
@@ -248,13 +256,15 @@ async function selectConnection(input: ExecuteActionInput, action: AnyActionDefi
 const INTERNAL_FAILURE = { code: "internal_error", message: "The action failed inside the gateway." } as const;
 
 export type DerivedFactsResult =
-  { ok: true; derived: DerivedFacts } | { ok: false; failure: UpstreamFailure | typeof INTERNAL_FAILURE };
+  | { ok: true; derived: DerivedFacts; target?: ActionTarget }
+  | { ok: false; failure: UpstreamFailure | typeof INTERNAL_FAILURE };
 
 /**
- * The facts policy sees for validated args (deriveFacts). An action without a `lookup` derives from
- * its args and tenant settings alone, with no client built. One with a lookup reads upstream through
- * the connection's client first; an error there is mapped by the connector (connectorRegistry.ts),
- * or is internal_error.
+ * The facts policy sees for validated args, and for an action with a `target`, the concrete target
+ * they describe (derivePolicyInputs: both from one upstream read). An action without a `lookup`
+ * derives from its args and tenant settings alone, with no client built. One with a lookup reads
+ * upstream through the connection's client first; an error there is mapped by the connector
+ * (connectorRegistry.ts), or is internal_error.
  */
 export async function derivePolicyFacts(options: {
   action: AnyActionDefinition;
@@ -266,7 +276,9 @@ export async function derivePolicyFacts(options: {
 }): Promise<DerivedFactsResult> {
   const { action, args, connection, tenantVerifiedDomains, log } = options;
   if (!action.lookup) {
-    return { ok: true, derived: action.derive(args, { tenantVerifiedDomains }) };
+    const ctx = { tenantVerifiedDomains };
+    const derived = action.derive(args, ctx);
+    return action.target ? { ok: true, derived, target: action.target(args, ctx) } : { ok: true, derived };
   }
   const connector = connectorRegistry.connector(action.connectorId);
   if (!connector) {
@@ -278,7 +290,8 @@ export async function derivePolicyFacts(options: {
       { tenantId: connection.tenantId, connectionId: connection.id },
       log,
     );
-    return { ok: true, derived: await deriveFacts(action, args, { client, tenantVerifiedDomains }) };
+    const { facts, target } = await derivePolicyInputs(action, args, { client, tenantVerifiedDomains });
+    return target ? { ok: true, derived: facts, target } : { ok: true, derived: facts };
   } catch (error) {
     const failure = connector.upstreamFailure(error);
     if (!failure) {
@@ -336,6 +349,9 @@ export async function executeAction(
     summarizeRequestPolicies(policies, { tenantId: input.tenantId, agentId: input.agentId, toolId: action.id })
       .hardBlocked;
   let derived: DerivedFacts = {};
+  // The concrete target those facts describe (the branch an omitted one resolved to), for an action
+  // that has one. Recorded with the decision and handed to execute, which resolves nothing again.
+  let target: ActionTarget | undefined;
   if (!hardBlocked) {
     const facts = await derivePolicyFacts({
       action,
@@ -356,8 +372,10 @@ export async function executeAction(
       return reject(input, "upstream_failed", failure.message, { code: failure.code, message: failure.message });
     }
     derived = facts.derived;
+    target = facts.target;
   }
 
+  // argsHash stays the hash of the agent's validated args; the resolved target sits beside them.
   const requestPayload = {
     tenant_id: input.tenantId,
     agent_id: input.agentId,
@@ -366,6 +384,7 @@ export async function executeAction(
     action_id: action.id,
     args,
     derived,
+    ...(target ? { target } : {}),
   };
 
   const evaluation = evaluatePolicies(policies, {
@@ -390,7 +409,13 @@ export async function executeAction(
     evaluatedPayload: asJson(boundForStorage(requestPayload)),
     meta: asJson({ decision }),
   };
-  const auditBase = { actionId: action.id, connectionId: connection.id, derived, decision };
+  const auditBase = {
+    actionId: action.id,
+    connectionId: connection.id,
+    derived,
+    ...(target ? { target } : {}),
+    decision,
+  };
 
   // The decision log gets ids, the args hash and derived facts, never the args themselves.
   const recordRequest = async (
@@ -410,6 +435,7 @@ export async function executeAction(
         connectionId: connection.id,
         argsHash: base.argsHash,
         derived,
+        ...(target ? { target } : {}),
       },
     });
     await appendDecision(tx, {
@@ -540,6 +566,7 @@ export async function executeAction(
   const outcome = await runUpstream({
     action,
     args,
+    target,
     connection,
     tenantVerifiedDomains,
     requestPayload,
@@ -678,6 +705,8 @@ export type UpstreamOutcome = { durationMs: number; upstreamCompleted: boolean }
 export async function runUpstream(options: {
   action: AnyActionDefinition;
   args: unknown;
+  /** The target resolved when policy decided, for an action that has one; execute writes there. */
+  target?: ActionTarget;
   connection: Pick<Connection, "id" | "tenantId">;
   tenantVerifiedDomains: readonly string[];
   requestPayload: Record<string, unknown> & { agent_id: string };
@@ -697,6 +726,11 @@ export async function runUpstream(options: {
     log.error({ connectorId: action.connectorId }, "Connector action has no registered connector");
     return { kind: "failed", ...INTERNAL_FAILURE, upstreamCompleted: false, durationMs: elapsed() };
   }
+  // An action with a target runs only on the one policy decided on; without it, nothing is called.
+  if (action.target && !options.target) {
+    log.error("A connector action with a target was about to run without the one policy decided on");
+    return { kind: "failed", ...INTERNAL_FAILURE, upstreamCompleted: false, durationMs: elapsed() };
+  }
 
   let raw: unknown;
   try {
@@ -704,7 +738,8 @@ export async function runUpstream(options: {
       { tenantId: connection.tenantId, connectionId: connection.id },
       log,
     );
-    raw = await action.execute({ client, tenantVerifiedDomains: options.tenantVerifiedDomains }, options.args);
+    const ctx = { client, tenantVerifiedDomains: options.tenantVerifiedDomains };
+    raw = await action.execute(options.target ? { ...ctx, target: options.target } : ctx, options.args);
   } catch (error) {
     const failure = connector.upstreamFailure(error);
     if (!failure) {
