@@ -1,10 +1,11 @@
-// /v1/dashboard/connections: the tenant's user connections (connected Gmail and GitHub accounts).
-// Never returns tokens: those are only in the credential vault.
+// /v1/dashboard/connections: the tenant's user connections (one per provider account: a Google
+// account, a GitHub account), each with the connectors it serves. Never returns tokens: those are
+// only in the credential vault.
 import express from "express";
 import { ConnectionStatus, MembershipRole } from "@prisma/client";
 
-import { GITHUB_CONNECTOR_ID, revokeGitHubConnection } from "../../connections/github";
-import { revokeConnection } from "../../connections/google";
+import { connectorsServedBy } from "../../connections/match";
+import { providerEntry } from "../../connections/providers";
 import { HttpError } from "../../lib/errors";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
@@ -30,7 +31,11 @@ router.get(
     res.json({
       connections: connections.map((connection) => ({
         id: connection.id,
+        // The provider ("google"); kept as connector_id for older web apps.
         connector_id: connection.connectorId,
+        provider: connection.connectorId,
+        // The registered connectors whose actions this connection grants, e.g. ["gmail", "calendar"].
+        connector_ids: connectorsServedBy(connection),
         user_id: connection.userId,
         user_email: connection.user.email,
         external_email: connection.externalEmail,
@@ -72,8 +77,15 @@ router.delete(
     }
 
     // Each provider revokes its own grant: GitHub's is the app authorization, Google's the refresh token.
-    const revoke = connection.connectorId === GITHUB_CONNECTOR_ID ? revokeGitHubConnection : revokeConnection;
-    const { upstreamRevoked } = await revoke(connection, req.log, {
+    const entry = providerEntry(connection.connectorId);
+    if (!entry) {
+      throw new HttpError(
+        409,
+        "unknown_provider",
+        `This gateway has no ${connection.connectorId} provider to disconnect.`,
+      );
+    }
+    const { upstreamRevoked } = await entry.revoke(connection, req.log, {
       revokedByUserId: tenant.actor.userId ?? null,
     });
 

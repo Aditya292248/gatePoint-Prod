@@ -7,7 +7,7 @@
  * characters. Email text (create_draft's body, forward's note) and attachment content never leave
  * the gateway through these routes: the Details view shows only their length.
  */
-import type { ActionTarget, DerivedFacts } from "@gatepoint/connectors";
+import { actionSummary, displayText, type ActionTarget, type DerivedFacts } from "@gatepoint/connectors";
 
 import { connectorRegistry } from "../pipeline/connectors";
 
@@ -26,74 +26,17 @@ export interface ActionSummary {
   flags: ApprovalFlag[];
 }
 
-const MAX_TEXT = 80;
-const MAX_RECIPIENTS_SHOWN = 3;
 // Fields whose string value is (part of) an email's text, and the base64 content of attachments.
 const BODY_FIELDS = new Set(["body", "note", "text", "html"]);
 const CONTENT_FIELDS = new Set(["contentBase64", "raw"]);
 
-/** One line of agent-supplied text, safe to show: no control characters, at most `max` characters. */
-export function displayText(value: unknown, max = MAX_TEXT): string {
-  const text = String(value ?? "")
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
-const stringList = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
-
-function recipientsText(args: Record<string, unknown>): string {
-  const all = [...stringList(args.to), ...stringList(args.cc), ...stringList(args.bcc)].map((r) => displayText(r));
-  if (all.length === 0) return "nobody";
-  const shown = all.slice(0, MAX_RECIPIENTS_SHOWN).join(", ");
-  const more = all.length - MAX_RECIPIENTS_SHOWN;
-  return more > 0 ? `${shown} and ${more} more` : shown;
-}
+/** One line of agent-supplied text, safe to show (see @gatepoint/connectors displayText). */
+export { displayText };
 
 function recipientFlags(derived: DerivedFacts): ApprovalFlag[] {
   if (derived.external_recipients !== true) return [];
   const count = typeof derived.recipient_count === "number" ? derived.recipient_count : 1;
   return [{ code: "external_recipient", label: count > 1 ? "External recipients" : "External recipient" }];
-}
-
-const quoted = (value: unknown) => `"${displayText(value)}"`;
-
-/**
- * Where a GitHub branch write lands, as policy decided it: the recorded target's repository and branch,
- * else (a row without one) the args, with an omitted branch read as "the default branch".
- */
-function branchWhere(args: Record<string, unknown>, branchArg: string, target: ActionTarget | null): string {
-  const repo = displayText(target?.repo ?? args.repo);
-  const branch = target?.branch ?? args[branchArg];
-  return `${repo} on ${branch === undefined ? "the default branch" : `branch ${displayText(branch)}`}`;
-}
-
-/** The sentence for one action, without the flag suffix. */
-function sentence(actionId: string, args: Record<string, unknown>, title: string, target: ActionTarget | null): string {
-  switch (actionId) {
-    case "github.commit_file":
-      return `Commit ${quoted(args.path)} to ${branchWhere(args, "branch", target)}`;
-    case "github.create_pull_request":
-      return `Open pull request ${quoted(args.title)} from ${displayText(args.head)} into ${branchWhere(args, "base", target)}`;
-    case "gmail.forward":
-      return `Forward message ${quoted(args.messageId)} to ${recipientsText(args)}`;
-    case "gmail.create_draft": {
-      const attachments = Array.isArray(args.attachments) ? args.attachments.length : 0;
-      const withAttachments = attachments > 0 ? ` with ${attachments} attachment${attachments > 1 ? "s" : ""}` : "";
-      return `Draft ${quoted(args.subject)} to ${recipientsText(args)}${withAttachments}`;
-    }
-    case "gmail.get_message":
-      return `Read message ${quoted(args.messageId)}`;
-    case "gmail.search_messages":
-      return typeof args.query === "string" && args.query.trim()
-        ? `Search email for ${quoted(args.query)}`
-        : "List the newest emails";
-    default:
-      return title;
-  }
 }
 
 /**
@@ -123,7 +66,9 @@ export function summarizeAction(
   }
   const flags = recipientFlags(facts ?? {});
   const suffix = flags.map((flag) => ` · ${flag.label.toLowerCase()}`).join("");
-  return { title, summary: `${sentence(actionId, args, title, target)}${suffix}`, flags };
+  // The action's own sentence (its manifest's wording), else its title.
+  const sentence = action ? actionSummary(action, args, target) : title;
+  return { title, summary: `${sentence}${suffix}`, flags };
 }
 
 /** The derived facts a call's policy evaluation saw, from ToolCall.evaluatedPayload. */

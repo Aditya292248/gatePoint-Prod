@@ -112,7 +112,7 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       data: {
         tenantId: t.tenantId,
         userId: t.userIds.admin,
-        connectorId: "gmail",
+        connectorId: "google",
         externalAccountId: `sub-${randomBytes(4).toString("hex")}`,
         externalEmail: "priya@acme.com",
         grantedScopes: ALL_GMAIL_SCOPES,
@@ -896,7 +896,7 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
           data: {
             tenantId: third.tenantId,
             userId: third.userIds.admin,
-            connectorId: "gmail",
+            connectorId: "google",
             externalAccountId: `sub-active-${randomBytes(4).toString("hex")}`,
             externalEmail: "works@acme.com",
             grantedScopes: ALL_GMAIL_SCOPES,
@@ -907,7 +907,7 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
           data: {
             tenantId: third.tenantId,
             userId: third.userIds.admin,
-            connectorId: "gmail",
+            connectorId: "google",
             externalAccountId: `sub-error-${randomBytes(4).toString("hex")}`,
             externalEmail: "broken@acme.com",
             grantedScopes: ALL_GMAIL_SCOPES,

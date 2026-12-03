@@ -20,7 +20,7 @@ import { constantTimeCompare } from "../utils/security";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
 import { SlackApiError, slackApi, type SlackApi, type SlackChannel } from "./api";
 
-/** OAuthState.connectorId for Slack installs (Gmail's is "gmail"; neither callback accepts the other's). */
+/** OAuthState.connectorId for Slack installs (a Google connect stores its connector or "google"; neither callback accepts the other's). */
 export const SLACK_CONNECTOR_ID = "slack";
 
 /**

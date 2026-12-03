@@ -6,7 +6,11 @@ export type ConnectionStatus = 'ACTIVE' | 'ERROR' | 'REVOKED';
 
 interface WireConnection {
   id: string;
+  /** The provider ("google"); older gateways sent the connector id here. */
   connector_id: string;
+  provider?: string;
+  /** The connectors whose actions this connection grants; older gateways leave it out. */
+  connector_ids?: string[];
   user_id: string;
   user_email: string;
   external_email: string;
@@ -19,7 +23,10 @@ interface WireConnection {
 
 export interface Connection {
   id: string;
-  connectorId: string;
+  /** Whose account this is, e.g. "google": one Google account can serve Gmail and Calendar. */
+  provider: string;
+  /** The tools this connection serves, e.g. ["gmail", "calendar"]. */
+  connectorIds: string[];
   ownerEmail: string;
   accountEmail: string;
   scopes: string[];
@@ -36,7 +43,8 @@ export async function fetchConnections(): Promise<Connection[]> {
     .filter((connection) => connection.status !== 'REVOKED')
     .map((connection) => ({
       id: connection.id,
-      connectorId: connection.connector_id,
+      provider: connection.provider ?? connection.connector_id,
+      connectorIds: connection.connector_ids ?? [connection.connector_id],
       ownerEmail: connection.user_email,
       accountEmail: connection.external_email,
       scopes: connection.granted_scopes,

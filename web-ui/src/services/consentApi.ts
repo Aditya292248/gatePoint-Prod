@@ -39,6 +39,8 @@ export type ConnectorState = 'connected' | 'partial' | 'needs_scopes' | 'reconne
 export interface ConsentConnector {
   connector_id: string;
   name: string;
+  /** The manifest's icon name ("mail"); older gateways leave it out. */
+  icon?: string;
   state: ConnectorState;
   /** The app can use at least one of its tools through this account. */
   usable: boolean;
@@ -130,8 +132,9 @@ export const consentApi = {
   },
 
   /** "Connect GitHub" and the like, coming back to `returnTo` (a web app path) when the provider is done. */
-  connectUrl(connector: Pick<ConsentConnector, 'connect'>, returnTo: string): string | null {
+  connectUrl(connector: Pick<ConsentConnector, 'connector_id' | 'connect'>, returnTo: string): string | null {
     if (!connector.connect) return null;
-    return `${API_BASE_URL}${connector.connect.path}?${new URLSearchParams({ return_to: returnTo }).toString()}`;
+    const query = new URLSearchParams({ connector: connector.connector_id, return_to: returnTo });
+    return `${API_BASE_URL}${connector.connect.path}?${query.toString()}`;
   },
 };

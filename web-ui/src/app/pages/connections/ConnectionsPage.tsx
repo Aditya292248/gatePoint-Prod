@@ -60,7 +60,7 @@ const load = async () => {
     isAdmin: rules instanceof Error ? false : rules.canEdit,
     tools: toolsToShow(
       supported,
-      connections.map((connection) => connection.connectorId),
+      connections.flatMap((connection) => connection.connectorIds),
     ),
     actions: rules instanceof Error ? null : rules.actions,
     toolsError: rules instanceof Error ? rules : null,
@@ -89,7 +89,7 @@ const ConnectionRow: React.FC<{
         aria-hidden="true"
         className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-gp-line bg-gp-raised text-gp-fg-2 [&_svg]:h-[18px] [&_svg]:w-[18px]"
       >
-        {React.createElement(connectorIcon(tool.id))}
+        {React.createElement(connectorIcon(tool.icon))}
       </span>
       <div className="min-w-0 flex-1 basis-64">
         <h3 className="break-all text-base/snug font-semibold text-white">{connection.accountEmail}</h3>
@@ -358,7 +358,7 @@ const ToolPanel: React.FC<{
         </ul>
       ) : (
         <EmptyState
-          icon={connectorIcon(tool.id)}
+          icon={connectorIcon(tool.icon)}
           title="No accounts connected yet"
           description={
             !tool.connect
@@ -392,7 +392,7 @@ const ConnectionsPage: React.FC = () => {
   const data = resource.status === 'ready' ? resource.data : null;
   const toolById = (id: string | null) =>
     id ? (data?.tools.find((tool) => tool.id === id) ?? unlistedTool(id)) : null;
-  const disconnectingTool = disconnecting ? toolById(disconnecting.connectorId) : null;
+  const disconnectingTool = disconnecting ? toolById(disconnecting.connectorIds[0] ?? disconnecting.provider) : null;
 
   const onDisconnected = useCallback(
     (upstreamRevoked: boolean) => {
@@ -471,7 +471,7 @@ const ConnectionsPage: React.FC = () => {
           <ToolPanel
             key={tool.id}
             tool={tool}
-            connections={data.connections.filter((connection) => connection.connectorId === tool.id)}
+            connections={data.connections.filter((connection) => connection.connectorIds.includes(tool.id))}
             actions={data.actions}
             isAdmin={data.isAdmin}
             onDisconnect={setDisconnecting}

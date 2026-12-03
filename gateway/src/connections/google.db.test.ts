@@ -134,7 +134,7 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
       // Stored hashed, bound to this user and tenant, for 10 minutes.
       const stateHash = createHash("sha256").update(params.state).digest("hex");
       const row = await prisma.oAuthState.findUniqueOrThrow({ where: { stateHash } });
-      expect([row.tenantId, row.userId, row.connectorId]).toEqual([t.tenantId, t.userIds.viewer, "gmail"]);
+      expect([row.tenantId, row.userId, row.connectorId]).toEqual([t.tenantId, t.userIds.viewer, "google"]);
       expect(row.expiresAt.getTime() - row.createdAt.getTime()).toBe(10 * 60 * 1000);
       expect(await prisma.oAuthState.count({ where: { stateHash: params.state } })).toBe(0);
     });
@@ -169,7 +169,7 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
         where: { tenantId: t.tenantId, userId: t.userIds.admin },
       });
       expect(connection).toMatchObject({
-        connectorId: "gmail",
+        connectorId: "google",
         externalAccountId: "google-sub-admin",
         externalEmail: "admin.mailbox@gmail.example.test",
         status: "ACTIVE",
@@ -194,7 +194,7 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
       });
       expect(added).toHaveLength(1);
       expect(added[0].payload).toMatchObject({
-        connectorId: "gmail",
+        connectorId: "google",
         ownerUserId: t.userIds.admin,
         grantedScopes: connection.grantedScopes,
         reconnected: false,
@@ -568,7 +568,7 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
       expect(revoked.map((entry) => entry.payload)).toEqual([
         {
           connectionId: connection.id,
-          connectorId: "gmail",
+          connectorId: "google",
           ownerUserId: t.userIds.viewer,
           revokedByUserId: t.userIds.viewer,
         },

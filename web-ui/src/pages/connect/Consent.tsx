@@ -144,7 +144,7 @@ const ConnectorRow: React.FC<{
   const cannotConnect = copy.action !== null && !connector.connect?.available;
   return (
     <li className="flex flex-wrap items-center gap-3 rounded-xl border border-gp-muted/60 bg-[#070707] px-4 py-3">
-      {React.createElement(connectorIcon(connector.connector_id), {
+      {React.createElement(connectorIcon(connector.icon), {
         'aria-hidden': true,
         className: 'h-4 w-4 shrink-0 text-gp-primary',
       })}

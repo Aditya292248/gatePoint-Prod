@@ -165,7 +165,7 @@ describe.skipIf(!databaseUrl)("dashboard role matrix (real database)", () => {
         data: {
           tenantId: t.tenantId,
           userId: t.userIds.viewer,
-          connectorId: "gmail",
+          connectorId: "google",
           externalAccountId: `viewer-sub-${t.tenantId}`,
           externalEmail: "viewer-mailbox@gmail.example.test",
           grantedScopes: [],

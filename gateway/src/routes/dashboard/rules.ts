@@ -32,7 +32,7 @@ import { connectorRegistry } from "../../pipeline/connectors";
 import { gridPolicyIdentifier, isGridPolicyIdentifier } from "../../policies/compileGrid";
 import {
   POLICY_TO_GRID_EFFECT,
-  RISK_TIER_DEFAULT_EFFECT,
+  gridDefaultEffect,
   assertConditionsFitAction,
   clearGridCell,
   gridActions,
@@ -189,6 +189,7 @@ router.get(
         name: manifest.name,
         description: manifest.description ?? null,
         verb_labels: manifest.verbLabels ?? {},
+        icon: manifest.icon ?? "plug",
         connect: manifest.connect
           ? {
               provider: manifest.connect.provider,
@@ -209,7 +210,8 @@ router.get(
         risk_tier: action.riskTier,
         // The upstream OAuth scopes it needs: an account whose granted scopes cover them can run it.
         scopes: [...action.scopes],
-        default_effect: RISK_TIER_DEFAULT_EFFECT[action.riskTier],
+        // What the "*" cell is seeded with (gridDefaultEffect): by verb, or by tier for a connector with presets.
+        default_effect: gridDefaultEffect(action),
         args: Object.keys((actionInputSchema(action).properties as Record<string, unknown> | undefined) ?? {}),
         // What a condition row may test on this action, with the operators PUT accepts for each.
         condition_fields: conditionFields(action).map((field) => ({

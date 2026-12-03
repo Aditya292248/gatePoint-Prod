@@ -2,11 +2,16 @@
 // the user's connections. Nothing here names a connector: a connector added to the registry gets
 // its own entry, its own Connect button and its own tool states with no change to this file.
 //
-// A tool is available when one of the user's ACTIVE connections for its connector has every scope
-// it needs (the same test tools/list and executeAction use). The connector's account is the
+// A tool is available when one of the user's ACTIVE connections of its connector's provider grants
+// every scope it needs (the same test tools/list and executeAction use). The connector's account is the
 // ACTIVE connection that covers the most of its actions (newest first on a tie), else its newest
 // connection in any state, so the screen can say why it is not usable.
-import type { AnyActionDefinition, ConnectorManifest, ConnectProvider } from "@gatepoint/connectors";
+import {
+  grantsAction,
+  type AnyActionDefinition,
+  type ConnectorManifest,
+  type ConnectProvider,
+} from "@gatepoint/connectors";
 import { ConnectionStatus } from "@prisma/client";
 
 /**
@@ -37,6 +42,8 @@ export interface ConsentConnectionRow {
 export interface ConsentConnector {
   connector_id: string;
   name: string;
+  /** The dashboard icon the manifest names ("mail"). */
+  icon: string;
   state: ConsentConnectorState;
   /** The client can use at least one of this connector's tools through the user's connection. */
   usable: boolean;
@@ -56,8 +63,13 @@ export interface ConnectorAccounts {
   availabilityOf(action: AnyActionDefinition, blocked: boolean): ConsentToolAvailability;
 }
 
-const covers = (row: ConsentConnectionRow, action: AnyActionDefinition) =>
-  action.scopes.every((scope) => row.grantedScopes.includes(scope));
+const covers = (row: ConsentConnectionRow, action: AnyActionDefinition) => grantsAction(row.grantedScopes, action);
+
+/**
+ * Connection.connectorId of the connections that serve a connector: its provider (one Google account
+ * serves Gmail and Calendar), or for a connector without a connect flow, its own id.
+ */
+const connectionKey = (manifest: ConnectorManifest) => manifest.connect?.provider ?? manifest.id;
 
 /**
  * Builds the consent screen's connectors, in registry order. `blockedActionIds` are the actions the
@@ -74,7 +86,7 @@ export function describeConnectorAccounts(
 
   const connectors = manifests.map((manifest): ConsentConnector => {
     const own = rows
-      .filter((row) => row.connectorId === manifest.id)
+      .filter((row) => row.connectorId === connectionKey(manifest))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     const active = own.filter((row) => row.status === ConnectionStatus.ACTIVE);
     if (active.length) hasActive.add(manifest.id);
@@ -107,6 +119,7 @@ export function describeConnectorAccounts(
     return {
       connector_id: manifest.id,
       name: manifest.name,
+      icon: manifest.icon ?? "plug",
       state,
       usable: state === "connected" || state === "partial",
       status: shown?.status ?? null,

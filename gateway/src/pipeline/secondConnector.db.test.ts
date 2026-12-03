@@ -287,7 +287,7 @@ describe.skipIf(!databaseUrl)("a second connector (real database, in-memory note
         data: {
           tenantId: t.tenantId,
           userId,
-          connectorId: "gmail",
+          connectorId: "google",
           externalAccountId: `google-${randomBytes(4).toString("hex")}`,
           externalEmail: "admin@gmail.example.test",
           grantedScopes: ALL_NOTES_SCOPES,
