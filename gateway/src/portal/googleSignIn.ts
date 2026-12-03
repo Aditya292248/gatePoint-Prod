@@ -16,14 +16,20 @@
  *   2. else, only if Google says the email is verified, a new user and workspace are created
  *      like /v1/portal/signup does;
  *   3. an existing account with that email is never taken over: a password account is refused
- *      (account_conflict), because signup does not verify email ownership, so whoever created
- *      it may not own the address and their password would keep working. Only an account with
- *      neither a password nor a Google link is linked;
+ *      (account_conflict), because open password sign-up does not verify email ownership (only
+ *      a gateway with SIGNUP_ALLOWED_EMAILS asks for an invitation), so whoever created it may
+ *      not own the address and their password would keep working. Only an account with neither
+ *      a password nor a Google link is linked;
  *   4. an unverified email never links to, creates, or signs in to anything;
  *   5. a new account is only created for an email SIGNUP_ALLOWED_EMAILS allows
- *      (signup_not_allowed otherwise, with an ops audit entry). Steps 1 and 3 are existing
- *      accounts and are not gated. Google has verified the visitor owns the address, so
- *      answering account_conflict before this check tells them nothing about someone else.
+ *      (signup_not_allowed otherwise, with an ops audit entry). With the list set, Google must
+ *      also still vouch for the address (audit #8): a Gmail address, or an account the
+ *      address's own domain manages in Google Workspace (the id_token's `hd` claim). A personal
+ *      Google account made with a company address stays "verified" after that mailbox is gone,
+ *      so it gets invitation_required (audited) and signs up with the invitation link instead
+ *      (googleVouchesForAddress in accounts.ts, signupInvitations.ts). Steps 1 and 3 are
+ *      existing accounts and are not gated. Google has verified the visitor owns the address,
+ *      so answering account_conflict before this check tells them nothing about someone else.
  *
  * With GOOGLE_SIGNIN_FAKE=true and no Google client, Google is not called at all: /start
  * redirects straight to the callback and the callback signs in as FAKE_GOOGLE_IDENTITY, so
@@ -41,10 +47,16 @@ import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
 import { prisma } from "../prisma";
 import type { AuditLogContext } from "../services/auditLog";
-import { createPortalAccount } from "./accounts";
+import { normalizeAccountEmail } from "../utils/accountEmail";
+import { createPortalAccount, googleVouchesForAddress } from "./accounts";
 import { SIGNUP_NOT_ALLOWED_MESSAGE, auditRefusedSignup, isSignupAllowed } from "./signupGate";
+import { INVITATION_REQUIRED, signupNeedsInvitation } from "./signupInvitations";
 
 export const GOOGLE_SIGNIN_SCOPES = ["openid", "email", "profile"] as const;
+
+/** Why a Google account that is not Gmail or Workspace-managed gets no account on a gated gateway. */
+export const GOOGLE_INVITATION_REQUIRED_MESSAGE =
+  "Google can't confirm this address is still yours (it isn't managed by its domain's Google Workspace). Sign up with the invitation link you were sent.";
 
 /** How long a "Continue with Google" click stays valid. */
 export const SIGNIN_STATE_TTL_MS = 10 * 60 * 1000;
@@ -61,6 +73,7 @@ export const FAKE_GOOGLE_IDENTITY: Readonly<GoogleIdentity> = Object.freeze({
   sub: "fake-google-sub-demo",
   email: "demo@gatepoint.invalid",
   emailVerified: true,
+  hostedDomain: null,
   name: "Demo User",
 });
 
@@ -77,6 +90,7 @@ export type GoogleSignInErrorCode =
   | "account_conflict"
   | "no_membership"
   | "signup_not_allowed"
+  | "invitation_required"
   | "server_error";
 
 /**
@@ -100,6 +114,8 @@ export interface GoogleIdentity {
   sub: string;
   email: string;
   emailVerified: boolean;
+  /** The `hd` claim: the Google Workspace domain that manages this account, null for a personal one. */
+  hostedDomain: string | null;
   name: string | null;
 }
 
@@ -222,6 +238,7 @@ const idTokenClaimsSchema = z.object({
   email: z.string().email().max(320),
   email_verified: z.union([z.boolean(), z.enum(["true", "false"])]).optional(),
   name: z.string().max(256).optional(),
+  hd: z.string().max(253).optional(),
 });
 
 // One key set per JWKS URL: jose caches the keys and refetches when it sees an unknown kid.
@@ -263,7 +280,7 @@ export async function verifyGoogleIdToken(
   if (!claims.success) {
     throw new GoogleSignInError("invalid_id_token", "Google's id_token is missing required claims.");
   }
-  const { sub, nonce, aud, azp, email, email_verified, name } = claims.data;
+  const { sub, nonce, aud, azp, email, email_verified, name, hd } = claims.data;
   if (Array.isArray(aud) && aud.length > 1 && azp !== google.clientId) {
     throw new GoogleSignInError("invalid_id_token", "The id_token was issued to a different client.");
   }
@@ -272,8 +289,9 @@ export async function verifyGoogleIdToken(
   }
   return {
     sub,
-    email: email.trim().toLowerCase(),
+    email: normalizeAccountEmail(email),
     emailVerified: email_verified === true || email_verified === "true",
+    hostedDomain: hd?.trim() || null,
     name: name?.trim() || null,
   };
 }
@@ -455,15 +473,23 @@ async function resolveAccount(
     await auditRefusedSignup(identity.email, "google", options.auditContext);
     throw new GoogleSignInError("signup_not_allowed", SIGNUP_NOT_ALLOWED_MESSAGE);
   }
+  if (signupNeedsInvitation() && !googleVouchesForAddress(identity.email, identity.hostedDomain)) {
+    await auditRefusedSignup(identity.email, "google", options.auditContext, INVITATION_REQUIRED);
+    throw new GoogleSignInError("invitation_required", GOOGLE_INVITATION_REQUIRED_MESSAGE);
+  }
 
   try {
-    const { tenant, user } = await createPortalAccount({
-      tenantName: await freeTenantName(identity),
-      email: identity.email,
-      passwordHash: null,
-      displayName: identity.name,
-      googleSub: identity.sub,
-    });
+    const { tenant, user } = await createPortalAccount(
+      {
+        tenantName: await freeTenantName(identity),
+        email: identity.email,
+        passwordHash: null,
+        displayName: identity.name,
+        googleSub: identity.sub,
+      },
+      // The id_token was verified and emailVerified checked above: an unverified email never gets this far.
+      { kind: "google", hostedDomain: identity.hostedDomain },
+    );
     return { user, tenantId: tenant.id, role: "ADMIN", outcome: "created" };
   } catch (error) {
     // A concurrent sign-in (a double click) created the user, or another sign-up took the

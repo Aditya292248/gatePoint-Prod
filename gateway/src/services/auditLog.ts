@@ -10,6 +10,8 @@ export type AuditEventType =
   | "agent.grant.revoked"
   | "rate_limit.exceeded"
   | "signup.refused"
+  | "signup.invitation.created"
+  | "signup.invitation.revoked"
   | "tenant.create"
   | "tenant.auth.success"
   | "tenant.auth.failure"
@@ -167,6 +169,8 @@ export const AUDIT_EVENTS = {
   AGENT_GRANT_REVOKED: "agent.grant.revoked" as const,
   RATE_LIMIT_EXCEEDED: "rate_limit.exceeded" as const,
   SIGNUP_REFUSED: "signup.refused" as const,
+  SIGNUP_INVITATION_CREATED: "signup.invitation.created" as const,
+  SIGNUP_INVITATION_REVOKED: "signup.invitation.revoked" as const,
   TENANT_CREATE: "tenant.create" as const,
   TENANT_AUTH_SUCCESS: "tenant.auth.success" as const,
   PORTAL_PAT_ISSUED: "portal.pat.issued" as const,
