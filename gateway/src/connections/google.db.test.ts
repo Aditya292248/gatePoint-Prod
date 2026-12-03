@@ -9,7 +9,7 @@ import { createHash, randomBytes } from "crypto";
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
 import { FakeGoogle, type IssueCodeOptions } from "../test/fakeGoogle";
@@ -320,14 +320,19 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
     it("rejects an expired state", async () => {
       const authUrl = await start(t.tokens.viewer);
       const state = authUrl.searchParams.get("state")!;
-      await prisma.oAuthState.update({
-        where: { stateHash: createHash("sha256").update(state).digest("hex") },
-        data: { expiresAt: new Date(Date.now() - 1000) },
-      });
       const before = await tenantRows();
       const exchangesBefore = fake.requestsTo("/token").length;
+      const code = consent(authUrl);
 
-      const response = await callback(t.tokens.viewer, { code: consent(authUrl), state });
+      // Move only this process's clock past the TTL: a row expired in the database could be swept
+      // by another test file's /start meanwhile, which would answer invalid_state instead.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + google.OAUTH_STATE_TTL_MS + 1000 });
+      let response: Awaited<ReturnType<typeof callback>>;
+      try {
+        response = await callback(t.tokens.viewer, { code, state });
+      } finally {
+        vi.useRealTimers();
+      }
 
       expect(response.headers.location).toBe(errorRedirect("state_expired"));
       expect(fake.requestsTo("/token")).toHaveLength(exchangesBefore);
