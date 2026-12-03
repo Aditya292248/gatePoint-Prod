@@ -11,7 +11,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionGlobalConfig } from 'framer-motion';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { json, stubFetch, type RecordedCall } from '../../../test/fetchStub';
 import { CHATGPT, OPENCLAW, rulesWithGithubPresets } from '../../../test/rulesFixture';
@@ -52,6 +52,9 @@ async function openPanel(tool: string) {
 }
 
 const action = (panel: HTMLElement, id: string) => panel.querySelector<HTMLElement>(`[data-action="${id}"]`)!;
+
+// Each test clicks and types through a whole scenario; under the full suite that can pass 5 s.
+vi.setConfig({ testTimeout: 20_000 });
 
 beforeAll(() => {
   MotionGlobalConfig.skipAnimations = true;
