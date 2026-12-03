@@ -29,6 +29,7 @@ import { getConfig, type GitHubAppConfig } from "../config";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
+import { expiredStateSweepCutoff } from "../lib/stateSweep";
 import { prisma } from "../prisma";
 import { constantTimeCompare } from "../utils/security";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
@@ -242,8 +243,9 @@ async function storeState(input: {
 }): Promise<string> {
   const state = randomBytes(32).toString("base64url");
   const now = Date.now();
-  // Abandoned flows leave rows behind; sweep the expired ones here rather than on a timer.
-  await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: new Date(now) } } });
+  // Abandoned flows leave rows behind; sweep them here rather than on a timer. Only rows past the
+  // grace go (lib/stateSweep.ts), so a just-expired state still answers state_expired.
+  await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: expiredStateSweepCutoff(now) } } });
   await prisma.oAuthState.create({
     data: {
       stateHash: hashState(state),
