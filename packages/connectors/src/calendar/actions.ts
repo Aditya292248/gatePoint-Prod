@@ -38,6 +38,7 @@ import {
   type CalendarEvent,
   type CalendarEventTime,
 } from "./client.js";
+import { CALENDAR_DEMO_BOARD_MEETING_ID } from "./seed.js";
 
 const CONNECTOR_ID = "calendar";
 
@@ -349,6 +350,7 @@ export const listEvents = defineCalendarAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: { query: "Search text" },
+  example: { query: "board" },
   async execute(ctx, args) {
     const page = await ctx.client.listEvents({
       calendarId: PRIMARY_CALENDAR,
@@ -383,6 +385,7 @@ export const getEvent = defineCalendarAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: {},
+  example: { eventId: CALENDAR_DEMO_BOARD_MEETING_ID },
   async execute(ctx, args) {
     const event = await ctx.client.getEvent({ calendarId: PRIMARY_CALENDAR, eventId: args.eventId });
     return summarize(event, MAX_GET_DESCRIPTION_LENGTH);
@@ -454,6 +457,12 @@ export const createEvent = defineCalendarAction({
   },
   facts: CREATE_FACTS,
   conditionArgs: { title: "Title", description: "Description", location: "Location" },
+  example: {
+    title: "Planning",
+    start: "2026-12-03T15:00:00Z",
+    end: "2026-12-03T16:00:00Z",
+    attendees: ["dan@acme.com"],
+  },
   async execute(ctx, args) {
     const attendees = toApiAttendees(args.attendees);
     const event = await ctx.client.insertEvent({
@@ -555,6 +564,7 @@ export const updateEvent = defineCalendarAction({
   },
   facts: UPDATE_FACTS,
   conditionArgs: { title: "New title", description: "New description", location: "New location" },
+  example: { eventId: CALENDAR_DEMO_BOARD_MEETING_ID, location: "Room 4" },
   async execute(ctx, args) {
     // Read the event again so guests' responses and booked rooms survive the replaced attendee list.
     const current = await ctx.client.getEvent({ calendarId: PRIMARY_CALENDAR, eventId: args.eventId });
@@ -614,6 +624,7 @@ export const deleteEvent = defineCalendarAction({
   },
   facts: DELETE_FACTS,
   conditionArgs: {},
+  example: { eventId: CALENDAR_DEMO_BOARD_MEETING_ID },
   async execute(ctx, args) {
     await ctx.client.deleteEvent({ calendarId: PRIMARY_CALENDAR, eventId: args.eventId, sendUpdates: "all" });
     return { eventId: args.eventId, deleted: true as const };

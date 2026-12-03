@@ -24,6 +24,8 @@ An action (`ActionDefinition`, `src/types.ts`) has:
 | `derive`      | Validated args + tenant settings + `lookup`'s result → facts. Makes no upstream calls itself.     |
 | `target`      | Optional. Validated args + `lookup`'s result → the concrete target (`{ repo, branch }`).          |
 | `execute`     | Calls the upstream service through the connector's client interface, on `ctx.target` if set.      |
+| `example`     | Arguments that run against the connector's fake. The conformance suite runs every one.            |
+| `wording`     | Optional. How the dashboard words it: `phrase`, `noun`, `quotedArg`, `summary`, `preview`.        |
 
 `deriveFacts(action, args, { client, tenantVerifiedDomains })` runs `lookup` (when the action has one)
 and then `derive`; callers holding a client use it instead of calling `derive` directly.
@@ -39,12 +41,16 @@ A connector (`ConnectorManifest`) lists its actions and describes itself to the 
 reads everything per connector from `GET /v1/dashboard/rules` (`connectors[]`, and each action's
 `scopes`). A new connector needs no web UI change:
 
-| Field         | Dashboard use                                                                                      |
-| ------------- | -------------------------------------------------------------------------------------------------- |
-| `id`, `name`  | Its Connections panel and its column group in Permissions.                                         |
-| `description` | One sentence on what connecting an account lets agents do (an empty Connections panel).            |
-| `verbLabels`  | Permission column names per verb, e.g. `{ read: "Read email" }`; others keep "Read", "Create"...   |
-| `connect`     | `{ provider, path }`: the gateway route that starts "Connect account". Omit it until there is one. |
+| Field              | Dashboard use                                                                                      |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| `id`, `name`       | Its Connections panel and its column group in Permissions.                                         |
+| `description`      | One sentence on what connecting an account lets agents do (an empty Connections panel).            |
+| `verbLabels`       | Permission column names per verb, e.g. `{ read: "Read email" }`; others keep "Read", "Create"...   |
+| `connect`          | `{ provider, path }`: the gateway route that starts "Connect account". Omit it until there is one. |
+| `icon`             | One of `CONNECTOR_ICONS` (`"mail"`, `"calendar"`, ...). Default `"plug"`.                          |
+| `fake`             | A fresh in-process client seeded with demo data (CONNECTOR_MODE=fake, tests, conformance).         |
+| `client`           | `{ create, errorKind }`: the real client, given tokens by the gateway (see "Adding a connector").  |
+| `untrustedContent` | What the tools return that other people wrote ("emails"), for the MCP instructions.                |
 
 The connect route returns to the web app with `?connected=<id>` or `?error=<code>&connector=<id>`. Without
 `connect`, the Connections panel says connecting isn't available yet. The gateway reports whether the
@@ -52,6 +58,32 @@ provider is set up (`connect.available`: for `google`, a Google OAuth client and
 
 On Connections, "Agents can" lists the action titles whose `scopes` the account granted. Approvals word
 what approving does from the action's `title`.
+
+## Adding a connector
+
+1. **Package.** Write `src/<connector>/` with its actions, client, fake and seed, and export it from
+   `src/index.ts` with one `export * from "./<connector>/index.js";` line. Every export name must be
+   unique across connectors (prefix them: `notionConnector`, `FakeNotionClient`, ...). That line is
+   enough for `src/conformance.test.ts` to check it: unique ids with the `<connector>.` prefix, a valid
+   verb and risk tier, declared scopes, a strict `type: object` MCP input schema, the facts `derive`
+   returns matching the declared ones, `derive` throwing without `ctx.upstream` for an action with a
+   `lookup`, and every action's `example` running end to end against `manifest.fake()`.
+2. **Manifest.** Besides `id`, `name`, `actions`, `description` and `verbLabels`, give it `icon`,
+   `untrustedContent`, `fake` and, for the gateway to call the real API, `client`:
+   `{ create: ({ getAccessToken }) => createXClient({ getAccessToken }), errorKind: apiErrorKind(XApiError) }`.
+   The gateway refreshes the token and retries a request once after a 401 (`errorKind` says
+   `"unauthorized"`). `connect: { provider, path }` names the provider's connection; connectors of one
+   provider share it (Gmail, Calendar and Drive all use `"google"`).
+3. **Wire it.** Add the manifest to `CONNECTORS` in `src/connectors.ts`. The gateway registers it from the
+   manifest alone: MCP tools, policy, approvals, the Activity page, consent, onboarding, the rule grid and
+   the Connections page all read it from there. Nothing in the gateway or the web app names it.
+4. **Provider** (only for a new one). Add it to `CONNECT_PROVIDERS` and, in the gateway, write its
+   `createOAuth2Provider` definition and one `CONNECT_PROVIDER_REGISTRY` entry (`gateway/src/connections/`).
+
+Scopes: a connection serves an action when its granted scopes cover the action's (`grantsAction`):
+the same scope, `X` for `X.readonly`, or a higher GitHub permission level. Defaults: a connector with no
+condition presets starts with read Allow, create/update/send Ask and delete Block for every agent
+(`VERB_DEFAULT_EFFECT`); one with presets starts from its risk tiers (`RISK_TIER_DEFAULT_EFFECT`).
 
 ## Gmail
 
