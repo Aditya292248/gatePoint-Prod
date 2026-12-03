@@ -1,11 +1,10 @@
-// How the page reads and writes the rules table. The gateway keeps one rule per agent and action; a
-// cell on this page is one tool and verb, so it stands for every action of that verb (Gmail "Read" is
-// gmail.search_messages and gmail.get_message). A cell shows one decision and saving it applies
-// that decision to all of its actions.
+// Rule helpers the Permissions page shares (and the Overview reads): resolving a tool and verb into
+// the rules of its actions, condition wording, the condition builder's draft rows, optimistic
+// updates and preview wording. The gateway keeps one rule per agent and action; grid.ts turns them
+// into the page's checkboxes.
 import {
   ALL_AGENTS,
   type ActionRule,
-  type ActionRuleUpdate,
   type ConditionField,
   type ConditionFieldKind,
   type ConditionPreset,
@@ -101,10 +100,6 @@ export function describeDecision(decision: Decision, phrase: string): string {
   if (decision === 'ask') return `Needs approval before it can ${phrase}`;
   return `Can't ${phrase}`;
 }
-
-const NEXT: Record<Decision, Decision> = { allow: 'ask', ask: 'block', block: 'allow' };
-
-const nextDecision = (decision: Decision) => NEXT[decision];
 
 const conditionKey = (condition: RuleCondition) =>
   JSON.stringify([condition.field, condition.operator, condition.value ?? null, condition.decision]);
@@ -349,6 +344,24 @@ export function presetDraftRow(key: number, preset: ConditionPreset): DraftRow {
     decision: preset.decision,
   };
 }
+
+/**
+ * The condition a preset on a boolean fact stands for, ready to add as it is ("Ask before targeting
+ * the default branch"). Null for a list preset ("Only these repos"), which needs the admin's entries
+ * first (see presetDraftRow).
+ */
+export function presetConditionOf(preset: ConditionPreset): RuleCondition | null {
+  if (preset.value === null) return null;
+  return { field: preset.field, operator: preset.operator, value: preset.value, decision: preset.decision };
+}
+
+/** Whether an action already has a boolean preset's condition (with any effect). A list preset can be added again. */
+export const hasPreset = (conditions: readonly RuleCondition[], preset: ConditionPreset) =>
+  preset.value !== null &&
+  conditions.some(
+    (condition) =>
+      condition.field === preset.field && condition.operator === preset.operator && condition.value === preset.value,
+  );
 
 // GitHub's rules, lowercased: owner/name. The gateway checks again (@gatepoint/policy isRepositoryName).
 const REPOSITORY_NAME = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}\/(?!\.{1,2}$)[a-z0-9._-]{1,100}$/;
@@ -606,44 +619,6 @@ function repositoryCondition(
   }
   const value = row.input.trim().toLowerCase();
   return value ? { condition: { ...base, value } } : { error: 'Enter the text to look for.' };
-}
-
-/**
- * The saves for a cell: every action gets `decision` and the builder's rows. Rows the builder
- * cannot show (`kept`, saved some other way) stay on the actions that had them.
- */
-export function cellUpdates(
-  cell: Pick<ResolvedCell, 'actions' | 'perAction'>,
-  decision: Decision,
-  rows: readonly RuleCondition[],
-  kept: readonly RuleCondition[] = [],
-): ActionRuleUpdate[] {
-  return cell.actions.map((action, i) => {
-    const own = cell.perAction[i].conditions.filter((condition) => kept.some((k) => sameCondition(k, condition)));
-    return { actionId: action.id, decision, conditions: [...rows, ...own] };
-  });
-}
-
-/** Whether these saves would change nothing about the cell. */
-export const sameAsSaved = (cell: Pick<ResolvedCell, 'perAction'>, updates: readonly ActionRuleUpdate[]) =>
-  updates.every((update, i) => {
-    const rule = cell.perAction[i];
-    return (
-      rule.source === 'own' &&
-      rule.decision === update.decision &&
-      rule.conditions.length === update.conditions.length &&
-      rule.conditions.every((condition, j) => sameCondition(condition, update.conditions[j]))
-    );
-  });
-
-/**
- * The saves when Space moves a cell to its next decision. Only for cells with no condition rows of
- * their own: a condition is written for one decision (an Allow that asks for outside recipients),
- * so cycling past it could loosen the rule. The page opens the editor for those instead.
- */
-export function cycledUpdates(cell: ResolvedCell): ActionRuleUpdate[] {
-  if (cell.ownConditionCount > 0) throw new Error('A cell with conditions of its own is changed in the editor.');
-  return cellUpdates(cell, nextDecision(cell.decision ?? 'allow'), []);
 }
 
 /**

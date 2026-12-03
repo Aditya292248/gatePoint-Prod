@@ -44,7 +44,7 @@ const MAIL_OUT_ACTIONS = new Set(["gmail.create_draft", "gmail.forward"]);
 const EXTERNAL_ASK = { field: "derived.external_recipients", operator: "equals", value: true, effect: "ASK" };
 
 // github.commit_file with the condition builder's GitHub presets: Only these repos (the fake GitHub's
-// two demo repositories), Never the default branch and Never workflow files.
+// two demo repositories), Ask before targeting the default branch and Ask before changing workflow files.
 const DEMO_REPOS = ["acme/web", "acme/docs"];
 const GITHUB_COMMIT_RULE = {
   effect: "ALLOW",

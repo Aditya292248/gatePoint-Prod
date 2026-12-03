@@ -18,6 +18,7 @@ import {
   type PermissionsData,
   type PreviewCall,
   type PreviewChange,
+  type RuleChange,
   type RulePreview,
   type ConditionField,
   type RuleCondition,
@@ -98,7 +99,7 @@ export async function fetchHomeStats(): Promise<HomeStats> {
   };
 }
 
-// ---------- Permissions: GET/PUT/DELETE /v1/dashboard/rules ----------
+// ---------- Permissions: GET/PATCH /v1/dashboard/rules ----------
 
 type WireEffect = 'ALLOW' | 'ASK' | 'BLOCK';
 
@@ -221,6 +222,8 @@ export function toPermissionsData(response: RulesResponse): PermissionsData {
       title: action.title,
       args: action.args,
       scopes: action.scopes ?? [],
+      riskTier: action.risk_tier,
+      defaultDecision: FROM_WIRE[action.default_effect] ?? 'block',
       conditionFields: action.condition_fields.map((field) => ({
         field: field.field,
         kind: field.kind,
@@ -293,23 +296,28 @@ export async function fetchPermissions(): Promise<PermissionsData> {
 }
 
 /**
- * Saves one row's rules for the actions of a cell: one PUT /v1/dashboard/rules/:agentKey/:actionId
- * per action, one after another (each is its own transaction and decision log entry). Stops at the
- * first error; `onSaved` says which ones the gateway accepted, and the caller should reload the
- * grid to show what was saved.
+ * Saves several actions of one row at once: PATCH /v1/dashboard/rules/:agentKey. `agentId` is the
+ * scope, ALL_AGENTS ("*") for the workspace default or one agent's id, and every change goes to that
+ * row only. The gateway applies them in one transaction, so either all of them are saved or none
+ * is (a custom cell, an invalid condition or a concurrent save refuses the whole batch). A reset
+ * drops the agent's own rule so it follows the workspace default again.
  */
-export async function saveRules(
-  agentId: string,
-  updates: ActionRuleUpdate[],
-  onSaved?: (index: number) => void,
-): Promise<void> {
-  for (const [index, update] of updates.entries()) {
-    await gatewayRequest(rulePath(agentId, update.actionId), {
-      method: 'PUT',
-      body: JSON.stringify({ effect: TO_WIRE[update.decision], conditions: update.conditions.map(conditionToWire) }),
-    });
-    onSaved?.(index);
-  }
+export async function saveRuleChanges(agentId: string, changes: RuleChange[]): Promise<void> {
+  if (!changes.length) return;
+  await gatewayRequest(`/v1/dashboard/rules/${encodeURIComponent(agentId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      changes: changes.map((change) =>
+        'reset' in change
+          ? { action_id: change.actionId, reset: true }
+          : {
+              action_id: change.actionId,
+              effect: TO_WIRE[change.decision],
+              conditions: change.conditions.map(conditionToWire),
+            },
+      ),
+    }),
+  });
 }
 
 /** POST /v1/dashboard/rules/:agentKey/:actionId/preview, as the gateway sends it. */
@@ -383,21 +391,6 @@ export async function previewRules(
     calls,
     limits: [...new Set(answers.flatMap(({ wire }) => wire.limits))],
   };
-}
-
-/**
- * Drops an agent's own rules for these actions, so it follows All agents again: one
- * DELETE /v1/dashboard/rules/:agentKey/:actionId per action. Stops at the first error.
- */
-export async function clearRules(
-  agentId: string,
-  actionIds: string[],
-  onCleared?: (index: number) => void,
-): Promise<void> {
-  for (const [index, actionId] of actionIds.entries()) {
-    await gatewayRequest(rulePath(agentId, actionId), { method: 'DELETE' });
-    onCleared?.(index);
-  }
 }
 
 /**

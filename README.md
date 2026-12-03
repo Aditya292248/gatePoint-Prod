@@ -166,13 +166,13 @@ The tools, with the workspace defaults every agent starts from (by risk tier: re
 | `github_commit_file`         | Create or replace one file with a commit (default branch if no `branch`) | Ask     |
 | `github_delete_branch`       | Delete a branch                                                          | Block   |
 
-Rules see facts the gateway reads from GitHub, never the agent's word: `repo` (GitHub's own owner/name, lowercased), `repo_visibility`, `target_branch`, `is_default_branch` (against the repository's real default branch; an omitted branch counts as the default) and `touches_workflows` (a path under `.github/workflows/`, in any case). The condition builder on the Permissions page has three presets on them, each an ordinary condition row you can still edit:
+Rules see facts the gateway reads from GitHub, never the agent's word: `repo` (GitHub's own owner/name, lowercased), `repo_visibility`, `target_branch`, `is_default_branch` (against the repository's real default branch; an omitted branch counts as the default) and `touches_workflows` (a path under `.github/workflows/`, in any case). The Permissions page offers three presets on them, on each action that has the fact. Each adds an ordinary condition you can still edit, and its label says what it does: Ask presets start with "Ask before", and only a preset that refuses the call uses refusing words.
 
-| Preset                   | Row                                                | Starts as | Reads as (on Commit a file)                              |
-| ------------------------ | -------------------------------------------------- | --------- | -------------------------------------------------------- |
-| Only these repos         | `derived.repo` is not one of the repositories      | Block     | "Can only use acme/web"                                  |
-| Never the default branch | `derived.is_default_branch` is true                | Ask       | "Will ask you before committing to a default branch"     |
-| Never workflow files     | `derived.touches_workflows` is true (commits only) | Ask       | "Will ask you before changing a GitHub Actions workflow" |
+| Preset                                  | Row                                                | Starts as | Reads as (on Commit a file)                              |
+| --------------------------------------- | -------------------------------------------------- | --------- | -------------------------------------------------------- |
+| Only these repos                        | `derived.repo` is not one of the repositories      | Block     | "Can only use acme/web"                                  |
+| Ask before targeting the default branch | `derived.is_default_branch` is true                | Ask       | "Will ask you before committing to a default branch"     |
+| Ask before changing workflow files      | `derived.touches_workflows` is true (commits only) | Ask       | "Will ask you before changing a GitHub Actions workflow" |
 
 The same sentences show in rule summaries and, for each tool, on the MCP consent screen. Repositories are compared as lowercase `owner/name`: the builder saves `Acme/Web/` as `acme/web`, and the rules API refuses a repository row in any other spelling (it would never match, so a Block on it would block nothing). `github_list_repos` and `github_search_issues` name no single repository, so "Only these repos" does not apply to them.
 
@@ -224,7 +224,7 @@ claude mcp add --transport http gatepoint http://localhost:3000/mcp
 
 then run `/mcp` in Claude Code and choose **Authenticate**. claude.ai and ChatGPT connect from the internet, so they need a public HTTPS URL: see the next section.
 
-A new workspace starts with a default rule per risk tier for every agent: reading is allowed, drafting and forwarding ask you first, and destructive actions are blocked. Change them on the **Permissions** page of the web UI (the permission grid; `PUT /v1/dashboard/rules/:agentKey/:actionId`). Policies written as JSON before the grid existed keep applying and show there as read-only custom cells, which an admin can remove.
+A new workspace starts with a default rule per risk tier for every agent: reading is allowed, drafting and forwarding ask you first, and destructive actions are blocked. Change them on the **Permissions** page of the web UI: pick the workspace default or one agent, then tick what each connector may do per verb (Read, Create, Update, Send / Share, Delete). Unticked blocks, ticked allows, and ticked with **Ask first** holds the call in Approvals; open a connector for per-action checkboxes, conditions and a preview against recent calls. A preset (Read-only, Assistant, Full with approvals) sets a whole agent at once. Under the hood each action is still one grid rule per agent (`PUT /v1/dashboard/rules/:agentKey/:actionId`); the page saves several of one agent's rules in one transaction with `PATCH /v1/dashboard/rules/:agentKey`. Policies written as JSON before the grid existed keep applying and show there as read-only custom cells, which an admin can remove.
 
 ### Connect Claude or ChatGPT through a tunnel
 

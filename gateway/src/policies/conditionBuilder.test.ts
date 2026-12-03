@@ -3,7 +3,14 @@
 // "Allow, but Ask me when any recipient is outside my organization" must ask for exactly those
 // requests and allow the rest, never stricter or looser than it reads.
 import { describe, expect, it } from "vitest";
-import { commitFile, forward, presetCondition } from "@gatepoint/connectors";
+import {
+  commitFile,
+  forward,
+  githubConnector,
+  gmailConnector,
+  presetCondition,
+  type AnyActionDefinition,
+} from "@gatepoint/connectors";
 import {
   evaluatePolicies,
   toLoadedPolicies,
@@ -213,7 +220,7 @@ describe("GitHub presets through the rules API's validation and the grid compile
     expect(decideCommit(rows, facts({ repo: "acme/web-evil" }))).toBe("deny");
   });
 
-  it("Never the default branch and Never workflow files hold the commit they describe", () => {
+  it("Ask before targeting the default branch and Ask before changing workflow files hold the commit they describe", () => {
     const rows = [
       presetCondition(commitFile, "never_default_branch"),
       presetCondition(commitFile, "never_workflow_files"),
@@ -223,7 +230,7 @@ describe("GitHub presets through the rules API's validation and the grid compile
     expect(decideCommit(rows, facts({ touches_workflows: true }))).toBe("require_approval");
   });
 
-  it("a Block from Only these repos beats an Ask from Never the default branch", () => {
+  it("a Block from Only these repos beats an Ask before targeting the default branch", () => {
     const rows = [
       presetCondition(commitFile, "only_repos", { values: ["acme/web"] }),
       presetCondition(commitFile, "never_default_branch"),
@@ -251,5 +258,63 @@ describe("GitHub presets through the rules API's validation and the grid compile
         { field: "derived.target_branch", operator: "in", value: ["Release", "main"], effect: "BLOCK" },
       ]),
     ).not.toThrow();
+  });
+});
+
+// A preset's label is the button the admin presses, so it has to say what the compiled rule does.
+// Each preset's row is compiled into an Allow cell the way the rules API saves it and run with facts
+// that match it. "Ask before ..." must hold the call for approval; refusing words ("Only", "Never",
+// "Block") are kept for a row that denies it. Negative case: no label with "Never" or "Block"
+// compiles to an Ask rule.
+describe("preset labels match what the compiled rule decides", () => {
+  const REFUSING = /\b(only|never|block|blocks|blocked|deny|denies|refuse|refuses)\b/i;
+  const everyPreset = [...githubConnector.actions, ...gmailConnector.actions].flatMap((action) =>
+    (action.presets ?? []).map((preset) => [action.id, preset.label, action, preset] as const),
+  );
+
+  function decide(action: AnyActionDefinition, condition: GridCondition, derived: Record<string, unknown>) {
+    assertConditionsFitAction(action, [condition]);
+    const document = compileGridCell({
+      tenantId: TENANT,
+      agentKey: "*",
+      actionId: action.id,
+      effect: "ALLOW",
+      conditions: [condition],
+    });
+    const policies = toLoadedPolicies([
+      {
+        id: "row-0",
+        tenantId: TENANT,
+        agentId: null,
+        toolId: action.id,
+        version: 1,
+        policyIdentifier: document.policy_id,
+        name: document.name,
+        policyJson: document,
+      },
+    ]);
+    return evaluatePolicies(policies, {
+      tenantId: TENANT,
+      agentId: AGENT,
+      toolId: action.id,
+      phase: "request",
+      payload: { derived },
+    }).decision.effect;
+  }
+
+  it.each(everyPreset)("%s: “%s”", (_id, label, action, preset) => {
+    const isList = preset.value === undefined;
+    const condition = presetCondition(action, preset.id, isList ? { values: ["acme/web"] } : {});
+    const fact = condition.field.replace(/^derived\./, "");
+    const decision = decide(action, condition, { [fact]: isList ? "acme/docs" : preset.value });
+    if (condition.effect === "ASK") {
+      expect(label).toMatch(/^Ask before /);
+      expect(label).not.toMatch(REFUSING);
+      expect(decision).toBe("require_approval");
+    } else {
+      expect(label).toMatch(REFUSING);
+      expect(condition.effect).toBe("BLOCK");
+      expect(decision).toBe("deny");
+    }
   });
 });

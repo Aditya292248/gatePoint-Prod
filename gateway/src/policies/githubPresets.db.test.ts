@@ -212,7 +212,7 @@ describe.skipIf(!databaseUrl)("GitHub presets govern executeAction (real databas
         "never_workflow_files",
       ]);
       expect(action.condition_presets[1]).toMatchObject({
-        label: "Never the default branch",
+        label: "Ask before targeting the default branch",
         field: "derived.is_default_branch",
         operator: "equals",
         value: true,

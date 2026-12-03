@@ -39,7 +39,7 @@ const PRESETS: WirePresets = [
   },
   {
     id: 'never_default_branch',
-    label: 'Never the default branch',
+    label: 'Ask before targeting the default branch',
     description: 'Holds a call that targets the default branch.',
     field: 'derived.is_default_branch',
     operator: 'equals',
