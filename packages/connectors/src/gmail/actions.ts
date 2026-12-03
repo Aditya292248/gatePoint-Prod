@@ -54,9 +54,14 @@ const RECIPIENT_FACTS = {
     kind: "boolean",
     label: "Any recipient is outside my organization",
     falseLabel: "Every recipient is in my organization",
+    askReason: "when it is addressed to someone outside your workspace",
   },
-  recipient_domains: { kind: "domains", label: "Recipient domains" },
-  recipient_count: { kind: "number", label: "Number of recipients" },
+  recipient_domains: { kind: "domains", label: "Recipient domains", askReason: "because of where it is addressed" },
+  recipient_count: {
+    kind: "number",
+    label: "Number of recipients",
+    askReason: "because of how many people it is addressed to",
+  },
 } as const satisfies Record<string, FactDeclaration>;
 
 // ---- gmail.search_messages ---------------------------------------------------------------------
@@ -230,7 +235,7 @@ export const createDraft = defineGmailAction({
   facts: {
     ...RECIPIENT_FACTS,
     has_attachments: { kind: "boolean", label: "It has attachments", falseLabel: "It has no attachments" },
-    attachment_count: { kind: "number", label: "Number of attachments" },
+    attachment_count: { kind: "number", label: "Number of attachments", askReason: "because of its attachments" },
   },
   conditionArgs: { subject: "Subject", body: "Body" },
   example: { to: ["dan@acme.com"], subject: "Q4 numbers", body: "Draft for review." },

@@ -61,29 +61,13 @@ what approving does from the action's `title`.
 
 ## Adding a connector
 
-1. **Package.** Write `src/<connector>/` with its actions, client, fake and seed, and export it from
-   `src/index.ts` with one `export * from "./<connector>/index.js";` line. Every export name must be
-   unique across connectors (prefix them: `notionConnector`, `FakeNotionClient`, ...). That line is
-   enough for `src/conformance.test.ts` to check it: unique ids with the `<connector>.` prefix, a valid
-   verb and risk tier, declared scopes, a strict `type: object` MCP input schema, the facts `derive`
-   returns matching the declared ones, `derive` throwing without `ctx.upstream` for an action with a
-   `lookup`, and every action's `example` running end to end against `manifest.fake()`.
-2. **Manifest.** Besides `id`, `name`, `actions`, `description` and `verbLabels`, give it `icon`,
-   `untrustedContent`, `fake` and, for the gateway to call the real API, `client`:
-   `{ create: ({ getAccessToken }) => createXClient({ getAccessToken }), errorKind: apiErrorKind(XApiError) }`.
-   The gateway refreshes the token and retries a request once after a 401 (`errorKind` says
-   `"unauthorized"`). `connect: { provider, path }` names the provider's connection; connectors of one
-   provider share it (Gmail, Calendar and Drive all use `"google"`).
-3. **Wire it.** Add the manifest to `CONNECTORS` in `src/connectors.ts`. The gateway registers it from the
-   manifest alone: MCP tools, policy, approvals, the Activity page, consent, onboarding, the rule grid and
-   the Connections page all read it from there. Nothing in the gateway or the web app names it.
-4. **Provider** (only for a new one). Add it to `CONNECT_PROVIDERS` and, in the gateway, write its
-   `createOAuth2Provider` definition and one `CONNECT_PROVIDER_REGISTRY` entry (`gateway/src/connections/`).
-
-Scopes: a connection serves an action when its granted scopes cover the action's (`grantsAction`):
-the same scope, `X` for `X.readonly`, or a higher GitHub permission level. Defaults: a connector with no
-condition presets starts with read Allow, create/update/send Ask and delete Block for every agent
-(`VERB_DEFAULT_EFFECT`); one with presets starts from its risk tiers (`RISK_TIER_DEFAULT_EFFECT`).
+See [docs/connectors.md](../../docs/connectors.md): the files, declarations and tests a connector needs.
+In short: a folder exported from `src/index.ts` with one `export *` line (which puts it under
+`src/conformance.test.ts`), and its manifest added to `CONNECTORS` in `src/connectors.ts` (which wires it
+into the gateway). A connection serves an action when its granted scopes cover the action's
+(`grantsAction`: the same scope, `X` for `X.readonly`, or a higher GitHub permission level). Every action
+starts from its risk tier for every agent: READ Allow, WRITE Ask, DESTRUCTIVE Block
+(`RISK_TIER_DEFAULT_EFFECT`).
 
 ## Gmail
 

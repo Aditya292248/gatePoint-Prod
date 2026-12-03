@@ -149,7 +149,12 @@ function branchFacts(upstream: GitHubRepoUpstream, branch: string | undefined): 
 }
 
 const REPO_FACTS = {
-  repo: { kind: "text", label: "Repository (owner/name)", format: "repository" },
+  repo: {
+    kind: "text",
+    label: "Repository (owner/name)",
+    format: "repository",
+    askReason: "because of which repository it uses",
+  },
   repo_visibility: { kind: "text", label: "Repository visibility (public, private or internal)" },
 } as const satisfies Record<string, FactDeclaration>;
 
@@ -159,6 +164,7 @@ const BRANCH_FACTS = {
     kind: "boolean",
     label: "It targets the default branch",
     falseLabel: "It targets another branch",
+    askReason: "because it targets the default branch",
   },
 } as const satisfies Record<string, FactDeclaration>;
 
@@ -167,6 +173,7 @@ const WORKFLOW_FACTS = {
     kind: "boolean",
     label: "It changes a GitHub Actions workflow",
     falseLabel: "It changes no workflow",
+    askReason: "because it changes a GitHub Actions workflow",
   },
 } as const satisfies Record<string, FactDeclaration>;
 
@@ -271,6 +278,7 @@ export const getFile = defineGitHubAction({
   facts: REPO_FACTS,
   presets: [ONLY_REPOS_PRESET],
   conditionArgs: { path: "File path" },
+  wording: GITHUB_WORDING.getFile,
   example: { repo: GITHUB_DEMO_REPO, path: "README.md" },
   async execute(ctx, args) {
     const file = await ctx.client.getFile({ ...splitRepo(args.repo), path: args.path, ref: args.ref });
@@ -391,6 +399,7 @@ export const createIssue = defineGitHubAction({
   facts: REPO_FACTS,
   presets: [ONLY_REPOS_PRESET],
   conditionArgs: { title: "Title", body: "Body" },
+  wording: GITHUB_WORDING.createIssue,
   example: { repo: GITHUB_DEMO_REPO, title: "Flaky deploy", body: "Seen twice this week." },
   async execute(ctx, args) {
     const issue = await ctx.client.createIssue({
@@ -427,6 +436,7 @@ export const commentIssue = defineGitHubAction({
   facts: REPO_FACTS,
   presets: [ONLY_REPOS_PRESET],
   conditionArgs: { body: "Comment" },
+  wording: GITHUB_WORDING.commentIssue,
   example: { repo: GITHUB_DEMO_REPO, issueNumber: GITHUB_DEMO_INJECTION_ISSUE, body: "Looking into it." },
   async execute(ctx, args) {
     const comment = await ctx.client.createIssueComment({
@@ -630,6 +640,7 @@ export const deleteBranch = defineGitHubAction({
   facts: { ...REPO_FACTS, ...BRANCH_FACTS },
   presets: [ONLY_REPOS_PRESET, defaultBranchPreset("deleting a default branch")],
   conditionArgs: {},
+  wording: GITHUB_WORDING.deleteBranch,
   example: { repo: GITHUB_DEMO_REPO, branch: GITHUB_DEMO_FEATURE_BRANCH },
   async execute(ctx, args) {
     await ctx.client.deleteBranch({ ...splitRepo(args.repo), branch: args.branch });

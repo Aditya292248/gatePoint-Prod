@@ -45,6 +45,34 @@ export interface FactDeclaration {
   // For a text fact derived in a canonical form (a lowercased owner/name): conditions on it must
   // use that form, and the gateway refuses any other spelling.
   format?: GridValueFormat;
+  // Why a rule on this fact asks the reviewer, completing "Your rule asks you before it can forward
+  // an email ...": "when it is addressed to someone outside your workspace".
+  askReason?: string;
+  // For a number fact that changes as time passes with nothing else changing ("Hours until it
+  // starts", in whole hours, goes down by one every hour): the length of one step, in ms. When an
+  // approved call is checked again before it runs, the gateway accepts exactly the drift the time
+  // since the request explains (factDriftExplained); any other difference is a real change upstream
+  // and needs a fresh approval (facts_changed). Without it, any difference does.
+  countsDownEveryMs?: number;
+}
+
+// Clock difference between the request and the check that factDriftExplained tolerates.
+export const FACT_DRIFT_SKEW_MS = 60_000;
+
+// Whether a counting-down fact went from `approved` to `current` in `elapsedMs` by time alone. With
+// whole steps rounded down, after d steps (fractional) the value is between approved - ceil(d) and
+// approved - floor(d); FACT_DRIFT_SKEW_MS widens d either way for the two clocks.
+export function factDriftExplained(
+  declaration: Pick<FactDeclaration, "countsDownEveryMs">,
+  approved: FactValue | undefined,
+  current: FactValue | undefined,
+  elapsedMs: number,
+): boolean {
+  const step = declaration.countsDownEveryMs;
+  if (!step || step <= 0 || typeof approved !== "number" || typeof current !== "number") return false;
+  const most = (Math.max(0, elapsedMs) + FACT_DRIFT_SKEW_MS) / step;
+  const least = Math.max(0, elapsedMs - FACT_DRIFT_SKEW_MS) / step;
+  return current >= approved - Math.ceil(most) && current <= approved - Math.floor(least);
 }
 
 // A condition row the builder offers by name ("Only these repos"), on top of the generic field,
@@ -156,6 +184,14 @@ export interface ActionWording {
   summary?(args: Readonly<Record<string, unknown>>, target: ActionTarget | null): string;
   // The rule preview's line, from the derived facts alone (a preview never shows args). Default: the title.
   preview?(derived: DerivedFacts): string;
+  // Warnings the reviewer sees beside the sentence, from the derived facts ("External recipient").
+  flags?(derived: DerivedFacts): readonly ApprovalFlag[];
+}
+
+// A warning on a held call. `code` is stable for the web app ("external_recipient"); `label` is shown.
+export interface ApprovalFlag {
+  code: string;
+  label: string;
 }
 
 // Any action of a connector whose client type is TClient. `any` keeps the args and result schemas

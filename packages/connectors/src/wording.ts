@@ -1,7 +1,7 @@
 // The words the dashboard uses for an action (ActionDefinition.wording), with the defaults a
 // connector without wording gets. The gateway builds approvals, Activity and rule-preview lines from
 // these, so it names no connector itself.
-import type { ActionTarget, AnyActionDefinition, DerivedFacts } from "./types.js";
+import type { ActionTarget, AnyActionDefinition, ApprovalFlag, DerivedFacts } from "./types.js";
 
 const MAX_TEXT = 80;
 
@@ -45,6 +45,21 @@ export function actionSummary(
   } catch {
     return action.title;
   }
+}
+
+// The reviewer's warnings for a held call, from its derived facts.
+export function actionFlags(action: Pick<AnyActionDefinition, "wording">, derived: DerivedFacts): ApprovalFlag[] {
+  try {
+    return [...(action.wording?.flags?.(derived) ?? [])];
+  } catch {
+    return [];
+  }
+}
+
+// Why a rule on `field` ("derived.external_recipients") asks: the fact's askReason, if it has one.
+export function factAskReason(action: Pick<AnyActionDefinition, "facts">, field: string): string | undefined {
+  const name = field.startsWith("derived.") ? field.slice("derived.".length) : undefined;
+  return name && Object.prototype.hasOwnProperty.call(action.facts, name) ? action.facts[name].askReason : undefined;
 }
 
 // The rule preview's line for a call, from its derived facts only.

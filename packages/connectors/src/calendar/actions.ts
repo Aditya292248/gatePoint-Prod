@@ -39,6 +39,7 @@ import {
   type CalendarEventTime,
 } from "./client.js";
 import { CALENDAR_DEMO_BOARD_MEETING_ID } from "./seed.js";
+import { CALENDAR_WORDING } from "./wording.js";
 
 const CONNECTOR_ID = "calendar";
 
@@ -264,14 +265,25 @@ const IS_RECURRING = {
   kind: "boolean",
   label: "It is part of a recurring series",
   falseLabel: "It is a one-off event",
+  askReason: "because the event is part of a recurring series",
 } as const satisfies FactDeclaration;
 
-const STARTS_WITHIN_HOURS = { kind: "number", label: "Hours until it starts" } as const satisfies FactDeclaration;
+const HOUR_MS = 60 * 60 * 1000;
+
+// Whole hours, rounded down, from Date.now(): it goes down by one every hour while the event stays put,
+// so an approval held across an hour still runs; a moved event does not (see countsDownEveryMs).
+const STARTS_WITHIN_HOURS = {
+  kind: "number",
+  label: "Hours until it starts",
+  askReason: "because of how soon the event starts",
+  countsDownEveryMs: HOUR_MS,
+} as const satisfies FactDeclaration;
 
 const EVENT_HAS_EXTERNAL = {
   kind: "boolean",
   label: "The event has a guest from outside my organization",
   falseLabel: "Every guest on the event is in my organization",
+  askReason: "because the event has a guest from outside your workspace",
 } as const satisfies FactDeclaration;
 
 const CREATE_FACTS = {
@@ -286,6 +298,7 @@ const CREATE_FACTS = {
     kind: "boolean",
     label: "It invites someone from outside my organization",
     falseLabel: "It invites no one from outside my organization",
+    askReason: "when it invites someone from outside your workspace",
   },
   is_recurring: { kind: "boolean", label: "It is a recurring event", falseLabel: "It is a one-off event" },
   starts_within_hours: STARTS_WITHIN_HOURS,
@@ -303,10 +316,14 @@ const UPDATE_FACTS = {
     kind: "boolean",
     label: "It adds a guest from outside my organization",
     falseLabel: "It adds no guest from outside my organization",
+    askReason: "when it adds a guest from outside your workspace",
   },
   event_has_external_attendees: EVENT_HAS_EXTERNAL,
   is_recurring: IS_RECURRING,
-  starts_within_hours: { kind: "number", label: "Hours until it starts (the earlier of the old and new start)" },
+  starts_within_hours: {
+    ...STARTS_WITHIN_HOURS,
+    label: "Hours until it starts (the earlier of the old and new start)",
+  },
 } as const satisfies Record<string, FactDeclaration>;
 
 const DELETE_FACTS = {
@@ -350,6 +367,7 @@ export const listEvents = defineCalendarAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: { query: "Search text" },
+  wording: CALENDAR_WORDING.listEvents,
   example: { query: "board" },
   async execute(ctx, args) {
     const page = await ctx.client.listEvents({
@@ -385,6 +403,7 @@ export const getEvent = defineCalendarAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: {},
+  wording: CALENDAR_WORDING.getEvent,
   example: { eventId: CALENDAR_DEMO_BOARD_MEETING_ID },
   async execute(ctx, args) {
     const event = await ctx.client.getEvent({ calendarId: PRIMARY_CALENDAR, eventId: args.eventId });
@@ -457,6 +476,7 @@ export const createEvent = defineCalendarAction({
   },
   facts: CREATE_FACTS,
   conditionArgs: { title: "Title", description: "Description", location: "Location" },
+  wording: CALENDAR_WORDING.createEvent,
   example: {
     title: "Planning",
     start: "2026-12-03T15:00:00Z",
@@ -564,6 +584,7 @@ export const updateEvent = defineCalendarAction({
   },
   facts: UPDATE_FACTS,
   conditionArgs: { title: "New title", description: "New description", location: "New location" },
+  wording: CALENDAR_WORDING.updateEvent,
   example: { eventId: CALENDAR_DEMO_BOARD_MEETING_ID, location: "Room 4" },
   async execute(ctx, args) {
     // Read the event again so guests' responses and booked rooms survive the replaced attendee list.
@@ -624,6 +645,7 @@ export const deleteEvent = defineCalendarAction({
   },
   facts: DELETE_FACTS,
   conditionArgs: {},
+  wording: CALENDAR_WORDING.deleteEvent,
   example: { eventId: CALENDAR_DEMO_BOARD_MEETING_ID },
   async execute(ctx, args) {
     await ctx.client.deleteEvent({ calendarId: PRIMARY_CALENDAR, eventId: args.eventId, sendUpdates: "all" });

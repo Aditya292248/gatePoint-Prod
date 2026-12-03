@@ -1,7 +1,7 @@
 // How the dashboard words Gmail's actions: the reviewer's sentence for a held call, the Activity
 // page's phrases and the rule preview's line. Email text (a draft's body, a forward's note) and
 // attachment content are never put into any of them.
-import type { ActionWording, DerivedFacts } from "../types.js";
+import type { ActionWording, ApprovalFlag, DerivedFacts } from "../types.js";
 import { displayText, quotedText } from "../wording.js";
 
 const MAX_RECIPIENTS_SHOWN = 3;
@@ -41,6 +41,13 @@ function recipientPreview(verb: string, derived: DerivedFacts): string {
   return parts.join(" · ");
 }
 
+// "External recipient(s)" when the gateway found an address outside the tenant's domains.
+function recipientFlags(derived: DerivedFacts): ApprovalFlag[] {
+  if (derived.external_recipients !== true) return [];
+  const count = typeof derived.recipient_count === "number" ? derived.recipient_count : 1;
+  return [{ code: "external_recipient", label: count > 1 ? "External recipients" : "External recipient" }];
+}
+
 export const GMAIL_WORDING = {
   searchMessages: {
     phrase: "search Gmail",
@@ -67,11 +74,13 @@ export const GMAIL_WORDING = {
       return `Draft ${quotedText(args.subject)} to ${recipientsText(args)}${withAttachments}`;
     },
     preview: (derived) => recipientPreview("Draft", derived),
+    flags: recipientFlags,
   },
   forward: {
     phrase: "forward an email",
     noun: "Gmail forward",
     summary: (args) => `Forward message ${quotedText(args.messageId)} to ${recipientsText(args)}`,
     preview: (derived) => recipientPreview("Forward", derived),
+    flags: recipientFlags,
   },
 } satisfies Record<string, ActionWording>;

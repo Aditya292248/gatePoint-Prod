@@ -17,6 +17,7 @@ import { GRID_KIND_OPERATORS, GRID_LIST_OPERATORS } from "@gatepoint/policy";
 import { describe, expect, it } from "vitest";
 
 import { CONNECTORS } from "./connectors.js";
+import { actionFlags, actionPreview, actionSummary } from "./wording.js";
 import {
   actionInputSchema,
   actionOutputSchema,
@@ -65,6 +66,9 @@ const manifests = connectors.map((connector) => connector.manifest);
 const actions = manifests.flatMap((manifest) => manifest.actions.map((action) => [manifest, action] as const));
 const byAction = (list: readonly (readonly [ConnectorManifest, AnyActionDefinition])[]) =>
   list.map(([manifest, action]) => [action.id, manifest, action] as const);
+
+// Arguments that carry an email's text, a note or a file's contents: never part of a summary.
+const BODY_LIKE_ARGS = ["body", "note", "content", "description", "html", "text"];
 
 const FACT_TYPES = { boolean: ["boolean"], number: ["number"], text: ["string", "string[]"], domains: ["string[]"] };
 const typeOf = (value: unknown) =>
@@ -175,6 +179,40 @@ describe.each(byAction(actions))("%s", (id, manifest, action) => {
     }
     const presetIds = (action.presets ?? []).map((preset) => preset.id);
     expect(new Set(presetIds).size).toBe(presetIds.length);
+  });
+
+  it("declares facts the gateway can explain and re-check", () => {
+    for (const [name, fact] of Object.entries(action.facts)) {
+      if (fact.askReason !== undefined) expect(fact.askReason, `${id} derived.${name}`).toMatch(/^(when|because) \S/);
+      // Only a number can count down with time, by a positive step.
+      if (fact.countsDownEveryMs !== undefined) {
+        expect(fact.kind, `${id} derived.${name}`).toBe("number");
+        expect(fact.countsDownEveryMs).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("words its example for reviewers without message bodies or file contents", async () => {
+    const args = action.args.parse(action.example) as Record<string, unknown>;
+    const client = manifest.fake!();
+    const { facts, target } = await runAction(
+      action,
+      { client, tenantVerifiedDomains: TENANT_DOMAINS },
+      action.example,
+    );
+    const lines = [actionSummary(action, args, target ?? null), actionPreview(action, facts)];
+    for (const line of lines) {
+      expect(line.length).toBeGreaterThan(0);
+      for (const field of BODY_LIKE_ARGS) {
+        const value = args[field];
+        if (typeof value === "string" && value.length > 0)
+          expect(line, `${id} shows args.${field}`).not.toContain(value);
+      }
+    }
+    for (const flag of actionFlags(action, facts)) {
+      expect(flag.code).toMatch(/^[a-z][a-z_]*$/);
+      expect(flag.label.length).toBeGreaterThan(0);
+    }
   });
 
   it("fails closed: with a lookup, derive throws when called without ctx.upstream", () => {
