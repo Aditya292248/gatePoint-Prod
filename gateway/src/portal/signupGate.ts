@@ -38,15 +38,22 @@ export class SignupNotAllowedError extends HttpError {
 
 /**
  * Records a refused sign-up in the ops audit log (not the decision chain). There is no tenant
- * yet, so it goes under "system", like the root-token events.
+ * yet, so it goes under "system", like the root-token events. `errorCode` is the refusal the
+ * visitor got: signup_not_allowed, or invitation_required / invitation_invalid for a listed
+ * address that did not prove it owns it (portal/signupInvitations.ts).
  */
-export async function auditRefusedSignup(email: string, method: SignupMethod, context: AuditLogContext): Promise<void> {
+export async function auditRefusedSignup(
+  email: string,
+  method: SignupMethod,
+  context: AuditLogContext,
+  errorCode: string = SIGNUP_NOT_ALLOWED,
+): Promise<void> {
   await logAuditEvent(
     AUDIT_EVENTS.SIGNUP_REFUSED,
     {
       tenantId: "system",
       success: false,
-      errorCode: SIGNUP_NOT_ALLOWED,
+      errorCode,
       metadata: { email, method },
     },
     context,

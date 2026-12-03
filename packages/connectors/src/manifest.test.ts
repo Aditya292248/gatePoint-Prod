@@ -1,7 +1,11 @@
-// The Gmail manifest as the gateway and the rule grid will read it.
+// The connector manifests as the gateway and the rule grid will read them.
 import { GRID_KIND_OPERATORS, GRID_LIST_OPERATORS } from "@gatepoint/policy";
 import { describe, expect, it } from "vitest";
 
+import { CALENDAR_SCOPES } from "./calendar/client.js";
+import { FakeCalendarClient } from "./calendar/fake.js";
+import { calendarConnector } from "./calendar/manifest.js";
+import { CALENDAR_DEMO_BOARD_MEETING_ID, demoCalendar } from "./calendar/seed.js";
 import { GITHUB_PERMISSIONS } from "./github/client.js";
 import { FakeGitHubClient } from "./github/fake.js";
 import { githubConnector } from "./github/manifest.js";
@@ -150,7 +154,7 @@ describe("defineAction", () => {
 });
 
 describe("connector manifests describe themselves for the dashboard", () => {
-  it.each([gmailConnector, githubConnector])(
+  it.each([gmailConnector, githubConnector, calendarConnector])(
     "$id names only verbs it has, and connects through a gateway path",
     (manifest) => {
       const verbs = new Set(manifest.actions.map((action) => action.verb));
@@ -210,7 +214,9 @@ describe("github manifest", () => {
   });
 
   it("MCP tool names are unique across connectors", () => {
-    const names = [...gmailConnector.actions, ...githubConnector.actions].map(mcpToolName);
+    const names = [...gmailConnector.actions, ...githubConnector.actions, ...calendarConnector.actions].map(
+      mcpToolName,
+    );
     expect(new Set(names).size).toBe(names.length);
   });
 
@@ -301,5 +307,134 @@ describe("condition presets", () => {
       const ids = (action.presets ?? []).map((preset) => preset.id);
       expect(new Set(ids).size).toBe(ids.length);
     }
+  });
+});
+
+describe("calendar manifest", () => {
+  it("lists the five actions with their verbs and tiers", () => {
+    expect(calendarConnector.actions.map((a) => [a.id, a.verb, a.riskTier])).toEqual([
+      ["calendar.list_events", "read", "READ"],
+      ["calendar.get_event", "read", "READ"],
+      ["calendar.create_event", "create", "WRITE"],
+      ["calendar.update_event", "update", "WRITE"],
+      ["calendar.delete_event", "delete", "DESTRUCTIVE"],
+    ]);
+  });
+
+  it("asks for the narrow event scopes, never the full calendar scope", () => {
+    const scopes = Object.fromEntries(calendarConnector.actions.map((a) => [a.id, [...a.scopes]]));
+    expect(scopes).toEqual({
+      "calendar.list_events": [CALENDAR_SCOPES.eventsReadonly],
+      "calendar.get_event": [CALENDAR_SCOPES.eventsReadonly],
+      "calendar.create_event": [CALENDAR_SCOPES.events],
+      "calendar.update_event": [CALENDAR_SCOPES.events],
+      "calendar.delete_event": [CALENDAR_SCOPES.events],
+    });
+    for (const scope of Object.values(scopes).flat()) {
+      expect(scope).toMatch(/^https:\/\/www\.googleapis\.com\/auth\/calendar\.events(\.readonly)?$/);
+    }
+    // Read actions never ask for write access.
+    for (const action of calendarConnector.actions.filter((a) => a.verb === "read")) {
+      expect(action.scopes).not.toContain(CALENDAR_SCOPES.events);
+    }
+  });
+
+  it.each(calendarConnector.actions.map((a) => [a.id, a] as const))("%s is well formed", (_id, action) => {
+    expect(action.connectorId).toBe("calendar");
+    expect(action.id.startsWith("calendar.")).toBe(true);
+    expect(action.title).not.toBe("");
+    expect(action.description.length).toBeGreaterThan(20);
+    expect(action.annotations.readOnlyHint).toBe(action.verb === "read");
+    expect(action.annotations.destructiveHint).toBe(action.riskTier === "DESTRUCTIVE");
+    expect(mcpToolName(action)).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    // Every action that names an existing event and has facts reads the event from Google first.
+    const namesEvent = "eventId" in ((actionInputSchema(action).properties as object | undefined) ?? {});
+    if (namesEvent && Object.keys(action.facts).length > 0) expect(action.lookup).toBeTypeOf("function");
+  });
+
+  it("connects through the existing Google sign-in", () => {
+    expect(calendarConnector.connect).toEqual(gmailConnector.connect);
+    expect(calendarConnector.connect).toEqual({ provider: "google", path: "/v1/connections/google/start" });
+  });
+
+  it("Gmail and Calendar ask for disjoint scopes, so one consent screen can list both", () => {
+    const gmail = new Set(gmailConnector.actions.flatMap((a) => a.scopes));
+    for (const scope of calendarConnector.actions.flatMap((a) => a.scopes)) expect(gmail.has(scope)).toBe(false);
+  });
+
+  it.each(calendarConnector.actions.map((a) => [a.id, a] as const))(
+    "%s exports strict input and output schemas",
+    (_id, action) => {
+      const input = actionInputSchema(action);
+      expect(input).toMatchObject({ type: "object", additionalProperties: false });
+      expect(JSON.stringify(input)).not.toContain("$ref");
+      expect(actionOutputSchema(action)).toMatchObject({ type: "object" });
+    },
+  );
+
+  it("update_event describes attendees as the whole new guest list", () => {
+    const input = actionInputSchema(findAction(calendarConnector, "calendar.update_event")!);
+    expect(input.required).toEqual(["eventId"]);
+    expect(input.properties).toMatchObject({
+      attendees: { type: "array", maxItems: 100, items: { type: "string", maxLength: 320 } },
+    });
+    expect((input.properties as { attendees: { description: string } }).attendees.description).toMatch(
+      /^The whole new guest list, including the guests already on the event/,
+    );
+  });
+
+  it("has no separate invite action: adding guests goes through create and update only", () => {
+    expect(calendarConnector.actions.some((a) => a.verb === "send")).toBe(false);
+    const withGuests = calendarConnector.actions.filter((a) => "adds_external_attendees" in a.facts).map((a) => a.id);
+    expect(withGuests).toEqual(["calendar.create_event", "calendar.update_event"]);
+  });
+});
+
+const CALENDAR_SAMPLE_ARGS: Record<string, unknown> = {
+  "calendar.list_events": {},
+  "calendar.get_event": { eventId: CALENDAR_DEMO_BOARD_MEETING_ID },
+  "calendar.create_event": {
+    title: "Hi",
+    start: "2026-12-03T15:00:00Z",
+    end: "2026-12-03T16:00:00Z",
+    attendees: ["a@acme.com"],
+  },
+  "calendar.update_event": { eventId: CALENDAR_DEMO_BOARD_MEETING_ID, attendees: ["a@acme.com"] },
+  "calendar.delete_event": { eventId: CALENDAR_DEMO_BOARD_MEETING_ID },
+};
+
+describe("calendar condition fields", () => {
+  it.each(calendarConnector.actions.map((a) => [a.id, a] as const))(
+    "%s declares exactly the facts derive returns",
+    async (id, action) => {
+      const client = new FakeCalendarClient({ events: demoCalendar() });
+      const facts = await deriveFacts(action, action.args.parse(CALENDAR_SAMPLE_ARGS[id]), {
+        client,
+        tenantVerifiedDomains: ["acme.com"],
+      });
+      expect(Object.keys(facts).sort()).toEqual(Object.keys(action.facts).sort());
+      for (const [name, fact] of Object.entries(action.facts)) {
+        const expected = { boolean: "boolean", number: "number", text: "string", domains: "object" }[fact.kind];
+        expect(typeof facts[name], `${id} derived.${name}`).toBe(expected);
+      }
+      expect(() => conditionFields(action)).not.toThrow();
+    },
+  );
+
+  it("lists calendar.update_event's fields: derived facts first, then the new title, description and location", () => {
+    expect(
+      conditionFields(findAction(calendarConnector, "calendar.update_event")!).map((f) => [f.field, f.kind]),
+    ).toEqual([
+      ["derived.attendee_domains", "domains"],
+      ["derived.external_attendees", "boolean"],
+      ["derived.attendee_count", "number"],
+      ["derived.adds_external_attendees", "boolean"],
+      ["derived.event_has_external_attendees", "boolean"],
+      ["derived.is_recurring", "boolean"],
+      ["derived.starts_within_hours", "number"],
+      ["args.title", "text"],
+      ["args.description", "text"],
+      ["args.location", "text"],
+    ]);
   });
 });
