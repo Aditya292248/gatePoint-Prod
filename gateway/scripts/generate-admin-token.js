@@ -62,6 +62,8 @@ function generateRootAdminToken() {
     }
   }
 
+  ensureVaultKey();
+
   console.log("");
   console.log("🔑 Generated Token:");
   console.log(`ROOT_ADMIN_TOKEN=${token}`);
@@ -72,8 +74,28 @@ function generateRootAdminToken() {
   console.log("- Use it only for tenant creation");
   console.log("- Consider rotating it periodically");
   console.log("");
-  console.log("🚀 Ready to test! Run: npm run dev");
+  console.log("🚀 Ready to test! Run: pnpm dev");
   console.log("");
+}
+
+/**
+ * The gateway does not start without VAULT_KEK_V1 (the key that encrypts stored OAuth
+ * credentials). Fill it when it is empty or missing, never replace one: a new key would make
+ * every credential sealed with the old one unreadable. Unlike the root token above,
+ * which this script shows once, it is never printed.
+ */
+function ensureVaultKey() {
+  const content = readFileSync(envPath, "utf8");
+  const current = /^VAULT_KEK_V1=(.*)$/m.exec(content);
+  if (current && current[1].trim() !== "") return;
+  const key = randomBytes(32).toString("base64");
+  const updated = current
+    ? content.replace(/^VAULT_KEK_V1=.*$/m, `VAULT_KEK_V1=${key}`)
+    : `${content.endsWith("\n") ? content : `${content}\n`}VAULT_KEK_V1=${key}\n`;
+  writeFileSync(envPath, updated);
+  console.log(
+    "✅ VAULT_KEK_V1 generated into .env (not shown). Keep a copy outside the database and its backups: without it, stored credentials cannot be read.",
+  );
 }
 
 generateRootAdminToken();
