@@ -1,7 +1,16 @@
 // Plain-language lines for the consent screen, built only from what the consent API reports
 // for each tool (its title, the rules' default effect, whether rules make exceptions, risk
 // tier). Nothing here restates a particular policy, so the copy cannot drift from the rules.
-import type { ConsentApiError, ConsentTool, RiskTier } from '../../services/consentApi';
+import { connectErrorMessage } from '../../app/pages/connections/messages';
+import { providerOf } from '../../app/pages/connections/connectors';
+import type {
+  ConsentApiError,
+  ConsentConnector,
+  ConsentDetails,
+  ConsentTool,
+  RiskTier,
+  ToolAvailability,
+} from '../../services/consentApi';
 
 export type Tone = 'allow' | 'ask' | 'block';
 
@@ -15,6 +24,8 @@ export interface ToolLine {
   risk: string;
   /** Needs a connection before the app can use it. */
   needsConnection: boolean;
+  /** Why the app can't use it yet, e.g. "Needs GitHub connected". Undefined when it can (or the rules block it). */
+  setup?: string;
 }
 
 export interface ToolGroup {
@@ -37,12 +48,28 @@ function inSentence(title: string): string {
   return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
 }
 
+/** The API's availability, or (from an older gateway) what `blocked` and `available` imply. */
+export function availabilityOf(tool: ConsentTool): ToolAvailability {
+  if (tool.availability) return tool.availability;
+  if (tool.blocked) return 'blocked';
+  return tool.available ? 'available' : 'needs_connection';
+}
+
+function setupNote(tool: ConsentTool, availability: ToolAvailability): string | undefined {
+  const connector = tool.connector_name || tool.connector_id;
+  if (availability === 'needs_connection') return `Needs ${connector} connected`;
+  if (availability === 'needs_scopes') return `Needs more ${connector} access`;
+  return undefined;
+}
+
 export function describeTool(tool: ConsentTool): ToolLine {
   const what = inSentence(tool.title);
+  const availability = availabilityOf(tool);
   const base = {
     key: tool.name,
     risk: RISK_LABEL[tool.risk_tier] ?? tool.risk_tier,
-    needsConnection: !tool.available && !tool.blocked,
+    needsConnection: availability === 'needs_connection' || availability === 'needs_scopes',
+    setup: setupNote(tool, availability),
     limits: tool.blocked ? [] : (tool.limits ?? []),
   };
 
@@ -146,19 +173,76 @@ export function errorCopy(kind: ErrorKind, clientName?: string): ErrorCopy {
   }
 }
 
-/** Why "Connect Gmail" came back without a connection (the callback's ?error= code). */
-export function gmailErrorCopy(code: string): string {
-  switch (code) {
-    case 'access_denied':
-      return 'You cancelled on Google’s screen, so Gmail was not connected.';
-    case 'scope_not_granted':
-      return 'Google did not grant Gmail access. Connect again and leave the Gmail boxes ticked.';
-    case 'state_expired':
-      return 'That took longer than 10 minutes. Connect Gmail again.';
-    case 'no_refresh_token':
-      return 'Google did not let Gatepoint stay connected. Connect Gmail again.';
+/**
+ * The app can be allowed once any connector has an account it can use. A gateway that runs no
+ * connector at all (or does not report them) has nothing to connect first.
+ */
+export function canAllow(details: Pick<ConsentDetails, 'connectors'>): boolean {
+  const connectors = details.connectors ?? [];
+  return connectors.length === 0 || connectors.some((connector) => connector.usable);
+}
+
+/** The connector's provider sign-in name ("Google" for Gmail), for error copy. */
+const providerName = (connector: ConsentConnector) =>
+  connector.connect ? (providerOf({ connect: connector.connect })?.name ?? connector.name) : connector.name;
+
+/** Back from a provider's sign-in: ?connected=<connector> or ?error=<code>&connector=<connector>. */
+export type ConnectReturn =
+  { kind: 'connected'; connector: string } | { kind: 'error'; connector: string; code: string };
+
+export function connectReturnFrom(params: URLSearchParams): ConnectReturn | null {
+  const connected = params.get('connected');
+  if (connected) return { kind: 'connected', connector: connected };
+  const error = params.get('error');
+  const connector = params.get('connector');
+  if (error && connector) return { kind: 'error', connector, code: error };
+  return null;
+}
+
+/** Why "Connect GitHub" came back without a connection (the callback's ?error= code). */
+export function connectErrorCopy(code: string, connector: ConsentConnector): string {
+  return connectErrorMessage(code, connector.name, providerName(connector));
+}
+
+export interface ConnectorCopy {
+  /** One line under the connector's name: whose account, and what is missing. */
+  status: string;
+  tone: 'ok' | 'warn' | 'muted';
+  /** "Connect GitHub" or "Reconnect GitHub"; null when nothing needs doing. */
+  action: string | null;
+}
+
+/** What the consent screen says about one connector and which button it offers. */
+export function connectorCopy(connector: ConsentConnector, clientName: string): ConnectorCopy {
+  const { name, account } = connector;
+  const as = account ? ` as ${account}` : '';
+  const needScopes = connector.tools.needs_scopes;
+  switch (connector.state) {
+    case 'connected':
+      return { status: `Connected${as}.`, tone: 'ok', action: null };
+    case 'partial':
+      return {
+        status: `Connected${as}. ${needScopes === 1 ? '1 tool needs' : `${needScopes} tools need`} more access; reconnect to grant it.`,
+        tone: 'ok',
+        action: `Reconnect ${name}`,
+      };
+    case 'needs_scopes':
+      return {
+        status: `Connected${as}, but without the access ${clientName} needs. Reconnect and allow it.`,
+        tone: 'warn',
+        action: `Reconnect ${name}`,
+      };
+    case 'reconnect':
+      return {
+        status:
+          connector.status === 'REVOKED'
+            ? `${account ?? `Your ${name} account`} was disconnected. Reconnect it so ${clientName} can use ${name}.`
+            : `Gatepoint lost access to ${account ?? `your ${name} account`}. Reconnect it so ${clientName} can use ${name}.`,
+        tone: 'warn',
+        action: `Reconnect ${name}`,
+      };
     default:
-      return 'Gmail could not be connected. Try again.';
+      return { status: 'Not connected.', tone: 'muted', action: `Connect ${name}` };
   }
 }
 

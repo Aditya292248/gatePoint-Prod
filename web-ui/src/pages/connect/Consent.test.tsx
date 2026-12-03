@@ -1,5 +1,8 @@
 // The consent screen against a stubbed gateway: what it shows from the API's data, Allow and
-// Deny, and the signed-out, no-Gmail, expired, already-answered and network-error states. A second
+// Deny, and the signed-out, expired, already-answered and network-error states. Connections:
+// Gmail only, GitHub only (consent completes with Gmail absent), both, a revoked connection,
+// partial scopes, no usable account, a connector the server can't connect, a connector added to
+// the registry later, and the return from a provider's sign-in to this same request. A second
 // request opened in the same tab never shows the first one's app, workspace or buttons while it loads.
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -7,7 +10,7 @@ import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthProvider } from '../../context/AuthContext';
-import type { ConsentDetails } from '../../services/consentApi';
+import type { ConsentConnector, ConsentDetails, ConsentTool } from '../../services/consentApi';
 import { apiError, json, stubFetch } from '../../test/fetchStub';
 import { goTo } from '../../utils/browserNavigation';
 import ConsentPage from './Consent';
@@ -17,6 +20,52 @@ vi.mock('../../utils/browserNavigation', () => ({ goTo: vi.fn() }));
 const REQUEST_ID = 'req-1';
 const CONSENT_API = `/v1/oauth/consent/${REQUEST_ID}`;
 const CLIENT_REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
+const SELF_PATH = encodeURIComponent(`/connect/consent?request=${REQUEST_ID}`);
+
+const PROVIDERS: Record<string, { provider: string; path: string }> = {
+  gmail: { provider: 'google', path: '/v1/connections/google/start' },
+  github: { provider: 'github', path: '/v1/connections/github/start' },
+};
+
+/** A connector as the API reports it; `state` sets usable, and the tool counts are illustrative. */
+function connector(
+  id: 'gmail' | 'github',
+  state: ConsentConnector['state'],
+  overrides: Partial<ConsentConnector> = {},
+) {
+  const usable = state === 'connected' || state === 'partial';
+  return {
+    connector_id: id,
+    name: id === 'gmail' ? 'Gmail' : 'GitHub',
+    state,
+    usable,
+    status: state === 'not_connected' ? null : state === 'reconnect' ? 'ERROR' : 'ACTIVE',
+    account: state === 'not_connected' ? null : id === 'gmail' ? 'priya@acme.com' : 'priya-acme',
+    connect: { ...PROVIDERS[id], available: true },
+    tools: {
+      available: usable ? 2 : 0,
+      needs_connection: usable || state === 'needs_scopes' ? 0 : 2,
+      needs_scopes: state === 'partial' ? 1 : state === 'needs_scopes' ? 2 : 0,
+      blocked: 0,
+    },
+    ...overrides,
+  } satisfies ConsentConnector;
+}
+
+const githubTool = (overrides: Partial<ConsentTool> = {}): ConsentTool => ({
+  name: 'github_get_file',
+  action_id: 'github.get_file',
+  connector_id: 'github',
+  connector_name: 'GitHub',
+  title: 'Read a file',
+  risk_tier: 'READ',
+  default_effect: 'allow',
+  has_exceptions: false,
+  blocked: false,
+  available: true,
+  availability: 'available',
+  ...overrides,
+});
 
 function details(overrides: Partial<ConsentDetails> = {}): ConsentDetails {
   return {
@@ -73,10 +122,32 @@ function details(overrides: Partial<ConsentDetails> = {}): ConsentDetails {
         available: true,
       },
     ],
-    connections: { gmail: { connected: true, status: 'ACTIVE', email: 'priya@acme.com' } },
+    connectors: [connector('gmail', 'connected'), connector('github', 'not_connected')],
     ...overrides,
   };
 }
+
+/** Gmail's tools as a user without a Gmail account sees them. */
+const gmailToolsWithout = (availability: ConsentTool['availability'] = 'needs_connection') =>
+  details().tools.map((tool) => (tool.blocked ? tool : { ...tool, available: false, availability }));
+
+/** GitHub connected, Gmail never connected: the case that used to leave Allow disabled. */
+const githubOnly = (): ConsentDetails =>
+  details({
+    tools: [
+      ...gmailToolsWithout(),
+      githubTool(),
+      githubTool({
+        name: 'github_commit_file',
+        action_id: 'github.commit_file',
+        title: 'Commit a file',
+        risk_tier: 'WRITE',
+        default_effect: 'require_approval',
+        limits: ['Can only use acme/web'],
+      }),
+    ],
+    connectors: [connector('gmail', 'not_connected'), connector('github', 'connected')],
+  });
 
 const LoginProbe = () => {
   const location = useLocation();
@@ -116,7 +187,9 @@ describe('Consent page', () => {
     expect(screen.getByText('Acme')).toBeInTheDocument();
     expect(screen.getByText('priya@acme.com')).toBeInTheDocument();
 
-    const items = screen.getAllByRole('listitem').map((item) => item.textContent);
+    const items = within(screen.getByRole('list', { name: 'Gmail tools' }))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
     // Allowed first, then ask, then blocked.
     expect(items[0]).toContain('Can search email');
     expect(items[0]).toContain('Reads');
@@ -130,6 +203,18 @@ describe('Consent page', () => {
     expect(screen.getByText(/comes from the app itself/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: /Connect Gmail/ })).not.toBeInTheDocument();
+  });
+
+  it('Gmail only: Allow works, and GitHub is offered as an optional Connect', async () => {
+    signedIn();
+    stubFetch({ [`GET ${CONSENT_API}`]: () => json(200, details()), 'GET /v1/dashboard/tenant': tenantMetadata });
+    renderConsent();
+
+    const accounts = await screen.findByRole('list', { name: 'Accounts' });
+    expect(screen.getByRole('heading', { name: 'Your accounts' })).toBeInTheDocument();
+    expect(within(accounts).getByText('Connected as priya@acme.com.')).toBeInTheDocument();
+    expect(within(accounts).getByRole('button', { name: 'Connect GitHub' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
   });
 
   it('Allow posts the decision with the CSRF token, then sends the browser to the redirect', async () => {
@@ -273,42 +358,206 @@ describe('Consent page', () => {
     expect(await screen.findByTestId('login')).toHaveTextContent('/dashboard');
   });
 
-  it('without Gmail: shows Connect Gmail, keeps Allow disabled, and starts Google with a return path', async () => {
+  it('GitHub connected, Gmail absent: Allow is enabled and completes consent', async () => {
     signedIn();
-    const noGmail = details({
-      connections: { gmail: { connected: false, status: null, email: null } },
-      tools: details().tools.map((tool) => ({ ...tool, available: false })),
+    const redirect = `${CLIENT_REDIRECT}?code=gh-code&state=xyz`;
+    const { calls } = stubFetch({
+      [`GET ${CONSENT_API}`]: () => json(200, githubOnly()),
+      [`POST ${CONSENT_API}`]: () => json(200, { decision: 'approve', redirect_to: redirect }),
+      'GET /v1/dashboard/tenant': tenantMetadata,
     });
-    stubFetch({ [`GET ${CONSENT_API}`]: () => json(200, noGmail), 'GET /v1/dashboard/tenant': tenantMetadata });
+    renderConsent();
+
+    const allow = await screen.findByRole('button', { name: 'Allow' });
+    expect(allow).toBeEnabled();
+    expect(allow).not.toHaveAccessibleDescription();
+    expect(screen.queryByRole('heading', { name: /first/ })).not.toBeInTheDocument();
+
+    // GitHub's tools are available (with their preset limits); Gmail's say what they need.
+    const github = within(screen.getByRole('list', { name: 'GitHub tools' }));
+    expect(github.getByText('Can read a file')).toBeInTheDocument();
+    expect(github.getByText('Will ask you before it can commit a file')).toBeInTheDocument();
+    expect(github.getByText('Can only use acme/web')).toBeInTheDocument();
+    expect(github.queryByText(/^Needs /)).not.toBeInTheDocument();
+    const gmail = within(screen.getByRole('list', { name: 'Gmail tools' }));
+    expect(gmail.getAllByText('Needs Gmail connected')).toHaveLength(2);
+
+    // Gmail stays on offer, as an optional step.
+    const accounts = within(screen.getByRole('list', { name: 'Accounts' }));
+    expect(accounts.getByText('Connected as priya-acme.')).toBeInTheDocument();
+    expect(accounts.getByRole('button', { name: 'Connect Gmail' })).toBeEnabled();
+
+    await userEvent.click(allow);
+
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith(redirect));
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ decision: 'approve' });
+  });
+
+  it('both connected: no Connect buttons and no "check again"', async () => {
+    signedIn();
+    const both = details({
+      tools: [...details().tools, githubTool()],
+      connectors: [connector('gmail', 'connected'), connector('github', 'connected')],
+    });
+    stubFetch({ [`GET ${CONSENT_API}`]: () => json(200, both), 'GET /v1/dashboard/tenant': tenantMetadata });
+    renderConsent();
+
+    const accounts = within(await screen.findByRole('list', { name: 'Accounts' }));
+    expect(accounts.getByText('Connected as priya@acme.com.')).toBeInTheDocument();
+    expect(accounts.getByText('Connected as priya-acme.')).toBeInTheDocument();
+    expect(accounts.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /check again/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
+  });
+
+  it('revoked GitHub and no Gmail: offers Reconnect GitHub and keeps Allow disabled', async () => {
+    signedIn();
+    const revoked = details({
+      tools: [...gmailToolsWithout(), githubTool({ available: false, availability: 'needs_connection' })],
+      connectors: [connector('gmail', 'not_connected'), connector('github', 'reconnect', { status: 'REVOKED' })],
+    });
+    stubFetch({ [`GET ${CONSENT_API}`]: () => json(200, revoked), 'GET /v1/dashboard/tenant': tenantMetadata });
+    renderConsent();
+
+    expect(await screen.findByRole('heading', { name: 'Connect an account first' })).toBeInTheDocument();
+    const accounts = within(screen.getByRole('list', { name: 'Accounts' }));
+    expect(
+      accounts.getByText(/priya-acme was disconnected\. Reconnect it so Claude can use GitHub\./),
+    ).toBeInTheDocument();
+    const allow = screen.getByRole('button', { name: 'Allow' });
+    expect(allow).toBeDisabled();
+    expect(allow).toHaveAccessibleDescription(/Connect at least one to continue/);
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled();
+
+    await userEvent.click(accounts.getByRole('button', { name: 'Reconnect GitHub' }));
+
+    // Back to this very request after GitHub's sign-in.
+    expect(goTo).toHaveBeenCalledWith(`http://gateway.test/v1/connections/github/start?return_to=${SELF_PATH}`);
+    expect(screen.getByRole('status')).toHaveTextContent('Opening GitHub');
+  });
+
+  it('a broken (ERROR) connection says Gatepoint lost access', async () => {
+    signedIn();
+    const broken = details({
+      connectors: [connector('gmail', 'reconnect'), connector('github', 'not_connected')],
+    });
+    stubFetch({ [`GET ${CONSENT_API}`]: () => json(200, broken), 'GET /v1/dashboard/tenant': tenantMetadata });
+    renderConsent();
+
+    expect(await screen.findByText(/Gatepoint lost access to priya@acme\.com/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reconnect Gmail' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
+  });
+
+  it('partial GitHub scopes: Allow works, and the tools that need more access say so', async () => {
+    signedIn();
+    const partial = details({
+      tools: [
+        ...gmailToolsWithout(),
+        githubTool(),
+        githubTool({
+          name: 'github_commit_file',
+          action_id: 'github.commit_file',
+          title: 'Commit a file',
+          available: false,
+          availability: 'needs_scopes',
+        }),
+      ],
+      connectors: [connector('gmail', 'not_connected'), connector('github', 'partial')],
+    });
+    stubFetch({ [`GET ${CONSENT_API}`]: () => json(200, partial), 'GET /v1/dashboard/tenant': tenantMetadata });
+    renderConsent();
+
+    const accounts = within(await screen.findByRole('list', { name: 'Accounts' }));
+    expect(accounts.getByText(/Connected as priya-acme\. 1 tool needs more access/)).toBeInTheDocument();
+    expect(accounts.getByRole('button', { name: 'Reconnect GitHub' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('list', { name: 'GitHub tools' })).getByText('Needs more GitHub access'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
+  });
+
+  it('a GitHub connection with none of the access needed is not enough to allow', async () => {
+    signedIn();
+    const noScopes = details({
+      tools: gmailToolsWithout(),
+      connectors: [connector('gmail', 'not_connected'), connector('github', 'needs_scopes')],
+    });
+    stubFetch({ [`GET ${CONSENT_API}`]: () => json(200, noScopes), 'GET /v1/dashboard/tenant': tenantMetadata });
+    renderConsent();
+
+    expect(await screen.findByText(/but without the access Claude needs/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
+  });
+
+  it('no usable account: shows Connect for each connector and starts Google with a return path', async () => {
+    signedIn();
+    const none = details({
+      tools: gmailToolsWithout(),
+      connectors: [connector('gmail', 'not_connected'), connector('github', 'not_connected')],
+    });
+    stubFetch({ [`GET ${CONSENT_API}`]: () => json(200, none), 'GET /v1/dashboard/tenant': tenantMetadata });
     renderConsent();
 
     const connect = await screen.findByRole('button', { name: 'Connect Gmail' });
-    expect(screen.getByRole('heading', { name: 'Connect Gmail first' })).toBeInTheDocument();
-    const allow = screen.getByRole('button', { name: 'Allow' });
-    expect(allow).toBeDisabled();
-    expect(allow).toHaveAccessibleDescription(/works with your email through Gatepoint/);
-    expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Connect an account first' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
 
     await userEvent.click(connect);
 
-    expect(goTo).toHaveBeenCalledWith(
-      `http://gateway.test/v1/connections/google/start?return_to=${encodeURIComponent(
-        `/connect/consent?request=${REQUEST_ID}`,
-      )}`,
-    );
+    expect(goTo).toHaveBeenCalledWith(`http://gateway.test/v1/connections/google/start?return_to=${SELF_PATH}`);
   });
 
-  it('without Gmail on a server that has no Google OAuth: explains it instead of a dead Connect button', async () => {
+  it('a connector this server cannot connect: explains it instead of a dead Connect button', async () => {
     signedIn();
     const noGoogle = details({
-      connections: { gmail: { connected: false, status: null, email: null, can_connect: false } },
+      connectors: [
+        connector('gmail', 'not_connected', { connect: { ...PROVIDERS.gmail, available: false } }),
+        connector('github', 'connected'),
+      ],
     });
     stubFetch({ [`GET ${CONSENT_API}`]: () => json(200, noGoogle), 'GET /v1/dashboard/tenant': tenantMetadata });
     renderConsent();
 
-    expect(await screen.findByText(/can't connect Gmail yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/can't connect Gmail yet: it needs Google sign-in/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Connect Gmail' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
+  });
+
+  it('a connector added to the gateway later gets its own row and Connect button', async () => {
+    signedIn();
+    const linear: ConsentConnector = {
+      connector_id: 'linear',
+      name: 'Linear',
+      state: 'not_connected',
+      usable: false,
+      status: null,
+      account: null,
+      connect: { provider: 'linear', path: '/v1/connections/linear/start', available: true },
+      tools: { available: 0, needs_connection: 3, needs_scopes: 0, blocked: 0 },
+    };
+    stubFetch({
+      [`GET ${CONSENT_API}`]: () => json(200, details({ connectors: [...details().connectors, linear] })),
+      'GET /v1/dashboard/tenant': tenantMetadata,
+    });
+    renderConsent();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect Linear' }));
+    expect(goTo).toHaveBeenCalledWith(`http://gateway.test/v1/connections/linear/start?return_to=${SELF_PATH}`);
+  });
+
+  it('no tools and no connectors on this gateway: says so and still lets the app be allowed', async () => {
+    signedIn();
+    stubFetch({
+      [`GET ${CONSENT_API}`]: () => json(200, details({ tools: [], connectors: [] })),
+      'GET /v1/dashboard/tenant': tenantMetadata,
+    });
+    renderConsent();
+
+    expect(await screen.findByText(/No tools are set up for this app yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Accounts' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
   });
 
   it('back from Google: says Gmail is connected and Allow is available', async () => {
@@ -320,19 +569,53 @@ describe('Consent page', () => {
     expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
   });
 
+  it('back from GitHub on the same request: says GitHub is connected and drops the result from the address', async () => {
+    signedIn();
+    const { calls } = stubFetch({
+      [`GET ${CONSENT_API}`]: () => json(200, githubOnly()),
+      'GET /v1/dashboard/tenant': tenantMetadata,
+    });
+    renderConsent(`/connect/consent?request=${REQUEST_ID}&connected=github`);
+
+    expect(await screen.findByText('GitHub is connected as priya-acme.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
+    // The original request was loaded, not a new one.
+    expect(calls.filter((call) => call.path.startsWith('/v1/oauth/consent/')).map((call) => call.path)).toEqual([
+      CONSENT_API,
+    ]);
+  });
+
+  it('back from GitHub with an error: explains it with GitHub wording and offers Connect GitHub again', async () => {
+    signedIn();
+    const none = details({
+      tools: gmailToolsWithout(),
+      connectors: [connector('gmail', 'not_connected'), connector('github', 'not_connected')],
+    });
+    stubFetch({ [`GET ${CONSENT_API}`]: () => json(200, none), 'GET /v1/dashboard/tenant': tenantMetadata });
+    renderConsent(`/connect/consent?request=${REQUEST_ID}&error=app_not_installed&connector=github`);
+
+    expect(await screen.findByText(/wasn't installed on any GitHub account/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument();
+  });
+
   it('back from Google with an error: explains it and offers Connect Gmail again', async () => {
     signedIn();
-    const noGmail = details({ connections: { gmail: { connected: false, status: null, email: null } } });
+    const noGmail = details({
+      connectors: [connector('gmail', 'not_connected'), connector('github', 'not_connected')],
+    });
     stubFetch({ [`GET ${CONSENT_API}`]: () => json(200, noGmail), 'GET /v1/dashboard/tenant': tenantMetadata });
     renderConsent(`/connect/consent?request=${REQUEST_ID}&error=access_denied&connector=gmail`);
 
-    expect(await screen.findByText(/You cancelled on Google/)).toBeInTheDocument();
+    expect(await screen.findByText(/You chose not to allow access on Google/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Connect Gmail' })).toBeInTheDocument();
   });
 
-  it('"check again" reloads the request and enables Allow once Gmail is connected', async () => {
+  it('"check again" reloads the request and enables Allow once GitHub is connected', async () => {
     signedIn();
-    const noGmail = details({ connections: { gmail: { connected: false, status: null, email: null } } });
+    const noGmail = details({
+      tools: gmailToolsWithout(),
+      connectors: [connector('gmail', 'not_connected'), connector('github', 'not_connected')],
+    });
     const { routes } = stubFetch({
       [`GET ${CONSENT_API}`]: () => json(200, noGmail),
       'GET /v1/dashboard/tenant': tenantMetadata,
@@ -340,11 +623,12 @@ describe('Consent page', () => {
     renderConsent();
 
     const checkAgain = await screen.findByRole('button', { name: /check again/ });
-    routes[`GET ${CONSENT_API}`] = () => json(200, details());
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
+    routes[`GET ${CONSENT_API}`] = () => json(200, githubOnly());
     await userEvent.click(checkAgain);
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled());
-    expect(screen.queryByRole('button', { name: 'Connect Gmail' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Connect GitHub' })).not.toBeInTheDocument();
   });
 
   it('an expired request (410) shows what happened and what to do', async () => {
