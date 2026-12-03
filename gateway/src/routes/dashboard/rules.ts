@@ -210,7 +210,7 @@ router.get(
         risk_tier: action.riskTier,
         // The upstream OAuth scopes it needs: an account whose granted scopes cover them can run it.
         scopes: [...action.scopes],
-        // What the "*" cell is seeded with (gridDefaultEffect): by verb, or by tier for a connector with presets.
+        // What the "*" cell is seeded with (gridDefaultEffect).
         default_effect: gridDefaultEffect(action),
         args: Object.keys((actionInputSchema(action).properties as Record<string, unknown> | undefined) ?? {}),
         // What a condition row may test on this action, with the operators PUT accepts for each.

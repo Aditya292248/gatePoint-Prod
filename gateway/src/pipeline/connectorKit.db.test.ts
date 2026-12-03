@@ -1,8 +1,8 @@
 // The connector kit end to end: Google Calendar's package (merged, not wired into the gateway) is
 // added to the registry the way a wiring PR would, by listing its manifest, with no gateway code of
 // its own. It then runs through the same pipeline as Gmail:
-// - its "*" grid cells are seeded by verb, because it ships no presets (read Allow, create/update Ask,
-//   delete Block), and the rules API shows the same defaults;
+// - its "*" grid cells are seeded from its risk tiers, though it ships no presets (read Allow,
+//   create/update Ask, delete Block), and the rules API shows the same defaults;
 // - one Google connection serves Gmail and Calendar, whichever scopes it was granted, with a broader
 //   scope (calendar.events) covering a narrower one (calendar.events.readonly);
 // - its actions run on the manifest's own fake, one per connection.
@@ -115,7 +115,7 @@ describe.skipIf(!databaseUrl)(
       return client;
     }
 
-    it("seeds Calendar's grid by verb (it ships no presets) and leaves Gmail's and GitHub's as they were", async () => {
+    it("seeds Calendar's grid by risk tier (it ships no presets) and leaves Gmail's and GitHub's as they were", async () => {
       const cells = await prisma.ruleGridCell.findMany({
         where: { tenantId: t.tenantId, agentKey: "*" },
         select: { actionId: true, effect: true, updatedByUserId: true },

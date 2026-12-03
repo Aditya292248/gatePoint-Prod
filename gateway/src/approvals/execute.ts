@@ -21,7 +21,13 @@
  * If the process dies between 1 and 4 the row stays EXECUTING. It is never retried: the sweeper
  * (sweeper.ts) marks it OUTCOME_UNKNOWN, because the email may or may not have been sent.
  */
-import type { ActionTarget, AnyActionDefinition, DerivedFacts } from "@gatepoint/connectors";
+import {
+  factDriftExplained,
+  type ActionTarget,
+  type AnyActionDefinition,
+  type DerivedFacts,
+  type FactDeclaration,
+} from "@gatepoint/connectors";
 import { canonicalize } from "json-canonicalize";
 import type { LoadedPolicy } from "@gatepoint/policy";
 import { ApprovalKind, ApprovalStatus, ConnectionStatus, ToolCallStatus, type ToolCall } from "@prisma/client";
@@ -61,12 +67,24 @@ type Claimed = ToolCall & { userId: string; actionId: string; connectionId: stri
 /**
  * The names of the facts that differ between what the reviewer saw (`approved`, from
  * ToolCall.evaluatedPayload) and `current`. No stored facts at all counts as every fact changed.
+ * A fact the action declares as counting down with time (countsDownEveryMs, e.g. Calendar's
+ * starts_within_hours) may have drifted by exactly what `elapsedMs` since the request explains;
+ * any other difference counts.
  */
-export function changedFacts(approved: DerivedFacts | null, current: DerivedFacts): string[] {
+export function changedFacts(
+  approved: DerivedFacts | null,
+  current: DerivedFacts,
+  declarations: Readonly<Record<string, FactDeclaration>> = {},
+  elapsedMs = 0,
+): string[] {
   if (!approved) return Object.keys(current).length > 0 ? Object.keys(current).sort() : ["(no stored facts)"];
   const names = new Set([...Object.keys(approved), ...Object.keys(current)]);
   return [...names]
     .filter((name) => canonicalize(approved[name] ?? null) !== canonicalize(current[name] ?? null))
+    .filter((name) => {
+      const declaration = Object.prototype.hasOwnProperty.call(declarations, name) ? declarations[name] : undefined;
+      return !(declaration && factDriftExplained(declaration, approved[name], current[name], elapsedMs));
+    })
     .sort();
 }
 
@@ -276,7 +294,14 @@ async function prepare(
   const { derived } = facts;
   // Facts read from upstream can change while a call waits (a repository's default branch, say). The
   // reviewer approved the call as it looked then, so it runs only if it still looks the same.
-  const changed = action.lookup ? changedFacts(storedDerivedFacts(call.evaluatedPayload), derived) : [];
+  const changed = action.lookup
+    ? changedFacts(
+        storedDerivedFacts(call.evaluatedPayload),
+        derived,
+        action.facts,
+        Date.now() - call.createdAt.getTime(),
+      )
+    : [];
   // The same goes for the target (the branch an omitted one resolved to). The call then runs on the
   // approved target, which this read has just confirmed, and execute does not resolve it again.
   const approvedTarget = storedTarget(call.evaluatedPayload);

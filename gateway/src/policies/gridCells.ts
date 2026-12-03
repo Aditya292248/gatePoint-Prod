@@ -1,4 +1,4 @@
-// Permission-grid cells in the database: the default cells (by verb, or risk tier), saving a cell (compile + version its
+// Permission-grid cells in the database: the default cells (by risk tier), saving a cell (compile + version its
 // policy in one transaction) and telling which cells are backed by a hand-edited policy.
 import type { Policy, Prisma, PrismaClient, RuleGridCell } from "@prisma/client";
 import {
@@ -33,17 +33,12 @@ export const POLICY_TO_GRID_EFFECT = {
   deny: "BLOCK",
 } as const satisfies Record<"allow" | "require_approval" | "deny", GridEffect>;
 
-/** The "*" x action cell a connector that ships presets starts with, by risk tier. */
+/** The "*" x action cell every tenant starts with, by risk tier. */
 export { RISK_TIER_DEFAULT_EFFECT };
 
-/**
- * The effect of the "*" x action cell every tenant starts with (@gatepoint/connectors
- * defaultEffectFor): by verb for a connector with no condition presets (read Allow; create, update
- * and send Ask; delete Block), by risk tier for one that ships presets.
- */
+/** The effect of the "*" x action cell every tenant starts with (@gatepoint/connectors defaultEffectFor). */
 export function gridDefaultEffect(action: AnyActionDefinition): GridEffect {
-  const manifest = connectorRegistry.connector(action.connectorId)?.manifest;
-  return manifest ? defaultEffectFor(manifest, action) : RISK_TIER_DEFAULT_EFFECT[action.riskTier];
+  return defaultEffectFor(action);
 }
 
 /** Every connector action, in manifest order: the grid's columns. */

@@ -7,16 +7,20 @@
  * characters. Email text (create_draft's body, forward's note) and attachment content never leave
  * the gateway through these routes: the Details view shows only their length.
  */
-import { actionSummary, displayText, type ActionTarget, type DerivedFacts } from "@gatepoint/connectors";
+import {
+  actionFlags,
+  actionSummary,
+  displayText,
+  factAskReason,
+  type ActionTarget,
+  type ApprovalFlag,
+  type DerivedFacts,
+} from "@gatepoint/connectors";
 
 import { connectorRegistry } from "../pipeline/connectors";
 
-export type ApprovalFlagCode = "external_recipient";
-
-export interface ApprovalFlag {
-  code: ApprovalFlagCode;
-  label: string;
-}
+// A warning beside the sentence ("External recipient"), from the action's wording.flags.
+export type { ApprovalFlag };
 
 export interface ActionSummary {
   /** The action's title from its manifest ("Forward an email"), or its id for an unknown action. */
@@ -32,12 +36,6 @@ const CONTENT_FIELDS = new Set(["contentBase64", "raw"]);
 
 /** One line of agent-supplied text, safe to show (see @gatepoint/connectors displayText). */
 export { displayText };
-
-function recipientFlags(derived: DerivedFacts): ApprovalFlag[] {
-  if (derived.external_recipients !== true) return [];
-  const count = typeof derived.recipient_count === "number" ? derived.recipient_count : 1;
-  return [{ code: "external_recipient", label: count > 1 ? "External recipients" : "External recipient" }];
-}
 
 /**
  * Summarizes a held call from its validated args and derived facts. `derived` should be what the
@@ -64,7 +62,7 @@ export function summarizeAction(
       facts = null;
     }
   }
-  const flags = recipientFlags(facts ?? {});
+  const flags = action ? actionFlags(action, facts ?? {}) : [];
   const suffix = flags.map((flag) => ` · ${flag.label.toLowerCase()}`).join("");
   // The action's own sentence (its manifest's wording), else its title.
   const sentence = action ? actionSummary(action, args, target) : title;
@@ -112,14 +110,6 @@ export function argsForReview(value: unknown, key?: string): unknown {
   return value;
 }
 
-// What a grid condition's field means, for "Why you're being asked".
-const CONDITION_FIELDS: Record<string, string> = {
-  "derived.external_recipients": "when it is addressed to someone outside your workspace",
-  "derived.recipient_domains": "because of where it is addressed",
-  "derived.recipient_count": "because of how many people it is addressed to",
-  "derived.attachment_count": "because of its attachments",
-};
-
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /**
@@ -138,11 +128,13 @@ export function reviewReason(
     null;
   if (!grid) return reason ? displayText(reason, 300) : null;
 
-  const agentKey = grid.split(":")[1];
+  const [, agentKey, actionId] = grid.split(":");
   const scope = agentKey === "*" ? "for all agents" : "for this agent";
   const condition = /^Grid condition \d+: (\S+)/.exec(reason ?? "")?.[1];
   if (condition) {
-    const why = CONDITION_FIELDS[condition] ?? "when one of its conditions matches";
+    // What the field means comes from the action's own fact declaration (askReason).
+    const action = actionId ? connectorRegistry.findAction(actionId) : undefined;
+    const why = (action && factAskReason(action, condition)) ?? "when one of its conditions matches";
     return `Your Permissions rule ${scope} asks you before it can ${lowerFirst(actionTitle)} ${why}.`;
   }
   return `Your Permissions rule ${scope} says to ask you before it can ${lowerFirst(actionTitle)}.`;
