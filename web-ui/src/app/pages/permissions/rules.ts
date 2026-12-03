@@ -1,11 +1,10 @@
-// How the page reads and writes the rules table. The gateway keeps one rule per agent and action; a
-// cell on this page is one tool and verb, so it stands for every action of that verb (Gmail "Read" is
-// gmail.search_messages and gmail.get_message). A cell shows one decision and saving it applies
-// that decision to all of its actions.
+// Rule helpers the Permissions page shares (and the Overview reads): resolving a tool and verb into
+// the rules of its actions, condition wording, the condition builder's draft rows, optimistic
+// updates and preview wording. The gateway keeps one rule per agent and action; grid.ts turns them
+// into the page's checkboxes.
 import {
   ALL_AGENTS,
   type ActionRule,
-  type ActionRuleUpdate,
   type ConditionField,
   type ConditionFieldKind,
   type Decision,
@@ -100,10 +99,6 @@ export function describeDecision(decision: Decision, phrase: string): string {
   if (decision === 'ask') return `Needs approval before it can ${phrase}`;
   return `Can't ${phrase}`;
 }
-
-const NEXT: Record<Decision, Decision> = { allow: 'ask', ask: 'block', block: 'allow' };
-
-const nextDecision = (decision: Decision) => NEXT[decision];
 
 const conditionKey = (condition: RuleCondition) =>
   JSON.stringify([condition.field, condition.operator, condition.value ?? null, condition.decision]);
@@ -513,44 +508,6 @@ export function draftToCondition(
       return { condition: { ...base, value: entries } };
     }
   }
-}
-
-/**
- * The saves for a cell: every action gets `decision` and the builder's rows. Rows the builder
- * cannot show (`kept`, saved some other way) stay on the actions that had them.
- */
-export function cellUpdates(
-  cell: Pick<ResolvedCell, 'actions' | 'perAction'>,
-  decision: Decision,
-  rows: readonly RuleCondition[],
-  kept: readonly RuleCondition[] = [],
-): ActionRuleUpdate[] {
-  return cell.actions.map((action, i) => {
-    const own = cell.perAction[i].conditions.filter((condition) => kept.some((k) => sameCondition(k, condition)));
-    return { actionId: action.id, decision, conditions: [...rows, ...own] };
-  });
-}
-
-/** Whether these saves would change nothing about the cell. */
-export const sameAsSaved = (cell: Pick<ResolvedCell, 'perAction'>, updates: readonly ActionRuleUpdate[]) =>
-  updates.every((update, i) => {
-    const rule = cell.perAction[i];
-    return (
-      rule.source === 'own' &&
-      rule.decision === update.decision &&
-      rule.conditions.length === update.conditions.length &&
-      rule.conditions.every((condition, j) => sameCondition(condition, update.conditions[j]))
-    );
-  });
-
-/**
- * The saves when Space moves a cell to its next decision. Only for cells with no condition rows of
- * their own: a condition is written for one decision (an Allow that asks for outside recipients),
- * so cycling past it could loosen the rule. The page opens the editor for those instead.
- */
-export function cycledUpdates(cell: ResolvedCell): ActionRuleUpdate[] {
-  if (cell.ownConditionCount > 0) throw new Error('A cell with conditions of its own is changed in the editor.');
-  return cellUpdates(cell, nextDecision(cell.decision ?? 'allow'), []);
 }
 
 /**

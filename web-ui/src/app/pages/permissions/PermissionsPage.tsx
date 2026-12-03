@@ -1,273 +1,58 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { Lock, ShieldCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Info, Lock, Search, ShieldCheck, Users } from 'lucide-react';
 import { Dialog, DialogClose, EmptyState, Skeleton } from '../../../ui';
-import { clearRules, fetchPermissions, removePolicies, saveRules } from '../../data/api';
-import { actionLabel } from '../../data/actionLabels';
-import {
-  ALL_AGENTS,
-  type PermissionAgent,
-  type PermissionsData,
-  type RuleCondition,
-  type VerbId,
-} from '../../data/types';
+import { fetchPermissions, removePolicies, saveRuleChanges } from '../../data/api';
+import { ALL_AGENTS, type PermissionsData, type RuleChange, type VerbId } from '../../data/types';
 import { useResource } from '../../data/useResource';
 import PageHead from '../../shell/PageHead';
-import { DECISION_META } from '../../ui/decisions';
 import { LoadError, Notice, Panel, Select } from '../../ui/kit';
-import { button, cx, kbd, tableScroll, tone } from '../../ui/styles';
+import { button, cx, fieldControl, kbd } from '../../ui/styles';
 import { useToast } from '../../ui/toastContext';
-import CellDrawer, { type CellSave, type CellTarget } from './CellDrawer';
+import { fetchConnections } from '../connections/api';
+import ConnectorPanel from './ConnectorPanel';
 import {
-  applyRemoval,
-  applyUpdates,
-  cellActions,
-  cellConditionSentences,
-  cellPhrase,
-  cycledUpdates,
-  describeDecision,
-  resolveCell,
-  type ResolvedCell,
-} from './rules';
+  PRESETS,
+  agentSummary,
+  applyChanges,
+  currentPreset,
+  planPreset,
+  planReset,
+  planVerbToggle,
+  scopeName,
+  toolChanged,
+  toolMatches,
+  type ChangePlan,
+  type PresetId,
+  type VerbCell,
+} from './grid';
+import OverviewTable from './OverviewTable';
+import { applyRemoval, cellActions } from './rules';
 
-type Scope = 'all' | 'defaults';
-
-/** What the table calls a row: the workspace default, or the agent by name. */
-const rowName = (agent: PermissionAgent) => (agent.id === ALL_AGENTS ? 'Workspace default' : agent.name);
-const rowSub = (agent: PermissionAgent) => (agent.id === ALL_AGENTS ? 'Every agent unless overridden' : agent.sub);
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** The small notes under a cell's decision: why it reads as it does. */
-function cellNotes(cell: ResolvedCell, isDefault: boolean): string[] {
-  const notes: string[] = [];
-  if (!isDefault && !cell.inherit) notes.push('Exception');
-  if (cell.custom) notes.push('Custom policy');
-  else if (cell.overriddenBy.length) notes.push('Set by a policy');
-  if (cell.mixed) notes.push('Varies by action');
-  if (cell.conditionCount && !cell.custom && !cell.inherit) {
-    notes.push(plural(cell.conditionCount, 'condition', 'conditions'));
-  }
-  return notes;
+/** A change waiting for the admin's confirmation. */
+interface PendingPlan {
+  title: string;
+  plan: ChangePlan;
+  agentId: string;
+  success: string;
 }
 
-/**
- * One cell of the table, as a button that opens the editor. The workspace default row shows its
- * decision; an agent shows "Inherited" while it follows the default, else its exception's decision.
- */
-const RuleCell: React.FC<{
-  agent: PermissionAgent;
-  toolId: string;
-  verb: VerbId;
-  action: string;
-  cell: ResolvedCell;
-  row: number;
-  col: number;
-}> = ({ agent, toolId, verb, action, cell, row, col }) => {
-  if (cell.decision === null) return null;
-  const isDefault = agent.id === ALL_AGENTS;
-  const decision = DECISION_META[cell.decision].label;
-  const notes = cellNotes(cell, isDefault);
-  // Condition rows in words, so the cell never reads as a plain Allow when some requests are asked about.
-  const conditions = cell.conditionCount && !cell.custom ? cellConditionSentences(cell) : [];
-  const conditionText = conditions.length ? `: ${conditions.join('; ')}` : '';
-  const status = cell.inherit ? `Inherited: ${decision}` : decision;
-  const extra = [
-    !isDefault && !cell.inherit ? 'exception' : null,
-    cell.custom ? 'custom policy' : cell.overriddenBy.length ? 'set by a policy' : null,
-    cell.mixed ? 'varies by action' : null,
-    conditions.length ? plural(cell.conditionCount, 'condition', 'conditions') : null,
-  ].filter(Boolean);
-  const label = `${rowName(agent)}, ${action}: ${[status, ...extra].join(', ')}${conditionText}`;
-  const sentence = describeDecision(cell.decision, cellPhrase(cell.actions, action));
-  const title = [cell.inherit ? `Follows the workspace default. ${sentence}` : sentence, ...conditions].join('. ');
+type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
 
-  return (
-    <button
-      type="button"
-      data-agent={agent.id}
-      data-tool={toolId}
-      data-verb={verb}
-      data-r={row}
-      data-c={col}
-      aria-label={label}
-      title={`${title}.`}
-      className={cx(
-        'inline-flex min-h-9 max-w-full flex-col items-start justify-center rounded-md border px-3 py-1.5 text-left transition-colors duration-gp-fast max-md:min-h-[44px] max-md:items-end max-md:text-right',
-        cell.inherit
-          ? 'border-transparent text-gp-fg-2 hover:bg-white/[0.05] hover:text-white'
-          : cx(tone[cell.decision], 'hover:brightness-125'),
-      )}
-    >
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm/snug font-semibold">
-        {cell.custom ? <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : null}
-        {cell.inherit ? 'Inherited' : decision}
-      </span>
-      {notes.length ? (
-        <span
-          data-testid={cell.conditionCount && !cell.custom && !cell.inherit ? 'condition-badge' : undefined}
-          className="mt-0.5 whitespace-nowrap text-[13px]/snug font-normal text-gp-fg-2"
-        >
-          {notes.join(' · ')}
-        </span>
-      ) : null}
-    </button>
-  );
-};
-
-const RulesTable: React.FC<{
-  data: PermissionsData;
-  toolId: string;
-  scope: Scope;
-  onOpenCell: (target: CellTarget) => void;
-  onCycle: (target: CellTarget) => void;
-  flash: { row: number; col: number; n: number } | null;
-}> = ({ data, toolId, scope, onOpenCell, onCycle, flash }) => {
-  const table = useRef<HTMLTableElement>(null);
-  const tool = data.tools.find((t) => t.id === toolId)!;
-  // One column per verb the tool has actions for: Gmail has none to update or delete.
-  const verbs = data.verbs.filter((verb) => cellActions(data, toolId, verb.id).length > 0);
-  const defaults = data.agents.filter((agent) => agent.id === ALL_AGENTS);
-  const rows = scope === 'defaults' ? defaults : [...defaults, ...data.agents.filter((a) => a.id !== ALL_AGENTS)];
-
-  // A link like /permissions#agent-<id> (from the Agents page) brings that agent's row into view.
-  const { hash } = useLocation();
-  useEffect(() => {
-    if (!hash.startsWith('#agent-')) return;
-    let id = hash.slice(1);
-    try {
-      id = decodeURIComponent(id);
-    } catch {
-      // A malformed link: use it as it is.
-    }
-    document.getElementById(id)?.scrollIntoView?.({ block: 'center' });
-  }, [hash]);
-
-  useEffect(() => {
-    if (!flash) return;
-    const el = table.current?.querySelector<HTMLButtonElement>(`[data-r="${flash.row}"][data-c="${flash.col}"]`);
-    if (!el) return;
-    el.focus();
-    el.classList.remove('gp-cell-flash');
-    void el.offsetWidth;
-    el.classList.add('gp-cell-flash');
-  }, [flash]);
-
-  const targetOf = (el: HTMLElement): CellTarget => ({
-    agentId: el.dataset.agent!,
-    toolId: el.dataset.tool!,
-    verb: el.dataset.verb as VerbId,
-  });
-
-  const onKeyDown = (event: React.KeyboardEvent<HTMLTableElement>) => {
-    const cell = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-r]');
-    if (!cell) return;
-    const row = Number(cell.dataset.r);
-    const col = Number(cell.dataset.c);
-    const move = ({ ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] } as const)[
-      event.key as 'ArrowLeft'
-    ];
-    if (move) {
-      event.preventDefault();
-      table.current
-        ?.querySelector<HTMLButtonElement>(`[data-r="${row + move[0]}"][data-c="${col + move[1]}"]`)
-        ?.focus();
-    } else if (event.key === ' ') {
-      event.preventDefault();
-      onCycle(targetOf(cell));
-    }
-  };
-
-  const onKeyUp = (event: React.KeyboardEvent<HTMLTableElement>) => {
-    if (event.key === ' ' && (event.target as HTMLElement).closest('button[data-r]')) event.preventDefault();
-  };
-
-  const onClick = (event: React.MouseEvent<HTMLTableElement>) => {
-    const cell = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-r]');
-    if (cell) onOpenCell(targetOf(cell));
-  };
-
-  if (!verbs.length) {
-    return (
-      <EmptyState
-        icon={ShieldCheck}
-        title={`${tool.name} has no actions yet`}
-        description="Rules appear here once the connector offers actions agents can request."
-      />
-    );
+/** "#agent-<id>" from a link on the Agents page, or null. */
+function agentFromHash(hash: string): string | null {
+  if (!hash.startsWith('#agent-')) return null;
+  try {
+    return decodeURIComponent(hash.slice('#agent-'.length));
+  } catch {
+    return hash.slice('#agent-'.length);
   }
+}
 
-  return (
-    <div className={tableScroll}>
-      <table
-        ref={table}
-        className="w-full border-collapse text-left max-md:block"
-        onKeyDown={onKeyDown}
-        onKeyUp={onKeyUp}
-        onClick={onClick}
-      >
-        <caption className="sr-only">{tool.name} permissions: the workspace default and each agent, by action</caption>
-        <thead className="max-md:hidden">
-          <tr>
-            <th scope="col" className="bg-gp-raised px-5 py-2.5 text-[13px]/normal font-medium text-gp-fg-2">
-              Applies to
-            </th>
-            {verbs.map((verb) => (
-              <th
-                key={verb.id}
-                scope="col"
-                className="whitespace-nowrap bg-gp-raised px-4 py-2.5 text-[13px]/normal font-medium text-gp-fg-2 last:pr-5"
-              >
-                {actionLabel(tool, verb.id, verb.label)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="max-md:block">
-          {rows.map((agent, row) => (
-            <tr
-              key={agent.id}
-              id={`agent-${agent.id}`}
-              className="border-t border-gp-line first:border-t-0 md:first:border-t max-md:block"
-            >
-              <th
-                scope="row"
-                className="min-w-[200px] px-5 py-3.5 text-left align-middle font-normal max-md:block max-md:min-w-0 max-md:bg-gp-raised max-md:px-4"
-              >
-                <span className="block text-[15px]/snug font-semibold text-white">{rowName(agent)}</span>
-                <span className="mt-0.5 block text-[13px]/normal text-gp-fg-2">{rowSub(agent)}</span>
-              </th>
-              {verbs.map((verb, col) => {
-                const action = actionLabel(tool, verb.id, verb.label);
-                return (
-                  <td
-                    key={verb.id}
-                    className="px-4 py-3 align-middle last:pr-5 max-md:flex max-md:items-center max-md:justify-between max-md:gap-4 max-md:border-t max-md:border-gp-line max-md:py-2 max-md:pl-4 max-md:pr-4"
-                  >
-                    <span aria-hidden="true" className="text-sm/normal text-gp-fg-2 md:hidden">
-                      {action}
-                    </span>
-                    <RuleCell
-                      agent={agent}
-                      toolId={tool.id}
-                      verb={verb.id}
-                      action={action}
-                      cell={resolveCell(data, data.rules, agent.id, tool.id, verb.id)}
-                      row={row}
-                      col={col}
-                    />
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-};
+const toastMessage = (error: unknown) =>
+  error instanceof Error && error.message ? error.message : 'The rules could not be saved. Try again.';
 
-/** "How rules work": the three decisions, and how the workspace default and exceptions combine. */
+/** How rules work: the checkboxes, Ask first, the workspace default, conditions and the keyboard. */
 const RuleHelp: React.FC<{ canEdit: boolean }> = ({ canEdit }) => {
   const heading = 'text-base/snug font-semibold text-white';
   return (
@@ -288,39 +73,42 @@ const RuleHelp: React.FC<{ canEdit: boolean }> = ({ canEdit }) => {
     >
       <div className="flex flex-col gap-5">
         <section>
-          <h3 className={heading}>Allow</h3>
-          <p className="mt-1">The agent&apos;s request runs right away, without asking anyone.</p>
-        </section>
-        <section>
-          <h3 className={heading}>Ask for approval</h3>
+          <h3 className={heading}>Ticked, Ask first, off</h3>
           <p className="mt-1">
-            The request waits in Approvals until a person approves or denies it. Nothing runs before that.
+            A ticked action runs right away. Ticked with Ask first, it waits in Approvals until a person approves it.
+            Unticked, it is blocked and never runs.
           </p>
         </section>
         <section>
-          <h3 className={heading}>Block</h3>
-          <p className="mt-1">The request is refused and never runs.</p>
+          <h3 className={heading}>Verb columns</h3>
+          <p className="mt-1">
+            Each connector&apos;s actions fall under Read, Create, Update, Send / Share or Delete. A cell sums up the
+            actions under its verb: Mixed means they differ, and ·2 means two conditions apply. Clicking it turns all of
+            them on or off and keeps their conditions.
+          </p>
         </section>
         <section>
-          <h3 className={heading}>Workspace default and exceptions</h3>
+          <h3 className={heading}>Workspace default and agents</h3>
           <p className="mt-1">
-            The workspace default applies to every agent. An agent shows Inherited while it follows the default; give it
-            an exception to decide differently for that agent only. Turn on Same as workspace default in the editor to
-            remove an exception.
+            The workspace default applies to every agent. Pick an agent to give it its own settings: values it takes
+            from the default are dashed and marked default, values set for it are solid. Reset to default removes its
+            own setting.
           </p>
         </section>
         <section>
           <h3 className={heading}>Conditions</h3>
           <p className="mt-1">
             A condition gives matching requests a different result, for example asking for approval when a recipient is
-            outside your organization. Conditions on the workspace default apply to agents that inherit it.
+            outside your organization. Open a connector (›) to add or remove them.
           </p>
         </section>
         {canEdit ? (
           <section>
             <h3 className={heading}>Keyboard</h3>
             <p className="mt-1">
-              <kbd className={kbd}>Space</kbd> moves a cell to its next decision. The arrow keys move between cells.
+              The arrow keys move between cells. <kbd className={kbd}>Space</kbd> toggles a cell,{' '}
+              <kbd className={kbd}>Enter</kbd> opens its connector, <kbd className={kbd}>Delete</kbd> resets an
+              agent&apos;s cell to the default, and <kbd className={kbd}>Esc</kbd> closes the panel.
             </p>
           </section>
         ) : null}
@@ -329,139 +117,117 @@ const RuleHelp: React.FC<{ canEdit: boolean }> = ({ canEdit }) => {
   );
 };
 
-const toastMessage = (error: unknown) =>
-  error instanceof Error && error.message ? error.message : 'The rule could not be saved. Try again.';
-
 const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
   const resource = useResource(fetchPermissions);
   const toast = useToast();
-  // The table as the page shows it: the last answer from the gateway, plus saves still in flight.
+  const { hash } = useLocation();
+  const navigate = useNavigate();
+  // The rules as the page shows them: the last answer from the gateway, plus a save in flight.
   const [view, setView] = useState<PermissionsData | null>(null);
-  const [editing, setEditing] = useState<{ target: CellTarget; n: number } | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [flash, setFlash] = useState<{ row: number; col: number; n: number } | null>(null);
-  const [toolId, setToolId] = useState<string | null>(null);
-  const [scope, setScope] = useState<Scope>('all');
-  const lastCell = useRef<{ row: number; col: number } | null>(null);
-  // Saves run one at a time, in order; the table reloads from the gateway once none are left.
+  const [agentId, setAgentId] = useState<string>(() => agentFromHash(hash) ?? ALL_AGENTS);
+  const [query, setQuery] = useState('');
+  const [onlyConnected, setOnlyConnected] = useState(false);
+  const [onlyChanged, setOnlyChanged] = useState(false);
+  const [panel, setPanel] = useState<{ toolId: string; verb: VerbId | null; n: number } | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [pending, setPending] = useState<PendingPlan | null>(null);
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  // Connected connector ids; null while loading, 'error' when the list could not be read.
+  const [connected, setConnected] = useState<Set<string> | null | 'error'>(null);
+  // Saves run one at a time; the rules reload from the gateway once none are left.
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const pending = useRef(0);
-  // The rules as the gateway has confirmed them: the last load plus each write it accepted. Shown
-  // when a reload fails, so a rule that was never saved does not stay on screen.
+  const inFlight = useRef(0);
+  // The rules as the gateway has confirmed them: shown again when a save fails and the reload does too.
   const confirmed = useRef<PermissionsData | null>(null);
-  // The first failure of the current run of saves; later successes do not hide its toast.
-  const runError = useRef<string | null>(null);
 
-  const data = view ?? (resource.status === 'ready' ? resource.data : null);
+  const loaded = resource.status === 'ready' ? resource.data : null;
+  const data = view ?? loaded;
+
+  useEffect(() => {
+    let active = true;
+    fetchConnections().then(
+      (list) => active && setConnected(new Set(list.map((connection) => connection.connectorId))),
+      () => active && setConnected('error'),
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // A link to /permissions#agent-<id> (from the Agents page) selects that agent, also when the
+  // page is already open: the selection follows the hash whenever the hash changes.
+  const [seenHash, setSeenHash] = useState(hash);
+  if (hash !== seenHash) {
+    setSeenHash(hash);
+    const fromHash = agentFromHash(hash);
+    if (fromHash) setAgentId(fromHash);
+  }
+
+  // An agent that does not exist (any more) falls back to the workspace default.
+  const scopeId = data && data.agents.some((agent) => agent.id === agentId) ? agentId : ALL_AGENTS;
+
+  const chooseAgent = (id: string) => {
+    setAgentId(id);
+    setPanelOpen(false);
+    navigate({ hash: id === ALL_AGENTS ? '' : `agent-${encodeURIComponent(id)}` }, { replace: true });
+  };
 
   const persist = useCallback(
-    // `agentId` is the scope being saved: ALL_AGENTS for the workspace default, else that agent's exception.
-    (agentId: string, save: CellSave, success: string) => {
-      const loaded = resource.status === 'ready' ? resource.data : null;
-      // What a removed policy leaves behind is only known once the gateway answers, so it is not shown early.
-      const updates =
-        save.kind === 'save'
-          ? save.updates
-          : save.kind === 'clear'
-            ? save.actionIds.map((actionId) => ({ actionId, decision: null, conditions: [] as RuleCondition[] }))
-            : [];
-      if (updates.length) {
+    (target: string, job: { changes: RuleChange[] } | { removePolicyIds: string[] }, success: string) => {
+      if ('changes' in job && job.changes.length) {
         setView((current) => {
           const base = current ?? loaded;
-          return base ? { ...base, rules: applyUpdates(base.rules, agentId, updates) } : current;
+          return base ? { ...base, rules: applyChanges(base.rules, target, job.changes) } : current;
         });
       }
-
-      pending.current += 1;
+      setSaveState('saving');
+      inFlight.current += 1;
       queue.current = queue.current.then(async () => {
         confirmed.current ??= loaded;
-        const accepted = (index: number) => {
-          const known = confirmed.current;
-          if (known) confirmed.current = { ...known, rules: applyUpdates(known.rules, agentId, [updates[index]]) };
-        };
+        let failed = false;
         try {
-          if (save.kind === 'save') await saveRules(agentId, save.updates, accepted);
-          else if (save.kind === 'clear') await clearRules(agentId, save.actionIds, accepted);
-          else
-            await removePolicies(save.policyIds, (removed) => {
-              // Shown if the reload below fails, so a removed custom rule does not come back on screen.
-              const known = confirmed.current;
-              if (known) confirmed.current = { ...known, rules: applyRemoval(known.rules, removed) };
-            });
-          if (!runError.current) toast(success);
+          // One request per job: the gateway saves every change of it, to this one row, or none.
+          if ('changes' in job) await saveRuleChanges(target, job.changes);
+          else await removePolicies(job.removePolicyIds);
+          if ('changes' in job && confirmed.current) {
+            confirmed.current = {
+              ...confirmed.current,
+              rules: applyChanges(confirmed.current.rules, target, job.changes),
+            };
+          }
+          toast(success);
         } catch (error) {
-          runError.current ??= toastMessage(error);
-          toast(runError.current, { tone: 'error' });
+          failed = true;
+          toast(toastMessage(error), { tone: 'error' });
         } finally {
-          pending.current -= 1;
+          inFlight.current -= 1;
         }
-        if (pending.current > 0) return;
-
-        const failed = runError.current;
-        runError.current = null;
+        if (inFlight.current > 0) return;
         try {
           const fresh = await fetchPermissions();
           confirmed.current = fresh;
-          if (pending.current === 0) setView(fresh);
+          if (inFlight.current === 0) setView(fresh);
+          setSaveState(failed ? 'failed' : 'saved');
         } catch (error) {
-          if (pending.current === 0 && confirmed.current) setView(confirmed.current);
-          toast(
-            failed
-              ? `${failed} The rules could not be reloaded either, so the table shows what was last saved.`
-              : `Could not reload the rules: ${toastMessage(error)}`,
-            { tone: 'error' },
-          );
+          if (failed && confirmed.current) setView(confirmed.current);
+          setSaveState('failed');
+          toast(`Could not reload the rules: ${toastMessage(error)}`, { tone: 'error' });
         }
       });
     },
-    [resource, toast],
+    [loaded, toast],
   );
 
-  const cellPosition = (t: CellTarget) => {
-    const el = document.querySelector<HTMLElement>(
-      `button[data-agent="${CSS.escape(t.agentId)}"][data-tool="${CSS.escape(t.toolId)}"][data-verb="${t.verb}"]`,
-    );
-    return el ? { row: Number(el.dataset.r), col: Number(el.dataset.c) } : null;
-  };
-
-  const openCell = (t: CellTarget) => {
-    lastCell.current = cellPosition(t);
-    setEditing((e) => ({ target: t, n: (e?.n ?? 0) + 1 }));
-    setDrawerOpen(true);
-  };
-
-  const cycle = (t: CellTarget) => {
-    if (!data) return;
-    if (!data.canEdit) {
-      toast('Only workspace admins can change rules.', { tone: 'error' });
-      return;
-    }
-    const cell = resolveCell(data, data.rules, t.agentId, t.toolId, t.verb);
-    if (cell.custom) {
-      toast('This rule is a custom policy edited as JSON, so it cannot be changed here. Open it to remove it.', {
-        tone: 'error',
-      });
-      return;
-    }
-    if (cell.ownConditionCount > 0 || cell.mixed || cell.overriddenBy.length) {
-      // Its conditions were written for its current decision, its actions differ (one keypress would
-      // give them all the same, maybe looser, decision), or a hand-written policy decides it so a
-      // change would not take effect. The editor explains each; change it there.
-      openCell(t);
-      return;
-    }
-    const updates = cycledUpdates(cell);
-    persist(t.agentId, { kind: 'save', updates }, `${DECISION_META[updates[0].decision].label} · saved`);
-    const pos = cellPosition(t);
-    if (pos) setFlash((f) => ({ ...pos, n: (f?.n ?? 0) + 1 }));
-  };
-
-  const head = <PageHead title="Permissions" lede="Set workspace defaults and agent-specific exceptions." />;
+  const tools = useMemo(() => {
+    if (!data) return [];
+    const known = connected instanceof Set ? connected : null;
+    return data.tools.map((tool) => (known ? { ...tool, connected: known.has(tool.id) } : tool));
+  }, [data, connected]);
 
   if (!data) {
     return (
       <>
-        {head}
+        <PageHead title="Permissions" lede="Choose what each agent may do in each connector." />
         {resource.status === 'error' ? (
           <Panel>
             <LoadError what="the rules" error={resource.error} onRetry={onRetry} />
@@ -470,7 +236,7 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
           <Panel aria-busy="true" aria-label="Loading the rules">
             <div className="flex flex-col gap-4 p-5">
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-10 w-full" />
+                <Skeleton key={i} className="h-12 w-full" />
               ))}
             </div>
           </Panel>
@@ -479,94 +245,319 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
     );
   }
 
-  const tool = data.tools.find((t) => t.id === toolId) ?? data.tools[0];
+  const isDefault = scopeId === ALL_AGENTS;
+  const scope = scopeName(data, scopeId);
+  const savedTo = isDefault ? 'Saved to the workspace default.' : `Saved for ${scope}.`;
+  const shown = tools.filter(
+    (tool) =>
+      toolMatches(data, tool, query) &&
+      (!onlyConnected || tool.connected === true) &&
+      (!onlyChanged || toolChanged(data, data.rules, scopeId, tool.id)),
+  );
+  const preset = currentPreset(data, data.rules, scopeId);
+
+  /** Saves a plan to this scope, after the admin confirms its warnings when it has any. */
+  const run = (plan: ChangePlan, title: string, success = savedTo, alwaysConfirm = false) => {
+    if (!plan.changes.length) {
+      toast('Nothing to change: it is already set that way.');
+      return;
+    }
+    if (plan.warnings.length || alwaysConfirm) setPending({ title, plan, agentId: scopeId, success });
+    else persist(scopeId, { changes: plan.changes }, success);
+  };
+
+  const refuse = () => toast('Only workspace admins can change rules.', { tone: 'error' });
+
+  const openPanel = (toolId: string, verb: VerbId | null) => {
+    setPanel((current) => ({ toolId, verb, n: (current?.n ?? 0) + 1 }));
+    setPanelOpen(true);
+  };
+
+  const toggle = (cell: VerbCell) => {
+    if (!data.canEdit) return refuse();
+    if (cell.custom) {
+      toast('Part of this cell is a custom JSON policy, which this page cannot change. Open the connector to see it.', {
+        tone: 'error',
+      });
+      return;
+    }
+    if (cell.overriddenBy.length) {
+      // A hand-written policy decides it, so a change here would not take effect; the panel says why.
+      openPanel(cell.toolId, cell.verb);
+      return;
+    }
+    const tool = data.tools.find((t) => t.id === cell.toolId)!;
+    const verb = data.verbs.find((v) => v.id === cell.verb)!;
+    run(planVerbToggle(data, scopeId, cell), `Change ${tool.name} · ${verb.label} for ${scope}?`);
+  };
+
+  const reset = (toolId: string, verb: VerbId | null) => {
+    if (!data.canEdit) return refuse();
+    const tool = data.tools.find((t) => t.id === toolId)!;
+    const actions = verb ? cellActions(data, toolId, verb) : data.actions.filter((a) => a.toolId === toolId);
+    run(
+      planReset(data, data.rules, scopeId, actions),
+      `Reset ${tool.name} for ${scope}?`,
+      `${scope} follows the workspace default for ${tool.name}${verb ? ` · ${data.verbs.find((v) => v.id === verb)?.label}` : ''} again.`,
+    );
+  };
+
+  const applyPreset = (id: PresetId) => {
+    if (!data.canEdit) return refuse();
+    const meta = PRESETS.find((p) => p.id === id)!;
+    run(
+      planPreset(data, data.rules, scopeId, id),
+      `Apply ${meta.label} to ${scope}?`,
+      `${meta.label} applied. ${savedTo}`,
+      true,
+    );
+  };
+
+  const confirmedNoun = data.agents.length > 1 ? null : 'Add an agent to give it settings of its own.';
 
   return (
     <>
-      {head}
+      <PageHead
+        title="Permissions"
+        lede="Choose what each agent may do in each connector, one agent at a time."
+        actions={<RuleHelp canEdit={data.canEdit} />}
+      />
       {data.canEdit ? null : (
         <Notice icon={Lock} title="View only" role="note">
-          Only workspace admins can change rules. You can open any rule to see its details.
+          Only workspace admins can change rules. You can open any connector to see its details.
         </Notice>
       )}
 
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {tool ? (
-              <Select aria-label="Tool" value={tool.id} onChange={(e) => setToolId(e.target.value)}>
-                {data.tools.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+          <label className="flex min-w-0 flex-col gap-1.5 max-md:w-full">
+            <span className="text-sm/normal font-medium text-gp-fg-2">Agent</span>
+            <Select
+              aria-label="Agent"
+              value={scopeId}
+              onChange={(e) => chooseAgent(e.target.value)}
+              wrapperClassName="min-w-[260px] max-md:w-full"
+            >
+              {data.agents.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  {agent.id === ALL_AGENTS ? 'All agents (workspace default)' : agent.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+          {data.canEdit ? (
+            <label className="flex min-w-0 flex-col gap-1.5 max-md:w-full">
+              <span className="text-sm/normal font-medium text-gp-fg-2">Preset</span>
+              <Select
+                aria-label={`Preset for ${scope}`}
+                value={preset}
+                onChange={(e) => {
+                  if (e.target.value !== 'custom') applyPreset(e.target.value as PresetId);
+                }}
+                wrapperClassName="min-w-[220px] max-md:w-full"
+              >
+                <option value="custom" disabled={preset !== 'custom'}>
+                  Custom
+                </option>
+                {PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
                   </option>
                 ))}
               </Select>
-            ) : null}
-            <Select aria-label="Scope" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
-              <option value="all">All agents</option>
-              <option value="defaults">Workspace defaults</option>
-            </Select>
-          </div>
-          <RuleHelp canEdit={data.canEdit} />
+            </label>
+          ) : (
+            <p className="pb-2 text-sm/normal text-gp-fg-2">
+              Preset: {PRESETS.find((p) => p.id === preset)?.label ?? 'Custom'}
+            </p>
+          )}
+          <p
+            className="ml-auto pb-2 text-sm/normal text-gp-fg-2 max-md:ml-0"
+            aria-live="polite"
+            data-testid="save-state"
+          >
+            {saveState === 'saving'
+              ? 'Saving…'
+              : saveState === 'saved'
+                ? 'All changes saved.'
+                : saveState === 'failed'
+                  ? 'The last change was not saved.'
+                  : ''}
+          </p>
+        </div>
+
+        <Notice
+          icon={isDefault ? Users : Info}
+          title={isDefault ? 'Editing the workspace default' : `Editing ${scope} only`}
+          className="!py-3"
+        >
+          <span data-testid="scope-note">
+            {isDefault
+              ? `Every agent follows these unless it has its own setting. ${confirmedNoun ?? 'Pick an agent above to give it its own.'}`
+              : `Changes save for ${scope} only. Dashed cells marked default come from the workspace default.`}
+          </span>
+        </Notice>
+
+        <p
+          className="rounded-md border border-gp-line bg-gp-card px-5 py-4 text-[15px]/normal text-white max-md:px-4"
+          data-testid="agent-summary"
+        >
+          {agentSummary(data, data.rules, scopeId)}
+        </p>
+
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <label className="relative flex min-w-0 max-md:w-full">
+            <span className="sr-only">Filter connectors and actions</span>
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gp-fg-2"
+            />
+            <input
+              type="search"
+              className={cx(fieldControl, 'w-[260px] pl-9 max-md:w-full')}
+              placeholder="Filter connectors or actions"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <label className="flex items-center gap-2 text-sm/normal text-white">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-[#4263EB]"
+              checked={onlyConnected}
+              disabled={connected === 'error'}
+              onChange={(e) => setOnlyConnected(e.target.checked)}
+            />
+            Only connected
+            {connected === 'error' ? <span className="text-gp-fg-2">(couldn&apos;t load connections)</span> : null}
+          </label>
+          <label className="flex items-center gap-2 text-sm/normal text-white">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-[#4263EB]"
+              checked={onlyChanged}
+              onChange={(e) => setOnlyChanged(e.target.checked)}
+            />
+            Only changed from default
+          </label>
+          <span className="ml-auto text-sm/normal text-gp-fg-2 max-md:ml-0">
+            {shown.length === tools.length
+              ? `${tools.length} ${tools.length === 1 ? 'connector' : 'connectors'}`
+              : `${shown.length} of ${tools.length} connectors`}
+          </span>
         </div>
 
         <Panel>
-          {tool ? (
-            <RulesTable
-              data={data}
-              toolId={tool.id}
-              scope={scope}
-              onOpenCell={openCell}
-              onCycle={cycle}
-              flash={flash}
-            />
-          ) : (
+          {tools.length === 0 ? (
             <EmptyState
               icon={ShieldCheck}
-              title="No tools to set rules for yet"
-              description="Connect a tool account first. Its actions then appear here with workspace defaults."
+              title="No connectors to set rules for yet"
+              description="Once the gateway offers a connector, its actions appear here with workspace defaults."
               action={
                 <Link to="/connections" className={button('primary')}>
                   Go to Connections
                 </Link>
               }
             />
+          ) : shown.length === 0 ? (
+            <EmptyState
+              icon={Search}
+              title="No connectors match"
+              description="Clear the filter or the toggles to see every connector."
+              action={
+                <button
+                  type="button"
+                  className={button('default')}
+                  onClick={() => {
+                    setQuery('');
+                    setOnlyConnected(false);
+                    setOnlyChanged(false);
+                  }}
+                >
+                  Clear filters
+                </button>
+              }
+            />
+          ) : (
+            <OverviewTable
+              key={scopeId}
+              data={data}
+              agentId={scopeId}
+              tools={shown}
+              onToggle={toggle}
+              onOpen={openPanel}
+              onReset={reset}
+            />
           )}
         </Panel>
 
-        {tool ? (
-          <p className="text-sm/normal text-gp-fg-2">
-            Inherited follows the workspace default. Select a cell to{' '}
-            {data.canEdit ? 'change it or add conditions' : 'see its details'}.
-            {tool.connected === false
-              ? ` ${tool.name} isn't connected yet; rules you set apply once someone connects it.`
-              : ''}
-          </p>
-        ) : null}
+        <p className="text-sm/normal text-gp-fg-2">
+          Ticked runs right away, Ask asks for approval first, Off is blocked, Mixed means the actions differ and ·N
+          counts conditions.
+          {isDefault ? '' : ' Dashed cells marked default follow the workspace default.'}
+        </p>
       </div>
 
-      {editing ? (
-        <CellDrawer
-          key={editing.n}
-          open={drawerOpen}
-          onOpenChange={setDrawerOpen}
+      {panel ? (
+        <ConnectorPanel
+          key={`${scopeId}:${panel.toolId}:${panel.n}`}
+          open={panelOpen}
+          onOpenChange={setPanelOpen}
           data={data}
-          target={editing.target}
-          onSave={(save) => {
-            // Saved to the scope the editor was opened for: the workspace default or this agent only.
-            persist(
-              editing.target.agentId,
-              save,
-              save.kind === 'remove'
-                ? 'Removed. New requests use the rules on this page now.'
-                : 'Saved. New requests use this rule now.',
-            );
-            setDrawerOpen(false);
-            const pos = lastCell.current;
-            if (pos) window.setTimeout(() => setFlash((f) => ({ ...pos, n: (f?.n ?? 0) + 1 })), 0);
+          agentId={scopeId}
+          toolId={panel.toolId}
+          focusVerb={panel.verb}
+          onSave={(changes) => {
+            persist(scopeId, { changes }, savedTo);
+            setPanelOpen(false);
+          }}
+          onRemovePolicies={(policyIds) => {
+            persist(scopeId, { removePolicyIds: policyIds }, 'Removed. New requests use the rules on this page now.');
+            // What the gateway put in its place is only known once the rules reload.
+            setView((current) => {
+              const base = current ?? loaded;
+              if (!base) return current;
+              return {
+                ...base,
+                rules: policyIds.reduce(
+                  (rules, policyId) => applyRemoval(rules, { policyId, replacedBy: null }),
+                  base.rules,
+                ),
+              };
+            });
+            setPanelOpen(false);
           }}
         />
       ) : null}
+
+      <Dialog
+        open={pending !== null}
+        onOpenChange={(next) => (next ? undefined : setPending(null))}
+        title={pending?.title ?? 'Confirm'}
+        footer={
+          <>
+            <button type="button" className={button('default')} onClick={() => setPending(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={button('primary')}
+              onClick={() => {
+                if (pending) persist(pending.agentId, { changes: pending.plan.changes }, pending.success);
+                setPending(null);
+              }}
+            >
+              Apply
+            </button>
+          </>
+        }
+      >
+        <ul className="flex list-disc flex-col gap-1.5 pl-5" data-testid="confirm-lines">
+          {(pending?.plan.warnings ?? []).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </Dialog>
     </>
   );
 };

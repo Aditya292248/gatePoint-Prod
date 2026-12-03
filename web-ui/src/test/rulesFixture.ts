@@ -100,6 +100,50 @@ const ACTIONS: RulesResponse['actions'] = [
   },
 ];
 
+/** GitHub, for tests that need more than one connector (rulesResponse({ withGithub: true })). */
+const GITHUB_ACTIONS: RulesResponse['actions'] = [
+  {
+    id: 'github.list_repos',
+    connector_id: 'github',
+    verb: 'read',
+    title: 'List repositories',
+    risk_tier: 'READ',
+    default_effect: 'ALLOW',
+    args: [],
+    condition_fields: [],
+  },
+  {
+    id: 'github.open_issue',
+    connector_id: 'github',
+    verb: 'create',
+    title: 'Open an issue',
+    risk_tier: 'WRITE',
+    default_effect: 'ASK',
+    args: ['repo', 'title', 'body'],
+    condition_fields: [textField('title', 'Title')],
+  },
+  {
+    id: 'github.commit_file',
+    connector_id: 'github',
+    verb: 'send',
+    title: 'Commit a file',
+    risk_tier: 'WRITE',
+    default_effect: 'ASK',
+    args: ['repo', 'path', 'content'],
+    condition_fields: [],
+  },
+  {
+    id: 'github.delete_branch',
+    connector_id: 'github',
+    verb: 'delete',
+    title: 'Delete a branch',
+    risk_tier: 'DESTRUCTIVE',
+    default_effect: 'BLOCK',
+    args: ['repo', 'branch'],
+    condition_fields: [],
+  },
+];
+
 export const CHATGPT = 'agent-chatgpt';
 export const OPENCLAW = 'agent-openclaw';
 
@@ -133,6 +177,10 @@ const DEFAULTS: Record<string, WireCell['effect']> = {
   'gmail.get_message': 'ALLOW',
   'gmail.create_draft': 'ASK',
   'gmail.forward': 'ASK',
+  'github.list_repos': 'ALLOW',
+  'github.open_issue': 'ASK',
+  'github.commit_file': 'ASK',
+  'github.delete_branch': 'BLOCK',
 };
 
 /** A fresh copy of the sample grid; `overrides` replaces cells by agent and action. */
@@ -141,10 +189,12 @@ export function rulesResponse(
     canEdit?: boolean;
     organizationDomains?: string[];
     cells?: Record<string, Partial<WireCell>>;
+    withGithub?: boolean;
   } = {},
 ): RulesResponse {
+  const actions = options.withGithub ? [...ACTIONS, ...GITHUB_ACTIONS] : ACTIONS;
   const cells: WireCell[] = [];
-  for (const action of ACTIONS) {
+  for (const action of actions) {
     for (const agentKey of ['*', CHATGPT, OPENCLAW]) {
       const base = cell(agentKey, action.id, { effect: DEFAULTS[action.id] });
       cells.push({
@@ -165,13 +215,24 @@ export function rulesResponse(
         verb_labels: { read: 'Read email', create: 'Create draft', send: 'Forward email' },
         connect: { provider: 'google', path: '/v1/connections/google/start', available: true },
       },
+      ...(options.withGithub
+        ? [
+            {
+              id: 'github',
+              name: 'GitHub',
+              description: 'Agents can read repositories, open issues and commit files.',
+              verb_labels: { read: 'Read code', create: 'Open issues' },
+              connect: null,
+            },
+          ]
+        : []),
     ],
     agents: [
       { key: '*', name: 'All agents', kind: null },
       { key: CHATGPT, name: 'ChatGPT · Priya', kind: 'MCP_CLIENT' },
       { key: OPENCLAW, name: 'OpenClaw · Sam', kind: 'SDK' },
     ],
-    actions: structuredClone(ACTIONS),
+    actions: structuredClone(actions),
     cells,
   };
 }
