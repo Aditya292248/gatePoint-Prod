@@ -13,9 +13,11 @@ import { fetchConnections } from '../connections/api';
 import ConnectorPanel from './ConnectorPanel';
 import {
   PRESETS,
+  affectedSentence,
   agentSummary,
   applyChanges,
   currentPreset,
+  isBulk,
   planPreset,
   planReset,
   planVerbToggle,
@@ -84,7 +86,8 @@ const RuleHelp: React.FC<{ canEdit: boolean }> = ({ canEdit }) => {
           <p className="mt-1">
             Each connector&apos;s actions fall under Read, Create, Update, Send / Share or Delete. A cell sums up the
             actions under its verb: Mixed means they differ, and ·2 means two conditions apply. Clicking it turns all of
-            them on or off and keeps their conditions.
+            them on or off and keeps their conditions. When that changes more than one action, you see each one and
+            apply it yourself. To set one action on its own, open the connector (›).
           </p>
         </section>
         <section>
@@ -99,7 +102,9 @@ const RuleHelp: React.FC<{ canEdit: boolean }> = ({ canEdit }) => {
           <h3 className={heading}>Conditions</h3>
           <p className="mt-1">
             A condition gives matching requests a different result, for example asking for approval when a recipient is
-            outside your organization. Open a connector (›) to add or remove them.
+            outside your organization. Open a connector (›) to add or remove them. Each action offers the presets of its
+            own facts, such as Only these repos where it names a repository. To use a condition on other actions too,
+            copy it: only actions with the same fact can take it.
           </p>
         </section>
         {canEdit ? (
@@ -256,13 +261,16 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
   );
   const preset = currentPreset(data, data.rules, scopeId);
 
-  /** Saves a plan to this scope, after the admin confirms its warnings when it has any. */
+  /**
+   * Saves a plan to this scope. A change to more than one action is a bulk edit: the admin sees each
+   * action it changes and confirms first. So does any change with a warning.
+   */
   const run = (plan: ChangePlan, title: string, success = savedTo, alwaysConfirm = false) => {
     if (!plan.changes.length) {
       toast('Nothing to change: it is already set that way.');
       return;
     }
-    if (plan.warnings.length || alwaysConfirm) setPending({ title, plan, agentId: scopeId, success });
+    if (plan.warnings.length || alwaysConfirm || isBulk(plan)) setPending({ title, plan, agentId: scopeId, success });
     else persist(scopeId, { changes: plan.changes }, success);
   };
 
@@ -552,6 +560,19 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
           </>
         }
       >
+        {pending && pending.plan.affected.length ? (
+          <section className="mb-4" aria-labelledby="confirm-affected-heading">
+            <h3 id="confirm-affected-heading" className="text-sm/normal font-semibold text-white">
+              Changes {pending.plan.affected.length} {pending.plan.affected.length === 1 ? 'action' : 'actions'} for{' '}
+              {scopeName(data, pending.agentId)}
+            </h3>
+            <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-5" data-testid="confirm-affected">
+              {pending.plan.affected.map((row) => (
+                <li key={row.actionId}>{affectedSentence(row)}</li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         <ul className="flex list-disc flex-col gap-1.5 pl-5" data-testid="confirm-lines">
           {(pending?.plan.warnings ?? []).map((line) => (
             <li key={line}>{line}</li>

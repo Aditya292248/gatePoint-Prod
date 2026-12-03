@@ -56,6 +56,7 @@ const { createLogger } = await import("../lib/logger");
 const { loadConfig } = await import("../config");
 const { run: runCli, readinessChecks } = await import("../cli/demo");
 const { createInvitation, retireInvitation, DEMO_GRID } = await import("./invitations");
+const { connectorRegistry } = await import("../pipeline/connectors");
 const { generateAgentGrantToken } = await import("../mcp/grantTokens");
 
 describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
@@ -270,7 +271,12 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
     ]);
     // The demo's rules are the workspace's "*" row.
     const cells = await prisma.ruleGridCell.findMany({ where: { tenantId, agentKey: "*" } });
-    expect(Object.fromEntries(cells.map((cell) => [cell.actionId, cell.effect]))).toEqual(DEMO_GRID);
+    const effects = Object.fromEntries(cells.map((cell) => [cell.actionId, cell.effect]));
+    expect(Object.fromEntries(Object.keys(DEMO_GRID).map((actionId) => [actionId, effects[actionId]]))).toEqual(
+      DEMO_GRID,
+    );
+    // Actions the demo does not set keep their risk-tier defaults.
+    expect(cells).toHaveLength(connectorRegistry.actions.length);
 
     // The session is an ordinary portal session: the dashboard and the demo endpoint accept it.
     const onboarding = await request(app).get("/v1/dashboard/onboarding").set("Cookie", browser.cookie);

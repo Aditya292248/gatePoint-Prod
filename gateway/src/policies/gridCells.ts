@@ -4,6 +4,7 @@ import type { Policy, Prisma, PrismaClient, RuleGridCell } from "@prisma/client"
 import { conditionFields, type AnyActionDefinition, type RiskTier } from "@gatepoint/connectors";
 import {
   GRID_ANY_AGENT,
+  gridConditionFormatProblem,
   gridConditionKindProblem,
   gridConditionsSchema,
   type GridCondition,
@@ -63,7 +64,8 @@ export function isCustomCell(cell: StoredCell | null, policy: Pick<Policy, "id">
  * Rejects any condition row the Permissions page's condition builder could not have made: the
  * field must be one of the action's condition fields (its declared derived facts and the arguments
  * it offers, see conditionFields), and the operator and value must fit that field's kind (no
- * presence checks, no domain operator on a subject, no number written as text). Rows the builder
+ * presence checks, no domain operator on a subject, no number written as text), and the value must
+ * be in the field's canonical form when it has one (see GRID_VALUE_FORMATS). Rows the builder
  * cannot show in words are refused here rather than stored and shown as raw JSON.
  */
 export function assertConditionsFitAction(action: AnyActionDefinition, conditions: readonly GridCondition[]): void {
@@ -78,7 +80,11 @@ export function assertConditionsFitAction(action: AnyActionDefinition, condition
         `Condition ${index + 1}: ${action.id} has no condition field "${condition.field}". Fields: ${fields.map((f) => f.field).join(", ") || "none"}.`,
       );
     }
-    const problem = gridConditionKindProblem(condition, field.kind);
+    // A formatted field (a repository's lowercase owner/name) also needs its values in that form:
+    // any other spelling would never match, so a Block row written that way would block nothing.
+    const problem =
+      gridConditionKindProblem(condition, field.kind) ??
+      (field.format ? gridConditionFormatProblem(condition, field.format) : null);
     if (problem) {
       throw new HttpError(400, "invalid_condition", `Condition ${index + 1} (${field.label}): ${problem}.`);
     }

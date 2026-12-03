@@ -6,8 +6,8 @@
 // reuses the user's agent for this client ("Claude · Priya", kind MCP_CLIENT) and an OAuth
 // AgentUserGrant, then issues a one-time authorization code for the client's redirect_uri.
 import { randomUUID } from "crypto";
-import { mcpToolName } from "@gatepoint/connectors";
-import type { RequestPolicySummary } from "@gatepoint/policy";
+import { mcpToolName, presetSentences } from "@gatepoint/connectors";
+import { GRID_ANY_AGENT, type GridCondition, type RequestPolicySummary } from "@gatepoint/policy";
 import {
   AgentKind,
   OAuthClientRegistration,
@@ -17,15 +17,16 @@ import {
   type Prisma,
 } from "@prisma/client";
 
-import { getConfig } from "../config";
-import { preferredConnection } from "../connections/usable";
+import { connectAvailable } from "../connections/providers";
 import { HttpError } from "../lib/errors";
 import { availableActionsFor } from "../mcp/tools";
 import { connectorRegistry } from "../pipeline/connectors";
+import { storedConditions } from "../policies/gridCells";
 import { prisma } from "../prisma";
 import { AUDIT_EVENTS, logAuditEventAsync, type AuditLogContext } from "../services/auditLog";
 import { membershipIdFor } from "../utils/membership";
 import { isLoopbackRedirect } from "./clientsStore";
+import { describeConnectorAccounts } from "./consentConnectors";
 import { AUTH_CODE_TTL_SECONDS, generateAuthCode, generateTokenFamilyId, secondsFromNow, sha256Hex } from "./secrets";
 
 export interface ConsentActor {
@@ -125,9 +126,27 @@ function hasExceptions(summary: RequestPolicySummary): boolean {
   return !summary.hardBlocked && summary.exceptions.length > 0;
 }
 
+/**
+ * The grid condition rows that apply to an agent, by action: the All agents row's and the agent's
+ * own (both apply, see policies/compileGrid.ts). Custom cells are left out: their policy was written
+ * as JSON, so their rows may not say what the policy does.
+ */
+async function gridConditionsFor(tenantId: string, agentId: string | null): Promise<Map<string, GridCondition[]>> {
+  const cells = await prisma.ruleGridCell.findMany({
+    where: { tenantId, custom: false, agentKey: { in: agentId ? [GRID_ANY_AGENT, agentId] : [GRID_ANY_AGENT] } },
+    select: { actionId: true, conditions: true },
+  });
+  const byAction = new Map<string, GridCondition[]>();
+  for (const cell of cells) {
+    const conditions = storedConditions(cell) ?? [];
+    byAction.set(cell.actionId, [...(byAction.get(cell.actionId) ?? []), ...conditions]);
+  }
+  return byAction;
+}
+
 /** The JSON the consent screen renders (GET /v1/oauth/consent/:requestId). */
 export async function describeAuthorizationRequest(request: PendingRequest, actor: ConsentActor) {
-  const [tenant, user, agent, gmailConnections] = await Promise.all([
+  const [tenant, user, agent, connections] = await Promise.all([
     prisma.tenant.findUniqueOrThrow({ where: { id: actor.tenantId }, select: { id: true, name: true } }),
     prisma.portalUser.findUniqueOrThrow({
       where: { id: actor.userId },
@@ -135,16 +154,26 @@ export async function describeAuthorizationRequest(request: PendingRequest, acto
     }),
     findClientAgent(prisma, actor, request.clientId),
     prisma.connection.findMany({
-      where: { tenantId: actor.tenantId, userId: actor.userId, connectorId: "gmail" },
-      select: { status: true, externalEmail: true, grantedScopes: true, createdAt: true },
+      where: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        connectorId: { in: connectorRegistry.manifests.map((manifest) => manifest.id) },
+      },
+      select: { connectorId: true, status: true, externalEmail: true, grantedScopes: true, createdAt: true },
     }),
   ]);
-  // The connection a tool call would run through, not just the latest one touched: a newer
-  // connection in ERROR must not hide an ACTIVE one.
-  const gmail = preferredConnection(gmailConnections);
   const actions = await availableActionsFor(
     { tenantId: actor.tenantId, userId: actor.userId, agentId: agent?.id ?? NOT_YET_CREATED_AGENT },
     { includeHardBlocked: true },
+  );
+  const conditions = await gridConditionsFor(actor.tenantId, agent?.id ?? null);
+  // Every registered connector, with the connection a tool call would run through (a newer one in
+  // ERROR never hides an ACTIVE one) and what the client could do with it.
+  const accounts = describeConnectorAccounts(
+    connectorRegistry.manifests,
+    connections,
+    new Set(actions.filter(({ policy }) => policy.hardBlocked).map(({ action }) => action.id)),
+    connectAvailable,
   );
   const { client } = request;
 
@@ -182,18 +211,17 @@ export async function describeAuthorizationRequest(request: PendingRequest, acto
       has_exceptions: hasExceptions(policy),
       // Every call is denied whatever its arguments; the client never sees this tool.
       blocked: policy.hardBlocked,
-      // Needs a connection (or more scopes) before the client can use it.
+      // The rule presets that narrow this tool, in plain words ("Can only use acme/web", "Will ask
+      // you before committing to a default branch"). Empty for a blocked tool.
+      limits: policy.hardBlocked ? [] : presetSentences(action, conditions.get(action.id) ?? []),
+      // The user's connections cover what it needs (it may still be blocked by the rules).
       available: connected,
+      // available, needs_connection, needs_scopes or blocked (see consentConnectors.ts).
+      availability: accounts.availabilityOf(action, policy.hardBlocked),
     })),
-    connections: {
-      gmail: {
-        connected: gmail?.status === "ACTIVE",
-        status: gmail?.status ?? null,
-        email: gmail?.externalEmail ?? null,
-        // "Connect Gmail" works on this gateway (a Google OAuth client and a vault key are set).
-        can_connect: Boolean(getConfig().google) && getConfig().vault.configured,
-      },
-    },
+    // One entry per registered connector: its state, account and Connect / Reconnect flow. The
+    // screen lets the user allow the client once any of them is usable.
+    connectors: accounts.connectors,
   };
 }
 

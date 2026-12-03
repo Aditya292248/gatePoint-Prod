@@ -23,6 +23,7 @@ import {
   withField,
   withOperator,
   withPasted,
+  withRepositoryEntries,
   withoutEntry,
   type DraftRow,
 } from './rules';
@@ -71,7 +72,8 @@ const fieldOption = (field: string, truth: boolean) => `${field}::${truth ? 'tru
 const placeholderFor = (field: ConditionField, operator: string, entries: number) => {
   if (field.kind === 'number') return '0';
   if (field.kind === 'domains') return entries ? 'Add a domain' : 'acme.com';
-  if (operator === 'contains_any') return entries ? 'Add a word or phrase' : 'A word or phrase, then Enter';
+  if (field.format === 'repository') return entries ? 'Add a repository' : 'owner/name, such as acme/web';
+  if (isListOperator(operator)) return entries ? 'Add a word or phrase' : 'A word or phrase, then Enter';
   return 'Text to look for';
 };
 
@@ -117,7 +119,9 @@ export const ConditionRowEditor: React.FC<{
   });
 
   const quote = (entries: readonly string[]) => entries.map((entry) => `“${entry}”`).join(', ');
-  const changeEntries = (next: DraftRow) => {
+  const changeEntries = (typed: DraftRow) => {
+    // A repository entry shows as it is saved (Acme/Web/ -> acme/web), so the chip is what the rule matches.
+    const next = field.format === 'repository' ? withRepositoryEntries(typed) : typed;
     const added = next.entries.slice(row.entries.length);
     if (added.length) setAnnouncement(`Added ${quote(added)}.`);
     onChange(next);

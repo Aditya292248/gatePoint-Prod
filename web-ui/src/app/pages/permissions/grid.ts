@@ -24,12 +24,16 @@ import {
   conditionPhrase,
   conditionSentence,
   fieldOf,
+  fitsField,
   looserThan,
   resolveCell,
   ruleOf,
   sameCondition,
   type ResolvedCell,
 } from './rules';
+
+/** The gateway keeps at most this many condition rows per rule. */
+export const MAX_CONDITIONS = 25;
 
 // ---------- Checkbox model ----------
 
@@ -106,10 +110,49 @@ export const ROLL_UP_LABEL: Record<RollUp, string> = {
 
 // ---------- Changes and their warnings ----------
 
-/** Changes to save for one row, and what the admin should confirm first (empty: save right away). */
+/** One action a change touches, as the confirmation lists it. */
+export interface AffectedAction {
+  actionId: string;
+  title: string;
+  /** null: the agent follows the workspace default for it (before), or will again (after). */
+  from: Decision | null;
+  to: Decision | null;
+  /** The action's own conditions that stay on it. */
+  keptConditions: number;
+}
+
+/**
+ * Changes to save for one row, what the admin should confirm first (empty: save right away), and
+ * every action the changes touch, so a change to several actions at once names each one.
+ */
 export interface ChangePlan {
   changes: RuleChange[];
   warnings: string[];
+  affected: AffectedAction[];
+}
+
+/** A plan that changes more than one action: the page always confirms it, listing each one. */
+export const isBulk = (plan: Pick<ChangePlan, 'changes'>) => plan.changes.length > 1;
+
+/** "Search email: Off → Allowed, keeps 1 condition", for the confirmation's list. */
+export function affectedSentence(row: AffectedAction): string {
+  const state = (decision: Decision | null) =>
+    decision === null ? 'workspace default' : ROLL_UP_LABEL[stateOf(decision)];
+  const kept =
+    row.keptConditions === 0
+      ? ''
+      : `, keeps ${row.keptConditions} ${row.keptConditions === 1 ? 'condition' : 'conditions'}`;
+  return `${row.title}: ${state(row.from)} → ${state(row.to)}${kept}`;
+}
+
+function affectedOf(action: PermissionAction, rule: ActionRule, change: RuleChange): AffectedAction {
+  const owned = rule.source === 'own';
+  const base = { actionId: action.id, title: action.title, from: owned ? rule.decision : null };
+  if ('reset' in change) return { ...base, to: null, keptConditions: 0 };
+  const kept = owned
+    ? change.conditions.filter((condition) => rule.conditions.some((c) => sameCondition(c, condition))).length
+    : 0;
+  return { ...base, to: change.decision, keptConditions: kept };
 }
 
 /** What the scope is called in labels: "Workspace default" or the agent's name. */
@@ -200,6 +243,7 @@ export function planVerbToggle(
 ): ChangePlan {
   const changes: RuleChange[] = [];
   const warnings: string[] = [];
+  const affected: AffectedAction[] = [];
   const untick = cell.allTicked;
   if (cell.rollUp === 'mixed') {
     const tool = data.tools.find((t) => t.id === cell.toolId);
@@ -220,12 +264,13 @@ export function planVerbToggle(
     const { change, dropped } = planAction(rule, action, target, agentId !== ALL_AGENTS && rule.source !== 'own');
     if (!change) return;
     changes.push(change);
+    affected.push(affectedOf(action, rule, change));
     warnings.push(...dropped.map((condition) => droppedSentence(action, condition)));
     if (untick) warnings.push(...inheritedLooser(data, agentId, action, rule, target));
     const risk = riskSentence(data, agentId, action, rule.decision, target);
     if (risk) warnings.push(risk);
   });
-  return { changes, warnings };
+  return { changes, warnings, affected };
 }
 
 /** Resetting an agent's actions to the workspace default. Their own conditions go with them, so the admin confirms that. */
@@ -235,20 +280,23 @@ export function planReset(
   agentId: string,
   actions: readonly PermissionAction[],
 ): ChangePlan {
-  if (agentId === ALL_AGENTS) return { changes: [], warnings: [] };
+  if (agentId === ALL_AGENTS) return { changes: [], warnings: [], affected: [] };
   const changes: RuleChange[] = [];
   const warnings: string[] = [];
+  const affected: AffectedAction[] = [];
   for (const action of actions) {
     const rule = ruleOf(rules, agentId, action.id);
     if (rule.source !== 'own' || rule.custom) continue;
-    changes.push({ actionId: action.id, reset: true });
+    const change: RuleChange = { actionId: action.id, reset: true };
+    changes.push(change);
+    affected.push(affectedOf(action, rule, change));
     for (const condition of rule.conditions) {
       warnings.push(
         `Removes ${whoOf(data, agentId)}'s own condition “${conditionSentence(condition, fieldOf([action], condition))}” from ${inSentence(action.title)}.`,
       );
     }
   }
-  return { changes, warnings };
+  return { changes, warnings, affected };
 }
 
 // ---------- Presets ----------
@@ -305,6 +353,7 @@ export function planPreset(
   const preset = PRESETS.find((p) => p.id === presetId)!;
   const changes: RuleChange[] = [];
   const warnings: string[] = [`${whoOf(data, agentId)}: ${preset.description}`];
+  const affected: AffectedAction[] = [];
   const skipped: string[] = [];
   for (const action of data.actions) {
     const rule = ruleOf(rules, agentId, action.id);
@@ -316,6 +365,7 @@ export function planPreset(
     const { change, dropped } = planAction(rule, action, target, agentId !== ALL_AGENTS && rule.source !== 'own');
     if (!change) continue;
     changes.push(change);
+    affected.push(affectedOf(action, rule, change));
     warnings.push(...dropped.map((condition) => droppedSentence(action, condition)));
     warnings.push(...inheritedLooser(data, agentId, action, rule, target));
     const risk = riskSentence(data, agentId, action, rule.decision, target);
@@ -324,7 +374,7 @@ export function planPreset(
   if (skipped.length) {
     warnings.push(`Leaves ${skipped.join(', ')} as they are: they are custom JSON policies this page can't change.`);
   }
-  return { changes, warnings };
+  return { changes, warnings, affected };
 }
 
 // ---------- The side panel's draft ----------
@@ -379,6 +429,70 @@ export const applyChanges = (rules: RuleSet, agentId: string, changes: readonly 
       'reset' in change ? { actionId: change.actionId, decision: null, conditions: [] } : change,
     ),
   );
+
+// ---------- Copying a condition to other actions ----------
+
+/** Whether an action can take a copied condition, and if not, why. */
+export type CopyStatus = 'ready' | 'has-it' | 'no-field' | 'custom' | 'full';
+
+export interface CopyTarget {
+  action: PermissionAction;
+  status: CopyStatus;
+  /** The action's own conditions, which all stay on it alongside the copy. */
+  keeps: number;
+}
+
+/**
+ * The connector's other actions, each with whether `condition` (written on `sourceId`) can be copied
+ * to it. Only an action with the same fact, compared the same way, can take it: "Only these repos"
+ * from github.get_file is never offered to github.search_issues, which names no single repository.
+ * Nothing is copied here; the admin picks from the ready ones.
+ */
+export function copyTargets(
+  rules: RuleSet,
+  agentId: string,
+  actions: readonly PermissionAction[],
+  drafts: Readonly<Record<string, DraftAction>>,
+  sourceId: string,
+  condition: RuleCondition,
+): CopyTarget[] {
+  return actions
+    .filter((action) => action.id !== sourceId)
+    .map((action) => {
+      const own = drafts[action.id]?.conditions ?? [];
+      const field = action.conditionFields.find((f) => f.field === condition.field);
+      const status: CopyStatus = ruleOf(rules, agentId, action.id).custom
+        ? 'custom'
+        : !fitsField(condition, field)
+          ? 'no-field'
+          : own.some((c) => sameCondition(c, condition))
+            ? 'has-it'
+            : own.length >= MAX_CONDITIONS
+              ? 'full'
+              : 'ready';
+      return { action, status, keeps: own.length };
+    });
+}
+
+/**
+ * The drafts once `condition` is added to each of `targetIds`. Each keeps its decision and every
+ * condition it already had; an action that is not ready (no such fact, for one) is never changed,
+ * even when named.
+ */
+export function copyCondition(
+  drafts: Readonly<Record<string, DraftAction>>,
+  targets: readonly CopyTarget[],
+  targetIds: readonly string[],
+  condition: RuleCondition,
+): Record<string, DraftAction> {
+  const next = { ...drafts };
+  for (const target of targets) {
+    if (target.status !== 'ready' || !targetIds.includes(target.action.id)) continue;
+    const draft = drafts[target.action.id];
+    next[target.action.id] = { ...draft, own: true, conditions: [...draft.conditions, condition] };
+  }
+  return next;
+}
 
 // ---------- Filters ----------
 
