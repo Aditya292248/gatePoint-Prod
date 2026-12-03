@@ -8,7 +8,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppRoutes } from './App';
 import { AuthProvider } from './context/AuthContext';
@@ -32,6 +32,18 @@ function renderAt(path: string) {
 }
 
 const where = () => screen.getByTestId('where').textContent;
+
+// App.jsx loads every page but the landing page on demand. Load the signed-in pages once up front so
+// the first test to visit one is not timed against compiling it.
+beforeAll(async () => {
+  await Promise.all([
+    import('./app/shell/AppShell'),
+    import('./app/pages/overview/OverviewPage'),
+    import('./app/pages/approvals/ApprovalsPage'),
+    import('./app/pages/activity/ActivityPage'),
+    import('./app/pages/settings/SettingsPage'),
+  ]);
+});
 
 const slackStatus = {
   configured: true,
@@ -81,7 +93,11 @@ describe('old screens redirect to their replacements', () => {
       'IntersectionObserver',
       class {
         observe() {}
+        unobserve() {}
         disconnect() {}
+        takeRecords() {
+          return [];
+        }
       },
     );
     stubFetch(baseRoutes);

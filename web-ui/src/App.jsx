@@ -1,20 +1,24 @@
 import { BrowserRouter as Router, Navigate, Routes, Route, useLocation } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
 import LandingPage from './pages/LandingPage';
-import DocsPage from './pages/DocsPage';
-import DashboardPage from './pages/DashboardPage';
-import ConsentPage from './pages/connect/Consent';
-import DemoWelcome from './pages/demo/DemoWelcome';
-import DemoSetupPage from './app/pages/demo/DemoSetupPage';
 import RequireAuth from './components/auth/RequireAuth';
-import AppShell from './app/shell/AppShell';
-import OverviewPage from './app/pages/overview/OverviewPage';
-import PermissionsPage from './app/pages/permissions/PermissionsPage';
-import ApprovalsPage from './app/pages/approvals/ApprovalsPage';
-import ActivityPage from './app/pages/activity/ActivityPage';
-import ConnectPage from './app/pages/connect/ConnectPage';
-import ConnectionsPage from './app/pages/connections/ConnectionsPage';
-import AgentsPage from './app/pages/agents/AgentsPage';
-import SettingsPage from './app/pages/settings/SettingsPage';
+
+// Everything but the landing page loads on demand, so a first visit downloads only the landing page.
+// Each lazy() pulls in its own chunk the first time its route renders.
+const DocsPage = lazy(() => import('./pages/DocsPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const ConsentPage = lazy(() => import('./pages/connect/Consent'));
+const DemoWelcome = lazy(() => import('./pages/demo/DemoWelcome'));
+const DemoSetupPage = lazy(() => import('./app/pages/demo/DemoSetupPage'));
+const AppShell = lazy(() => import('./app/shell/AppShell'));
+const OverviewPage = lazy(() => import('./app/pages/overview/OverviewPage'));
+const PermissionsPage = lazy(() => import('./app/pages/permissions/PermissionsPage'));
+const ApprovalsPage = lazy(() => import('./app/pages/approvals/ApprovalsPage'));
+const ActivityPage = lazy(() => import('./app/pages/activity/ActivityPage'));
+const ConnectPage = lazy(() => import('./app/pages/connect/ConnectPage'));
+const ConnectionsPage = lazy(() => import('./app/pages/connections/ConnectionsPage'));
+const AgentsPage = lazy(() => import('./app/pages/agents/AgentsPage'));
+const SettingsPage = lazy(() => import('./app/pages/settings/SettingsPage'));
 
 /** Sends an old address to the page that replaced it, keeping the query (the gateway's Slack callback adds one). */
 function Moved({ to }) {
@@ -24,39 +28,41 @@ function Moved({ to }) {
 
 export function AppRoutes() {
   return (
-    <Routes>
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/docs" element={<DocsPage />} />
-      <Route path="/dashboard" element={<DashboardPage />} />
-      <Route path="/connect/consent" element={<ConsentPage />} />
-      <Route path="/demo" element={<DemoWelcome />} />
-      <Route
-        element={
-          <RequireAuth>
-            <AppShell />
-          </RequireAuth>
-        }
-      >
-        <Route path="/overview" element={<OverviewPage />} />
-        <Route path="/connect" element={<ConnectPage />} />
-        <Route path="/demo/setup" element={<DemoSetupPage />} />
-        <Route path="/connections" element={<ConnectionsPage />} />
-        <Route path="/agents" element={<AgentsPage />} />
-        <Route path="/permissions" element={<PermissionsPage />} />
-        <Route path="/approvals" element={<ApprovalsPage />} />
-        <Route path="/approvals/:approvalId" element={<ApprovalsPage />} />
-        <Route path="/activity" element={<ActivityPage />} />
-        <Route path="/workspace/settings" element={<SettingsPage />} />
-      </Route>
-      {/* Screens from the old dashboard, and where their replacements live. */}
-      <Route path="/home" element={<Moved to="/overview" />} />
-      <Route path="/settings" element={<Moved to="/workspace/settings" />} />
-      <Route path="/workspace/people" element={<Moved to="/overview" />} />
-      <Route path="/agents/:agentId" element={<Moved to="/agents" />} />
-      <Route path="/agents/:agentId/settings" element={<Moved to="/agents" />} />
-      <Route path="/agents/:agentId/monitor" element={<Moved to="/activity" />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<div className="min-h-screen bg-black" aria-busy="true" />}>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/docs" element={<DocsPage />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/connect/consent" element={<ConsentPage />} />
+        <Route path="/demo" element={<DemoWelcome />} />
+        <Route
+          element={
+            <RequireAuth>
+              <AppShell />
+            </RequireAuth>
+          }
+        >
+          <Route path="/overview" element={<OverviewPage />} />
+          <Route path="/connect" element={<ConnectPage />} />
+          <Route path="/demo/setup" element={<DemoSetupPage />} />
+          <Route path="/connections" element={<ConnectionsPage />} />
+          <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/permissions" element={<PermissionsPage />} />
+          <Route path="/approvals" element={<ApprovalsPage />} />
+          <Route path="/approvals/:approvalId" element={<ApprovalsPage />} />
+          <Route path="/activity" element={<ActivityPage />} />
+          <Route path="/workspace/settings" element={<SettingsPage />} />
+        </Route>
+        {/* Screens from the old dashboard, and where their replacements live. */}
+        <Route path="/home" element={<Moved to="/overview" />} />
+        <Route path="/settings" element={<Moved to="/workspace/settings" />} />
+        <Route path="/workspace/people" element={<Moved to="/overview" />} />
+        <Route path="/agents/:agentId" element={<Moved to="/agents" />} />
+        <Route path="/agents/:agentId/settings" element={<Moved to="/agents" />} />
+        <Route path="/agents/:agentId/monitor" element={<Moved to="/activity" />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }
 
