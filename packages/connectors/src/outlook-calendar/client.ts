@@ -228,7 +228,8 @@ const recurrenceJson = z.object({
 
 const eventJson = z.object({
   id: z.string(),
-  type: z.enum(OUTLOOK_EVENT_TYPES).nullish(),
+  // Required: without it a series master would read as a one-off event, so a missing type is refused.
+  type: z.enum(OUTLOOK_EVENT_TYPES),
   seriesMasterId: z.string().nullish(),
   subject: z.string().nullish(),
   body: z.object({ contentType: z.string().nullish(), content: z.string().nullish() }).nullish(),
@@ -292,7 +293,7 @@ export function toOutlookEvent(json: z.infer<typeof eventJson>): OutlookEvent {
   const organizer = json.organizer?.emailAddress;
   return {
     id: json.id,
-    type: json.type ?? "singleInstance",
+    type: json.type,
     ...(json.seriesMasterId ? { seriesMasterId: json.seriesMasterId } : {}),
     subject: json.subject ?? "",
     body: plainText(json.body),

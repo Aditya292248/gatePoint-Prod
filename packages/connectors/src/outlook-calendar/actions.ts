@@ -34,6 +34,7 @@ import {
   type IsExternal,
 } from "./attendees.js";
 import {
+  OutlookCalendarApiError,
   OUTLOOK_CALENDAR_SCOPES,
   OUTLOOK_EVENT_TYPES,
   type OutlookDateTimeTimeZone,
@@ -301,6 +302,30 @@ function eventUpstream(actionId: string, ctx: DeriveContext): OutlookCalendarEve
     throw new Error(`${actionId}: derive needs the event looked up first (use deriveFacts or runAction)`);
   }
   return parsed.data;
+}
+
+// The guest list policy decided on, as display-safe strings: the organizer, and every attendee by
+// lowercased address with rooms marked. update_event's target carries it from derive to execute, and
+// execute refuses when the event no longer matches, so the write never applies to a guest list the facts
+// did not describe.
+function guestSnapshot(event: Pick<OutlookCalendarEventUpstream, "organizer" | "attendees">): {
+  organizer: string;
+  attendees: string;
+} {
+  const clean = (value: string) =>
+    [...value].filter((char) => char.charCodeAt(0) > 0x1f && char.charCodeAt(0) !== 0x7f).join("");
+  const attendees = [
+    ...new Set(
+      event.attendees.map((attendee) => {
+        const key = clean(guestOf(attendee.address).key);
+        return attendee.type === "resource" ? `${key} (resource)` : key;
+      }),
+    ),
+  ].sort();
+  return {
+    organizer: event.organizer ? clean(guestOf(event.organizer.address).key) : "",
+    attendees: attendees.join(", "),
+  };
 }
 
 const IS_RECURRING = {
@@ -670,12 +695,33 @@ export const updateEvent = defineOutlookCalendarAction({
       starts_within_hours: hoursUntil(start, Date.now()),
     };
   },
+  // The event and the guest list the facts describe, for execute to check against.
+  target: (args, ctx) => ({
+    eventId: args.eventId,
+    ...guestSnapshot(eventUpstream("outlook_calendar.update_event", ctx)),
+  }),
   facts: UPDATE_FACTS,
   conditionArgs: { title: "New title", description: "New description", location: "New location" },
   async execute(ctx, args) {
+    const target = ctx.target;
+    if (!target || target.eventId !== args.eventId) {
+      throw new Error(
+        "outlook_calendar.update_event: execute needs the target policy decided on (use derivePolicyInputs or runAction)",
+      );
+    }
     const isExternal = externalTest(ctx.tenantVerifiedDomains);
-    // Read the event again so attendee types (rooms) and names survive the replaced attendee list.
+    // Read the event again so attendee types (rooms) and names survive the replaced attendee list, and
+    // refuse if its guests are no longer the ones policy decided on: someone may have changed them since.
     const current = await ctx.client.getEvent({ eventId: args.eventId });
+    const now = guestSnapshot(current);
+    if (now.organizer !== target.organizer || now.attendees !== target.attendees) {
+      throw new OutlookCalendarApiError(
+        409,
+        "The event's guests changed after your rules checked this request, so nothing was changed. Ask again.",
+        "http",
+        "GuestsChanged",
+      );
+    }
     const attendees = args.attendees === undefined ? undefined : mergeAttendees(current, args.attendees, isExternal);
     const event = await ctx.client.updateEvent({
       eventId: args.eventId,

@@ -4,7 +4,7 @@
 // agent's arguments.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { deriveFacts, type AnyActionDefinition } from "../types.js";
+import { derivePolicyInputs, deriveFacts, runAction, type AnyActionDefinition } from "../types.js";
 import { createEvent, deleteEvent, getEvent, listEvents, updateEvent } from "./actions.js";
 import { OutlookCalendarApiError } from "./client.js";
 import { FakeOutlookCalendarClient } from "./fake.js";
@@ -125,10 +125,13 @@ describe("outlook_calendar.update_event derive", () => {
       external_attendees: true,
     });
 
-    const result = await updateEvent.execute(
+    const { result } = (await runAction(
+      updateEvent,
       { client, tenantVerifiedDomains: VERIFIED },
-      updateEvent.args.parse({ eventId: BOARD, attendees: BOARD_GUESTS }),
-    );
+      { eventId: BOARD, attendees: BOARD_GUESTS },
+    )) as {
+      result: { removed: string[] };
+    };
     expect(result.removed).toEqual([ATTACKER]);
     expect(client.event(BOARD)?.attendees.map((a) => a.address)).not.toContain(ATTACKER);
   });
@@ -217,15 +220,78 @@ describe("outlook_calendar.update_event derive", () => {
       attendee_count: 4,
       adds_external_attendees: false,
     });
-    const result = await updateEvent.execute(
+    const { result } = (await runAction(
+      updateEvent,
       { client, tenantVerifiedDomains: VERIFIED },
-      updateEvent.args.parse({ eventId: BOARD, attendees: BOARD_GUESTS }),
-    );
+      { eventId: BOARD, attendees: BOARD_GUESTS },
+    )) as {
+      result: { removed: string[] };
+    };
     expect(result.removed).toEqual([]);
     const room = client.event(BOARD)?.attendees.find((a) => a.address === OUTLOOK_CALENDAR_DEMO_BOARDROOM);
     expect(room).toMatchObject({ type: "resource" });
     // The organizer is never sent as an attendee.
     expect(client.event(BOARD)?.attendees.map((a) => a.address)).not.toContain("priya@acme.com");
+  });
+
+  // Review finding: facts come from the lookup snapshot, so execute must not apply the change to a guest
+  // list someone edited after policy decided. An attendee added in between makes the update refuse, and
+  // the event is left as the other writer made it.
+  it("refuses when the guest list changed between the policy check and execute", async () => {
+    const { client } = setup();
+    const ctx = { client, tenantVerifiedDomains: VERIFIED };
+    const args = updateEvent.args.parse({ eventId: BOARD, attendees: [...BOARD_GUESTS, "dan@acme.com"] });
+    const { facts, target } = await derivePolicyInputs(updateEvent, args, ctx);
+    expect(facts).toMatchObject({ adds_external_attendees: false, event_has_external_attendees: false });
+    expect(target).toEqual({
+      eventId: BOARD,
+      organizer: "priya@acme.com",
+      attendees: `${OUTLOOK_CALENDAR_DEMO_BOARDROOM} (resource), lena@acme.com, omar@acme.com, sam@acme.com`,
+    });
+
+    // Someone else adds an outsider after the rules ran.
+    await client.updateEvent({
+      eventId: BOARD,
+      patch: {
+        attendees: [
+          ...client.event(BOARD)!.attendees.map((a) => ({ emailAddress: { address: a.address }, type: a.type })),
+          { emailAddress: { address: ATTACKER }, type: "required" },
+        ],
+      },
+    });
+    const writes = client.writes.length;
+
+    await expect(updateEvent.execute({ ...ctx, target }, args)).rejects.toMatchObject({
+      status: 409,
+      code: "GuestsChanged",
+    });
+    expect(client.writes).toHaveLength(writes);
+    expect(client.event(BOARD)?.attendees.map((a) => a.address)).toContain(ATTACKER);
+    expect(client.event(BOARD)?.attendees.map((a) => a.address)).not.toContain("dan@acme.com");
+
+    // A change that leaves the guests alone (a new title) does not refuse.
+    await client.updateEvent({ eventId: BOARD, patch: { subject: "Board meeting (moved)" } });
+    const again = await derivePolicyInputs(updateEvent, args, ctx);
+    await client.updateEvent({ eventId: BOARD, patch: { subject: "Board meeting (renamed)" } });
+    await expect(updateEvent.execute({ ...ctx, target: again.target }, args)).resolves.toMatchObject({
+      invited: ["dan@acme.com"],
+    });
+  });
+
+  it("execute refuses without the target policy decided on, or with another event's", async () => {
+    const { client } = setup();
+    const ctx = { client, tenantVerifiedDomains: VERIFIED };
+    const args = updateEvent.args.parse({ eventId: BOARD, title: "x" });
+    await expect(updateEvent.execute(ctx, args)).rejects.toThrow(/target policy decided on/);
+    const other = await derivePolicyInputs(
+      updateEvent,
+      updateEvent.args.parse({ eventId: DAN_TOMORROW, title: "x" }),
+      ctx,
+    );
+    await expect(updateEvent.execute({ ...ctx, target: other.target }, args)).rejects.toThrow(
+      /target policy decided on/,
+    );
+    expect(client.writes).toEqual([]);
   });
 
   it("an existing attendee whose address cannot be parsed counts as external", async () => {

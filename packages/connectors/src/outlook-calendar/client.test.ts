@@ -164,6 +164,7 @@ describe("requests", () => {
     // All-day in Berlin: local midnight is 23:00 UTC the day before.
     const allDayBerlin = {
       id: "allday1",
+      type: "singleInstance",
       isAllDay: true,
       originalStartTimeZone: "Europe/Berlin",
       start: { dateTime: "2026-12-06T23:00:00.0000000", timeZone: "UTC" },
@@ -204,6 +205,16 @@ describe("requests", () => {
 
     handler = (_req, res) =>
       json(res, 200, { ...EVENT, start: { dateTime: "2026-12-03T09:00:00", timeZone: "Pacific Standard Time" } });
+    await expect(client().getEvent({ eventId: "e" })).rejects.toMatchObject({ status: 502, kind: "network" });
+  });
+
+  // Review finding: a missing type must not read as a one-off event (is_recurring false,
+  // affects_all_occurrences false) when it could be a series master. It is refused instead.
+  it("refuses an event without a type rather than read it as a one-off", async () => {
+    const { type: _type, ...untyped } = EVENT;
+    handler = (_req, res) => json(res, 200, untyped);
+    await expect(client().getEvent({ eventId: "e" })).rejects.toMatchObject({ status: 502, kind: "network" });
+    handler = (_req, res) => json(res, 200, { ...EVENT, type: null });
     await expect(client().getEvent({ eventId: "e" })).rejects.toMatchObject({ status: 502, kind: "network" });
   });
 
