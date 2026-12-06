@@ -13,6 +13,7 @@ import { randomBytes } from "crypto";
 import { z } from "zod";
 
 import { SLACK_CALLBACK_PATH, getConfig, type SlackConfig } from "../config";
+import { providerConfig } from "../providers/credentials";
 
 const HTTP_TIMEOUT_MS = 10_000;
 /** conversations.list pages of 200; stop after this many (1000 channels) rather than loop forever. */
@@ -328,11 +329,13 @@ let rest: { config: SlackConfig; api: SlackApi } | undefined;
 /** The process's fake workspace (CONNECTOR_MODE=fake), created on first use. */
 export function fakeSlackApi(): FakeSlackApi {
   const config = getConfig();
-  fake ??= new FakeSlackApi(config.slack?.redirectUri ?? `${config.oauth.publicBaseUrl}${SLACK_CALLBACK_PATH}`);
+  fake ??= new FakeSlackApi(
+    providerConfig("slack")?.redirectUri ?? `${config.oauth.publicBaseUrl}${SLACK_CALLBACK_PATH}`,
+  );
   return fake;
 }
 
-/** The Slack API for the configured mode. Callers check getConfig().slack first. */
+/** The Slack API for the configured mode. Callers check providerConfig("slack") first. */
 export function slackApi(config: SlackConfig): SlackApi {
   if (config.mode === "fake") {
     return fakeSlackApi();

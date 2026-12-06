@@ -107,15 +107,14 @@ jobs:
           cache-to: type=gha,mode=max,scope=web-ui
 
   # docker-compose.prod.yml (and docker-compose.demo.yml on top of it) are overrides: a typo or an unsupported tag only shows up once the
-  # files are merged. Dummy values stand in for the .env that scripts/setup/env.mjs --prod writes.
+  # files are merged. Dummy values stand in for the .env that scripts/setup/env.mjs --prod writes; the
+  # gateway's own secrets are left out on purpose: it generates them into its data volume.
   compose-prod:
     name: production compose files
     runs-on: ubuntu-latest
     env:
       GATEPOINT_DOMAIN: gatepoint.example.com
       GATEPOINT_POSTGRES_PASSWORD: ci-dummy
-      GATEPOINT_ROOT_ADMIN_TOKEN: ci-dummy
-      GATEPOINT_VAULT_KEK_V1: ci-dummy
     steps:
       - uses: actions/checkout@v7
       - name: merged files validate (also with the cloudflare-named profile)

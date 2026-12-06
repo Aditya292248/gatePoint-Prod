@@ -1,7 +1,12 @@
-// Permission-grid cells in the database: risk-tier defaults, saving a cell (compile + version its
+// Permission-grid cells in the database: the default cells (by risk tier), saving a cell (compile + version its
 // policy in one transaction) and telling which cells are backed by a hand-edited policy.
 import type { Policy, Prisma, PrismaClient, RuleGridCell } from "@prisma/client";
-import { conditionFields, type AnyActionDefinition, type RiskTier } from "@gatepoint/connectors";
+import {
+  conditionFields,
+  defaultEffectFor,
+  RISK_TIER_DEFAULT_EFFECT,
+  type AnyActionDefinition,
+} from "@gatepoint/connectors";
 import {
   GRID_ANY_AGENT,
   gridConditionFormatProblem,
@@ -28,12 +33,13 @@ export const POLICY_TO_GRID_EFFECT = {
   deny: "BLOCK",
 } as const satisfies Record<"allow" | "require_approval" | "deny", GridEffect>;
 
-/** The "*" x action cell every tenant starts with. */
-export const RISK_TIER_DEFAULT_EFFECT: Record<RiskTier, GridEffect> = {
-  READ: "ALLOW",
-  WRITE: "ASK",
-  DESTRUCTIVE: "BLOCK",
-};
+/** The "*" x action cell every tenant starts with, by risk tier. */
+export { RISK_TIER_DEFAULT_EFFECT };
+
+/** The effect of the "*" x action cell every tenant starts with (@gatepoint/connectors defaultEffectFor). */
+export function gridDefaultEffect(action: AnyActionDefinition): GridEffect {
+  return defaultEffectFor(action);
+}
 
 /** Every connector action, in manifest order: the grid's columns. */
 export function gridActions(): AnyActionDefinition[] {
@@ -284,7 +290,7 @@ export async function removeCustomPolicy(
 
 /**
  * Creates the "*" x action cell (and its policy) for every connector action the tenant has no
- * "*" cell for, with the action's risk-tier default. Idempotent: existing cells, whatever their
+ * "*" cell for, with the action's default (gridDefaultEffect). Idempotent: existing cells, whatever their
  * effect, are left alone, so running it again (or for a new action) only fills gaps. An enabled
  * grid policy that already exists without a cell was written by hand: it is kept, and the new
  * cell is flagged custom.
@@ -305,7 +311,7 @@ export async function seedGridDefaults(db: Db, tenantId: string): Promise<number
       tenantId,
       agentKey: GRID_ANY_AGENT,
       actionId: action.id,
-      effect: RISK_TIER_DEFAULT_EFFECT[action.riskTier],
+      effect: gridDefaultEffect(action),
       conditions: [],
     };
     const policyIdentifier = gridPolicyIdentifier(cell.agentKey, cell.actionId);

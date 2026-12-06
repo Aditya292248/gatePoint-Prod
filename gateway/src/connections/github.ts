@@ -25,10 +25,12 @@ import { ConnectionStatus, type Connection } from "@prisma/client";
 import { z } from "zod";
 
 import { appendDecisionBestEffort } from "../audit/chain";
-import { getConfig, type GitHubAppConfig } from "../config";
+import type { GitHubAppConfig } from "../config";
+import { providerConfig } from "../providers/credentials";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
+import { expiredStateSweepCutoff } from "../lib/stateSweep";
 import { prisma } from "../prisma";
 import { constantTimeCompare } from "../utils/security";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
@@ -56,7 +58,7 @@ export const FAKE_GITHUB_ACCOUNT = Object.freeze({ id: "fake-github-user", login
 
 /** The GitHub App settings, or 503 github_app_not_configured when GITHUB_APP_* are unset. */
 export function requireGitHubConfig(): GitHubAppConfig {
-  const github = getConfig().github;
+  const github = providerConfig("github");
   if (!github) {
     throw new HttpError(
       503,
@@ -242,8 +244,9 @@ async function storeState(input: {
 }): Promise<string> {
   const state = randomBytes(32).toString("base64url");
   const now = Date.now();
-  // Abandoned flows leave rows behind; sweep the expired ones here rather than on a timer.
-  await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: new Date(now) } } });
+  // Abandoned flows leave rows behind; sweep them here rather than on a timer. Only rows past the
+  // grace go (lib/stateSweep.ts), so a just-expired state still answers state_expired.
+  await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: expiredStateSweepCutoff(now) } } });
   await prisma.oAuthState.create({
     data: {
       stateHash: hashState(state),
@@ -632,7 +635,7 @@ export async function revokeGitHubConnection(
   }
   forgetGitHubAccessToken(connection.id);
 
-  const github = getConfig().github;
+  const github = providerConfig("github");
   if (github?.mode === "fake") {
     // The demo connection has nothing at GitHub and nothing in the vault.
     await deleteCredential(ref);
@@ -756,7 +759,7 @@ async function loadAccessToken(
   baseLog: Logger,
   rejectedAccessToken?: string,
 ): Promise<GitHubAccessToken> {
-  const github = getConfig().github;
+  const github = providerConfig("github");
   if (!github) {
     throw new GitHubConnectionError("not_configured", "GitHub is not configured on this gateway.");
   }

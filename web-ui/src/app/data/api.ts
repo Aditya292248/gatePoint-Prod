@@ -119,6 +119,8 @@ export interface RulesResponse {
     name: string;
     description?: string | null;
     verb_labels?: Partial<Record<VerbId, string>>;
+    /** The manifest's icon name ("mail"); older gateways leave it out. */
+    icon?: string;
     connect?: { provider: string; path: string; available: boolean } | null;
   }>;
   agents: Array<{ key: string; name: string; kind: 'SDK' | 'MCP_CLIENT' | null }>;
@@ -183,7 +185,19 @@ export const VERBS: Verb[] = [
 
 const VERB_IDS = new Set<string>(VERBS.map((verb) => verb.id));
 
-const TOOL_ICONS: Record<string, IconName> = { gmail: 'mail', calendar: 'calendar', drive: 'hard-drive' };
+// The icons a connector manifest may name (CONNECTOR_ICONS in @gatepoint/connectors); anything else is a plug.
+const TOOL_ICONS: ReadonlySet<string> = new Set<IconName>([
+  'mail',
+  'calendar',
+  'hard-drive',
+  'github',
+  'file-text',
+  'table',
+  'list',
+  'plug',
+]);
+const toolIcon = (icon: string | undefined): IconName =>
+  icon !== undefined && TOOL_ICONS.has(icon) ? (icon as IconName) : 'plug';
 
 const AGENT_LOOK: Record<'SDK' | 'MCP_CLIENT', { sub: string; icon: IconName }> = {
   MCP_CLIENT: { sub: 'AI app connected through MCP', icon: 'message-circle' },
@@ -269,7 +283,7 @@ export function toPermissionsData(response: RulesResponse): PermissionsData {
     tools: response.connectors.map((connector) => ({
       id: connector.id,
       name: connector.name,
-      icon: TOOL_ICONS[connector.id] ?? 'activity',
+      icon: toolIcon(connector.icon),
       description: connector.description ?? null,
       verbLabels: connector.verb_labels ?? {},
       connect: connector.connect ?? null,

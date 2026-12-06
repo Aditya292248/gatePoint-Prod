@@ -7,6 +7,10 @@
  * workspace members) and, for a call, the recipients and draft subject of its stored arguments.
  * Never the email body, the forward note or the tool result.
  */
+import { actionNoun as nounOf, actionPhrase } from "@gatepoint/connectors";
+
+import { providerEntry } from "../connections/providers";
+import { connectorRegistry } from "../pipeline/connectors";
 import type { DecisionKind } from "./chain";
 import { GENESIS_KIND } from "./chain";
 
@@ -19,7 +23,7 @@ export interface CallContext {
   actionId: string | null;
   /** Recipients from the call's `to` argument, if it has one. */
   to: string[];
-  /** The draft subject (gmail.create_draft only). */
+  /** The argument the action's wording quotes (wording.quotedArg, e.g. a draft's subject). */
   subject: string | null;
 }
 
@@ -38,23 +42,18 @@ type Payload = Record<string, unknown>;
 
 const str = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
-/** What each action does, as "asked to <phrase>". */
-const ACTION_PHRASES: Record<string, string> = {
-  "gmail.search_messages": "search Gmail",
-  "gmail.get_message": "read an email",
-  "gmail.create_draft": "save a draft",
-  "gmail.forward": "forward an email",
-};
+/** What an action does, as "asked to <phrase>" (its manifest's wording); "run <id>" for an unknown one. */
+function phraseOf(actionId: string): string {
+  const action = connectorRegistry.findAction(actionId);
+  return action ? actionPhrase(action) : `run ${actionId}`;
+}
 
 /** The short name of an action in the other lines ("Gmail forward ran in 212 ms"). */
-const ACTION_NOUNS: Record<string, string> = {
-  "gmail.search_messages": "Gmail search",
-  "gmail.get_message": "Gmail read",
-  "gmail.create_draft": "Gmail draft",
-  "gmail.forward": "Gmail forward",
-};
-
-const actionNoun = (actionId: string | null) => (actionId ? (ACTION_NOUNS[actionId] ?? actionId) : "the action");
+function actionNoun(actionId: string | null): string {
+  if (!actionId) return "the action";
+  const action = connectorRegistry.findAction(actionId);
+  return action ? nounOf(action) : actionId;
+}
 
 const EFFECT_LABELS: Record<string, string> = { allow: "Allow", require_approval: "Ask", deny: "Block" };
 const EFFECT_TONES: Record<string, EntryTone> = { allow: "allow", require_approval: "ask", deny: "block" };
@@ -81,7 +80,7 @@ function describeRequest(payload: Payload, ctx: DescribeContext): string {
   const call = ctx.call;
   const actionId = str(payload.actionId) ?? call?.actionId ?? null;
   const subject = who(ctx, str(payload.agentId) ?? call?.agentId ?? null, str(payload.userId) ?? call?.userId ?? null);
-  let line = `${subject} asked to ${actionId ? (ACTION_PHRASES[actionId] ?? `run ${actionId}`) : "run an action"}`;
+  let line = `${subject} asked to ${actionId ? phraseOf(actionId) : "run an action"}`;
 
   if (call?.subject) line += ` ${quote(call.subject)}`;
   if (call && call.to.length > 0) {
@@ -223,15 +222,24 @@ export function describeEntry(kind: string, payload: Payload, ctx: DescribeConte
   }
 }
 
+/**
+ * What a connection entry was for: a connector's name ("Gmail", in older entries), else its
+ * provider's ("Google" account, for one connection serving several connectors).
+ */
 function connectorName(payload: Payload): string {
   const id = str(payload.connectorId);
-  return id === "gmail" ? "Gmail" : (id ?? "a connector");
+  if (!id) return "a connector";
+  const connector = connectorRegistry.connector(id);
+  if (connector) return connector.manifest.name;
+  const provider = providerEntry(id);
+  return provider ? `a ${provider.name} account` : id;
 }
 
-/** Recipients and draft subject from stored call arguments; nothing else is read. */
+/** Recipients and the argument the action's wording quotes, from stored call arguments; nothing else is read. */
 export function callArgsSummary(actionId: string | null, args: unknown): Pick<CallContext, "to" | "subject"> {
   const record = args && typeof args === "object" && !Array.isArray(args) ? (args as Payload) : {};
   const to = Array.isArray(record.to) ? record.to.filter((value): value is string => typeof value === "string") : [];
-  const subject = actionId === "gmail.create_draft" ? str(record.subject) : null;
+  const quotedArg = actionId ? connectorRegistry.findAction(actionId)?.wording?.quotedArg : undefined;
+  const subject = quotedArg ? str(record[quotedArg]) : null;
   return { to, subject };
 }

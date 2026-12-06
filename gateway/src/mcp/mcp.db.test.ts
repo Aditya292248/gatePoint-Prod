@@ -72,7 +72,7 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
       data: {
         tenantId: t.tenantId,
         userId: t.userIds.admin,
-        connectorId: "gmail",
+        connectorId: "google",
         externalAccountId: `sub-${randomBytes(4).toString("hex")}`,
         externalEmail: "priya@acme.com",
         grantedScopes: ALL_GMAIL_SCOPES,

@@ -14,6 +14,8 @@ import {
 } from "../types.js";
 import { GITHUB_PERMISSIONS, GitHubApiError, type GitHubClient, type GitHubRepoRef } from "./client.js";
 import { defaultBranchPreset, ONLY_REPOS_PRESET, WORKFLOW_FILES_PRESET } from "./presets.js";
+import { GITHUB_DEMO_FEATURE_BRANCH, GITHUB_DEMO_INJECTION_ISSUE, GITHUB_DEMO_REPO } from "./seed.js";
+import { GITHUB_WORDING } from "./wording.js";
 
 const CONNECTOR_ID = "github";
 
@@ -147,7 +149,12 @@ function branchFacts(upstream: GitHubRepoUpstream, branch: string | undefined): 
 }
 
 const REPO_FACTS = {
-  repo: { kind: "text", label: "Repository (owner/name)", format: "repository" },
+  repo: {
+    kind: "text",
+    label: "Repository (owner/name)",
+    format: "repository",
+    askReason: "because of which repository it uses",
+  },
   repo_visibility: { kind: "text", label: "Repository visibility (public, private or internal)" },
 } as const satisfies Record<string, FactDeclaration>;
 
@@ -157,6 +164,7 @@ const BRANCH_FACTS = {
     kind: "boolean",
     label: "It targets the default branch",
     falseLabel: "It targets another branch",
+    askReason: "because it targets the default branch",
   },
 } as const satisfies Record<string, FactDeclaration>;
 
@@ -165,6 +173,7 @@ const WORKFLOW_FACTS = {
     kind: "boolean",
     label: "It changes a GitHub Actions workflow",
     falseLabel: "It changes no workflow",
+    askReason: "because it changes a GitHub Actions workflow",
   },
 } as const satisfies Record<string, FactDeclaration>;
 
@@ -200,6 +209,7 @@ export const listRepos = defineGitHubAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: {},
+  example: {},
   async execute(ctx, args) {
     const { repos, hasMore } = await ctx.client.listRepos({ perPage: args.perPage, page: args.page });
     return {
@@ -268,6 +278,8 @@ export const getFile = defineGitHubAction({
   facts: REPO_FACTS,
   presets: [ONLY_REPOS_PRESET],
   conditionArgs: { path: "File path" },
+  wording: GITHUB_WORDING.getFile,
+  example: { repo: GITHUB_DEMO_REPO, path: "README.md" },
   async execute(ctx, args) {
     const file = await ctx.client.getFile({ ...splitRepo(args.repo), path: args.path, ref: args.ref });
     const text = file.truncated ? null : decodeText(file.contentBase64);
@@ -344,6 +356,7 @@ export const searchIssues = defineGitHubAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: { query: "Search text" },
+  example: { query: "deploy" },
   async execute(ctx, args) {
     const found = await ctx.client.searchIssues({
       q: issueSearchQuery(args),
@@ -386,6 +399,8 @@ export const createIssue = defineGitHubAction({
   facts: REPO_FACTS,
   presets: [ONLY_REPOS_PRESET],
   conditionArgs: { title: "Title", body: "Body" },
+  wording: GITHUB_WORDING.createIssue,
+  example: { repo: GITHUB_DEMO_REPO, title: "Flaky deploy", body: "Seen twice this week." },
   async execute(ctx, args) {
     const issue = await ctx.client.createIssue({
       ...splitRepo(args.repo),
@@ -421,6 +436,8 @@ export const commentIssue = defineGitHubAction({
   facts: REPO_FACTS,
   presets: [ONLY_REPOS_PRESET],
   conditionArgs: { body: "Comment" },
+  wording: GITHUB_WORDING.commentIssue,
+  example: { repo: GITHUB_DEMO_REPO, issueNumber: GITHUB_DEMO_INJECTION_ISSUE, body: "Looking into it." },
   async execute(ctx, args) {
     const comment = await ctx.client.createIssueComment({
       ...splitRepo(args.repo),
@@ -496,6 +513,8 @@ export const createPullRequest = defineGitHubAction({
   facts: { ...REPO_FACTS, ...BRANCH_FACTS },
   presets: [ONLY_REPOS_PRESET, defaultBranchPreset("opening a pull request into a default branch")],
   conditionArgs: { title: "Title", head: "Source branch" },
+  wording: GITHUB_WORDING.createPullRequest,
+  example: { repo: GITHUB_DEMO_REPO, title: "Allow Node 20", head: GITHUB_DEMO_FEATURE_BRANCH },
   async execute(ctx, args) {
     const target = decidedBranchTarget("github.create_pull_request", ctx, args.base);
     const base = target.branch;
@@ -560,6 +579,14 @@ export const commitFile = defineGitHubAction({
   facts: { ...REPO_FACTS, ...BRANCH_FACTS, ...WORKFLOW_FACTS },
   presets: [ONLY_REPOS_PRESET, defaultBranchPreset("committing to a default branch"), WORKFLOW_FILES_PRESET],
   conditionArgs: { path: "File path", message: "Commit message" },
+  wording: GITHUB_WORDING.commitFile,
+  example: {
+    repo: GITHUB_DEMO_REPO,
+    path: "docs/notes.md",
+    content: "Notes for the next release.",
+    message: "Add notes",
+    branch: GITHUB_DEMO_FEATURE_BRANCH,
+  },
   // The contents API needs the current blob sha to replace a file, so read it first (404: a new file).
   async execute(ctx, args) {
     const target = decidedBranchTarget("github.commit_file", ctx, args.branch);
@@ -613,6 +640,8 @@ export const deleteBranch = defineGitHubAction({
   facts: { ...REPO_FACTS, ...BRANCH_FACTS },
   presets: [ONLY_REPOS_PRESET, defaultBranchPreset("deleting a default branch")],
   conditionArgs: {},
+  wording: GITHUB_WORDING.deleteBranch,
+  example: { repo: GITHUB_DEMO_REPO, branch: GITHUB_DEMO_FEATURE_BRANCH },
   async execute(ctx, args) {
     await ctx.client.deleteBranch({ ...splitRepo(args.repo), branch: args.branch });
     return { repo: args.repo, branch: args.branch, deleted: true as const };

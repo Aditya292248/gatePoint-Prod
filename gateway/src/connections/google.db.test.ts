@@ -9,8 +9,9 @@ import { createHash, randomBytes } from "crypto";
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { EXPIRED_STATE_GRACE_MS } from "../lib/stateSweep";
 import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
 import { FakeGoogle, type IssueCodeOptions } from "../test/fakeGoogle";
 
@@ -134,7 +135,7 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
       // Stored hashed, bound to this user and tenant, for 10 minutes.
       const stateHash = createHash("sha256").update(params.state).digest("hex");
       const row = await prisma.oAuthState.findUniqueOrThrow({ where: { stateHash } });
-      expect([row.tenantId, row.userId, row.connectorId]).toEqual([t.tenantId, t.userIds.viewer, "gmail"]);
+      expect([row.tenantId, row.userId, row.connectorId]).toEqual([t.tenantId, t.userIds.viewer, "google"]);
       expect(row.expiresAt.getTime() - row.createdAt.getTime()).toBe(10 * 60 * 1000);
       expect(await prisma.oAuthState.count({ where: { stateHash: params.state } })).toBe(0);
     });
@@ -169,7 +170,7 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
         where: { tenantId: t.tenantId, userId: t.userIds.admin },
       });
       expect(connection).toMatchObject({
-        connectorId: "gmail",
+        connectorId: "google",
         externalAccountId: "google-sub-admin",
         externalEmail: "admin.mailbox@gmail.example.test",
         status: "ACTIVE",
@@ -194,7 +195,7 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
       });
       expect(added).toHaveLength(1);
       expect(added[0].payload).toMatchObject({
-        connectorId: "gmail",
+        connectorId: "google",
         ownerUserId: t.userIds.admin,
         grantedScopes: connection.grantedScopes,
         reconnected: false,
@@ -320,18 +321,50 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
     it("rejects an expired state", async () => {
       const authUrl = await start(t.tokens.viewer);
       const state = authUrl.searchParams.get("state")!;
-      await prisma.oAuthState.update({
-        where: { stateHash: createHash("sha256").update(state).digest("hex") },
-        data: { expiresAt: new Date(Date.now() - 1000) },
-      });
       const before = await tenantRows();
       const exchangesBefore = fake.requestsTo("/token").length;
+      const code = consent(authUrl);
 
-      const response = await callback(t.tokens.viewer, { code: consent(authUrl), state });
+      // Move only this process's clock past the TTL: a row expired in the database could be swept
+      // by another test file's /start meanwhile, which would answer invalid_state instead.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + google.OAUTH_STATE_TTL_MS + 1000 });
+      let response: Awaited<ReturnType<typeof callback>>;
+      try {
+        response = await callback(t.tokens.viewer, { code, state });
+      } finally {
+        vi.useRealTimers();
+      }
 
       expect(response.headers.location).toBe(errorRedirect("state_expired"));
       expect(fake.requestsTo("/token")).toHaveLength(exchangesBefore);
       await expectNoNewRows(before);
+    });
+
+    it("a just-expired state survives another user's start and still answers state_expired", async () => {
+      const authUrl = await start(t.tokens.viewer);
+      const state = authUrl.searchParams.get("state")!;
+      await prisma.oAuthState.update({
+        where: { stateHash: createHash("sha256").update(state).digest("hex") },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      const abandoned = await prisma.oAuthState.create({
+        data: {
+          stateHash: randomBytes(32).toString("hex"),
+          tenantId: t.tenantId,
+          userId: t.userIds.viewer,
+          connectorId: "gmail",
+          codeVerifier: "abandoned",
+          expiresAt: new Date(Date.now() - EXPIRED_STATE_GRACE_MS - 1000),
+        },
+      });
+
+      // The worst interleaving of a concurrent connect start: its sweep runs before this callback.
+      await start(t.tokens.admin);
+      const response = await callback(t.tokens.viewer, { code: consent(authUrl), state });
+
+      expect(response.headers.location).toBe(errorRedirect("state_expired"));
+      // The sweep still deletes rows expired for longer than the grace.
+      expect(await prisma.oAuthState.count({ where: { stateHash: abandoned.stateHash } })).toBe(0);
     });
 
     it("rejects a state issued to another user's session", async () => {
@@ -568,7 +601,7 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
       expect(revoked.map((entry) => entry.payload)).toEqual([
         {
           connectionId: connection.id,
-          connectorId: "gmail",
+          connectorId: "google",
           ownerUserId: t.userIds.viewer,
           revokedByUserId: t.userIds.viewer,
         },

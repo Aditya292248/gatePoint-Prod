@@ -264,7 +264,7 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
     expect(connections).toEqual([
       expect.objectContaining({
         userId: row.userId,
-        connectorId: "gmail",
+        connectorId: "google",
         status: "ACTIVE",
         externalEmail: "priya@acme.com",
       }),
@@ -281,7 +281,10 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
     // The session is an ordinary portal session: the dashboard and the demo endpoint accept it.
     const onboarding = await request(app).get("/v1/dashboard/onboarding").set("Cookie", browser.cookie);
     expect(onboarding.status).toBe(200);
-    expect(onboarding.body.gmail).toMatchObject({ connected: true, email: "priya@acme.com" });
+    expect(onboarding.body.connectors.find((c: { connector_id: string }) => c.connector_id === "gmail")).toMatchObject({
+      connected: true,
+      email: "priya@acme.com",
+    });
     expect(onboarding.body.mcp_url).toBe(RESOURCE);
     const current = await request(app).get("/v1/demo/current").set("Cookie", browser.cookie);
     expect(current.status).toBe(200);

@@ -432,7 +432,9 @@ describe('Consent page', () => {
     await userEvent.click(accounts.getByRole('button', { name: 'Reconnect GitHub' }));
 
     // Back to this very request after GitHub's sign-in.
-    expect(goTo).toHaveBeenCalledWith(`http://gateway.test/v1/connections/github/start?return_to=${SELF_PATH}`);
+    expect(goTo).toHaveBeenCalledWith(
+      `http://gateway.test/v1/connections/github/start?connector=github&return_to=${SELF_PATH}`,
+    );
     expect(screen.getByRole('status')).toHaveTextContent('Opening GitHub');
   });
 
@@ -506,7 +508,9 @@ describe('Consent page', () => {
 
     await userEvent.click(connect);
 
-    expect(goTo).toHaveBeenCalledWith(`http://gateway.test/v1/connections/google/start?return_to=${SELF_PATH}`);
+    expect(goTo).toHaveBeenCalledWith(
+      `http://gateway.test/v1/connections/google/start?connector=gmail&return_to=${SELF_PATH}`,
+    );
   });
 
   it('a connector this server cannot connect: explains it instead of a dead Connect button', async () => {
@@ -544,7 +548,9 @@ describe('Consent page', () => {
     renderConsent();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Connect Linear' }));
-    expect(goTo).toHaveBeenCalledWith(`http://gateway.test/v1/connections/linear/start?return_to=${SELF_PATH}`);
+    expect(goTo).toHaveBeenCalledWith(
+      `http://gateway.test/v1/connections/linear/start?connector=linear&return_to=${SELF_PATH}`,
+    );
   });
 
   it('no tools and no connectors on this gateway: says so and still lets the app be allowed', async () => {

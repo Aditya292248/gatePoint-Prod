@@ -1,29 +1,11 @@
 import React, { useRef, useState } from 'react';
-import {
-  Calendar,
-  Check,
-  ChevronRight,
-  Github,
-  HardDrive,
-  Lock,
-  Mail,
-  Minus,
-  Plug,
-  RotateCcw,
-  type LucideIcon,
-} from 'lucide-react';
+import { Check, ChevronRight, Lock, Minus, RotateCcw } from 'lucide-react';
 import { actionLabel } from '../../data/actionLabels';
 import { ALL_AGENTS, type PermissionsData, type Tool, type VerbId } from '../../data/types';
 import { Status } from '../../ui/kit';
 import { button, cx, iconButton, tableScroll } from '../../ui/styles';
+import { connectorIcon } from '../connections/connectors';
 import { ROLL_UP_LABEL, scopeName, toolChanged, verbCell, type VerbCell } from './grid';
-
-const TOOL_ICONS: Record<string, LucideIcon> = {
-  gmail: Mail,
-  github: Github,
-  calendar: Calendar,
-  drive: HardDrive,
-};
 
 /** What the cell's accessible name adds after its position: its state, where it comes from, its conditions. */
 function cellStatus(cell: VerbCell, isDefault: boolean): string {
@@ -168,7 +150,7 @@ const OverviewTable: React.FC<{
         </thead>
         <tbody>
           {tools.map((tool, row) => {
-            const Icon = TOOL_ICONS[tool.id] ?? Plug;
+            const Icon = connectorIcon(tool.icon);
             const changed = !isDefault && toolChanged(data, data.rules, agentId, tool.id);
             return (
               <tr key={tool.id} className="border-t border-gp-line" data-tool-row={tool.id}>

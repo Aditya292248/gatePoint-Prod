@@ -42,9 +42,11 @@ import { createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWTVerifyGetK
 import { z } from "zod";
 
 import { GOOGLE_SIGNIN_CALLBACK_PATH, getConfig, type GoogleOAuthConfig } from "../config";
+import { providerConfig } from "../providers/credentials";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
+import { expiredStateSweepCutoff } from "../lib/stateSweep";
 import { prisma } from "../prisma";
 import type { AuditLogContext } from "../services/auditLog";
 import { normalizeAccountEmail } from "../utils/accountEmail";
@@ -125,7 +127,7 @@ export interface GoogleIdentity {
  */
 export function googleSignInMode(): GoogleSignInMode {
   const config = getConfig();
-  if (config.google) return "google";
+  if (providerConfig("google")) return "google";
   if (config.googleSignInFake) return "fake";
   throw new HttpError(
     503,
@@ -155,8 +157,9 @@ export async function startGoogleSignIn(input: { returnPath?: string }): Promise
   const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
   const now = Date.now();
 
-  // Abandoned attempts leave rows behind; sweep the expired ones here rather than on a timer.
-  await prisma.portalLoginState.deleteMany({ where: { expiresAt: { lt: new Date(now) } } });
+  // Abandoned attempts leave rows behind; sweep them here rather than on a timer. Only rows past the
+  // grace go (lib/stateSweep.ts), so a just-expired state still answers state_expired.
+  await prisma.portalLoginState.deleteMany({ where: { expiresAt: { lt: expiredStateSweepCutoff(now) } } });
   await prisma.portalLoginState.create({
     data: {
       stateHash: hashState(state),
@@ -173,7 +176,7 @@ export async function startGoogleSignIn(input: { returnPath?: string }): Promise
     return { url: `${GOOGLE_SIGNIN_CALLBACK_PATH}?${params.toString()}`, state };
   }
 
-  const google = getConfig().google!;
+  const google = providerConfig("google")!;
   const url = new URL(google.authUrl);
   url.search = new URLSearchParams({
     client_id: google.clientId,
@@ -399,7 +402,7 @@ async function identify(
   if (mode === "fake") {
     return { ...FAKE_GOOGLE_IDENTITY };
   }
-  const google = getConfig().google!;
+  const google = providerConfig("google")!;
   const idToken = await exchangeCode(google, query.code, codeVerifier, log);
   return verifyGoogleIdToken(idToken, google, nonce);
 }

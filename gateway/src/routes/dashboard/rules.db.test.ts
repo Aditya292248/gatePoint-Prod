@@ -143,6 +143,7 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
           name: "Gmail",
           description: expect.stringContaining("email"),
           verb_labels: { read: "Read email", create: "Create draft", send: "Forward email" },
+          icon: "mail",
           connect: { provider: "google", path: "/v1/connections/google/start", available: expect.any(Boolean) },
         },
         {
@@ -155,6 +156,7 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
             send: "Commit files",
             delete: "Delete branches",
           },
+          icon: "github",
           connect: { provider: "github", path: "/v1/connections/github/start", available: expect.any(Boolean) },
         },
       ]);

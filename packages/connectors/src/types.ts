@@ -45,6 +45,34 @@ export interface FactDeclaration {
   // For a text fact derived in a canonical form (a lowercased owner/name): conditions on it must
   // use that form, and the gateway refuses any other spelling.
   format?: GridValueFormat;
+  // Why a rule on this fact asks the reviewer, completing "Your rule asks you before it can forward
+  // an email ...": "when it is addressed to someone outside your workspace".
+  askReason?: string;
+  // For a number fact that changes as time passes with nothing else changing ("Hours until it
+  // starts", in whole hours, goes down by one every hour): the length of one step, in ms. When an
+  // approved call is checked again before it runs, the gateway accepts exactly the drift the time
+  // since the request explains (factDriftExplained); any other difference is a real change upstream
+  // and needs a fresh approval (facts_changed). Without it, any difference does.
+  countsDownEveryMs?: number;
+}
+
+// Clock difference between the request and the check that factDriftExplained tolerates.
+export const FACT_DRIFT_SKEW_MS = 60_000;
+
+// Whether a counting-down fact went from `approved` to `current` in `elapsedMs` by time alone. With
+// whole steps rounded down, after d steps (fractional) the value is between approved - ceil(d) and
+// approved - floor(d); FACT_DRIFT_SKEW_MS widens d either way for the two clocks.
+export function factDriftExplained(
+  declaration: Pick<FactDeclaration, "countsDownEveryMs">,
+  approved: FactValue | undefined,
+  current: FactValue | undefined,
+  elapsedMs: number,
+): boolean {
+  const step = declaration.countsDownEveryMs;
+  if (!step || step <= 0 || typeof approved !== "number" || typeof current !== "number") return false;
+  const most = (Math.max(0, elapsedMs) + FACT_DRIFT_SKEW_MS) / step;
+  const least = Math.max(0, elapsedMs - FACT_DRIFT_SKEW_MS) / step;
+  return current >= approved - Math.ceil(most) && current <= approved - Math.floor(least);
 }
 
 // A condition row the builder offers by name ("Only these repos"), on top of the generic field,
@@ -132,7 +160,38 @@ export interface ActionDefinition<
   conditionArgs: Readonly<Record<string, string>>;
   // Named condition rows for this action's fields, in the order the builder lists them.
   presets?: readonly ConditionPreset[];
+  // Arguments that run against the connector's fake (manifest.fake), for the shared conformance
+  // suite (conformance.test.ts) and the docs. Required for every exported connector.
+  example?: z.input<TArgs>;
+  // How the dashboard words this action (approvals, activity, rule preview). Every field has a
+  // default built from the title, so a connector without wording still reads sensibly.
+  wording?: ActionWording;
   execute(ctx: ActionContext<TClient>, args: z.output<TArgs>): Promise<z.input<TResult>>;
+}
+
+// How the dashboard words one action. Everything an agent sent is untrusted: pass each argument
+// through displayText (wording.ts) before it goes into a sentence.
+export interface ActionWording {
+  // "<agent> asked to <phrase>" on the Activity page: "forward an email". Default: the title with a
+  // lowercase first letter.
+  phrase?: string;
+  // The action's short name in other Activity lines ("Gmail forward ran in 212 ms"). Default: the title.
+  noun?: string;
+  // An argument the Activity line quotes after the phrase (create_draft's subject). Default: none.
+  quotedArg?: string;
+  // The reviewer's one sentence about a held call, from its validated args and the target policy
+  // decided on (null when none was recorded). Default: the title.
+  summary?(args: Readonly<Record<string, unknown>>, target: ActionTarget | null): string;
+  // The rule preview's line, from the derived facts alone (a preview never shows args). Default: the title.
+  preview?(derived: DerivedFacts): string;
+  // Warnings the reviewer sees beside the sentence, from the derived facts ("External recipient").
+  flags?(derived: DerivedFacts): readonly ApprovalFlag[];
+}
+
+// A warning on a held call. `code` is stable for the web app ("external_recipient"); `label` is shown.
+export interface ApprovalFlag {
+  code: string;
+  label: string;
 }
 
 // Any action of a connector whose client type is TClient. `any` keeps the args and result schemas
@@ -164,6 +223,59 @@ export interface ConnectorManifest<TClient = unknown> {
   // A verb without one shows its generic name ("Read").
   verbLabels?: Partial<Record<Verb, string>>;
   connect?: ConnectorConnect;
+  // The dashboard icon, by name (CONNECTOR_ICONS). Default "plug".
+  icon?: ConnectorIcon;
+  // What the tools return that other people wrote, for the MCP instructions' untrusted-content line
+  // ("emails", "event descriptions").
+  untrustedContent?: string;
+  // A fresh in-process stand-in seeded with demo data: CONNECTOR_MODE=fake, tests, and the
+  // conformance suite, which runs every action's `example` against it. Required for every exported
+  // connector.
+  fake?(): TClient;
+  // The real upstream client, for a gateway that runs this connector without a hand-written adapter.
+  client?: ConnectorClientKit<TClient>;
+}
+
+// Icon names the dashboard knows. A connector picks one; an unknown name shows "plug".
+export const CONNECTOR_ICONS = [
+  "mail",
+  "calendar",
+  "hard-drive",
+  "github",
+  "file-text",
+  "table",
+  "list",
+  "plug",
+] as const;
+export type ConnectorIcon = (typeof CONNECTOR_ICONS)[number];
+
+export interface ConnectorClientOptions {
+  // A current access token for the connection, from the gateway's credential vault. forceRefresh:
+  // the upstream refused the last one, so fetch a new one rather than the cached token.
+  getAccessToken(options?: { forceRefresh?: boolean }): Promise<string>;
+}
+
+// What an error a connector's client threw means for the call. "unauthorized" is a 401: the gateway
+// refreshes the token and retries the request once, then treats the connection as broken.
+export type UpstreamErrorKind = "unauthorized" | "timeout" | "rate_limited" | "network" | "http";
+
+export interface ConnectorClientKit<TClient> {
+  // The client for one connection. The gateway gives it tokens; it never sees a refresh token.
+  create(options: ConnectorClientOptions): TClient;
+  // How to read an error the client threw; undefined when it is not one of the client's own.
+  errorKind(error: unknown): UpstreamErrorKind | undefined;
+}
+
+// errorKind for a client whose errors are one class with `status` and `kind` (CalendarApiError, ...).
+export function apiErrorKind(
+  ErrorClass: abstract new (...args: never[]) => Error & { status: number; kind?: string },
+): (error: unknown) => UpstreamErrorKind | undefined {
+  return (error) => {
+    if (!(error instanceof ErrorClass)) return undefined;
+    if (error.status === 401) return "unauthorized";
+    const kind = error.kind;
+    return kind === "timeout" || kind === "rate_limited" || kind === "network" ? kind : "http";
+  };
 }
 
 // Keeps the literal types of an action's schemas while checking it against ActionDefinition.

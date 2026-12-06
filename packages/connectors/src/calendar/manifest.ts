@@ -1,6 +1,8 @@
-import type { ConnectorManifest } from "../types.js";
+import { apiErrorKind, type ConnectorManifest } from "../types.js";
 import { createEvent, deleteEvent, getEvent, listEvents, updateEvent } from "./actions.js";
-import type { CalendarClient } from "./client.js";
+import { CalendarApiError, createCalendarClient, type CalendarClient } from "./client.js";
+import { FakeCalendarClient } from "./fake.js";
+import { demoCalendar } from "./seed.js";
 
 export const calendarConnector: ConnectorManifest<CalendarClient> = {
   id: "calendar",
@@ -14,6 +16,14 @@ export const calendarConnector: ConnectorManifest<CalendarClient> = {
     update: "Change events",
     delete: "Delete events",
   },
-  // The same Google sign-in as Gmail; the calendar scopes are added to it when the gateway wires this in.
+  // The same Google connection as Gmail: connecting Calendar adds its scopes to that account's grant.
   connect: { provider: "google", path: "/v1/connections/google/start" },
+  icon: "calendar",
+  untrustedContent: "event descriptions",
+  // Relative to now, so "tomorrow" is always tomorrow. The gateway keeps one per connection.
+  fake: () => new FakeCalendarClient({ events: demoCalendar() }),
+  client: {
+    create: ({ getAccessToken }) => createCalendarClient({ getAccessToken: () => getAccessToken() }),
+    errorKind: apiErrorKind(CalendarApiError),
+  },
 };
