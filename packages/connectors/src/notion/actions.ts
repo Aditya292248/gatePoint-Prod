@@ -98,12 +98,14 @@ interface Ancestry {
 // Walks up from `parent` to the workspace. Pages and databases are recorded; blocks (a toggle, a column)
 // are passed through to the page they sit on.
 //
-// Sharing a page with the integration shares everything under it, so between any shared page and the
-// target the walk can read every step. When it reaches a page or database it cannot read (the person
-// shared a page but not its parent), it records that id from the parent pointer and stops, with
-// `complete: false`. A rule naming a page Notion lets the integration see is decided correctly either
-// way. Any other failure (rate limit, outage) propagates, so policy is never evaluated on a partial chain
-// that looks whole.
+// When the walk reaches a page or database it cannot read (the person shared a page but not its parent),
+// it records that id from the parent pointer and stops, with `complete: false`. Nothing above that point
+// is known:
+// - ancestor_ids lacks the pages higher up, so a rule like "never under Finance" cannot see Finance
+//   there. Rules must treat ancestry_complete: false as unknown (ask) rather than as "not under it".
+// - shared_to_web is reported true, because a published page could sit above the unreadable one.
+// Any other failure (rate limit, outage) propagates, so policy is never evaluated on a partial chain that
+// looks whole.
 export async function walkAncestors(client: NotionClient, start: NotionParent): Promise<Ancestry> {
   const ancestorIds: string[] = [];
   const seen = new Set<string>();
@@ -140,7 +142,8 @@ export async function walkAncestors(client: NotionClient, start: NotionParent): 
       // Blocks only live on pages, so an unreadable block still means "on a page".
       ancestorIds.push(step.id);
       containerType ??= step.type === "database" ? "database" : "page";
-      return { ancestorIds, containerType, complete: false, sharedToWeb };
+      // Whether anything above is published is unknown, so treat it as published: fail closed.
+      return { ancestorIds, containerType, complete: false, sharedToWeb: true };
     }
   }
   throw new Error(`Notion parent chain is deeper than ${MAX_ANCESTOR_DEPTH}`);
@@ -216,7 +219,8 @@ const ANCESTRY_FACTS = {
   },
   shared_to_web: {
     kind: "boolean",
-    label: "It is in a page published to the web",
+    // True as well when a page above could not be read: unknown counts as published.
+    label: "It may be in a page published to the web",
     falseLabel: "It is not in a page published to the web",
   },
 } as const satisfies Record<string, FactDeclaration>;

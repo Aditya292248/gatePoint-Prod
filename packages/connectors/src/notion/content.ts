@@ -107,8 +107,9 @@ function withinDomain(host: string, domain: string): boolean {
   return d !== "" && (host === d || host.endsWith(`.${d}`));
 }
 
-// Links to Notion itself (another page, a published notion.site page) are not external.
-const NOTION_DOMAINS = ["notion.so", "notion.site"];
+// Links into Notion's own app are not external. notion.site is: anyone can publish a page there
+// (attacker.notion.site), so a link to it can carry data out like any other site.
+const NOTION_DOMAINS = ["notion.so"];
 
 export function isExternalHost(host: string, tenantVerifiedDomains: readonly string[]): boolean {
   return ![...NOTION_DOMAINS, ...tenantVerifiedDomains].some((domain) => withinDomain(host, domain));

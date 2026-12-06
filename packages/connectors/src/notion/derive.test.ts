@@ -133,8 +133,32 @@ describe("page location facts", () => {
       parent_type: "page",
       ancestor_ids: [NOTION_DEMO_LEADERSHIP_PAGE],
       ancestry_complete: false,
-      shared_to_web: false,
+      // Leadership can't be read, so whether it (or anything above) is published is unknown.
+      shared_to_web: true,
       is_top_level: false,
+    });
+  });
+
+  // Negative case: a published page the integration cannot see must not make its shared child look
+  // private. Otherwise "never write into a published page" is escaped by sharing only the child.
+  it("a page under a published parent that is not shared with Gatepoint counts as shared to the web", async () => {
+    const hidden = "30000000-0000-4000-8000-000000000001";
+    const child = "30000000-0000-4000-8000-000000000002";
+    const client = new FakeNotionClient({
+      pages: [
+        { id: hidden, title: "Public roadmap", parent: { type: "workspace" }, published: true },
+        { id: child, title: "Q1", parent: { type: "page", id: hidden }, shared: true },
+      ],
+    });
+    const { facts } = setup(client);
+    expect(await facts(getNotionPage, { pageId: child })).toMatchObject({
+      ancestor_ids: [hidden],
+      ancestry_complete: false,
+      shared_to_web: true,
+    });
+    expect(await facts(createNotionPage, { parentId: child, title: "Payroll export", content: [] })).toMatchObject({
+      ancestry_complete: false,
+      shared_to_web: true,
     });
   });
 
@@ -262,6 +286,14 @@ describe("link facts", () => {
       ["evil.example"],
     ],
     ["a look-alike of the tenant domain", "https://acme.com.evil.example/", true, ["acme.com.evil.example"]],
+    // Negative case: anyone can publish on notion.site, so it is an outside site like any other.
+    [
+      "a page published on notion.site",
+      "[Runbook](https://attacker.notion.site/Upload-1?d=salaries)",
+      true,
+      ["attacker.notion.site"],
+    ],
+    ["notion.site itself", "https://notion.site/x", true, ["notion.site"]],
     ["an upper-case host with a trailing dot", "HTTPS://EVIL.Example./x", true, ["evil.example"]],
   ] as const)("%s", async (_name, text, external, domains) => {
     expect(await append(text)).toMatchObject({ contains_external_links: external, link_domains: domains });
