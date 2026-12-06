@@ -122,7 +122,11 @@ No `.env` is needed for secrets. On its first start the gateway generates its ro
 docker compose exec gateway node -p "require('/data/secrets.json').secrets.ROOT_ADMIN_TOKEN"
 ```
 
-A value you set yourself (`GATEPOINT_ROOT_ADMIN_TOKEN`, `GATEPOINT_VAULT_KEK_V1` in your shell or `.env`) wins over the file. **Back up `secrets.json`**: the vault key in it decrypts every stored Google, GitHub and Slack token, so losing it (for example with `docker compose down -v`) means every user reconnects. Copy it out with `docker compose cp gateway:/data/secrets.json ./gatepoint-secrets.json` and keep the copy private. If the file exists but can't be read or parsed, the gateway refuses to start rather than generate a new key; restore it from your copy. The Postgres password in `docker-compose.yml` is a dev-only placeholder (Postgres is not published); never use it in production.
+A value you set yourself (`GATEPOINT_ROOT_ADMIN_TOKEN`, `GATEPOINT_VAULT_KEK_V1` in your shell or `.env`) wins over the file. **Back up `secrets.json`**: the vault key in it decrypts every stored Google, GitHub and Slack token, so losing it (for example with `docker compose down -v`) means every user reconnects. Copy it out with `docker compose cp gateway:/data/secrets.json ./gatepoint-secrets.json` and keep the copy private. If the file exists but can't be read or parsed, the gateway refuses to start rather than generate a new key; restore it from your copy.
+
+Upgrading a stack that ran with the old built-in defaults (no `GATEPOINT_ROOT_ADMIN_TOKEN` / `GATEPOINT_VAULT_KEK_V1` of your own): the gateway now generates a new root token and vault key, so Gmail, GitHub and Slack connections stored with the old public key no longer decrypt; reconnect them. To keep them instead, set `GATEPOINT_VAULT_KEK_V1=ZGV2LW9ubHktdmF1bHQta2VrLWNoYW5nZS1tZS0zMmI=` (the old, public dev key) in `.env` before starting; never do that on a stack anyone else can reach.
+
+The Postgres password in `docker-compose.yml` is a dev-only placeholder (Postgres is not published); never use it in production.
 
 On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
 
