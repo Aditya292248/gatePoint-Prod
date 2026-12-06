@@ -145,6 +145,31 @@ describe("repository format", () => {
   });
 });
 
+describe("upper_case and lower_case formats", () => {
+  const row = (operator: string, value: unknown) =>
+    gridConditionSchema.parse({ field: "derived.team_key", operator, value, effect: "BLOCK" });
+
+  // A Linear team key is derived as "SEC": a Block row on "sec" would never match and let every call
+  // through, so it is refused instead.
+  it("refuses a value in the other case, in any entry of a list", () => {
+    expect(gridConditionFormatProblem(row("in", ["ENG", "SEC"]), "upper_case")).toBeNull();
+    expect(gridConditionFormatProblem(row("equals", "sec"), "upper_case")).toBe(
+      'needs upper case text, as this field is compared in upper case ("SEC")',
+    );
+    expect(gridConditionFormatProblem(row("not_in", ["ENG", "Sec"]), "upper_case")).toMatch(/upper case/);
+    expect(gridConditionFormatProblem(row("prefix", "se"), "upper_case")).toMatch(/upper case/);
+  });
+
+  it("lower_case is the same rule the other way", () => {
+    expect(gridConditionFormatProblem(row("equals", "completed"), "lower_case")).toBeNull();
+    expect(gridConditionFormatProblem(row("in", ["Completed"]), "lower_case")).toMatch(/lower case \("completed"\)/);
+  });
+
+  it("leaves booleans and numbers alone", () => {
+    expect(gridConditionFormatProblem(row("equals", true), "upper_case")).toBeNull();
+  });
+});
+
 describe("text in / not_in in the engine", () => {
   // "Only these repositories" compiles to a not_in Block row; a lookalike name must not pass as one
   // of the list, which contains_any would let it.

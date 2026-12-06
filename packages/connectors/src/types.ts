@@ -203,7 +203,7 @@ export type AnyActionDefinition<TClient = any> = ActionDefinition<any, any, TCli
 // them in, and the gateway route that starts it (a browser navigation that returns to the web app
 // with ?connected=<connector id> or ?error=<code>&connector=<connector id>). A connector without one
 // is listed in the dashboard but cannot be connected there yet.
-export const CONNECT_PROVIDERS = ["google", "github", "microsoft", "notion"] as const;
+export const CONNECT_PROVIDERS = ["google", "github", "microsoft", "notion", "linear"] as const;
 export type ConnectProvider = (typeof CONNECT_PROVIDERS)[number];
 
 export interface ConnectorConnect {
@@ -446,7 +446,15 @@ export function presetCondition(action: AnyActionDefinition, presetId: string, i
   let value: GridCondition["value"];
   if (GRID_LIST_OPERATORS.has(preset.operator)) {
     const typed = (input.values ?? []).map((entry) => entry.trim()).filter((entry) => entry !== "");
-    const entries = field.format === "repository" ? typed.map(normalizeRepositoryName) : typed;
+    const entries = typed.map((entry) =>
+      field.format === "repository"
+        ? normalizeRepositoryName(entry)
+        : field.format === "upper_case"
+          ? entry.toUpperCase()
+          : field.format === "lower_case"
+            ? entry.toLowerCase()
+            : entry,
+    );
     value = [...new Set(entries)];
     if (value.length === 0) throw new PresetInputError(`${preset.label}: enter at least one entry`);
   } else {
