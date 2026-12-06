@@ -535,8 +535,14 @@ function parseVaultKeyring(source: NodeJS.ProcessEnv, issues: string[]): VaultKe
   // A current KEK that is set but invalid was reported above.
   if (!keys.has(currentVersion) && !invalidVersions.has(currentVersion)) {
     if (source.NODE_ENV === "production") {
+      // Nothing about the vault set at all: the gateway would have generated a key into a mounted data
+      // directory (lib/bootstrapSecrets.ts), so there is none.
+      const dataDirHint =
+        versionSet || keys.size > 0 || invalidVersions.size > 0
+          ? ""
+          : " Mount a volume at /data (or set GATEPOINT_DATA_DIR to a directory) and the gateway generates one into secrets.json there on first start, or set it yourself.";
       issues.push(
-        `${currentName} is required in production: the credential vault encrypts stored credentials with it (generate one with: ${KEK_GENERATE_COMMAND}).`,
+        `${currentName} is required in production: the credential vault encrypts stored credentials with it.${dataDirHint} (Generate one with: ${KEK_GENERATE_COMMAND}.)`,
       );
     } else if (versionSet) {
       issues.push(`VAULT_KEK_CURRENT_VERSION is ${currentVersion}, but ${currentName} is not set.`);

@@ -67,7 +67,18 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/app -w /app node:24-alpine
 
 The script generates the root admin token, the credential vault key (`GATEPOINT_VAULT_KEK_V1`) and the Postgres password on the server and writes them to `.env` without printing them (mode 600). It sets `GATEPOINT_DOMAIN`, derives every URL from it, forces real connectors and no fake sign-in, and prints the two Google redirect URIs for step 5. It refuses an IP address, a URL, a port, a name that can't be public, `GATEPOINT_GOOGLE_SIGNIN_FAKE=true` and `GATEPOINT_CONNECTOR_MODE=fake`, and writes nothing when it refuses. Running it again keeps existing values.
 
-Where the gateway's secrets live: **values in `.env` win.** Anything `.env` doesn't set, the gateway generates on its first start into `/data/secrets.json` in the `gateway-data` volume: with this script that is the CA key that signs audit checkpoints, and on a setup without these `.env` lines also the root admin token and the vault key. Back up both `.env` and that file ([Back up](#back-up)): losing the vault key, wherever it lives, makes every stored credential unreadable. Once the vault key is in `.env`, keep it there: removed, it is replaced by a new one, and credentials stored with the old one can no longer be read.
+Where the gateway's secrets live: **values in `.env` win.** Anything `.env` doesn't set, the gateway generates on its first start into `/data/secrets.json` in the `gateway-data` volume: with this script that is the CA key that signs audit checkpoints, and on a setup without these `.env` lines also the root admin token and the vault key. Back up both `.env` and that file ([Back up](#back-up)): losing the vault key, wherever it lives, makes every stored credential unreadable. Once the vault key is in `.env`, keep it there: removed, the gateway generates a new one into `secrets.json` and then refuses to start, because the credentials already stored don't open with it.
+
+| Secret                           | Production (`env.mjs --prod`)                       | Local dev (`docker compose up`, no `.env`)          | If it is lost                                                                                |
+| -------------------------------- | --------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Credential vault key             | `GATEPOINT_VAULT_KEK_V1` in `.env`                  | `VAULT_KEK_V1` in `/data/secrets.json`              | Every stored Google, GitHub and Slack credential is unreadable: users reconnect. Back it up. |
+| Root admin token                 | `GATEPOINT_ROOT_ADMIN_TOKEN` in `.env`              | `ROOT_ADMIN_TOKEN` in `/data/secrets.json`          | Set a new one; nothing stored depends on it.                                                 |
+| CA key (signs audit checkpoints) | `GW_CA_ED25519_PRIVATE_B64` in `/data/secrets.json` | `GW_CA_ED25519_PRIVATE_B64` in `/data/secrets.json` | New checkpoints are signed with a new key. Back it up.                                       |
+| Postgres password                | `GATEPOINT_POSTGRES_PASSWORD` in `.env`             | `change-me` in `docker-compose.yml`                 | Reset it in Postgres.                                                                        |
+
+Back up `.env` and `/data/secrets.json` (in the `gateway-data` volume), together, and apart from the database dumps.
+
+If an `.env` value and `secrets.json` both hold a secret, with different values, the gateway uses the `.env` one and logs a warning naming the variable (never the values).
 
 Then set who may sign up. Until you do, **anyone who can open the URL can create a workspace**, and the script warns about it:
 

@@ -124,7 +124,15 @@ docker compose exec gateway node -p "require('/data/secrets.json').secrets.ROOT_
 
 A value you set yourself (`GATEPOINT_ROOT_ADMIN_TOKEN`, `GATEPOINT_VAULT_KEK_V1` in your shell or `.env`) wins over the file. **Back up `secrets.json`**: the vault key in it decrypts every stored Google, GitHub and Slack token, so losing it (for example with `docker compose down -v`) means every user reconnects. Copy it out with `docker compose cp gateway:/data/secrets.json ./gatepoint-secrets.json` and keep the copy private. If the file exists but can't be read or parsed, the gateway refuses to start rather than generate a new key; restore it from your copy.
 
-Upgrading a stack that ran with the old built-in defaults (no `GATEPOINT_ROOT_ADMIN_TOKEN` / `GATEPOINT_VAULT_KEK_V1` of your own): the gateway now generates a new root token and vault key, so Gmail, GitHub and Slack connections stored with the old public key no longer decrypt; reconnect them. To keep them instead, set `GATEPOINT_VAULT_KEK_V1=ZGV2LW9ubHktdmF1bHQta2VrLWNoYW5nZS1tZS0zMmI=` (the old, public dev key) in `.env` before starting; never do that on a stack anyone else can reach.
+| Secret                     | Production (`env.mjs --prod`)          | Local dev (no `.env`)                      | Back up                                               |
+| -------------------------- | -------------------------------------- | ------------------------------------------ | ----------------------------------------------------- |
+| Credential vault key       | `GATEPOINT_VAULT_KEK_V1` in `.env`     | `VAULT_KEK_V1` in `/data/secrets.json`     | Yes: without it every stored credential is unreadable |
+| Root admin token           | `GATEPOINT_ROOT_ADMIN_TOKEN` in `.env` | `ROOT_ADMIN_TOKEN` in `/data/secrets.json` | Replaceable                                           |
+| CA key (audit checkpoints) | `/data/secrets.json`                   | `/data/secrets.json`                       | Yes                                                   |
+
+If `.env` and `secrets.json` both set a secret to different values, `.env` wins and the log names the variable. When the vault key comes from `secrets.json`, the gateway checks at startup that it opens the credentials already stored, and refuses to start if it doesn't.
+
+Upgrading a stack that ran with the old built-in defaults (no `GATEPOINT_ROOT_ADMIN_TOKEN` / `GATEPOINT_VAULT_KEK_V1` of your own): the gateway generates a new root token and vault key, and if Gmail, GitHub or Slack connections were stored with the old public key, it refuses to start and says so. Set `GATEPOINT_VAULT_KEK_V1=ZGV2LW9ubHktdmF1bHQta2VrLWNoYW5nZS1tZS0zMmI=` (the old, public dev key) in `.env` and start again to keep them; never do that on a stack anyone else can reach. To drop them instead, delete the stored credentials (`docker compose exec postgres psql -U gatepoint -d gatepoint -c 'DELETE FROM "VaultedCredential"'`), start again, and reconnect.
 
 The Postgres password in `docker-compose.yml` is a dev-only placeholder (Postgres is not published); never use it in production.
 

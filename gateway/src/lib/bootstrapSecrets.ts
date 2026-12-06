@@ -65,6 +65,12 @@ export interface BootstrapSecretsOptions {
   readonly defaultDataDir?: string;
   /** The mount table (/proc/self/mountinfo), or null where there is none (not Linux). */
   readonly readMountinfo?: () => string | null;
+  /** How long to wait for another gateway's lock on the file before refusing to start (default 15s). */
+  readonly lockTimeoutMs?: number;
+  /** A lock older than this was left by a gateway that died holding it, and is taken over (default 10s). */
+  readonly staleLockMs?: number;
+  /** Creates the file as a hard link to the written temp file (default fs.linkSync). */
+  readonly link?: (existing: string, newPath: string) => void;
 }
 
 function isUnset(value: string | undefined): boolean {
@@ -177,6 +183,24 @@ function readSecretsFile(file: string): Record<string, string> | null {
   return result;
 }
 
+function cantWrite(file: string, error: unknown): BootstrapSecretsError {
+  return new BootstrapSecretsError(
+    `Can't write ${file} (${errorCode(error)}). The gateway refuses to start with secrets it can't keep: they would change on every start. Make ${path.dirname(file)} writable by the gateway's user, or set the secrets in the environment.`,
+  );
+}
+
+function removeQuietly(file: string): void {
+  try {
+    unlinkSync(file);
+  } catch {
+    // Already gone.
+  }
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 /** Writes `text` to a new file next to `file`, mode 0600, flushed to disk. Returns its path. */
 function writeTempFile(file: string, text: string): string {
   const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
@@ -190,37 +214,96 @@ function writeTempFile(file: string, text: string): string {
   return temp;
 }
 
+/** Errors from link() on filesystems without hard links: SMB/CIFS, FAT, some Docker Desktop bind mounts. */
+const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV"]);
+
 /**
  * Saves `secrets` to `file` atomically: a reader sees the old file or the new one, never part of one.
- * With `create`, an existing file is never replaced: returns false if another process created it first.
+ * Called with the lock held (withLock). With `create`, an existing file is never replaced: link()
+ * fails if one appeared, and the caller then reads back whatever is there.
  */
-function saveSecretsFile(file: string, secrets: Record<string, string>, create: boolean): boolean {
+function saveSecretsFile(
+  file: string,
+  secrets: Record<string, string>,
+  create: boolean,
+  link: (existing: string, newPath: string) => void,
+): void {
   const text = `${JSON.stringify({ version: FILE_VERSION, secrets }, null, 2)}\n`;
   let temp: string;
   try {
     temp = writeTempFile(file, text);
   } catch (error) {
-    throw new BootstrapSecretsError(
-      `Can't write ${file} (${errorCode(error)}). The gateway refuses to start with secrets it can't keep: they would change on every start. Make ${path.dirname(file)} writable by the gateway's user, or set the secrets in the environment.`,
-    );
+    throw cantWrite(file, error);
   }
   try {
-    if (create) {
-      // link fails if the file exists, so two gateways starting on one volume can't both create it.
-      linkSync(temp, file);
-      unlinkSync(temp);
-    } else {
+    if (!create) {
+      renameSync(temp, file);
+      return;
+    }
+    try {
+      link(temp, file);
+      removeQuietly(temp);
+    } catch (error) {
+      if (errorCode(error) === "EEXIST") {
+        removeQuietly(temp);
+        return;
+      }
+      if (!NO_HARD_LINKS.has(errorCode(error))) throw error;
+      // No hard links here. The lock keeps other gateways out, and the file didn't exist when this
+      // one read it under the lock, so a rename creates it, still atomically for readers.
       renameSync(temp, file);
     }
-    return true;
   } catch (error) {
+    removeQuietly(temp);
+    throw cantWrite(file, error);
+  }
+}
+
+/**
+ * Runs `fn` holding <file>.lock, so gateways starting together on one volume generate and save
+ * one set of secrets between them. Only taken when something has to be generated. A lock older
+ * than `staleLockMs` is left from a gateway that died holding it (the work takes milliseconds),
+ * so it is taken over.
+ */
+function withLock<T>(file: string, options: BootstrapSecretsOptions, fn: () => T): T {
+  const lock = `${file}.lock`;
+  const staleLockMs = options.staleLockMs ?? 10_000;
+  const timeoutMs = options.lockTimeoutMs ?? 15_000;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    let fd: number;
     try {
-      unlinkSync(temp);
-    } catch {
-      // Already gone.
+      fd = openSync(lock, "wx", 0o600);
+    } catch (error) {
+      if (errorCode(error) !== "EEXIST") throw cantWrite(file, error);
+      let age: number;
+      try {
+        age = Date.now() - statSync(lock).mtimeMs;
+      } catch {
+        continue; // Released a moment ago.
+      }
+      if (age > staleLockMs) {
+        removeQuietly(lock);
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new BootstrapSecretsError(
+          `${lock} was held for ${Math.round(timeoutMs / 1000)}s by another gateway saving secrets on this volume. If no other gateway is starting, delete ${lock} and start again.`,
+        );
+      }
+      sleepSync(50);
+      continue;
     }
-    if (create && errorCode(error) === "EEXIST") return false;
-    throw new BootstrapSecretsError(`Can't write ${file} (${errorCode(error)}).`);
+    try {
+      writeSync(fd, `${process.pid}\n`);
+    } finally {
+      closeSync(fd);
+    }
+    try {
+      return fn();
+    } finally {
+      removeQuietly(lock);
+    }
   }
 }
 
@@ -260,6 +343,7 @@ function permissionWarnings(file: string): string[] {
 /**
  * Fills the unset bootstrap secrets in `env` (process.env at startup) from <dataDir>/secrets.json,
  * generating and saving any the file doesn't have yet. Values already set in `env` are never changed.
+ * Generating holds <file>.lock, so gateways starting together on one volume agree on one set.
  * Does nothing when no data directory is mounted. Throws BootstrapSecretsError when the file can't be
  * read, parsed or written; `env` is unchanged then.
  */
@@ -271,31 +355,70 @@ export function applyBootstrapSecrets(
   if (dir === null) return { file: null, generated: [], loaded: [], warnings: [] };
   const file = path.join(dir, SECRETS_FILE_NAME);
 
-  // Twice at most: a second pass only happens when another gateway created the file in between.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const stored = readSecretsFile(file);
-    const merged: NodeJS.ProcessEnv = { ...env };
-    const loaded: string[] = [];
-    for (const [name, value] of Object.entries(stored ?? {})) {
-      if (isUnset(merged[name])) {
-        merged[name] = value;
-        loaded.push(name);
+  let stored = readSecretsFile(file);
+  let generated: string[] = [];
+  if (Object.keys(generateMissing(merge(env, stored).merged)).length > 0) {
+    // Generate under the lock, from a fresh read: another gateway on this volume may have just saved
+    // the same names, and two gateways must never run with different vault keys.
+    stored = withLock(file, options, () => {
+      const current = readSecretsFile(file);
+      const missing = generateMissing(merge(env, current).merged);
+      if (Object.keys(missing).length === 0) return current;
+      saveSecretsFile(file, { ...current, ...missing }, current === null, options.link ?? linkSync);
+      // Use what is on disk, not what was meant to be written: if another gateway still got in
+      // (a lock taken over as stale), its values are the ones every gateway reads from now on.
+      const saved = readSecretsFile(file);
+      if (saved === null || Object.keys(generateMissing(merge(env, saved).merged)).length > 0) {
+        refuse(file, "keeps changing while the gateway writes it.");
       }
-    }
-    const generated = generateMissing(merged);
-    const names = Object.keys(generated);
-    if (names.length > 0 && !saveSecretsFile(file, { ...stored, ...generated }, stored === null)) continue;
-
-    // Generated names may be set to "" in env (compose passes ${GATEPOINT_X:-}): overwrite those too.
-    Object.assign(env, Object.fromEntries(loaded.map((name) => [name, merged[name]])), generated);
-    return {
-      file,
-      generated: names,
-      loaded,
-      warnings: stored === null && names.length === 0 ? [] : permissionWarnings(file),
-    };
+      generated = Object.keys(missing).filter((name) => saved[name] === missing[name]);
+      return saved;
+    });
   }
-  refuse(file, "keeps changing while the gateway reads it.");
+
+  const { merged, loaded, differing } = merge(env, stored);
+  // Names from the file may be set to "" in env (compose passes ${GATEPOINT_X:-}): overwrite those too.
+  Object.assign(env, Object.fromEntries(loaded.map((name) => [name, merged[name]])));
+  return {
+    file,
+    generated,
+    loaded: loaded.filter((name) => !generated.includes(name)),
+    warnings: [
+      ...differing.map(
+        (name) =>
+          `${name} is set in the environment and differs from the one in ${file}; the environment's value is used.`,
+      ),
+      ...(stored === null ? [] : permissionWarnings(file)),
+    ],
+  };
+}
+
+/**
+ * `env` with the file's values filled in where env leaves a name unset. `loaded` lists those names;
+ * `differing` lists the names both set, to different values (the environment's wins).
+ */
+function merge(
+  env: NodeJS.ProcessEnv,
+  stored: Record<string, string> | null,
+): { merged: NodeJS.ProcessEnv; loaded: string[]; differing: string[] } {
+  const merged: NodeJS.ProcessEnv = { ...env };
+  const loaded: string[] = [];
+  const differing: string[] = [];
+  for (const [name, value] of Object.entries(stored ?? {})) {
+    const current = merged[name];
+    if (current === undefined || isUnset(current)) {
+      merged[name] = value;
+      loaded.push(name);
+    } else if (current.trim() !== value.trim()) {
+      differing.push(name);
+    }
+  }
+  return { merged, loaded, differing };
+}
+
+/** Whether a vault key (VAULT_KEK_V<n>) came from, or was generated into, the secrets file. */
+export function vaultKeyFromSecretsFile(report: BootstrapSecretsReport | undefined): boolean {
+  return [...(report?.generated ?? []), ...(report?.loaded ?? [])].some((name) => KEK_NAME.test(name));
 }
 
 /** Log lines for a report: names and the file's location, never a value. */
@@ -307,7 +430,11 @@ export function describeBootstrapSecrets(
   if (report.generated.length > 0) {
     lines.push({
       level: "warn",
-      msg: `Generated ${report.generated.join(", ")} and saved them to ${report.file}. Back up that file: without it, credentials stored in the vault can't be decrypted.`,
+      msg: `Generated ${report.generated.join(", ")} and saved them to ${report.file}. Back up that file${
+        report.generated.some((name) => KEK_NAME.test(name))
+          ? ": without it, credentials stored in the vault can't be decrypted."
+          : "."
+      }`,
     });
   }
   if (report.loaded.length > 0) {

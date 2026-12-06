@@ -4,10 +4,16 @@
  * Everything about routes and middleware lives in app.ts.
  */
 import { ConfigError, getConfig, type Config } from "./config";
-import { BootstrapSecretsError, bootstrapSecretsReport, describeBootstrapSecrets } from "./lib/bootstrapSecrets";
+import {
+  BootstrapSecretsError,
+  bootstrapSecretsReport,
+  describeBootstrapSecrets,
+  vaultKeyFromSecretsFile,
+} from "./lib/bootstrapSecrets";
 import { logger } from "./lib/logger";
 import { createShutdownHandler } from "./lib/shutdown";
 import { prisma } from "./prisma";
+import { describeUnreadableCredentials, findUnreadableCredentials } from "./vault/keyCheck";
 
 // Registered first so a crash anywhere below is logged before the process exits.
 // Continuing after either of these leaves the process in an unknown state.
@@ -39,6 +45,23 @@ const config = loadConfigOrExit();
 // Which secrets came from (or were generated into) the data directory: names and the file, never values.
 for (const { level, msg } of describeBootstrapSecrets(bootstrapSecretsReport())) {
   logger[level](msg);
+}
+
+// A vault key from secrets.json must open the credentials already stored. One that can't (a stack
+// upgraded from the old default dev key, or a lost secrets.json) would fail every connection later.
+const bootstrap = bootstrapSecretsReport();
+if (bootstrap?.file && vaultKeyFromSecretsFile(bootstrap)) {
+  let unreadable: Awaited<ReturnType<typeof findUnreadableCredentials>>;
+  try {
+    unreadable = await findUnreadableCredentials(prisma, config.vault);
+  } catch (err) {
+    logger.fatal({ err }, "Could not check the vault key against the stored credentials; exiting");
+    process.exit(1);
+  }
+  if (unreadable.length > 0) {
+    process.stderr.write(`${describeUnreadableCredentials(unreadable, bootstrap.file)}\n`);
+    process.exit(1);
+  }
 }
 
 // Production refuses to start without a KEK (config.ts); elsewhere, say so once.

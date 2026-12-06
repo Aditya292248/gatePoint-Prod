@@ -1,6 +1,18 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
+import { execFile } from "child_process";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import path from "path";
+import { pathToFileURL } from "url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { loadConfig } from "../config";
@@ -9,6 +21,7 @@ import {
   applyBootstrapSecrets,
   describeBootstrapSecrets,
   isMountPoint,
+  vaultKeyFromSecretsFile,
   type BootstrapSecretsOptions,
 } from "./bootstrapSecrets";
 
@@ -131,6 +144,13 @@ describe("applyBootstrapSecrets", () => {
     expect(report.loaded).not.toContain("ROOT_ADMIN_TOKEN");
     expect(report.generated).toEqual([]);
     expect(readFileSync(file, "utf8")).toBe(before);
+    // Said once per start, by name: an env value that silently shadows the file is how keys get lost.
+    expect(report.warnings).toEqual([
+      `ROOT_ADMIN_TOKEN is set in the environment and differs from the one in ${file}; the environment's value is used.`,
+    ]);
+    expect(
+      applyBootstrapSecrets({ ...BASE_ENV, ROOT_ADMIN_TOKEN: saved.ROOT_ADMIN_TOKEN }, mounted()).warnings,
+    ).toEqual([]);
   });
 
   it("generates nothing the environment already sets, and leaves an operator's keyring alone", () => {
@@ -174,6 +194,98 @@ describe("applyBootstrapSecrets", () => {
     expect(env.ROOT_ADMIN_TOKEN).toBe("kept");
     expect(readFile().secrets.ROOT_ADMIN_TOKEN).toBe("kept");
     expect(readFile().secrets.VAULT_KEK_V1).toBe(env.VAULT_KEK_V1);
+  });
+
+  // Real processes, released at the same moment: the race is between separate gateways on one volume.
+  it.each([
+    ["adding a key to an existing file", { ROOT_ADMIN_TOKEN: "kept", GW_CA_ED25519_PRIVATE_B64: "kept-ca" }],
+    ["creating the file", null],
+  ])(
+    "gives gateways starting together one vault key when %s",
+    async (_, existing) => {
+      if (existing) writeFileSync(file, JSON.stringify({ version: 1, secrets: existing }), { mode: 0o600 });
+      const scriptDir = mkdtempSync(path.join(tmpdir(), "gatepoint-race-"));
+      try {
+        const script = path.join(scriptDir, "start.ts");
+        writeFileSync(
+          script,
+          [
+            `import { applyBootstrapSecrets } from ${JSON.stringify(pathToFileURL(path.resolve(__dirname, "bootstrapSecrets.ts")).href)};`,
+            "const [dir, at] = process.argv.slice(2);",
+            "while (Date.now() < Number(at)) {}",
+            "const env: NodeJS.ProcessEnv = {};",
+            "applyBootstrapSecrets(env, { defaultDataDir: dir, readMountinfo: () => null });",
+            "process.stdout.write(env.VAULT_KEK_V1 ?? '');",
+          ].join("\n"),
+        );
+        const tsx = path.resolve(__dirname, "../../node_modules/tsx/dist/cli.mjs");
+        const at = String(Date.now() + 5_000);
+        const keks = await Promise.all(
+          Array.from(
+            { length: 6 },
+            () =>
+              new Promise<string>((resolve, reject) => {
+                execFile(process.execPath, [tsx, script, dataDir, at], (error, stdout, stderr) =>
+                  error ? reject(new Error(`${error.message}\n${stderr}`)) : resolve(stdout),
+                );
+              }),
+          ),
+        );
+
+        const saved = readFile().secrets;
+        expect(saved.VAULT_KEK_V1).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+        expect(new Set(keks)).toEqual(new Set([saved.VAULT_KEK_V1]));
+        if (existing) expect(saved).toMatchObject(existing);
+        expect(readdirSync(dataDir)).toEqual(["secrets.json"]);
+      } finally {
+        rmSync(scriptDir, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
+
+  it("waits for another gateway's lock, and refuses to start if it is never released", () => {
+    writeFileSync(`${file}.lock`, "123\n");
+    const env: NodeJS.ProcessEnv = { ...BASE_ENV };
+    const error = refusal(env, { ...mounted(), lockTimeoutMs: 200 });
+
+    expect(error.message).toBe(
+      `${file}.lock was held for 0s by another gateway saving secrets on this volume. If no other gateway is starting, delete ${file}.lock and start again.`,
+    );
+    expect(env).toEqual(BASE_ENV);
+    expect(() => statSync(file)).toThrow();
+  });
+
+  it("takes over a lock left by a gateway that died holding it", () => {
+    writeFileSync(`${file}.lock`, "123\n");
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(`${file}.lock`, old, old);
+
+    const report = applyBootstrapSecrets({ ...BASE_ENV }, mounted());
+
+    expect(report.generated).toContain("VAULT_KEK_V1");
+    expect(readdirSync(dataDir)).toEqual(["secrets.json"]);
+  });
+
+  it("creates the file where the filesystem has no hard links (SMB, FAT, some Docker Desktop mounts)", () => {
+    const env: NodeJS.ProcessEnv = { ...BASE_ENV };
+    const noLinks = () => {
+      throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+    };
+    const report = applyBootstrapSecrets(env, { ...mounted(), link: noLinks });
+
+    expect(report.generated).toContain("VAULT_KEK_V1");
+    expect(readFile().secrets.VAULT_KEK_V1).toBe(env.VAULT_KEK_V1);
+    expect(readdirSync(dataDir)).toEqual(["secrets.json"]);
+    if (POSIX) expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it("says when the vault key came from the file, so startup can check it against stored credentials", () => {
+    expect(vaultKeyFromSecretsFile(applyBootstrapSecrets({ ...BASE_ENV }, mounted()))).toBe(true);
+    expect(vaultKeyFromSecretsFile(applyBootstrapSecrets({ ...BASE_ENV }, mounted()))).toBe(true);
+    const kek = Buffer.alloc(32, 7).toString("base64");
+    expect(vaultKeyFromSecretsFile(applyBootstrapSecrets({ ...BASE_ENV, VAULT_KEK_V1: kek }, mounted()))).toBe(false);
+    expect(vaultKeyFromSecretsFile(undefined)).toBe(false);
   });
 
   it.each([

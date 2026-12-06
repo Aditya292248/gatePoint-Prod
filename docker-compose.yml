@@ -73,8 +73,9 @@ services:
       # Plain HTTP on localhost, so cookies are not forced Secure-only; HTTPS requests through
       # the tunnel get Secure cookies anyway (TRUST_PROXY above).
       COOKIE_SECURE: "false"
-      # Credential vault KEK. The image runs with NODE_ENV=production, which requires one: empty means
-      # the one in /data/secrets.json, generated on first start (32 random bytes, base64).
+      # Credential vault KEK. The image runs with NODE_ENV=production, which requires one. Production
+      # (`env.mjs --prod`) sets GATEPOINT_VAULT_KEK_V1 in .env, which wins; left empty (local dev), the
+      # gateway uses VAULT_KEK_V1 from /data/secrets.json, generated there on first start.
       VAULT_KEK_V1: ${GATEPOINT_VAULT_KEK_V1:-}
       # "Sign in with Google" and "Connect Gmail" (optional): a Google OAuth web client. Left
       # empty, those routes answer 503 (with GOOGLE_SIGNIN_FAKE=true, "Continue with Google" signs
