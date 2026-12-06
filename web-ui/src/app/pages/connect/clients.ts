@@ -64,9 +64,29 @@ export function publicHttpsProblem(mcpUrl: string): 'local' | 'http' | null {
   } catch {
     return 'local';
   }
-  const host = url.hostname.toLowerCase();
-  if (LOOPBACK_HOSTS.has(host) || host.endsWith('.localhost') || /^127(\.\d{1,3}){3}$/.test(host)) return 'local';
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (LOOPBACK_HOSTS.has(host) || host.endsWith('.localhost') || isPrivateHost(host)) return 'local';
   return url.protocol === 'https:' ? null : 'http';
+}
+
+/**
+ * Hosts only this machine or its local network can reach: loopback, private and link-local IPv4,
+ * IPv6 unique-local and link-local, IPv4-mapped IPv6, and mDNS (.local) names.
+ */
+function isPrivateHost(host: string): boolean {
+  if (host.endsWith('.local')) return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return (
+      a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)
+    );
+  }
+  if (host.startsWith('[') && host.endsWith(']')) {
+    const v6 = host.slice(1, -1);
+    return v6.startsWith('::ffff:') || /^f[cd][0-9a-f]{0,2}:/.test(v6) || /^fe[89ab][0-9a-f]?:/.test(v6);
+  }
+  return false;
 }
 
 /** The guided clients in the order the Add agent page lists them. */
