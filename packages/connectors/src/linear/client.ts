@@ -22,6 +22,9 @@ export type LinearStateType = (typeof LINEAR_STATE_TYPES)[number];
 export const LINEAR_CLOSED_STATE_TYPES: readonly LinearStateType[] = ["completed", "canceled"];
 export const LINEAR_OPEN_STATE_TYPES: readonly LinearStateType[] = ["triage", "backlog", "unstarted", "started"];
 
+// The most labels read per issue; a fuller page sets labelsTruncated.
+export const LINEAR_ISSUE_LABEL_PAGE = 50;
+
 // Linear's priorities: 0 none, 1 urgent, 2 high, 3 medium, 4 low.
 export const LINEAR_PRIORITIES = { none: 0, urgent: 1, high: 2, medium: 3, low: 4 } as const;
 export const LINEAR_PRIORITY_LABELS = ["No priority", "Urgent", "High", "Medium", "Low"] as const;
@@ -94,6 +97,9 @@ export interface LinearIssue {
   state: LinearState;
   assignee: LinearUser | null;
   labels: LinearLabel[];
+  // The issue has more labels than one page holds, so `labels` is not all of them. Policy then treats
+  // the issue as confidential: a label past the page could be "Security".
+  labelsTruncated: boolean;
   project: { id: string; name: string } | null;
 }
 
@@ -204,7 +210,7 @@ const ISSUE_FIELDS = `
   team { id key name private }
   state { id name type }
   assignee { ${USER_FIELDS} }
-  labels(first: 50) { nodes { ${LABEL_FIELDS} } }
+  labels(first: ${LINEAR_ISSUE_LABEL_PAGE}) { nodes { ${LABEL_FIELDS} } pageInfo { hasNextPage } }
   project { id name }
 `;
 
@@ -229,7 +235,7 @@ const issueJson = z.object({
   team: teamRefJson,
   state: stateJson,
   assignee: userJson.nullable().optional(),
-  labels: z.object({ nodes: z.array(labelJson) }),
+  labels: z.object({ nodes: z.array(labelJson), pageInfo: z.object({ hasNextPage: z.boolean() }) }),
   project: z.object({ id: z.string(), name: z.string() }).nullable().optional(),
 });
 const commentJson = z.object({
@@ -267,6 +273,7 @@ function toIssue(json: z.infer<typeof issueJson>): LinearIssue {
     state: json.state,
     assignee: json.assignee ? toUser(json.assignee) : null,
     labels: json.labels.nodes.map(toLabel),
+    labelsTruncated: json.labels.pageInfo.hasNextPage,
     project: json.project ?? null,
   };
 }
@@ -397,7 +404,7 @@ export class LinearGraphQLClient implements LinearClient {
       }),
     );
     const team = data.teams.nodes[0];
-    if (!team) throw new LinearApiError(404, `No Linear team ${keyOrId}`);
+    if (!team) throw new LinearApiError(404, "Unknown Linear team");
     const states = [...team.states.nodes].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
     return {
       ...toTeamRef(team),
@@ -420,7 +427,7 @@ export class LinearGraphQLClient implements LinearClient {
         issue: issueJson.extend({ comments: z.object({ nodes: z.array(commentJson) }) }).nullable(),
       }),
     );
-    if (!data.issue) throw new LinearApiError(404, `No Linear issue ${idOrIdentifier}`);
+    if (!data.issue) throw new LinearApiError(404, "Unknown Linear issue");
     const comments = [...data.issue.comments.nodes].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     return {
       ...toIssue(data.issue),
@@ -491,7 +498,7 @@ export class LinearGraphQLClient implements LinearClient {
           .nullable(),
       }),
     );
-    if (!data.project) throw new LinearApiError(404, `No Linear project ${id}`);
+    if (!data.project) throw new LinearApiError(404, "Unknown Linear project");
     return { id: data.project.id, name: data.project.name, teamKeys: data.project.teams.nodes.map((t) => t.key) };
   }
 

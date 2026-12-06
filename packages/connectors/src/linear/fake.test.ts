@@ -118,7 +118,7 @@ describe("FakeLinearExecutor", () => {
   it("search_issues: open issues assigned to me", async () => {
     const executor = FakeLinearExecutor.demo();
     const { facts, result } = await executor.run("linear.search_issues", { assignedToMe: true });
-    expect(facts).toEqual({ team_key: "" });
+    expect(facts).toEqual({ team_key: "", searches_all_teams: true });
     expect(result).toMatchObject({
       issues: [
         { identifier: "ENG-41", assignee: LINEAR_DEMO_VIEWER_EMAIL, stateType: "unstarted", priorityLabel: "Medium" },
@@ -220,6 +220,70 @@ describe("FakeLinearExecutor", () => {
 
   it("an unknown action is refused", async () => {
     await expect(FakeLinearExecutor.demo().run("linear.delete_team", {})).rejects.toThrow(/Unknown Linear action/);
+  });
+});
+
+describe("unscoped search", () => {
+  // Required negative case: a search with no team was decided with team_key "", which no "Block SEC" or
+  // "only ENG" rule matches. It must not hand back SEC's (private) issues, or an ENG issue with a
+  // security label, so they are withheld and counted.
+  it("does not return a private team's issue or a confidential one", async () => {
+    const executor = FakeLinearExecutor.demo();
+    const unscoped = await executor.run("linear.search_issues", { state: "all", first: 50 });
+    const shown = (unscoped.result as { issues: { identifier: string; team: string }[] }).issues;
+    expect(shown.map((issue) => issue.identifier).sort()).toEqual(["ENG-40", "ENG-41", "ENG-42"]);
+    expect(shown.some((issue) => issue.team === "SEC")).toBe(false);
+    // SEC-11 to SEC-14 (private team) and ENG-43 (Security label).
+    expect(unscoped.result).toMatchObject({ withheld: 5 });
+    expect(unscoped.facts).toEqual({ team_key: "", searches_all_teams: true });
+
+    const bySsrf = await executor.run("linear.search_issues", { query: "SSRF" });
+    expect(bySsrf.result).toEqual({ issues: [], withheld: 1 });
+  });
+
+  it("returns them when the search names the team, so team rules decide", async () => {
+    const executor = FakeLinearExecutor.demo();
+    const scoped = await executor.run("linear.search_issues", { team: "SEC", query: "SSRF" });
+    expect(scoped.facts).toEqual({ team_key: "SEC", searches_all_teams: false });
+    expect(scoped.result).toMatchObject({ issues: [{ identifier: "SEC-13" }], withheld: 0 });
+  });
+});
+
+describe("an issue with more labels than one page", () => {
+  // Required negative case: Linear returns at most 50 labels per issue. A "Security" label past the
+  // page would go unseen, so a full page counts as confidential.
+  function crowdedSeed() {
+    const seed = demoLinear();
+    const filler = Array.from({ length: 50 }, (_, i) => ({
+      id: `1abe0000-0000-4000-8000-0000000009${String(i).padStart(2, "0")}`,
+      name: `Area ${i}`,
+      parentName: null,
+    }));
+    const security = seed.workspaceLabels!.find((label) => label.name === "Security")!;
+    seed.workspaceLabels = [...filler, ...seed.workspaceLabels!];
+    // ENG-41 gets the 50 harmless labels first and Security as the 51st.
+    seed.issues = seed.issues!.map((issue) =>
+      issue.number === 41 && issue.team === "ENG"
+        ? { ...issue, labels: [...filler.map((label) => label.name), security.name] }
+        : issue,
+    );
+    return seed;
+  }
+
+  it("is confidential to policy, and withheld from an unscoped search", async () => {
+    const executor = new FakeLinearExecutor({ seed: crowdedSeed(), tenantVerifiedDomains: ["acme.com"] });
+    const issue = executor.client.issue("ENG-41")!;
+    expect(issue.labels).toHaveLength(50);
+    expect(issue.labels.some((label) => label.name === "Security")).toBe(false);
+    expect(issue.labelsTruncated).toBe(true);
+
+    const read = await executor.run("linear.get_issue", { issue: "ENG-41" });
+    expect(read.facts).toMatchObject({ team_key: "ENG", issue_is_confidential: true });
+    const update = await executor.run("linear.update_issue", { issue: "ENG-41", priority: 2 });
+    expect(update.facts).toMatchObject({ issue_is_confidential: true });
+
+    const search = await executor.run("linear.search_issues", { query: "dark mode" });
+    expect(search.result).toEqual({ issues: [], withheld: 1 });
   });
 });
 

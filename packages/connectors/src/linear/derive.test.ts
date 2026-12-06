@@ -3,7 +3,7 @@
 // is a policy bypass.
 import { describe, expect, it } from "vitest";
 
-import { deriveFacts, type AnyActionDefinition } from "../types.js";
+import { deriveFacts, runAction, type AnyActionDefinition } from "../types.js";
 import {
   archiveIssue,
   commentIssue,
@@ -115,13 +115,16 @@ describe("issue facts", () => {
     });
   });
 
-  it("refuses a state the issue's team does not have, before policy runs", async () => {
+  // Negative case: lookup runs before policy, so an agent blocked on SEC must not learn SEC's workflow
+  // from the error. "Done" is ENG's name; SEC has none.
+  it("refuses a state the team does not have, without naming the team's states", async () => {
     const { facts } = setup();
-    // "Done" is ENG's name; SEC has none.
-    await expect(facts(updateIssue, { issue: "SEC-12", state: "Done" })).rejects.toMatchObject({
-      status: 400,
-      message: expect.stringContaining("Resolved"),
-    });
+    const error = await facts(updateIssue, { issue: "SEC-12", state: "Done" }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LinearApiError);
+    expect(error).toMatchObject({ status: 400, message: "Unknown state for this team" });
+    for (const name of ["Triage", "Investigating", "Resolved", "Won't fix", "SEC"]) {
+      expect((error as Error).message).not.toContain(name);
+    }
   });
 
   it("is_assigned_to_user reads the issue's current assignee", async () => {
@@ -194,11 +197,27 @@ describe("issue facts", () => {
     });
   });
 
-  it("refuses an assignee who is not in the workspace", async () => {
-    const { facts } = setup();
-    await expect(facts(updateIssue, { issue: "ENG-41", assignee: "eve@evil.example" })).rejects.toBeInstanceOf(
-      LinearApiError,
-    );
+  // Negative case: whether an email is a workspace member must not be learnable before policy. An
+  // unknown assignee does not fail lookup; it counts as external, and only execute refuses it.
+  it("an assignee who is not in the workspace counts as external, and only execute refuses it", async () => {
+    const { client, facts } = setup();
+    expect(await facts(updateIssue, { issue: "ENG-41", assignee: "eve@evil.example" })).toMatchObject({
+      assigns_external_user: true,
+    });
+    expect(await facts(createIssue, { team: "ENG", title: "x", assignee: "eve@evil.example" })).toMatchObject({
+      is_assigned_to_user: false,
+      assigns_external_user: true,
+    });
+    const error = await runAction(
+      updateIssue,
+      { client, tenantVerifiedDomains: LINEAR_DEMO_TENANT_DOMAINS },
+      {
+        issue: "ENG-41",
+        assignee: "eve@evil.example",
+      },
+    ).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 404, message: "Unknown assignee" });
+    expect(client.writes).toEqual([]);
   });
 
   it("archive_issue says whether the issue is still open", async () => {
@@ -261,23 +280,38 @@ describe("create_issue facts", () => {
     });
   });
 
-  it("refuses an unknown team, label or project before policy runs", async () => {
+  it("refuses an unknown team or project before policy runs, with a generic message", async () => {
     const { facts } = setup();
-    await expect(facts(createIssue, { team: "OPS", title: "x" })).rejects.toMatchObject({ status: 404 });
-    await expect(facts(createIssue, { team: "ENG", title: "x", labels: ["Pen test"] })).rejects.toMatchObject({
-      status: 400,
+    await expect(facts(createIssue, { team: "OPS", title: "x" })).rejects.toMatchObject({
+      status: 404,
+      message: expect.not.stringContaining("OPS"),
     });
     await expect(
       facts(createIssue, { team: "ENG", title: "x", project: "9a0c0000-0000-4000-8000-000000000099" }),
-    ).rejects.toMatchObject({ status: 404 });
+    ).rejects.toMatchObject({ status: 404, message: expect.not.stringContaining("9a0c") });
+  });
+
+  it("an unknown label does not fail lookup, still counts if confidential by name, and execute refuses it", async () => {
+    const { client, facts } = setup();
+    // "Pen test" is SEC's label, not ENG's.
+    expect(await facts(createIssue, { team: "ENG", title: "x", labels: ["Pen test"] })).toMatchObject({
+      issue_is_confidential: false,
+    });
+    expect(await facts(updateIssue, { issue: "ENG-41", labels: ["Confidential"] })).toMatchObject({
+      issue_is_confidential: true,
+    });
+    await expect(
+      runAction(createIssue, { client, tenantVerifiedDomains: [] }, { team: "ENG", title: "x", labels: ["Pen test"] }),
+    ).rejects.toMatchObject({ status: 400, message: "Unknown label for this team" });
+    expect(client.writes).toEqual([]);
   });
 });
 
 describe("search_issues facts", () => {
   it("team_key is the searched team, or empty for every team", async () => {
     const { facts } = setup();
-    expect(await facts(searchIssues, { team: "sec" })).toEqual({ team_key: "SEC" });
-    expect(await facts(searchIssues, {})).toEqual({ team_key: "" });
+    expect(await facts(searchIssues, { team: "sec" })).toEqual({ team_key: "SEC", searches_all_teams: false });
+    expect(await facts(searchIssues, {})).toEqual({ team_key: "", searches_all_teams: true });
   });
 });
 
@@ -307,6 +341,6 @@ describe("resolveState", () => {
     // ENG has two started states; the type picks the first in workflow order.
     expect(resolveState(team, "started").name).toBe("In Progress");
     expect(resolveState(team, "  in review ").name).toBe("In Review");
-    expect(() => resolveState(team, "Shipped")).toThrow(/Todo, In Progress/);
+    expect(() => resolveState(team, "Shipped")).toThrow(/^Unknown state for this team$/);
   });
 });

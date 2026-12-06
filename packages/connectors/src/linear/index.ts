@@ -6,6 +6,7 @@ export {
   createIssue as linearCreateIssue,
   getIssue as linearGetIssue,
   hasConfidentialLabel,
+  isConfidentialIssue,
   isAssigneeRef,
   isClosedStateType,
   isIssueRef,

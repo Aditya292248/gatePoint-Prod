@@ -1,5 +1,6 @@
 // The Linear manifest as the gateway and the rule grid will read it. Kept in the linear folder so it
 // does not touch the shared manifest test while other connector packages are being added.
+import { gridConditionFormatProblem, gridConditionSchema } from "@gatepoint/policy";
 import { describe, expect, it } from "vitest";
 
 import { githubConnector } from "../github/manifest.js";
@@ -117,6 +118,26 @@ const SAMPLE_ARGS: Record<string, unknown> = {
 };
 
 describe("linear condition fields", () => {
+  // Negative case: team_key is derived upper case and compared exactly, so "Block team_key in [sec]"
+  // would never match. The field carries a format and the gateway's check refuses the row.
+  it("declares canonical case on team_key, project_id and changes_state_to, and refuses the other case", () => {
+    for (const action of linearConnector.actions) {
+      const teamKey = conditionFields(action).find((field) => field.field === "derived.team_key");
+      expect(teamKey?.format, action.id).toBe("upper_case");
+    }
+    const update = conditionFields(findAction(linearConnector, "linear.update_issue")!);
+    const format = (name: string) => update.find((field) => field.field === `derived.${name}`)?.format;
+    expect([format("project_id"), format("changes_state_to")]).toEqual(["lower_case", "lower_case"]);
+
+    const row = (field: string, value: string[]) =>
+      gridConditionSchema.parse({ field, operator: "in", value, effect: "BLOCK" });
+    expect(gridConditionFormatProblem(row("derived.team_key", ["sec"]), "upper_case")).toMatch(/"SEC"/);
+    expect(gridConditionFormatProblem(row("derived.team_key", ["SEC"]), "upper_case")).toBeNull();
+    expect(gridConditionFormatProblem(row("derived.changes_state_to", ["Completed"]), "lower_case")).toMatch(
+      /"completed"/,
+    );
+  });
+
   it.each(linearConnector.actions.map((a) => [a.id, a] as const))(
     "%s declares exactly the facts derive returns",
     async (id, action) => {

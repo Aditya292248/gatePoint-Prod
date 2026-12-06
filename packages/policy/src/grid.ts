@@ -187,7 +187,9 @@ export function gridConditionKindProblem(condition: GridCondition, kind: GridFie
 // "acme/web/" would never match, and a Block row written that way would silently let the call
 // through. The gateway refuses such values; the builder writes them in canonical form.
 
-export const GRID_VALUE_FORMATS = ["repository"] as const;
+// "upper_case" and "lower_case" are for facts derived in one case and compared as is, such as a Linear
+// team key ("SEC") or a workflow state type ("completed").
+export const GRID_VALUE_FORMATS = ["repository", "upper_case", "lower_case"] as const;
 
 export type GridValueFormat = (typeof GRID_VALUE_FORMATS)[number];
 
@@ -221,9 +223,18 @@ const WHOLE_VALUE_OPERATORS: ReadonlySet<GridConditionOperator> = new Set(["equa
  * contains rows may hold part of a name ("acme/"), but still lowercase, as the fact is.
  */
 export function gridConditionFormatProblem(condition: GridCondition, format: GridValueFormat): string | null {
-  // "repository" is the only format so far; a second one adds a case here.
-  if (format !== "repository") return null;
   const values = Array.isArray(condition.value) ? condition.value : [condition.value];
+  if (format === "upper_case" || format === "lower_case") {
+    for (const value of values) {
+      if (typeof value !== "string") continue;
+      const canonical = format === "upper_case" ? value.toUpperCase() : value.toLowerCase();
+      if (value !== canonical) {
+        const which = format === "upper_case" ? "upper case" : "lower case";
+        return `needs ${which} text, as this field is compared in ${which} ("${canonical}")`;
+      }
+    }
+    return null;
+  }
   for (const value of values) {
     if (typeof value !== "string") continue;
     const canonical = normalizeRepositoryName(value);

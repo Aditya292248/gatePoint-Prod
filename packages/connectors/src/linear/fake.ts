@@ -7,6 +7,7 @@
 import { runAction, type ActionContext, type DerivedFacts } from "../types.js";
 import {
   isLinearUuid,
+  LINEAR_ISSUE_LABEL_PAGE,
   LinearApiError,
   type LinearClient,
   type LinearComment,
@@ -268,7 +269,11 @@ export class FakeLinearClient implements LinearClient {
       team: { id: team.id, key: team.key, name: team.name, private: team.private ?? false },
       state: { ...team.states.find((state) => state.id === issue.stateId)! },
       assignee: assignee ? { ...assignee } : null,
-      labels: issue.labelIds.map((id) => ({ ...labels.find((label) => label.id === id)! })),
+      // One page, as Linear returns it: labelsTruncated when there are more.
+      labels: issue.labelIds
+        .slice(0, LINEAR_ISSUE_LABEL_PAGE)
+        .map((id) => ({ ...labels.find((label) => label.id === id)! })),
+      labelsTruncated: issue.labelIds.length > LINEAR_ISSUE_LABEL_PAGE,
       project: project ? { id: project.id, name: project.name } : null,
       comments: issue.comments.map((comment) => ({ ...comment })),
     };

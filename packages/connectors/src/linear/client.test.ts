@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runAction } from "../types.js";
-import { updateIssue } from "./actions.js";
+import { getIssue, updateIssue } from "./actions.js";
 import { createLinearClient, LinearApiError, LinearGraphQLClient } from "./client.js";
 
 interface Recorded {
@@ -78,7 +78,10 @@ const ISSUE = {
   team: { id: "t-sec", key: "SEC", name: "Security", private: true },
   state: { id: "s-inv", name: "Investigating", type: "started" },
   assignee: { id: "u3", name: "Sam Lee", email: "sam@acme.com", guest: false },
-  labels: { nodes: [{ id: "l1", name: "Leaked credential", parent: { name: "Incident" } }] },
+  labels: {
+    nodes: [{ id: "l1", name: "Leaked credential", parent: { name: "Incident" } }],
+    pageInfo: { hasNextPage: false },
+  },
   project: { id: "p1", name: "Q4 Hardening" },
 };
 
@@ -312,6 +315,35 @@ describe("errors", () => {
   it("maps a refused connection to 502", async () => {
     const closed = new LinearGraphQLClient({ endpoint: "http://127.0.0.1:1/graphql", getAccessToken: () => "t" });
     await expect(closed.viewer()).rejects.toMatchObject({ status: 502, kind: "network" });
+  });
+});
+
+describe("labels past the first page", () => {
+  it("asks for pageInfo and marks the issue's labels truncated, so policy treats it as confidential", async () => {
+    const issue = {
+      ...ISSUE,
+      team: { id: "t-eng", key: "ENG", name: "Engineering", private: false },
+      labels: { nodes: [{ id: "l2", name: "Frontend", parent: null }], pageInfo: { hasNextPage: true } },
+      comments: { nodes: [] },
+    };
+    handler = (req, res) =>
+      req.body.operationName === "Viewer"
+        ? json(res, 200, { data: { viewer: VIEWER } })
+        : json(res, 200, { data: { issue } });
+    const linear = client();
+    expect((await linear.getIssue("ENG-7")).labelsTruncated).toBe(true);
+    expect(requests[0].body.query).toMatch(
+      /labels\(first: 50\) \{ nodes \{[^}]*\{ name \} \} pageInfo \{ hasNextPage \} \}/,
+    );
+
+    const { facts } = await runAction(getIssue, { client: linear, tenantVerifiedDomains: [] }, { issue: "ENG-7" });
+    expect(facts).toMatchObject({ team_key: "ENG", issue_is_confidential: true });
+  });
+
+  it("refuses an issue whose labels come back without pageInfo", async () => {
+    const { pageInfo: _pageInfo, ...labels } = ISSUE.labels;
+    handler = (_req, res) => json(res, 200, { data: { issue: { ...ISSUE, labels, comments: { nodes: [] } } } });
+    await expect(client().getIssue("SEC-12")).rejects.toMatchObject({ status: 502 });
   });
 });
 
