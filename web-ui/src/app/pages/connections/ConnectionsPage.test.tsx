@@ -4,11 +4,15 @@
 // Connect account and Reconnect go to the connector's connect path with return_to=/connections; each
 // error code from the callback shows its own message; Disconnect asks first, says it revokes at the
 // provider, then calls DELETE /v1/dashboard/connections/:id. When the gateway can't run a provider's
-// connect flow, admins get the setup steps and members are told who can fix it.
+// connect flow, instance admins get Gateway setup (one form per provider, generated from GET
+// /v1/admin/providers) and everyone else is told who can fix it. The form saves with PUT, shows a saved
+// secret as "•••• set" with Replace (and does not send it unless replaced), and a provider the
+// environment sets as read-only.
 // Negative cases: Cancel sends nothing; a member who is neither the owner nor an admin sees no
 // Disconnect (and only the owner gets Reconnect); a refused disconnect keeps the row and says why;
 // an unknown or inherited error code (?error=constructor) gets the generic message, not a crash; a
-// member never sees the admin setup action.
+// member, and a workspace admin who is not an instance admin (403), never see Gateway setup; a refused
+// save keeps the form and says why.
 import type React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -21,7 +25,7 @@ import { apiError, json, stubFetch } from '../../../test/fetchStub';
 import { ToastProvider } from '../../../ui';
 import ConnectionsPage from './ConnectionsPage';
 
-const START_URL = 'http://gateway.test/v1/connections/google/start?return_to=%2Fconnections';
+const START_URL = 'http://gateway.test/v1/connections/google/start?connector=gmail&return_to=%2Fconnections';
 const GMAIL = 'https://www.googleapis.com/auth/gmail';
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -85,6 +89,66 @@ const rules = ({
   actions = GMAIL_ACTIONS as unknown[],
 } = {}) => ({ can_edit: admin, organization_domains: [], connectors, agents: [], actions, cells: [] });
 
+const providerField = (key: string, label: string, env: string, secret = false) => ({ key, label, env, secret });
+
+const PROVIDER_SPECS = {
+  google: {
+    name: 'Google',
+    purpose: 'An OAuth client for connecting Google accounts.',
+    fields: [
+      providerField('clientId', 'Client ID', 'GOOGLE_CLIENT_ID'),
+      providerField('clientSecret', 'Client secret', 'GOOGLE_CLIENT_SECRET', true),
+    ],
+    callback_urls: [
+      'https://gatepoint.test/v1/connections/google/callback',
+      'https://gatepoint.test/v1/portal/google/callback',
+    ],
+    docs_url: 'https://console.cloud.google.com/apis/credentials',
+    create_app: null,
+  },
+  github: {
+    name: 'GitHub',
+    purpose: 'A GitHub App that people install on their repositories.',
+    fields: [
+      providerField('appId', 'App ID', 'GITHUB_APP_ID'),
+      providerField('clientId', 'Client ID', 'GITHUB_APP_CLIENT_ID'),
+      providerField('clientSecret', 'Client secret', 'GITHUB_APP_CLIENT_SECRET', true),
+      providerField('slug', 'App slug', 'GITHUB_APP_SLUG'),
+    ],
+    callback_urls: ['https://gatepoint.test/v1/connections/github/callback'],
+    docs_url: 'https://github.com/settings/apps/new',
+    create_app: 'github',
+  },
+  slack: {
+    name: 'Slack',
+    purpose: 'A Slack app that posts approval requests.',
+    fields: [
+      providerField('clientId', 'Client ID', 'SLACK_CLIENT_ID'),
+      providerField('clientSecret', 'Client secret', 'SLACK_CLIENT_SECRET', true),
+      providerField('signingSecret', 'Signing secret', 'SLACK_SIGNING_SECRET', true),
+    ],
+    callback_urls: ['https://gatepoint.test/v1/dashboard/slack/callback'],
+    docs_url: 'https://api.slack.com/apps',
+    create_app: null,
+  },
+};
+
+/** One provider as GET /v1/admin/providers sends it. */
+const providerWire = (
+  id: keyof typeof PROVIDER_SPECS,
+  source: 'env' | 'dashboard' | 'none',
+  values: Record<string, string | null | { set: boolean }> = {},
+) => {
+  const spec = PROVIDER_SPECS[id];
+  const empty = Object.fromEntries(spec.fields.map((f) => [f.key, f.secret ? { set: false } : null]));
+  return { id, ...spec, status: { configured: source !== 'none', source }, values: { ...empty, ...values } };
+};
+
+const providersList = (providers: unknown[], vaultConfigured = true) => ({
+  vault_configured: vaultConfigured,
+  providers,
+});
+
 const Where: React.FC = () => <p data-testid="where">{useLocation().pathname + useLocation().search}</p>;
 
 function renderPage({
@@ -93,17 +157,22 @@ function renderPage({
   canConnect = true,
   path = '/connections',
   routes = {},
+  providers = null,
 }: {
   connections?: unknown[];
   admin?: boolean;
   canConnect?: boolean;
   path?: string;
   routes?: Parameters<typeof stubFetch>[0];
+  /** GET /v1/admin/providers for an instance admin; null answers 403 not_instance_admin. */
+  providers?: unknown[] | null;
 } = {}) {
   const api = stubFetch({
     'GET /v1/dashboard/tenant': () => json(200, { tenant: { id: 't1', name: 'Acme' } }),
     'GET /v1/dashboard/connections': () => json(200, { connections }),
     'GET /v1/dashboard/rules': () => json(200, rules({ admin, canConnect })),
+    'GET /v1/admin/providers': () =>
+      providers ? json(200, providersList(providers)) : apiError(403, 'not_instance_admin'),
     'GET /v1/dashboard/onboarding': () =>
       json(200, {
         mcp_url: 'https://gatepoint.test/mcp',
@@ -254,9 +323,31 @@ describe('ConnectionsPage', () => {
       ).not.toBeInTheDocument();
     });
 
+    it('lists one Google account under every tool it serves', async () => {
+      renderPage({
+        connections: [
+          wire({ id: 'c-google', connector_id: 'google', provider: 'google', connector_ids: ['gmail', 'calendar'] }),
+        ],
+        routes: withTools([
+          { id: 'gmail', name: 'Gmail' },
+          { id: 'calendar', name: 'Google Calendar' },
+        ]),
+      });
+
+      expect(await screen.findAllByRole('heading', { name: 'priya@acme.test' })).toHaveLength(2);
+      for (const name of ['Gmail', 'Google Calendar']) {
+        expect(
+          within(screen.getByRole('region', { name })).getByRole('heading', { name: 'priya@acme.test' }),
+        ).toBeInTheDocument();
+      }
+      // The provider is not a tool of its own.
+      expect(screen.queryByRole('region', { name: 'Google setup' })).not.toBeInTheDocument();
+    });
+
     it('words the callback for the connected tool, and connects a new tool through its own connect path', async () => {
       renderPage({
         path: '/connections?connected=calendar',
+        providers: [providerWire('google', 'env', { clientId: 'env-client' })],
         routes: {
           'GET /v1/dashboard/rules': () =>
             json(
@@ -283,23 +374,39 @@ describe('ConnectionsPage', () => {
       const calendar = screen.getByRole('region', { name: 'Google Calendar' });
       expect(within(calendar).getByRole('link', { name: 'Connect account for Google Calendar' })).toHaveAttribute(
         'href',
-        'http://gateway.test/v1/connections/google-calendar/start?return_to=%2Fconnections',
+        'http://gateway.test/v1/connections/google-calendar/start?connector=calendar&return_to=%2Fconnections',
       );
       expect(within(calendar).getByText('Agents can read and add events.')).toBeInTheDocument();
       // One Google setup row serves both tools.
       const setup = screen.getByText('Gateway setup').closest('details') as HTMLElement;
       expect(within(setup).getAllByRole('heading', { level: 3 })).toHaveLength(1);
-      expect(setup).toHaveTextContent('Used by Gmail, Google Calendar');
+      expect(within(setup).getByRole('region', { name: 'Google setup' })).toHaveTextContent(
+        'Used by Gmail, Google Calendar.',
+      );
     });
   });
 
-  it('shows Gateway setup as configured when Gmail can be connected', async () => {
-    renderPage();
+  it('shows a provider the environment sets as configured and read-only, with its callback URLs', async () => {
+    renderPage({
+      admin: true,
+      providers: [providerWire('google', 'env', { clientId: 'env-client', clientSecret: { set: true } })],
+    });
 
     await row('priya@acme.test');
-    const setup = screen.getByText('Gateway setup').closest('details') as HTMLElement;
-    expect(within(setup).getByText('Configured')).toBeInTheDocument();
-    expect(setup).not.toHaveTextContent('GOOGLE_CLIENT_ID');
+    const google = within(screen.getByRole('region', { name: 'Google setup' }));
+    expect(google.getByText('Configured by environment')).toBeInTheDocument();
+    expect(google.getByText('Set by environment (read-only)')).toBeInTheDocument();
+    expect(google.getByText('GOOGLE_CLIENT_ID')).toBeInTheDocument();
+    expect(google.getByText('env-client')).toBeInTheDocument();
+    expect(google.getByText('•••• set')).toBeInTheDocument();
+    expect(google.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(google.queryByRole('button', { name: /Save/ })).not.toBeInTheDocument();
+    for (const url of [
+      'https://gatepoint.test/v1/connections/google/callback',
+      'https://gatepoint.test/v1/portal/google/callback',
+    ]) {
+      expect(google.getByRole('button', { name: `Copy the Google callback URL ${url}` })).toBeInTheDocument();
+    }
   });
 
   it('shows an ERROR connection with its status and why it stopped working', async () => {
@@ -381,31 +488,145 @@ describe('Missing gateway configuration', () => {
     renderPage({ connections: [], canConnect: false, admin: false });
 
     expect(await screen.findByText(/isn't set up on this Gatepoint yet/)).toBeInTheDocument();
-    expect(screen.getByText(/Ask a workspace admin/)).toBeInTheDocument();
+    expect(screen.getByText(/Ask whoever runs this Gatepoint server/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show setup steps' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: CONNECT })).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent('GOOGLE_CLIENT_ID');
-    const setup = screen.getByText('Gateway setup').closest('details') as HTMLElement;
-    expect(within(setup).getByText('Not configured')).toBeInTheDocument();
+    expect(screen.queryByText('Gateway setup')).not.toBeInTheDocument();
   });
 
-  it('gives an admin the setup steps: the Google client and the vault key', async () => {
+  it('gives a workspace admin who is not an instance admin no Gateway setup (negative case)', async () => {
+    renderPage({ connections: [], canConnect: false, admin: true, providers: null });
+
+    expect(await screen.findByText(/Ask whoever runs this Gatepoint server/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show setup steps' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Gateway setup')).not.toBeInTheDocument();
+  });
+
+  it('gives an instance admin a form generated from the spec, and saves it with PUT', async () => {
     const user = userEvent.setup();
-    renderPage({ connections: [], canConnect: false, admin: true });
+    let configured = false;
+    const saved = () => providerWire('google', 'dashboard', { clientId: 'new-client', clientSecret: { set: true } });
+    const api = renderPage({
+      connections: [],
+      canConnect: false,
+      admin: true,
+      routes: {
+        'GET /v1/admin/providers': () =>
+          json(
+            200,
+            providersList([configured ? saved() : providerWire('google', 'none'), providerWire('slack', 'none')]),
+          ),
+        'PUT /v1/admin/providers/google': () => {
+          configured = true;
+          return json(200, { provider: saved() });
+        },
+      },
+    });
 
     await screen.findByText(/isn't set up on this Gatepoint yet/);
-    expect(screen.queryByText(/Ask a workspace admin/)).not.toBeInTheDocument();
     const setup = screen.getByText('Gateway setup').closest('details') as HTMLDetailsElement;
     expect(setup.open).toBe(false);
-
     await user.click(screen.getByRole('button', { name: 'Show setup steps' }));
-
     expect(setup.open).toBe(true);
     expect(within(setup).getByText('Gateway setup')).toHaveFocus();
-    expect(setup).toHaveTextContent('GOOGLE_CLIENT_ID');
-    expect(setup).toHaveTextContent('GOOGLE_CLIENT_SECRET');
-    expect(setup).toHaveTextContent('VAULT_KEK_V1');
-    expect(screen.queryByRole('link', { name: CONNECT })).not.toBeInTheDocument();
+
+    const google = within(within(setup).getByRole('region', { name: 'Google setup' }));
+    expect(google.getByText('Not configured')).toBeInTheDocument();
+    expect(google.getByRole('link', { name: /console\.cloud\.google\.com/ })).toHaveAttribute(
+      'href',
+      'https://console.cloud.google.com/apis/credentials',
+    );
+    // Slack is listed too, though no tool on this page connects through it.
+    expect(within(setup).getByRole('region', { name: 'Slack setup' })).toBeInTheDocument();
+
+    await user.type(google.getByLabelText(/Client ID/), 'new-client');
+    await user.type(google.getByLabelText(/Client secret/), 'new-secret');
+    expect(google.getByLabelText(/Client secret/)).toHaveAttribute('type', 'password');
+    await user.click(google.getByRole('button', { name: 'Save Google' }));
+
+    await waitFor(() => expect(api.calls.some((call) => call.method === 'PUT')).toBe(true));
+    const putCall = api.calls.find((call) => call.method === 'PUT');
+    expect(putCall?.path).toBe('/v1/admin/providers/google');
+    expect(putCall?.body).toEqual({ values: { clientId: 'new-client', clientSecret: 'new-secret' } });
+    expect(putCall?.headers['x-csrf-token']).toBe('csrf-token');
+    const after = within(screen.getByRole('region', { name: 'Google setup' }));
+    expect(await after.findByText('Configured')).toBeInTheDocument();
+    expect(after.getByText('•••• set')).toBeInTheDocument();
+  });
+
+  it('keeps a saved secret unless Replace is used, and can remove the saved values', async () => {
+    const user = userEvent.setup();
+    const api = renderPage({
+      admin: true,
+      providers: [
+        providerWire('github', 'dashboard', {
+          appId: '42',
+          clientId: 'Iv1.saved',
+          clientSecret: { set: true },
+          slug: 'saved-app',
+        }),
+      ],
+      routes: {
+        'PUT /v1/admin/providers/github': () => json(200, { provider: providerWire('github', 'dashboard') }),
+        'DELETE /v1/admin/providers/github': () => json(200, { provider: providerWire('github', 'none') }),
+      },
+    });
+
+    const github = within(await screen.findByRole('region', { name: 'GitHub setup' }));
+    expect(github.getByLabelText(/App ID/)).toHaveValue('42');
+    expect(github.getByText('•••• set')).toBeInTheDocument();
+    expect(github.queryByRole('textbox', { name: /Client secret/ })).not.toBeInTheDocument();
+
+    await user.clear(github.getByLabelText(/Client ID/));
+    await user.type(github.getByLabelText(/Client ID/), 'Iv1.new');
+    await user.click(github.getByRole('button', { name: 'Save GitHub' }));
+    await waitFor(() => expect(api.calls.some((call) => call.method === 'PUT')).toBe(true));
+    expect(api.calls.find((call) => call.method === 'PUT')?.body).toEqual({
+      values: { appId: '42', clientId: 'Iv1.new', slug: 'saved-app' },
+    });
+
+    await user.click(github.getByRole('button', { name: 'Replace Client secret' }));
+    await user.type(github.getByLabelText(/Client secret/), 'rotated');
+    await user.click(github.getByRole('button', { name: 'Save GitHub' }));
+    await waitFor(() => expect(api.calls.filter((call) => call.method === 'PUT')).toHaveLength(2));
+    expect(api.calls.filter((call) => call.method === 'PUT')[1].body).toMatchObject({
+      values: { clientSecret: 'rotated' },
+    });
+
+    await user.click(github.getByRole('button', { name: 'Remove saved credentials' }));
+    await waitFor(() => expect(api.calls.some((call) => call.method === 'DELETE')).toBe(true));
+    expect(api.calls.find((call) => call.method === 'DELETE')?.path).toBe('/v1/admin/providers/github');
+  });
+
+  it('keeps the form and says why when the gateway refuses a save (negative case)', async () => {
+    const user = userEvent.setup();
+    renderPage({
+      admin: true,
+      providers: [providerWire('google', 'none')],
+      routes: {
+        'PUT /v1/admin/providers/google': () => apiError(400, 'missing_field', 'Google needs Client secret.'),
+      },
+    });
+
+    const google = within(await screen.findByRole('region', { name: 'Google setup' }));
+    await user.type(google.getByLabelText(/Client ID/), 'only-the-id');
+    await user.click(google.getByRole('button', { name: 'Save Google' }));
+    expect(await google.findByRole('alert')).toHaveTextContent('Google needs Client secret.');
+    expect(google.getByLabelText(/Client ID/)).toHaveValue('only-the-id');
+  });
+
+  it('says the vault key is missing and disables saving without it', async () => {
+    renderPage({
+      admin: true,
+      routes: {
+        'GET /v1/admin/providers': () => json(200, providersList([providerWire('google', 'none')], false)),
+      },
+    });
+
+    expect(await screen.findByText('The credential vault has no key')).toBeInTheDocument();
+    expect(screen.getByText('Gateway setup').closest('details')).toHaveTextContent('VAULT_KEK_V1');
+    expect(screen.getByRole('button', { name: 'Save Google' })).toBeDisabled();
   });
 
   it('still lists the accounts when the tools cannot be read, and says so (negative case)', async () => {
@@ -569,7 +790,7 @@ describe('GitHub', () => {
     const github = within(await screen.findByRole('region', { name: 'GitHub' }));
     expect(github.getByRole('link', { name: 'Connect account for GitHub' })).toHaveAttribute(
       'href',
-      'http://gateway.test/v1/connections/github/start?return_to=%2Fconnections',
+      'http://gateway.test/v1/connections/github/start?connector=github&return_to=%2Fconnections',
     );
     const account = within(await row('octo-priya'));
     expect(account.getByText('Connected')).toBeInTheDocument();
@@ -600,15 +821,24 @@ describe('GitHub', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent(code);
   });
 
-  it('gives an admin the GitHub App setup steps when the gateway has no app', async () => {
+  it('gives an instance admin the GitHub App form when the gateway has no app', async () => {
     const user = userEvent.setup();
-    renderPage({ connections: [wire()], admin: true, routes: withGitHub(false, true) });
+    renderPage({
+      connections: [wire()],
+      admin: true,
+      routes: withGitHub(false, true),
+      providers: [providerWire('google', 'env', { clientId: 'env-client' }), providerWire('github', 'none')],
+    });
 
     expect(await screen.findByText("Connecting GitHub isn't set up on this Gatepoint yet.")).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Connect account for GitHub' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Show setup steps' }));
-    const setup = screen.getByText('Gateway setup').closest('details') as HTMLElement;
-    expect(setup).toHaveTextContent('GITHUB_APP_CLIENT_SECRET');
-    expect(setup).toHaveTextContent('docs/setup/GITHUB_APP.md');
+    const github = within(screen.getByRole('region', { name: 'GitHub setup' }));
+    expect(github.getByRole('heading', { name: 'GitHub' }).parentElement).toHaveTextContent('Used by GitHub.');
+    for (const label of [/App ID/, /Client ID/, /Client secret/, /App slug/]) {
+      expect(github.getByLabelText(label)).toBeInTheDocument();
+    }
+    expect(github.getByText('GITHUB_APP_CLIENT_SECRET')).toBeInTheDocument();
+    expect(github.getByRole('link', { name: /github\.com\/settings\/apps\/new/ })).toBeInTheDocument();
   });
 });

@@ -20,11 +20,12 @@ import { dashboardSlackRoutes } from "./dashboard/slack";
 import { dashboardAuditRoutes } from "./dashboard/audit";
 import { dashboardOnboardingRoutes } from "./dashboard/onboarding";
 import { dashboardHomeRoutes } from "./dashboard/home";
-import { googleConnectionRoutes } from "./connections/google";
+import { oauth2ConnectionRoutes } from "./connections/oauth2";
 import { githubConnectionRoutes } from "./connections/github";
 import { oauthConsentRoutes } from "./oauth/consent";
 import { auditRoutes } from "./audit";
 import { demoRoutes } from "./demo";
+import { adminProviderRoutes } from "./admin/providers";
 
 const router = express.Router();
 
@@ -45,10 +46,11 @@ router.use(dashboardSlackRoutes);
 router.use(dashboardAuditRoutes);
 router.use(dashboardOnboardingRoutes);
 router.use(dashboardHomeRoutes);
-router.use(googleConnectionRoutes);
+router.use(oauth2ConnectionRoutes);
 router.use(githubConnectionRoutes);
 router.use(oauthConsentRoutes);
 router.use(auditRoutes);
 router.use(demoRoutes);
+router.use(adminProviderRoutes);
 
 export { router as gatewayRoutes };

@@ -1,24 +1,33 @@
-// /connect, "Add agent": how to connect ChatGPT, Claude, Claude Code or any other MCP client. Client
-// tabs across the top; below them the gateway's /mcp URL (from GET /v1/dashboard/onboarding) and the
-// chosen client's steps, with requirements, token setup (a token agent, workspace admins) and other
+// /connect, "Connect an agent" (in the sidebar; "Add agent" buttons elsewhere open it): how to connect
+// ChatGPT, Claude, Claude Code or any other MCP client. Client tabs across the top; below them the
+// gateway's /mcp URL (from GET /v1/dashboard/onboarding, built from PUBLIC_BASE_URL), a warning when
+// that URL is local or plain http (ChatGPT and Claude need public HTTPS), and the chosen client's steps, with requirements, token setup (a token agent, workspace admins) and other
 // help folded into "Requirements and connection help". The chosen client lives in ?client=, so links
 // like /connect?client=claude-code open it. The OAuth consent screen those clients open lives at
 // /connect/consent, outside the signed-in shell.
 import React, { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Plus } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, ExternalLink, Plus } from 'lucide-react';
 import { dashboardApi } from '../../../services/dashboardApi';
 import { Button, Skeleton } from '../../../ui';
 import { useReloadableResource } from '../../data/useReloadableResource';
 import { fetchWorkspaceAccess } from '../../data/workspace';
 import PageHead from '../../shell/PageHead';
 import CopyField from '../../ui/CopyField';
-import { LoadError, Panel, Tabs, type TabItem } from '../../ui/kit';
+import { LoadError, Notice, Panel, Tabs, type TabItem } from '../../ui/kit';
 import { button, cardPad, cardTitle, cx, textLink } from '../../ui/styles';
 import NewAgentDialog from '../agents/NewAgentDialog';
 import TokenDialog from '../agents/TokenDialog';
 import ClientSteps from './ClientSteps';
-import { CONNECT_CHOICES, clientGuides, customGuide, type ClientGuide, type ConnectChoice } from './clients';
+import {
+  CONNECT_CHOICES,
+  TUNNEL_DOCS_URL,
+  clientGuides,
+  customGuide,
+  publicHttpsProblem,
+  type ClientGuide,
+  type ConnectChoice,
+} from './clients';
 
 const CHOICE_IDS: readonly ConnectChoice[] = [...CONNECT_CHOICES.map((choice) => choice.id), 'custom'];
 const isChoice = (value: string | null): value is ConnectChoice =>
@@ -42,6 +51,33 @@ const CLIENT_TABS: TabItem<ConnectChoice>[] = [
   ...CONNECT_CHOICES.map((choice) => ({ id: choice.id, label: choice.name })),
   { id: 'custom', label: 'Custom client' },
 ];
+
+/**
+ * The server address is this machine or plain http, so ChatGPT and Claude (which connect from their
+ * own servers) can't reach it. Points at the README's tunnel steps; it starts nothing itself.
+ */
+const PublicHttpsWarning: React.FC<{ problem: 'local' | 'http' }> = ({ problem }) => (
+  <Notice
+    role="note"
+    tone="warning"
+    icon={AlertTriangle}
+    className="mb-5"
+    title="ChatGPT and Claude need a public HTTPS address"
+    action={
+      <Button asChild size="sm">
+        <a href={TUNNEL_DOCS_URL} target="_blank" rel="noreferrer">
+          <ExternalLink aria-hidden="true" />
+          Set up a tunnel
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      </Button>
+    }
+  >
+    {problem === 'local' ? 'This address only works on this computer. ' : 'This address is plain http, not HTTPS. '}
+    They connect from their own servers, so put Gatepoint behind a tunnel or deploy it, and set PUBLIC_BASE_URL to that
+    HTTPS URL. Claude Code on this computer works as it is.
+  </Notice>
+);
 
 /** "Requirements and connection help": the detail that only some people need. */
 const ConnectionHelp: React.FC<{
@@ -147,6 +183,8 @@ const ConnectPage: React.FC = () => {
     [data, choice],
   );
   const name = choice === 'custom' ? 'a custom client' : CONNECT_CHOICES.find((c) => c.id === choice)?.name;
+  // Claude Code runs on this machine, so a local address is fine there; every other client needs public HTTPS.
+  const httpsProblem = data && choice !== 'claude-code' ? publicHttpsProblem(data.mcpUrl) : null;
 
   const choose = useCallback(
     (next: ConnectChoice) =>
@@ -170,7 +208,7 @@ const ConnectPage: React.FC = () => {
   return (
     <>
       <PageHead
-        title="Add agent"
+        title="Connect an agent"
         lede="Connect a client using your Gatepoint server address."
         actions={
           <Link to="/agents" className={button('default')}>
@@ -204,6 +242,7 @@ const ConnectPage: React.FC = () => {
             <LoadError what="your server address" error={resource.error} onRetry={() => void reload()} />
           ) : guide && data ? (
             <div className={cardPad}>
+              {httpsProblem ? <PublicHttpsWarning problem={httpsProblem} /> : null}
               <p className="mb-2 text-sm/normal font-medium text-white">Server address</p>
               <CopyField value={data.mcpUrl} label="Copy the server address" primary />
               <div className="mt-6">

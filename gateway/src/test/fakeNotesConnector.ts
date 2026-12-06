@@ -115,8 +115,9 @@ export const notesState = {
 
 export const notesRegistration: RegisteredConnector = defineConnector<NotesClient>({
   manifest: notesManifest,
-  // ConnectProvider has only "google" today; the notes connector has no connect flow of its own.
-  provider: "google",
+  // Its own provider key (Connection.connectorId "notes"): it has no connect flow, so tests create
+  // its connections directly.
+  provider: "notes",
   realClient: () => {
     throw new Error("The notes test connector has no real client.");
   },

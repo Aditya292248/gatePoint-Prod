@@ -1,5 +1,6 @@
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
+import { applyBootstrapSecretsOnce } from "./lib/bootstrapSecrets";
 import { parseEd25519SigningKey, type Ed25519SigningKey } from "./lib/ed25519";
 import { parseCorsOrigins, parsePositiveInt, parseTrustProxy } from "./utils/httpConfig";
 import { parseAllowedIps } from "./utils/rootScope";
@@ -68,7 +69,8 @@ export const CORS_CREDENTIALS = true;
 
 export const DEFAULT_PORT = 3000;
 
-export const DEFAULT_GOOGLE_REDIRECT_URI = "http://localhost:3000/v1/connections/google/callback";
+export const GOOGLE_CALLBACK_PATH = "/v1/connections/google/callback";
+export const DEFAULT_GOOGLE_REDIRECT_URI = `http://localhost:3000${GOOGLE_CALLBACK_PATH}`;
 export const GOOGLE_ENDPOINT_DEFAULTS = Object.freeze({
   authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
   tokenUrl: "https://oauth2.googleapis.com/token",
@@ -534,8 +536,14 @@ function parseVaultKeyring(source: NodeJS.ProcessEnv, issues: string[]): VaultKe
   // A current KEK that is set but invalid was reported above.
   if (!keys.has(currentVersion) && !invalidVersions.has(currentVersion)) {
     if (source.NODE_ENV === "production") {
+      // Nothing about the vault set at all: the gateway would have generated a key into a mounted data
+      // directory (lib/bootstrapSecrets.ts), so there is none.
+      const dataDirHint =
+        versionSet || keys.size > 0 || invalidVersions.size > 0
+          ? ""
+          : " Mount a volume at /data (or set GATEPOINT_DATA_DIR to a directory) and the gateway generates one into secrets.json there on first start, or set it yourself.";
       issues.push(
-        `${currentName} is required in production: the credential vault encrypts stored credentials with it (generate one with: ${KEK_GENERATE_COMMAND}).`,
+        `${currentName} is required in production: the credential vault encrypts stored credentials with it.${dataDirHint} (Generate one with: ${KEK_GENERATE_COMMAND}.)`,
       );
     } else if (versionSet) {
       issues.push(`VAULT_KEK_CURRENT_VERSION is ${currentVersion}, but ${currentName} is not set.`);
@@ -760,6 +768,38 @@ function parseGitHubApp(
     webUrl: url("GITHUB_WEB_URL", GITHUB_ENDPOINT_DEFAULTS.webUrl),
     apiUrl: url("GITHUB_API_URL", GITHUB_ENDPOINT_DEFAULTS.apiUrl),
   });
+}
+
+/** The providers whose credentials can be set in the dashboard as well as in the environment. */
+export type CredentialProviderId = "google" | "github" | "slack";
+
+/**
+ * A provider's config built from credentials given by their environment variable names (the
+ * dashboard's values, providers/credentials.ts), with every other setting (redirect URIs, endpoint
+ * overrides) read from `source` as at boot. The same parser as the environment's, so dashboard values
+ * are held to the same rules. Always real mode: in CONNECTOR_MODE=fake the environment's placeholders
+ * are used and the dashboard is never read. Google's connect callback defaults to PUBLIC_BASE_URL
+ * here (the URL the dashboard shows), not to the localhost default of the environment path.
+ */
+export function providerConfigFromCredentials<K extends CredentialProviderId>(
+  id: K,
+  credentials: Readonly<Record<string, string>>,
+  base: Pick<Config, "oauth">,
+  source: NodeJS.ProcessEnv = process.env,
+): { config: Config[K]; issues: string[] } {
+  const issues: string[] = [];
+  const merged: NodeJS.ProcessEnv = { ...source, ...credentials };
+  const publicBaseUrl = base.oauth.publicBaseUrl;
+  let config: Config[CredentialProviderId];
+  if (id === "google") {
+    if (!optional(source.GOOGLE_REDIRECT_URI)) merged.GOOGLE_REDIRECT_URI = `${publicBaseUrl}${GOOGLE_CALLBACK_PATH}`;
+    config = parseGoogleOAuth(merged, issues);
+  } else if (id === "github") {
+    config = parseGitHubApp(merged, "real", publicBaseUrl, issues);
+  } else {
+    config = parseSlack(merged, "real", publicBaseUrl, issues);
+  }
+  return { config: (issues.length ? null : config) as Config[K], issues };
 }
 
 /** Reads CONNECTOR_MODE (default "real") and GMAIL_API_URL (https only in production). */
@@ -1036,12 +1076,15 @@ let cached: Config | undefined;
 
 /**
  * The process-wide config: loads gateway/.env into process.env (without overriding
- * variables that are already set), validates once, and returns the same object
- * on every later call. Throws ConfigError when the environment is invalid.
+ * variables that are already set), fills the bootstrap secrets that are still unset from
+ * the data directory (lib/bootstrapSecrets.ts), validates once, and returns the same object
+ * on every later call. Throws ConfigError when the environment is invalid, and
+ * BootstrapSecretsError when the secrets file can't be used.
  */
 export function getConfig(): Config {
   if (!cached) {
     loadDotenv();
+    applyBootstrapSecretsOnce();
     cached = loadConfig(process.env);
   }
   return cached;

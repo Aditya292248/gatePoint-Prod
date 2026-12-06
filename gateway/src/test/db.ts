@@ -204,7 +204,7 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
     data: {
       tenantId,
       userId: reviewer.userId,
-      connectorId: "gmail",
+      connectorId: "google",
       externalAccountId: `google-sub-${label}-${suffix}`,
       externalEmail: connectionEmail,
       grantedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],

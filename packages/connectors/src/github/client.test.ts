@@ -188,27 +188,28 @@ describe("requests", () => {
     expect(page.repos.map((repo) => repo.fullName)).toEqual(["acme/web", "acme/docs"]);
   });
 
-  it("drives an action end to end: commit_file looks up the repo, reads the sha, then PUTs", async () => {
+  it("drives an action end to end: commit_file looks up the repo once, reads the sha, then PUTs", async () => {
     handler = (req, res) => {
       if (req.url === "/repos/acme/web") return json(res, 200, REPO);
       if (req.method === "GET")
         return json(res, 200, { type: "file", path: "a.md", sha: "cur", size: 1, encoding: "base64", content: "eA==" });
       json(res, 200, { content: { sha: "new" }, commit: { sha: "c2" } });
     };
-    const { facts, result } = await runAction(
+    const { facts, target, result } = await runAction(
       commitFile,
       { client: createGitHubClient({ baseUrl, getAccessToken: () => "t" }), tenantVerifiedDomains: [] },
       { repo: "acme/web", path: "a.md", content: "y", message: "m" },
     );
     expect(facts).toMatchObject({ is_default_branch: true, target_branch: "main" });
+    expect(target).toEqual({ repo: "acme/web", branch: "main" });
     expect(result).toMatchObject({ branch: "main", created: false, commitSha: "c2" });
+    // The default branch is read once, by lookup; the write goes to the branch it resolved.
     expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
-      "GET /repos/acme/web",
       "GET /repos/acme/web",
       "GET /repos/acme/web/contents/a.md?ref=main",
       "PUT /repos/acme/web/contents/a.md",
     ]);
-    expect(JSON.parse(requests[3].body)).toMatchObject({ branch: "main", sha: "cur" });
+    expect(JSON.parse(requests[2].body)).toMatchObject({ branch: "main", sha: "cur" });
   });
 });
 

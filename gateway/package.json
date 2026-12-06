@@ -9,6 +9,7 @@
     "dev": "tsx src/server.ts",
     "demo": "tsx src/cli/demo.ts",
     "generate": "prisma generate",
+    "signup-invite": "tsx src/cli/signupInvite.ts",
     "start": "node dist/server.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

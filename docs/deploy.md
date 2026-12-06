@@ -14,7 +14,8 @@ internet --443--> Caddy (certificates) --> web (nginx) --> gateway --> postgres
 
 - **Caddy** gets and renews the certificate for your domain by itself and is the only thing that listens on the server's public ports (80 and 443). Postgres, the gateway and the web container are only reachable inside Docker's network: the override drops the dev file's published ports (which are bound to `127.0.0.1` there), and CI fails if anything but Caddy publishes a port.
 - **nginx** (the existing `web` container) serves the web UI and proxies `/v1`, `/mcp` and the OAuth endpoints to the gateway on the same origin, and refuses the `X-Root-Admin-Token` header, so the root admin token only works from inside the server.
-- `docker-compose.prod.yml` is an override on top of `docker-compose.yml`. It forces production values (real Gmail connectors, no fake sign-in, Secure cookies, every public URL derived from your domain), removes the dev placeholder secrets, and restarts everything unless you stop it.
+- `docker-compose.prod.yml` is an override on top of `docker-compose.yml`. It forces production values (real Gmail connectors, no fake sign-in, Secure cookies, every public URL derived from your domain), requires a real database password, and restarts everything unless you stop it.
+- **The gateway's own secrets** (root admin token, credential vault key, the CA key that signs audit checkpoints) need no `.env` line: any that `.env` doesn't set, the gateway generates on its first start into `/data/secrets.json` (mode 600) in the `gateway-data` volume, and reads back on every later start. A value in `.env` always wins over the file.
 
 ## What you need
 
@@ -66,6 +67,19 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/app -w /app node:24-alpine
 
 The script generates the root admin token, the credential vault key (`GATEPOINT_VAULT_KEK_V1`) and the Postgres password on the server and writes them to `.env` without printing them (mode 600). It sets `GATEPOINT_DOMAIN`, derives every URL from it, forces real connectors and no fake sign-in, and prints the two Google redirect URIs for step 5. It refuses an IP address, a URL, a port, a name that can't be public, `GATEPOINT_GOOGLE_SIGNIN_FAKE=true` and `GATEPOINT_CONNECTOR_MODE=fake`, and writes nothing when it refuses. Running it again keeps existing values.
 
+Where the gateway's secrets live: **values in `.env` win.** Anything `.env` doesn't set, the gateway generates on its first start into `/data/secrets.json` in the `gateway-data` volume: with this script that is the CA key that signs audit checkpoints, and on a setup without these `.env` lines also the root admin token and the vault key. Back up both `.env` and that file ([Back up](#back-up)): losing the vault key, wherever it lives, makes every stored credential unreadable. Once the vault key is in `.env`, keep it there: removed, the gateway generates a new one into `secrets.json` and then refuses to start, because the credentials already stored don't open with it.
+
+| Secret                           | Production (`env.mjs --prod`)                       | Local dev (`docker compose up`, no `.env`)          | If it is lost                                                                                |
+| -------------------------------- | --------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Credential vault key             | `GATEPOINT_VAULT_KEK_V1` in `.env`                  | `VAULT_KEK_V1` in `/data/secrets.json`              | Every stored Google, GitHub and Slack credential is unreadable: users reconnect. Back it up. |
+| Root admin token                 | `GATEPOINT_ROOT_ADMIN_TOKEN` in `.env`              | `ROOT_ADMIN_TOKEN` in `/data/secrets.json`          | Set a new one; nothing stored depends on it.                                                 |
+| CA key (signs audit checkpoints) | `GW_CA_ED25519_PRIVATE_B64` in `/data/secrets.json` | `GW_CA_ED25519_PRIVATE_B64` in `/data/secrets.json` | New checkpoints are signed with a new key. Back it up.                                       |
+| Postgres password                | `GATEPOINT_POSTGRES_PASSWORD` in `.env`             | `change-me` in `docker-compose.yml`                 | Reset it in Postgres.                                                                        |
+
+Back up `.env` and `/data/secrets.json` (in the `gateway-data` volume), together, and apart from the database dumps.
+
+If an `.env` value and `secrets.json` both hold a secret, with different values, the gateway uses the `.env` one and logs a warning naming the variable (never the values).
+
 Then set who may sign up. Until you do, **anyone who can open the URL can create a workspace**, and the script warns about it:
 
 ```bash
@@ -73,6 +87,31 @@ node scripts/setup/env.mjs --prod --set GATEPOINT_SIGNUP_ALLOWED_EMAILS=alice@ex
 ```
 
 The value is comma-separated emails and `@domain` entries. Optionally type your own `GATEPOINT_OPENAI_API_KEY` into `.env` (only dashboard summaries use it).
+
+Being on the list is not enough to get an account: the person also has to show they own the address, so nobody can sign up as a colleague by typing their email. Gatepoint sends no email, so there are two ways:
+
+- **Continue with Google**, for a Gmail address or an account your domain manages in Google Workspace (Google's `hd` claim names that domain). Google runs those mailboxes, so nothing else is needed. This applies to `@domain` entries and exact addresses alike. Any other Google account needs an invitation: a personal Google account made with a work address stays "verified" after that person leaves and loses the mailbox. Those get `invitation_required`. A Google account whose email Google never verified gets `email_not_verified`.
+- **Email and password**, only with an invitation link you create for that one address and send to it yourself. Once the stack is running (step 6):
+
+  ```bash
+  docker compose -f docker-compose.yml -f docker-compose.prod.yml exec gateway tsx dist/cli/signupInvite.js create alice@example.com --label "Alice, support"
+  ```
+
+  It prints a `https://gatepoint.example.com/dashboard#signup_invite=...&email=...` link once (only a hash is stored).
+  - The link opens the sign-up form with the address filled in. It works once, for that address, for 7 days (`--days N`, up to 90).
+  - `signupInvite.js list` shows each invitation's state. `signupInvite.js revoke <id>` voids an unused one.
+  - The address must already be on the list. A Unicode domain may be typed either way (`bücher.de` or `xn--bcher-kva.de`).
+  - Without a valid invitation, a listed address gets `invitation_required` or `invitation_invalid`. The refusal is recorded as `signup.refused` in the audit log, like an unlisted address. Creating and revoking invitations are audited too, with the OS user and host that ran the command.
+
+**Upgrading a gateway that already had a list?** Before invitations, anyone could create a password account for a listed address they did not own. Such an account also locks the real owner out: their Google sign-in gets `account_conflict` and their invitation gets `user_exists`. List the password accounts that were created without an invitation and aren't linked to Google:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec gateway tsx dist/cli/signupInvite.js unproven
+```
+
+Check each one with its owner. Remove any account its owner didn't create, then send them an invitation. On a gateway that started with open sign-up, every password account is listed.
+
+With the list empty, password sign-up needs no invitation (local development).
 
 Check the file without printing any value:
 
@@ -123,7 +162,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml logs gateway
 
 Certificate errors in the Caddy log almost always mean the A record isn't pointing at this server yet, or port 80 or 443 is blocked. The gateway log names any rejected setting (it refuses to start in production without an https `PUBLIC_BASE_URL` and a vault key). Only 80 and 443 should be published: `docker compose ... ps` lists no other host ports.
 
-Open `https://gatepoint.example.com`, sign up with an allow-listed email, and **Continue with Google** / **Connect Gmail** to check the Google client.
+Open `https://gatepoint.example.com`, sign up with an allow-listed email through **Continue with Google** (or a [sign-up invitation](#4-create-env) link for a password account), and **Connect Gmail** to check the Google client.
 
 ## 8. Add the connector
 
@@ -137,7 +176,7 @@ The URL never changes, so none of this is redone when the server restarts.
 
 ## Back up
 
-Two separate things need backing up, and they must not be stored together.
+Two separate things need backing up, and they must not be stored together: the database, and the keys, meaning `.env` and the gateway's `/data/secrets.json` in the `gateway-data` volume. Losing the vault key loses every stored Google, GitHub and Slack token.
 
 ### The database, nightly
 
@@ -174,9 +213,27 @@ Read the value on the server without printing the rest of the file:
 grep '^GATEPOINT_VAULT_KEK_V1=' .env
 ```
 
+### Back up the gateway's secrets file
+
+The gateway keeps the secrets it generated in `/data/secrets.json`, in the `gateway-data` volume: at least the CA key that signs audit checkpoints, and the root admin token and vault key too if `.env` doesn't set them. When the vault key comes from this file, **losing the file makes every stored credential unreadable**, exactly like losing `GATEPOINT_VAULT_KEK_V1`. Copy it off the server after the first start, and keep it with `.env`, away from the database dumps:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml cp gateway:/data/secrets.json ./gatepoint-secrets.json
+chmod 600 ./gatepoint-secrets.json
+```
+
+The gateway's log says which secrets it generated and where they are, never their values. If `secrets.json` exists but can't be read or parsed, the gateway refuses to start rather than generate new keys. Copy your saved file back into the volume, give it to the gateway's `node` user (a copied-in file belongs to root, which the gateway can't read), and start again:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml cp ./gatepoint-secrets.json gateway:/data/secrets.json
+docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps -u root --entrypoint sh gateway \
+  -c 'chown node:node /data/secrets.json && chmod 600 /data/secrets.json'
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+```
+
 ### Restore a dump
 
-On a fresh server, do steps 1 to 4 first, then put the saved `.env` back (or at least its `GATEPOINT_VAULT_KEK_V1`, and `GATEPOINT_POSTGRES_PASSWORD` for a new database), start only Postgres and load the dump:
+On a fresh server, do steps 1 to 4 first, then put the saved `.env` back (or at least its `GATEPOINT_VAULT_KEK_V1`, and `GATEPOINT_POSTGRES_PASSWORD` for a new database) and, if the vault key came from the gateway's file, the saved `secrets.json` into the `gateway-data` volume. Start only Postgres and load the dump:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d postgres
@@ -198,7 +255,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T postgres
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
-Try a restore once, on a spare machine, before you need it. Credentials in a restored database only decrypt with the same `GATEPOINT_VAULT_KEK_V1`.
+Try a restore once, on a spare machine, before you need it. Credentials in a restored database only decrypt with the same vault key (`GATEPOINT_VAULT_KEK_V1`, or `VAULT_KEK_V1` in `secrets.json`).
 
 ## Update
 
@@ -219,7 +276,7 @@ The gateway applies new database migrations when it starts. They can't be undone
 docker compose -f docker-compose.yml -f docker-compose.prod.yml down
 ```
 
-stops the stack and keeps the database and the certificates. `down -v` also deletes the volumes, meaning every workspace, connection and audit entry, and Caddy's certificate: take a dump first and be sure.
+stops the stack and keeps the database, the gateway's secrets and the certificates. `down -v` also deletes the volumes, meaning every workspace, connection and audit entry, the gateway's `secrets.json` and Caddy's certificate: take a dump and a copy of `secrets.json` first and be sure.
 
 ## No open ports: a Cloudflare named tunnel
 

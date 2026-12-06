@@ -15,6 +15,7 @@ import { MembershipRole, type SlackInstallation } from "@prisma/client";
 import { z } from "zod";
 
 import { SLACK_CALLBACK_PATH, getConfig } from "../../config";
+import { providerConfig } from "../../providers/credentials";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
@@ -93,7 +94,7 @@ router.get(
   requireTenantRole("VIEWER"),
   asyncHandler(async (req, res) => {
     const tenant = tenantOf(req);
-    const slack = getConfig().slack;
+    const slack = providerConfig("slack");
     const installation = await getSlackInstallation(tenant.id);
     res.json({
       configured: slack !== null,

@@ -8,3 +8,5 @@ c45176b4304b649db15716acc46696865287c70b:gateway/src/config.ts:generic-api-key:3
 # False positive (generic-api-key): a made-up token_prefix in the Agents page test fixture. Built in parts in the next commit;
 # this fingerprint covers the commit that introduced it.
 05dd5df24bb15bf0ffd91cef73533bbf7c5776ec:web-ui/src/app/pages/agents/AgentsPage.test.tsx:generic-api-key:204
+# False positive (generic-api-key): the list of generated secret names in bootstrapSecrets.test.ts, read as a key.
+06a2c9cae2eed9e228b13a485983abe5ae6610ae:gateway/src/lib/bootstrapSecrets.test.ts:generic-api-key:141

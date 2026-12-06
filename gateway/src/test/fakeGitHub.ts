@@ -1,6 +1,6 @@
 // A local HTTP stand-in for the GitHub endpoints "Connect GitHub" uses: the OAuth token endpoint
-// (code exchange and refresh), GET /user, GET /user/installations and
-// DELETE /applications/{client_id}/grant. Tests drive the real gateway code over the network
+// (code exchange and refresh), GET /user, GET /user/installations,
+// DELETE /applications/{client_id}/grant and GET /repos/{owner}/{repo} (for the real client's 401 retry). Tests drive the real gateway code over the network
 // through GITHUB_WEB_URL and GITHUB_API_URL instead of mocking modules.
 //
 // The test plays GitHub's pages: it reads the state and code_challenge from the URL the gateway
@@ -53,6 +53,8 @@ async function readBody(req: IncomingMessage): Promise<Record<string, string>> {
 
 export class FakeGitHub {
   readonly requests: RecordedRequest[] = [];
+  /** GET /repos answers 401 to every token, even a freshly refreshed one (the app was uninstalled). */
+  refuseRepoReads = false;
   /** Every code and token this fake handed out, so tests can check none leaked anywhere. */
   readonly issuedSecrets: string[] = [];
   /** Users whose grant was deleted through DELETE /applications/{client_id}/grant. */
@@ -120,6 +122,11 @@ export class FakeGitHub {
     this.refreshTokens.delete(refreshToken);
   }
 
+  /** Makes this access token fail with 401 before it expires (GitHub revoked it). */
+  rejectAccessToken(accessToken: string): void {
+    this.accessTokens.delete(accessToken);
+  }
+
   isLiveAccessToken(token: string): boolean {
     return this.accessTokens.has(token);
   }
@@ -177,6 +184,26 @@ export class FakeGitHub {
             client_id: this.clientId,
             repository_selection: "selected",
           })),
+        },
+      };
+    }
+    // GET /repos/{owner}/{repo}: any repository exists, private, with main as its default branch.
+    const repo = /^\/repos\/([^/]+)\/([^/]+)$/.exec(url.pathname);
+    if (req.method === "GET" && repo) {
+      if (this.refuseRepoReads || !this.accessTokens.has(authorization?.replace(/^Bearer /, "") ?? "")) {
+        return { status: 401, body: { message: "Bad credentials" } };
+      }
+      const [, owner, name] = repo;
+      return {
+        status: 200,
+        body: {
+          name,
+          full_name: `${owner}/${name}`,
+          owner: { login: owner },
+          default_branch: "main",
+          private: true,
+          visibility: "private",
+          html_url: `https://github.test/${owner}/${name}`,
         },
       };
     }

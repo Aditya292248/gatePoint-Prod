@@ -10,8 +10,9 @@
 #     Postgres has never had one. Caddy gets the certificate for GATEPOINT_DOMAIN and proxies to web:80.
 #   - Production values are forced here, so a stray .env line cannot turn them off: real connectors, no
 #     demo mode, no fake Google sign-in, Secure cookies, and every public URL derived from GATEPOINT_DOMAIN.
-#   - The dev placeholder secrets are gone: compose refuses to start without a root admin token, a vault
-#     key and a database password.
+#   - The database password is required: compose refuses to start without it. The gateway's own
+#     secrets (root admin token, vault key, CA key) come from the base file's gateway-data volume
+#     (/data/secrets.json), generated on first start, unless .env sets them.
 #   - Every service restarts unless stopped.
 #
 # No open ports at all (a laptop, or a network you can't forward): use the `cloudflare-named` profile
@@ -32,8 +33,6 @@ services:
     environment:
       DATABASE_URL: postgresql://gatepoint:${GATEPOINT_POSTGRES_PASSWORD:?set by scripts/setup/env.mjs --prod}@postgres:5432/gatepoint
       DATABASE_LISTEN_URL: postgresql://gatepoint:${GATEPOINT_POSTGRES_PASSWORD:?set by scripts/setup/env.mjs --prod}@postgres:5432/gatepoint
-      ROOT_ADMIN_TOKEN: ${GATEPOINT_ROOT_ADMIN_TOKEN:?run node scripts/setup/env.mjs --prod --domain <your domain>}
-      VAULT_KEK_V1: ${GATEPOINT_VAULT_KEK_V1:?run node scripts/setup/env.mjs --prod --domain <your domain>}
       CONNECTOR_MODE: real
       # The invitation-only demo runs from docker-compose.demo.yml, never on a production stack.
       DEMO_MODE: "false"

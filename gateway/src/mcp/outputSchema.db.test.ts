@@ -36,6 +36,7 @@ const { createLogger } = await import("../lib/logger");
 const { resetFakeMailboxes } = await import("../pipeline/connectors/gmail");
 const { awaitApprovalOutputSchema, toolOutputSchema } = await import("./outputSchema");
 const { actionIdForTool } = await import("./tools");
+const { connectorRegistry } = await import("../pipeline/connectors");
 
 type Effect = "allow" | "deny" | "require_approval";
 
@@ -58,7 +59,7 @@ describe.skipIf(!databaseUrl)("MCP tool outputSchema (real database, fake Gmail,
       data: {
         tenantId: t.tenantId,
         userId: t.userIds.admin,
-        connectorId: "gmail",
+        connectorId: "google",
         externalAccountId: `sub-${randomBytes(4).toString("hex")}`,
         externalEmail: "priya@acme.com",
         grantedScopes: [GMAIL_SCOPES.readonly, GMAIL_SCOPES.compose, GMAIL_SCOPES.send],
@@ -142,7 +143,7 @@ describe.skipIf(!databaseUrl)("MCP tool outputSchema (real database, fake Gmail,
     );
     for (const tool of tools) {
       if (tool.name === "gatepoint_await_approval") {
-        expect(tool.outputSchema).toEqual(awaitApprovalOutputSchema(gmailConnector.actions));
+        expect(tool.outputSchema).toEqual(awaitApprovalOutputSchema(connectorRegistry.actions));
         continue;
       }
       const action = findAction(gmailConnector, actionIdForTool(tool.name)!)!;
