@@ -95,6 +95,7 @@ describe("route table", () => {
         "DELETE /v1/dashboard/policies/:policyId [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat), <anonymous>]",
         "GET /v1/dashboard/rules [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "PUT /v1/dashboard/rules/:agentKey/:actionId [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat), <anonymous>]",
+        "PATCH /v1/dashboard/rules/:agentKey [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat), <anonymous>]",
         "POST /v1/dashboard/rules/:agentKey/:actionId/preview [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "DELETE /v1/dashboard/rules/:agentKey/:actionId [authenticateRootAdmin, requireTenantRole(ADMIN, session|pat), <anonymous>]",
         "GET /v1/dashboard/connections [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
@@ -112,8 +113,8 @@ describe("route table", () => {
         "GET /v1/dashboard/audit/checkpoint/key [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "GET /v1/dashboard/onboarding [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/dashboard/home [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
-        "GET /v1/connections/google/start [requireGoogleOAuth, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
-        "GET /v1/connections/google/callback [requireGoogleOAuth, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "GET /v1/connections/google/start [requireOAuthClient, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "GET /v1/connections/google/callback [requireOAuthClient, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/connections/github/start [requireGitHubApp, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/connections/github/callback [requireGitHubApp, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/oauth/consent/:requestId [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
@@ -124,6 +125,9 @@ describe("route table", () => {
         "POST /v1/demo/redeem [requireDemoMode, <anonymous>]",
         "GET /v1/demo/current [requireDemoMode, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/demo/progress [requireDemoMode, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "GET /v1/admin/providers [authenticateRootAdmin, requireTenantRole(ADMIN, session), requireInstanceAdmin, <anonymous>]",
+        "PUT /v1/admin/providers/:providerId [authenticateRootAdmin, requireTenantRole(ADMIN, session), requireInstanceAdmin, <anonymous>]",
+        "DELETE /v1/admin/providers/:providerId [authenticateRootAdmin, requireTenantRole(ADMIN, session), requireInstanceAdmin, <anonymous>]",
       ]
     `);
   });

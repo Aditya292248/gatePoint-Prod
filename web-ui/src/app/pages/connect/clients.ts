@@ -10,6 +10,8 @@
 //   (Plugins > + > Add custom MCP server; Business, Enterprise and Edu on the web; Pro is limited to
 //   read-only servers).
 
+import { GITHUB_URL } from '../../../landing/links';
+
 export type ClientId = 'chatgpt' | 'claude' | 'claude-code';
 /** A client on the Add agent page: one of the guided ones, or any other MCP client. */
 export type ConnectChoice = ClientId | 'custom';
@@ -45,6 +47,47 @@ export interface ClientGuide {
 
 export const CHATGPT_SETTINGS_URL = 'https://chatgpt.com/plugins';
 export const CLAUDE_SETTINGS_URL = 'https://claude.ai/customize/connectors';
+/** The README section on putting a local stack behind a public HTTPS tunnel. */
+export const TUNNEL_DOCS_URL = `${GITHUB_URL}#connect-claude-or-chatgpt-through-a-tunnel`;
+
+const LOOPBACK_HOSTS = new Set(['localhost', '0.0.0.0', '[::1]', '[::]']);
+
+/**
+ * Why ChatGPT and Claude can't reach this /mcp URL, or null when they can. They connect from their
+ * own servers, so the URL must be public HTTPS: not this machine (localhost, *.localhost, 127.x, ::1)
+ * and not plain http. An unparseable URL counts as local. Claude Code on the same machine is fine.
+ */
+export function publicHttpsProblem(mcpUrl: string): 'local' | 'http' | null {
+  let url: URL;
+  try {
+    url = new URL(mcpUrl);
+  } catch {
+    return 'local';
+  }
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (LOOPBACK_HOSTS.has(host) || host.endsWith('.localhost') || isPrivateHost(host)) return 'local';
+  return url.protocol === 'https:' ? null : 'http';
+}
+
+/**
+ * Hosts only this machine or its local network can reach: loopback, private and link-local IPv4,
+ * IPv6 unique-local and link-local, IPv4-mapped IPv6, and mDNS (.local) names.
+ */
+function isPrivateHost(host: string): boolean {
+  if (host.endsWith('.local')) return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return (
+      a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)
+    );
+  }
+  if (host.startsWith('[') && host.endsWith(']')) {
+    const v6 = host.slice(1, -1);
+    return v6.startsWith('::ffff:') || /^f[cd][0-9a-f]{0,2}:/.test(v6) || /^fe[89ab][0-9a-f]?:/.test(v6);
+  }
+  return false;
+}
 
 /** The guided clients in the order the Add agent page lists them. */
 export const CONNECT_CHOICES: ReadonlyArray<{ id: ClientId; name: string }> = [

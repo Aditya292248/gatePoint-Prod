@@ -1,5 +1,5 @@
 // The shell's navigation and request search against a stubbed gateway: the sidebar lists the pages in
-// order and marks the selected one (Add agent counts as Agents); the header names the location;
+// order and marks the selected one (Connect an agent is its own entry); the header names the location;
 // Ctrl+K opens request search and Escape closes it; a result opens the matching request (its approval
 // when a person was asked, else its record in Activity). Negative cases: a search with no match says
 // so and offers nothing to open; the small-screen menu closes on Escape and gives focus back to the
@@ -63,7 +63,7 @@ beforeEach(() => {
 });
 
 describe('AppShell navigation', () => {
-  it('lists the pages in order and marks the selected one; Add agent counts as Agents', async () => {
+  it('lists the pages in order and marks the selected one; Connect an agent has its own entry', async () => {
     stubFetch(routes());
     renderShell('/connect');
 
@@ -72,10 +72,14 @@ describe('AppShell navigation', () => {
       within(pages)
         .getAllByRole('link')
         .map((link) => link.textContent?.replace(/\d+$/, '')),
-    ).toEqual(['Overview', 'Agents', 'Connections', 'Permissions', 'Approvals', 'Activity']);
-    expect(within(pages).getByRole('link', { current: 'page' })).toHaveTextContent('Agents');
+    ).toEqual(['Overview', 'Agents', 'Connect an agent', 'Connections', 'Permissions', 'Approvals', 'Activity']);
+    const current = within(pages).getByRole('link', { current: 'page' });
+    expect(current).toHaveTextContent('Connect an agent');
+    expect(current).toHaveAttribute('href', '/connect');
+    // Agents is not also selected.
+    expect(within(pages).getByRole('link', { name: 'Agents' })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('navigation', { name: 'Workspace settings' })).toHaveTextContent('Settings');
-    expect(screen.getByRole('navigation', { name: 'Location' })).toHaveTextContent('Globex/Add agent');
+    expect(screen.getByRole('navigation', { name: 'Location' })).toHaveTextContent('Globex/Connect an agent');
   });
 
   it('opens request search with Ctrl+K, closes it with Escape, and a result opens the request', async () => {

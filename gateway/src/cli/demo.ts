@@ -24,6 +24,7 @@ import {
 } from "../demo/invitations";
 import { oauthUrlsFrom } from "../oauth/urls";
 import { prisma } from "../prisma";
+import { loadProviderSettings, providerConfig } from "../providers/credentials";
 import { AUDIT_EVENTS, logAuditEvent } from "../services/auditLog";
 
 const USAGE = `Usage:
@@ -87,10 +88,13 @@ export async function readinessChecks(
 
   add(config.demo.enabled, "DEMO_MODE=true", "set DEMO_MODE=true");
   add(config.connectors.mode === "fake", "simulated mailbox (CONNECTOR_MODE=fake)", "set CONNECTOR_MODE=fake");
+  // A Google client saved in the dashboard counts as much as the environment's. The CLI never starts
+  // the server, so it reads the saved settings itself; an unreachable database fails its own check below.
+  await loadProviderSettings(prisma).catch(() => undefined);
   add(
-    !config.google && !config.googleSignInFake,
+    !config.google && !providerConfig("google") && !config.googleSignInFake,
     "no Google sign-in or Gmail client configured",
-    "unset GOOGLE_CLIENT_ID/SECRET and GOOGLE_SIGNIN_FAKE",
+    "unset GOOGLE_CLIENT_ID/SECRET and GOOGLE_SIGNIN_FAKE, and remove Google's saved credentials in Connections > Gateway setup",
   );
   add(
     publicUrl.protocol === "https:" || local,

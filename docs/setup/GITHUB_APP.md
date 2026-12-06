@@ -59,7 +59,11 @@ You don't need to generate a private key: Gatepoint only uses user tokens.
 
 ## 3. Give them to the gateway
 
-With Docker Compose, add these to the repository's `.env` in your own editor:
+> **Before you expose a fresh server publicly**, set `SIGNUP_ALLOWED_EMAILS` (see the README's "Limit who can sign up") and sign up yourself first. With open sign-up, whoever creates the first account becomes the instance admin and can replace these values with a GitHub App they control.
+
+In the web UI, open **Connections → Gateway setup** (you need to be an admin of the first workspace signed up on this server), fill in the four values under **GitHub** and click **Save GitHub**. It applies at once: no restart. The client secret is stored encrypted with the credential vault's key, so `VAULT_KEK_V1` must be set on the gateway; once saved it shows as "•••• set", and **Replace** changes it. The same panel lists the callback URL to give the app in step 1, with a copy button.
+
+Or set them in the environment instead. Environment variables win over the dashboard: while they are set, Gateway setup shows GitHub as **Set by environment (read-only)**. With Docker Compose, add these to the repository's `.env` in your own editor:
 
 ```bash
 GATEPOINT_GITHUB_APP_ID=123456
@@ -72,7 +76,7 @@ Running the gateway directly (`pnpm dev`): use the same names without the `GATEP
 
 The redirect URI defaults to `<PUBLIC_BASE_URL>/v1/connections/github/callback`. If the app's Redirect URI is anything else, set `GITHUB_REDIRECT_URI` to exactly the same value: GitHub compares them character for character. `VAULT_KEK_V1` must be set too: the tokens are stored in the credential vault.
 
-Restart the gateway (`docker compose up -d gateway`). In the web UI, **Connections → Gateway setup** now shows GitHub as **Configured**.
+After changing the environment, restart the gateway (`docker compose up -d gateway`). Either way, **Connections → Gateway setup** then shows GitHub as configured.
 
 ## 4. Try it
 
@@ -95,7 +99,7 @@ With `CONNECTOR_MODE=fake`, **Connect account** stores a demo connection (`gatep
 
 | What Connections says                                                   | Why                                                                                                                          | Fix                                                                                                                      |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| GitHub "isn't set up on this Gatepoint yet"                             | The four `GITHUB_APP_*` values aren't set, or no `VAULT_KEK_V1`.                                                             | Step 3, then restart the gateway.                                                                                        |
+| GitHub "isn't set up on this Gatepoint yet"                             | The four values aren't saved in Gateway setup or set as `GITHUB_APP_*`, or no `VAULT_KEK_V1`.                                | Step 3.                                                                                                                  |
 | GitHub shows `The redirect_uri is not associated with this application` | The app's Redirect URI differs from what the gateway sends.                                                                  | Make the app's Redirect URI and `GITHUB_REDIRECT_URI` (or `<PUBLIC_BASE_URL>/v1/connections/github/callback`) identical. |
 | "didn't give Gatepoint lasting access"                                  | "Expire user authorization tokens" is off.                                                                                   | Turn it on in the app's settings, then connect again.                                                                    |
 | "wasn't installed on any GitHub account"                                | The install page was closed, or "Request user authorization (OAuth) during installation" is off, so GitHub didn't come back. | Turn that setting on, then connect again. If the app is already installed, connecting again just works.                  |     | "waiting for an owner of that GitHub organization" | You asked to install on an organization you don't own. | An owner approves it on GitHub, then connect again. |

@@ -28,7 +28,7 @@ import { DECISION_META } from '../../ui/decisions';
 import { LoadError, Notice, Select, Status, Tabs } from '../../ui/kit';
 import { button, card, cellSub, cellTitle, cx, rowHover, table, tableScroll, td, textLink, th } from '../../ui/styles';
 import { fetchConnections, type Connection } from '../connections/api';
-import { connectorIcon } from '../connections/connectors';
+import { connectorIcon, unlistedTool } from '../connections/connectors';
 import { timeAgo, useNow } from '../approvals/approvalView';
 import { resolveCell } from '../permissions/rules';
 
@@ -358,9 +358,17 @@ const ToolAccountsSection: React.FC<{
   connections: Resource<Connection[]>;
   rules: Resource<PermissionsData>;
 }> = ({ connections, rules }) => {
-  // The tool's name from the gateway's connector list ("Gmail"); its id until that has loaded.
-  const toolName = (id: string) =>
-    (rules.status === 'ready' ? rules.data.tools.find((tool) => tool.id === id)?.name : undefined) ?? id;
+  // The tools a connection serves, from the gateway's connector list ("Gmail", or "Gmail and Google
+  // Calendar" for one Google account); plain names from their ids until that has loaded.
+  const toolsOf = (connection: Connection) =>
+    connection.connectorIds.map(
+      (id) =>
+        (rules.status === 'ready' ? rules.data.tools.find((tool) => tool.id === id) : undefined) ?? unlistedTool(id),
+    );
+  const toolName = (connection: Connection) =>
+    toolsOf(connection)
+      .map((tool) => tool.name)
+      .join(' and ') || connection.provider;
   return (
     <SideSection title="Tool accounts" to="/connections" linkLabel="Manage">
       {connections.status === 'loading' ? <SideLoading /> : null}
@@ -378,12 +386,10 @@ const ToolAccountsSection: React.FC<{
                 aria-hidden="true"
                 className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-white/[0.06] text-gp-fg-2 [&_svg]:h-4 [&_svg]:w-4"
               >
-                {React.createElement(connectorIcon(connection.connectorId))}
+                {React.createElement(connectorIcon(toolsOf(connection)[0]?.icon))}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[15px]/snug font-semibold text-white">
-                  {toolName(connection.connectorId)}
-                </span>
+                <span className="block text-[15px]/snug font-semibold text-white">{toolName(connection)}</span>
                 <span className="block truncate text-[13px]/normal text-gp-fg-2">{connection.accountEmail}</span>
               </span>
               <Status tone={connection.status === 'ACTIVE' ? 'done' : 'block'} className="!text-[13px]">

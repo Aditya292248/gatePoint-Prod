@@ -13,14 +13,16 @@ import { Prisma, type SlackInstallation } from "@prisma/client";
 import { z } from "zod";
 
 import { getConfig, type SlackConfig } from "../config";
+import { providerConfig } from "../providers/credentials";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
+import { expiredStateSweepCutoff } from "../lib/stateSweep";
 import { prisma } from "../prisma";
 import { constantTimeCompare } from "../utils/security";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
 import { SlackApiError, slackApi, type SlackApi, type SlackChannel } from "./api";
 
-/** OAuthState.connectorId for Slack installs (Gmail's is "gmail"; neither callback accepts the other's). */
+/** OAuthState.connectorId for Slack installs (a Google connect stores its connector or "google"; neither callback accepts the other's). */
 export const SLACK_CONNECTOR_ID = "slack";
 
 /**
@@ -81,7 +83,8 @@ const vaultedBotTokenSchema = z.object({
 /** The Slack config, or SlackInstallError when Slack or the vault is not set up. */
 export function requireSlackInstallable(): SlackConfig {
   const config = getConfig();
-  if (!config.slack) {
+  const slack = providerConfig("slack");
+  if (!slack) {
     throw new SlackInstallError(
       "not_configured",
       "Slack is not configured on this gateway: set SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_SIGNING_SECRET.",
@@ -93,12 +96,12 @@ export function requireSlackInstallable(): SlackConfig {
       "The credential vault has no key, so the bot token cannot be stored: set VAULT_KEK_V1.",
     );
   }
-  return config.slack;
+  return slack;
 }
 
 /** The Slack config, or 503 slack_not_configured (for the JSON routes). */
 function requireSlackConfig(): SlackConfig {
-  const slack = getConfig().slack;
+  const slack = providerConfig("slack");
   if (!slack) {
     throw new HttpError(503, "slack_not_configured", "Slack is not configured on this gateway.");
   }
@@ -118,8 +121,9 @@ export async function startSlackInstall(input: { tenantId: string; userId: strin
   const state = randomBytes(32).toString("base64url");
   const now = Date.now();
 
-  // Abandoned flows leave rows behind; sweep the expired ones here rather than on a timer.
-  await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: new Date(now) } } });
+  // Abandoned flows leave rows behind; sweep them here rather than on a timer. Only rows past the
+  // grace go (lib/stateSweep.ts), so a just-expired state still answers state_expired.
+  await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: expiredStateSweepCutoff(now) } } });
   await prisma.oAuthState.create({
     data: {
       stateHash: hashState(state),
@@ -485,7 +489,7 @@ export async function uninstallSlack(
   const ref = credentialRef(installation);
   let upstreamRevoked = false;
 
-  const slack = getConfig().slack;
+  const slack = providerConfig("slack");
   try {
     const stored = await readBotToken(installation);
     if (stored && slack) {

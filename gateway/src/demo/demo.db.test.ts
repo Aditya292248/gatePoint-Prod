@@ -56,6 +56,7 @@ const { createLogger } = await import("../lib/logger");
 const { loadConfig } = await import("../config");
 const { run: runCli, readinessChecks } = await import("../cli/demo");
 const { createInvitation, retireInvitation, DEMO_GRID } = await import("./invitations");
+const { connectorRegistry } = await import("../pipeline/connectors");
 const { generateAgentGrantToken } = await import("../mcp/grantTokens");
 
 describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
@@ -263,19 +264,27 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
     expect(connections).toEqual([
       expect.objectContaining({
         userId: row.userId,
-        connectorId: "gmail",
+        connectorId: "google",
         status: "ACTIVE",
         externalEmail: "priya@acme.com",
       }),
     ]);
     // The demo's rules are the workspace's "*" row.
     const cells = await prisma.ruleGridCell.findMany({ where: { tenantId, agentKey: "*" } });
-    expect(Object.fromEntries(cells.map((cell) => [cell.actionId, cell.effect]))).toEqual(DEMO_GRID);
+    const effects = Object.fromEntries(cells.map((cell) => [cell.actionId, cell.effect]));
+    expect(Object.fromEntries(Object.keys(DEMO_GRID).map((actionId) => [actionId, effects[actionId]]))).toEqual(
+      DEMO_GRID,
+    );
+    // Actions the demo does not set keep their risk-tier defaults.
+    expect(cells).toHaveLength(connectorRegistry.actions.length);
 
     // The session is an ordinary portal session: the dashboard and the demo endpoint accept it.
     const onboarding = await request(app).get("/v1/dashboard/onboarding").set("Cookie", browser.cookie);
     expect(onboarding.status).toBe(200);
-    expect(onboarding.body.gmail).toMatchObject({ connected: true, email: "priya@acme.com" });
+    expect(onboarding.body.connectors.find((c: { connector_id: string }) => c.connector_id === "gmail")).toMatchObject({
+      connected: true,
+      email: "priya@acme.com",
+    });
     expect(onboarding.body.mcp_url).toBe(RESOURCE);
     const current = await request(app).get("/v1/demo/current").set("Cookie", browser.cookie);
     expect(current.status).toBe(200);
@@ -371,6 +380,7 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
     expect((await invitationRow(invitation.id)).claimedAt).toBeNull();
   });
 
+  // A full visitor flow (redeem, OAuth, MCP, tokens): about 1s alone, but over 5s with every CI file in parallel.
   it("ends a claimed demo at its own expiry, separate from the redemption deadline, including its MCP credentials", async () => {
     // A long redemption window and a demo that has already run out.
     const { invitation, secret } = await invite({ redeemWithinMs: 30 * 86_400_000 });
@@ -428,7 +438,7 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
     const resumed = await redeem(app, { invitation: secret, browser_key: browserKey });
     expect(resumed.status).toBe(410);
     expect(resumed.body.error.code).toBe("demo_ended");
-  });
+  }, 20_000);
 
   // ---- retirement ----------------------------------------------------------------------------------
 
@@ -479,6 +489,7 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
 
   // ---- isolation and the inherited policy ------------------------------------------------------------
 
+  // A full visitor flow (redeem, OAuth, MCP, tokens): about 1s alone, but over 5s with every CI file in parallel.
   it("gives two visitors separate workspaces: each authorized client inherits the demo rules and sees only its own approval", async () => {
     const visitors = await Promise.all(
       (["claude", "chatgpt"] as const).map(async (client) => {
@@ -548,7 +559,7 @@ describe.skipIf(!databaseUrl)("hosted demo invitations (real database)", () => {
       expect(JSON.stringify(list.body)).toContain(approvalIds[index]);
       expect(JSON.stringify(list.body)).not.toContain(approvalIds[1 - index]);
     }
-  });
+  }, 20_000);
 
   // ---- secrets -------------------------------------------------------------------------------------
 
