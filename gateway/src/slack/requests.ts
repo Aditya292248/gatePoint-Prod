@@ -5,7 +5,7 @@
  */
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from "express";
 
-import { getConfig } from "../config";
+import { providerConfig } from "../providers/credentials";
 import { HttpError } from "../lib/errors";
 import { verifySlackSignature } from "./signature";
 
@@ -40,7 +40,7 @@ export function slackRawBody(req: Request, res: Response, next: NextFunction): v
 export function requireSlackSignature(
   options: { signingSecret?: () => string | null; now?: () => number } = {},
 ): RequestHandler {
-  const signingSecret = options.signingSecret ?? (() => getConfig().slack?.signingSecret ?? null);
+  const signingSecret = options.signingSecret ?? (() => providerConfig("slack")?.signingSecret ?? null);
   const now = options.now ?? Date.now;
 
   return function verifySlackRequest(req: Request, _res: Response, next: NextFunction): void {

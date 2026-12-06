@@ -84,6 +84,9 @@ model Tenant {
   // credentials (grant tokens, OAuth tokens) are refused. Null means no end. Set for hosted demo
   // workspaces (DemoInvitation), and to the retirement time when a demo is retired.
   accessEndsAt DateTime?
+  // The instance owner: the first workspace created on this server (never a hosted-demo one). Its
+  // ADMINs are the instance admins, who set provider credentials (ProviderSetting) in the dashboard.
+  isInstanceOwner Boolean @default(false)
   agents     Agent[]
   policies   Policy[]
   approvals  Approval[]
@@ -699,4 +702,19 @@ model DemoInvitation {
   // When the claimed demo ends (Tenant.accessEndsAt is set to the same time).
   expiresAt       DateTime?
   retiredAt       DateTime?
+}
+
+// A provider's OAuth app credentials as an instance admin saved them in the dashboard (Google, GitHub,
+// Slack: providers/setup.ts), used when the environment does not set them (providers/credentials.ts).
+// One encrypted JSON blob per provider, with the vault's envelope encryption bound to
+// "instance|provider|<provider>". Instance-wide, so not a VaultedCredential (those belong to a tenant).
+model ProviderSetting {
+  provider        String   @id
+  ciphertext      Bytes
+  iv              Bytes
+  authTag         Bytes
+  wrappedDek      Bytes
+  kekVersion      Int
+  updatedByUserId String
+  updatedAt       DateTime @updatedAt
 }

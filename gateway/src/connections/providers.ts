@@ -11,6 +11,8 @@ import type { ConnectProvider } from "@gatepoint/connectors";
 import type { Connection } from "@prisma/client";
 
 import { getConfig, type Config } from "../config";
+import { providerConfig } from "../providers/credentials";
+import { GITHUB_SETUP, GOOGLE_SETUP, type ProviderSetupSpec } from "../providers/setup";
 import type { Logger } from "../lib/logger";
 import type { ConnectionRef, UpstreamFailure } from "../pipeline/connectorRegistry";
 import { revokeGitHubConnection } from "./github";
@@ -43,6 +45,15 @@ export interface ConnectProviderEntry {
   ): Promise<{ upstreamRevoked: boolean }>;
   /** The provider's flow, when it runs on the generic OAuth 2.0 helper. */
   oauth2?: OAuth2Provider;
+  /**
+   * What an admin fills in to configure the provider from the dashboard (providers/setup.ts): its
+   * fields and their environment variables, callback URLs and where to create the app. A provider
+   * with a setup block gets the dashboard form and GET/PUT /v1/admin/providers with no UI or route
+   * code. Also list it in PROVIDER_SETUPS, and read its config through providerConfig(): turning
+   * the values into a typed config is still per provider (ENV_CONFIG in providers/credentials.ts and
+   * providerConfigFromCredentials in config.ts).
+   */
+  setup?: ProviderSetupSpec;
 }
 
 /** The entry for a provider on the generic OAuth 2.0 helper. */
@@ -62,11 +73,12 @@ export function oauth2Entry(provider: OAuth2Provider): ConnectProviderEntry {
  * ConnectProvider before its entry here is listed as unavailable rather than breaking the build.
  */
 export const CONNECT_PROVIDER_REGISTRY: Readonly<Partial<Record<ConnectProvider, ConnectProviderEntry>>> = {
-  google: oauth2Entry(googleProvider),
+  google: { ...oauth2Entry(googleProvider), setup: GOOGLE_SETUP },
   github: {
     name: "GitHub",
-    configured: (config) => Boolean(config.github),
-    needsVault: (config) => config.github?.mode !== "fake",
+    configured: () => providerConfig("github") !== null,
+    needsVault: () => providerConfig("github")?.mode !== "fake",
+    setup: GITHUB_SETUP,
     // Its tool calls run on a hand-written adapter (pipeline/connectors/github.ts) with GitHub App tokens.
     revoke: (connection, log, actor) => revokeGitHubConnection(connection, log, actor),
   },

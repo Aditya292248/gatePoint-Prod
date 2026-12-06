@@ -37,6 +37,8 @@ export type AuditEventType =
   | "slack.installed"
   | "slack.channel_set"
   | "slack.uninstalled"
+  | "provider_settings.updated"
+  | "provider_settings.cleared"
   | "decision_log.checkpoint_exported"
   | "audit_log.read"
   | "audit_log.cursor_rejected"
@@ -195,6 +197,8 @@ export const AUDIT_EVENTS = {
   SLACK_INSTALLED: "slack.installed" as const,
   SLACK_CHANNEL_SET: "slack.channel_set" as const,
   SLACK_UNINSTALLED: "slack.uninstalled" as const,
+  PROVIDER_SETTINGS_UPDATED: "provider_settings.updated" as const,
+  PROVIDER_SETTINGS_CLEARED: "provider_settings.cleared" as const,
   DECISION_LOG_CHECKPOINT_EXPORTED: "decision_log.checkpoint_exported" as const,
   AUDIT_LOG_READ: "audit_log.read" as const,
   AUDIT_LOG_CURSOR_REJECTED: "audit_log.cursor_rejected" as const,

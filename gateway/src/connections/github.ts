@@ -25,7 +25,8 @@ import { ConnectionStatus, type Connection } from "@prisma/client";
 import { z } from "zod";
 
 import { appendDecisionBestEffort } from "../audit/chain";
-import { getConfig, type GitHubAppConfig } from "../config";
+import type { GitHubAppConfig } from "../config";
+import { providerConfig } from "../providers/credentials";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
@@ -57,7 +58,7 @@ export const FAKE_GITHUB_ACCOUNT = Object.freeze({ id: "fake-github-user", login
 
 /** The GitHub App settings, or 503 github_app_not_configured when GITHUB_APP_* are unset. */
 export function requireGitHubConfig(): GitHubAppConfig {
-  const github = getConfig().github;
+  const github = providerConfig("github");
   if (!github) {
     throw new HttpError(
       503,
@@ -634,7 +635,7 @@ export async function revokeGitHubConnection(
   }
   forgetGitHubAccessToken(connection.id);
 
-  const github = getConfig().github;
+  const github = providerConfig("github");
   if (github?.mode === "fake") {
     // The demo connection has nothing at GitHub and nothing in the vault.
     await deleteCredential(ref);
@@ -758,7 +759,7 @@ async function loadAccessToken(
   baseLog: Logger,
   rejectedAccessToken?: string,
 ): Promise<GitHubAccessToken> {
-  const github = getConfig().github;
+  const github = providerConfig("github");
   if (!github) {
     throw new GitHubConnectionError("not_configured", "GitHub is not configured on this gateway.");
   }

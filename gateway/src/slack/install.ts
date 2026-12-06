@@ -13,6 +13,7 @@ import { Prisma, type SlackInstallation } from "@prisma/client";
 import { z } from "zod";
 
 import { getConfig, type SlackConfig } from "../config";
+import { providerConfig } from "../providers/credentials";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { expiredStateSweepCutoff } from "../lib/stateSweep";
@@ -82,7 +83,8 @@ const vaultedBotTokenSchema = z.object({
 /** The Slack config, or SlackInstallError when Slack or the vault is not set up. */
 export function requireSlackInstallable(): SlackConfig {
   const config = getConfig();
-  if (!config.slack) {
+  const slack = providerConfig("slack");
+  if (!slack) {
     throw new SlackInstallError(
       "not_configured",
       "Slack is not configured on this gateway: set SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_SIGNING_SECRET.",
@@ -94,12 +96,12 @@ export function requireSlackInstallable(): SlackConfig {
       "The credential vault has no key, so the bot token cannot be stored: set VAULT_KEK_V1.",
     );
   }
-  return config.slack;
+  return slack;
 }
 
 /** The Slack config, or 503 slack_not_configured (for the JSON routes). */
 function requireSlackConfig(): SlackConfig {
-  const slack = getConfig().slack;
+  const slack = providerConfig("slack");
   if (!slack) {
     throw new HttpError(503, "slack_not_configured", "Slack is not configured on this gateway.");
   }
@@ -487,7 +489,7 @@ export async function uninstallSlack(
   const ref = credentialRef(installation);
   let upstreamRevoked = false;
 
-  const slack = getConfig().slack;
+  const slack = providerConfig("slack");
   try {
     const stored = await readBotToken(installation);
     if (stored && slack) {
