@@ -18,7 +18,7 @@ The agent follows [`docs/setup/AGENT_SETUP.md`](docs/setup/AGENT_SETUP.md): it c
 
 ## Roadmap
 
-- Gmail as the first MCP connector.
+- Gmail and GitHub as the first MCP connectors.
 - Eight prebuilt connectors with checkbox permissions per connector: Read, Create, Update, Send/Share, Delete.
 - Connect ChatGPT or Claude by pasting one gateway URL.
 
@@ -53,29 +53,29 @@ node scripts/generate-admin-token.js   # writes ROOT_ADMIN_TOKEN into .env
 
 Then edit `gateway/.env`:
 
-| Variable                                                     | Required      | Notes                                                                                                                                                       |
-| ------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                               | Yes           | e.g. `postgresql://postgres:postgres@localhost:5432/postgres`                                                                                               |
-| `ROOT_ADMIN_TOKEN`                                           | Yes           | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret.                                                    |
-| `OPENAI_API_KEY`                                             | Yes           | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it.                                             |
-| `VAULT_KEK_V1`                                               | In production | Key that encrypts stored OAuth credentials: 32 random bytes, base64 (`openssl rand -base64 32`).                                                            |
-| `PORT`                                                       | No            | Defaults to `3000`.                                                                                                                                         |
-| `CORS_ORIGINS`                                               | No            | Defaults to `http://localhost:5173` (the web UI dev server).                                                                                                |
-| `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64`     | No            | Ed25519 key (32-byte seed, Base64) that signs decision-log checkpoints; the public key is optional and must match. Unset: the checkpoint routes answer 503. |
-| `WEBHOOK_URL` / `WEBHOOK_SECRET`                             | No            | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md).                                                                                                                   |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`                  | No            | Google OAuth web client for Google sign-in and "Connect Gmail" (see below). Unset: those routes answer 503.                                                 |
-| `GOOGLE_REDIRECT_URI`                                        | No            | Defaults to `http://localhost:3000/v1/connections/google/callback`. Must match the client's redirect URI.                                                   |
-| `GOOGLE_SIGNIN_REDIRECT_URI`                                 | No            | Defaults to `/v1/portal/google/callback` on `GOOGLE_REDIRECT_URI`'s host. Also a redirect URI of the client.                                                |
-| `GOOGLE_AUTH_URL` / `GOOGLE_TOKEN_URL` / `GOOGLE_REVOKE_URL` | No            | Google's OAuth endpoints by default. Override only to point at a stand-in (the tests do); https in production.                                              |
-| `GOOGLE_JWKS_URL`                                            | No            | Google's keys for checking sign-in id_tokens. Override only to point at a stand-in (the tests do).                                                          |
-| `WEB_APP_URL`                                                | No            | Web UI base URL (consent screen, return after connecting). Defaults to the first `CORS_ORIGINS` entry.                                                      |
-| `PUBLIC_BASE_URL`                                            | In production | Where MCP clients reach the gateway; OAuth tokens are bound to `<this>/mcp`. Defaults to `http://localhost:PORT`.                                           |
-| `CONNECTOR_MODE`                                             | No            | `real` (default) calls Gmail with users' connections; `fake` uses an in-memory demo mailbox per connection.                                                 |
-| `GOOGLE_SIGNIN_FAKE`                                         | No            | `true`: without a Google client, "Continue with Google" signs everyone in as one demo user. Tests and demos only.                                           |
-| `GMAIL_API_URL`                                              | No            | Gmail REST API base URL. Override only to point at a stand-in (the tests do); https in production.                                                          |
-| `DATABASE_LISTEN_URL`                                        | No            | Direct or session-mode Postgres URL that wakes calls held for approval (never a transaction-mode pooler).                                                   |
-| `APPROVAL_HOLD_MS` / `APPROVAL_EXPIRY_MS`                    | No            | How long an "Ask me" call is held open (default 45 s) and how long a reviewer has to decide (default 15 min).                                               |
-| Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)          | No            | See the comments in `.env.example`.                                                                                                                         |
+| Variable                                                     | Required      | Notes                                                                                                                                                                                             |
+| ------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                               | Yes           | e.g. `postgresql://postgres:postgres@localhost:5432/postgres`                                                                                                                                     |
+| `ROOT_ADMIN_TOKEN`                                           | Yes           | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret.                                                                                          |
+| `OPENAI_API_KEY`                                             | Yes           | Used for dashboard summaries. The gateway will not start without a value. Not in `.env.example` yet, so add it.                                                                                   |
+| `VAULT_KEK_V1`                                               | In production | Key that encrypts stored OAuth credentials: 32 random bytes, base64 (`openssl rand -base64 32`).                                                                                                  |
+| `PORT`                                                       | No            | Defaults to `3000`.                                                                                                                                                                               |
+| `CORS_ORIGINS`                                               | No            | Defaults to `http://localhost:5173` (the web UI dev server).                                                                                                                                      |
+| `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64`     | No            | Ed25519 key (32-byte seed, Base64) that signs decision-log checkpoints; the public key is optional and must match. Unset: the checkpoint routes answer 503.                                       |
+| `WEBHOOK_URL` / `WEBHOOK_SECRET`                             | No            | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md).                                                                                                                                                         |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`                  | No            | Google OAuth web client for Google sign-in and "Connect Gmail". Usually set in the dashboard instead ([see below](#provider-credentials-in-the-dashboard-or-the-environment)); set here, it wins. |
+| `GOOGLE_REDIRECT_URI`                                        | No            | Defaults to `http://localhost:3000/v1/connections/google/callback`. Must match the client's redirect URI.                                                                                         |
+| `GOOGLE_SIGNIN_REDIRECT_URI`                                 | No            | Defaults to `/v1/portal/google/callback` on `GOOGLE_REDIRECT_URI`'s host. Also a redirect URI of the client.                                                                                      |
+| `GOOGLE_AUTH_URL` / `GOOGLE_TOKEN_URL` / `GOOGLE_REVOKE_URL` | No            | Google's OAuth endpoints by default. Override only to point at a stand-in (the tests do); https in production.                                                                                    |
+| `GOOGLE_JWKS_URL`                                            | No            | Google's keys for checking sign-in id_tokens. Override only to point at a stand-in (the tests do).                                                                                                |
+| `WEB_APP_URL`                                                | No            | Web UI base URL (consent screen, return after connecting). Defaults to the first `CORS_ORIGINS` entry.                                                                                            |
+| `PUBLIC_BASE_URL`                                            | In production | Where MCP clients reach the gateway; OAuth tokens are bound to `<this>/mcp`. Defaults to `http://localhost:PORT`.                                                                                 |
+| `CONNECTOR_MODE`                                             | No            | `real` (default) calls Gmail and GitHub with users' connections; `fake` uses an in-memory demo mailbox and demo repositories per connection.                                                      |
+| `GOOGLE_SIGNIN_FAKE`                                         | No            | `true`: without a Google client, "Continue with Google" signs everyone in as one demo user. Tests and demos only.                                                                                 |
+| `GMAIL_API_URL`                                              | No            | Gmail REST API base URL. Override only to point at a stand-in (the tests do); https in production.                                                                                                |
+| `DATABASE_LISTEN_URL`                                        | No            | Direct or session-mode Postgres URL that wakes calls held for approval (never a transaction-mode pooler).                                                                                         |
+| `APPROVAL_HOLD_MS` / `APPROVAL_EXPIRY_MS`                    | No            | How long an "Ask me" call is held open (default 45 s) and how long a reviewer has to decide (default 15 min).                                                                                     |
+| Other settings (`TRUST_PROXY`, `RATE_LIMIT_*`, ...)          | No            | See the comments in `.env.example`.                                                                                                                                                               |
 
 ### 2. Create the database schema and run the gateway
 
@@ -114,9 +114,29 @@ To run Postgres, the gateway and the web UI together instead:
 docker compose up --build
 ```
 
-The gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. The web UI's nginx also proxies the gateway on its own origin (`/v1`, `/mcp` and the OAuth endpoints), and the web bundle calls the API there (`VITE_API_URL=/`), so one origin serves everything; that is what the [tunnel](#connect-claude-or-chatgpt-through-a-tunnel) exposes. Open `http://localhost:5173/dashboard` and sign up to create your first tenant. Root admin calls use the `ROOT_ADMIN_TOKEN` set in `docker-compose.yml`. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, set `GATEPOINT_OPENAI_API_KEY` in your shell before `docker compose up`.
+The gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. The web UI's nginx also proxies the gateway on its own origin (`/v1`, `/mcp` and the OAuth endpoints), and the web bundle calls the API there (`VITE_API_URL=/`), so one origin serves everything; that is what the [tunnel](#connect-claude-or-chatgpt-through-a-tunnel) exposes. Open `http://localhost:5173/dashboard` and sign up to create your first tenant. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, set `GATEPOINT_OPENAI_API_KEY` in your shell before `docker compose up`.
 
-All credentials in `docker-compose.yml` are dev-only placeholders. Change them if the stack is reachable by anyone else, and never use them in production. On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
+No `.env` is needed for secrets. On its first start the gateway generates its root admin token (`ROOT_ADMIN_TOKEN`), the credential vault key (`VAULT_KEK_V1`) and the CA key that signs audit checkpoints (`GW_CA_ED25519_PRIVATE_B64`), writes them to `/data/secrets.json` (mode 600) in the `gateway-data` volume, and reads them back on every later start. Its log names the file, never a value. Root admin calls use the token from that file:
+
+```bash
+docker compose exec gateway node -p "require('/data/secrets.json').secrets.ROOT_ADMIN_TOKEN"
+```
+
+A value you set yourself (`GATEPOINT_ROOT_ADMIN_TOKEN`, `GATEPOINT_VAULT_KEK_V1` in your shell or `.env`) wins over the file. **Back up `secrets.json`**: the vault key in it decrypts every stored Google, GitHub and Slack token, so losing it (for example with `docker compose down -v`) means every user reconnects. Copy it out with `docker compose cp gateway:/data/secrets.json ./gatepoint-secrets.json` and keep the copy private. If the file exists but can't be read or parsed, the gateway refuses to start rather than generate a new key; restore it from your copy.
+
+| Secret                     | Production (`env.mjs --prod`)          | Local dev (no `.env`)                      | Back up                                               |
+| -------------------------- | -------------------------------------- | ------------------------------------------ | ----------------------------------------------------- |
+| Credential vault key       | `GATEPOINT_VAULT_KEK_V1` in `.env`     | `VAULT_KEK_V1` in `/data/secrets.json`     | Yes: without it every stored credential is unreadable |
+| Root admin token           | `GATEPOINT_ROOT_ADMIN_TOKEN` in `.env` | `ROOT_ADMIN_TOKEN` in `/data/secrets.json` | Replaceable                                           |
+| CA key (audit checkpoints) | `/data/secrets.json`                   | `/data/secrets.json`                       | Yes                                                   |
+
+If `.env` and `secrets.json` both set a secret to different values, `.env` wins and the log names the variable. When the vault key comes from `secrets.json`, the gateway checks at startup that it opens the credentials already stored, and refuses to start if it doesn't.
+
+Upgrading a stack that ran with the old built-in defaults (no `GATEPOINT_ROOT_ADMIN_TOKEN` / `GATEPOINT_VAULT_KEK_V1` of your own): the gateway generates a new root token and vault key, and if Gmail, GitHub or Slack connections were stored with the old public key, it refuses to start and says so. Set `GATEPOINT_VAULT_KEK_V1=ZGV2LW9ubHktdmF1bHQta2VrLWNoYW5nZS1tZS0zMmI=` (the old, public dev key) in `.env` and start again to keep them; never do that on a stack anyone else can reach. To drop them instead, delete the stored credentials (`docker compose exec postgres psql -U gatepoint -d gatepoint -c 'DELETE FROM "VaultedCredential"'`), start again, and reconnect.
+
+The Postgres password in `docker-compose.yml` is a dev-only placeholder (Postgres is not published); never use it in production.
+
+On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
 
 ### Sign in with Google
 
@@ -133,6 +153,16 @@ On failure the browser lands on `WEB_APP_URL/dashboard?google_error=<code>` (`in
 
 Without a Google client, `GOOGLE_SIGNIN_FAKE=true` makes **Continue with Google** skip Google and sign in as a fixed demo user (`demo@gatepoint.invalid`), so tests and the compose stack work offline. Anyone who can reach such a gateway can sign in as that user, so it is a separate switch from `CONNECTOR_MODE=fake` and should never be set on a gateway others can reach. Two tabs starting Google sign-in at the same time share one browser binding, so the first one fails with `invalid_state`; start again from one tab.
 
+### Provider credentials: in the dashboard or the environment
+
+The OAuth apps behind **Connect account** and Slack approvals (a Google OAuth client, a GitHub App, a Slack app) are set in the web UI by default: **Connections → Gateway setup** shows one form per provider, the exact callback URLs to register with it (from `PUBLIC_BASE_URL`, with copy buttons) and a link to where you create the app. Saving applies at once, with no restart. The values are stored encrypted with the credential vault's key, so `VAULT_KEK_V1` must be set; secrets are never shown again (a saved one reads "•••• set", with **Replace**).
+
+Only **instance admins** see Gateway setup: the ADMINs of the first workspace signed up on the server (tenants the root admin creates through `POST /v1/tenants` have no users and don't count).
+
+> **Before you expose a fresh server publicly** (a tunnel, a public host), set [`SIGNUP_ALLOWED_EMAILS`](#limit-who-can-sign-up) and sign up yourself first. With open sign-up, whoever creates the first account becomes the instance admin and can point Google, GitHub and Slack at OAuth apps they control.
+
+The environment variables (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `GITHUB_APP_*`, `SLACK_*`) still work, and they win: a provider the environment sets shows as **Set by environment (read-only)**, and the dashboard refuses to save over it (`409 set_by_environment`). Unset them to manage that provider in the dashboard instead. The API behind the form is `GET /v1/admin/providers`, `PUT /v1/admin/providers/:id` with `{ "values": { ... } }` and `DELETE /v1/admin/providers/:id`; saving and removing write an audit entry that names the provider, never a value.
+
 ### Connect Gmail (Google OAuth)
 
 Users connect their own Gmail account; the gateway keeps the refresh token in its credential vault and makes the Gmail calls itself, so agents never hold Google credentials. To try it with a real account, create a Google OAuth client once:
@@ -143,11 +173,40 @@ Users connect their own Gmail account; the gateway keeps the refresh token in it
 4. **Audience > Test users**: add the Google account you will connect. In Testing mode only test users can consent, and Google shows a "Google hasn't verified this app" warning: choose **Continue**.
 5. **Data Access > Add or remove scopes**: add `.../auth/gmail.readonly`, `.../auth/gmail.compose` and `.../auth/gmail.send` (plus `openid` and `email`). These are the scopes the Gmail connector's actions need; the gateway requests exactly these.
 6. **Clients > Create client**: application type **Web application**, and under **Authorized redirect URIs** add `http://localhost:3000/v1/connections/google/callback` (or your `GOOGLE_REDIRECT_URI`, character for character) and, for [Sign in with Google](#sign-in-with-google), `http://localhost:3000/v1/portal/google/callback`. No JavaScript origins are needed.
-7. Copy the client ID and secret into `gateway/.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, make sure `VAULT_KEK_V1` is set, run `pnpm --filter @gatepoint/gateway exec prisma migrate deploy`, and restart the gateway.
+7. Make sure `VAULT_KEK_V1` is set, then paste the client ID and secret into **Connections → Gateway setup → Google** in the web UI and save; it applies at once. (Or put them in `gateway/.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and restart the gateway: the environment wins over the dashboard.) Gateway setup lists the redirect URIs to use in step 6 for your `PUBLIC_BASE_URL`.
 
 Refresh tokens for an External app in Testing mode expire after 7 days; the connection then shows status `ERROR` (`invalid_grant`) and has to be reconnected. An **Internal** app avoids that, but needs your own Google Workspace organization. Publishing an External app for other users requires Google's verification, including a security assessment for the restricted Gmail scopes.
 
 The flow is a browser navigation, not an API call: while signed in to the web UI, open `http://localhost:3000/v1/connections/google/start` in the same browser, or click **Connect Gmail** on the [consent screen](#connect-claude-chatgpt-or-claude-code-with-one-url) of an MCP client. It redirects to Google's consent screen; afterwards Google sends the browser to the gateway's callback, which stores the connection and redirects to `WEB_APP_URL/connections?connected=gmail`, or to `?error=<code>&connector=gmail` if nothing was stored. `/start?return_to=<path>` returns to that web UI path instead (the consent screen uses it to come back to itself), with the same parameters added; the path must be relative to the web UI (`/connect/consent?request=...`), anything else (`https://...`, `//host`, backslashes) is refused with `400 invalid_return_to`, and the callback only uses the path stored with the state, never one from its own query. Error codes: `invalid_state`, `state_expired`, `access_denied`, `no_refresh_token`, `scope_not_granted`, ... `GET /v1/dashboard/connections` lists the tenant's connections (no secrets); `DELETE /v1/dashboard/connections/:connectionId` (the owner or an ADMIN) revokes the token at Google and deletes it from the vault.
+
+### Connect GitHub (GitHub App)
+
+Users connect their own GitHub account through a GitHub App that you create once per Gatepoint server: [docs/setup/GITHUB_APP.md](docs/setup/GITHUB_APP.md) walks through creating it, the permissions to give it (Contents, Issues and Pull requests read and write; no Workflows) and where its four values go (**Connections → Gateway setup → GitHub**, or the `GITHUB_APP_*` settings). Each person installs the app on the repositories they pick; the gateway keeps their user token in the vault and makes the GitHub calls itself. With `CONNECTOR_MODE=fake`, **Connect GitHub** needs no GitHub App: it connects two in-memory demo repositories, `acme/web` (private) and `acme/docs` (public).
+
+The tools, with the workspace defaults every agent starts from (by risk tier: reads Allow, writes Ask, destructive Block):
+
+| Tool                         | What it does                                                             | Default |
+| ---------------------------- | ------------------------------------------------------------------------ | ------- |
+| `github_list_repos`          | List the repositories the connection reaches                             | Allow   |
+| `github_get_file`            | Read one text file at a branch, tag or commit                            | Allow   |
+| `github_search_issues`       | Search issues or pull requests                                           | Allow   |
+| `github_create_issue`        | Open an issue                                                            | Ask     |
+| `github_comment_issue`       | Comment on an issue or pull request                                      | Ask     |
+| `github_create_pull_request` | Open a pull request                                                      | Ask     |
+| `github_commit_file`         | Create or replace one file with a commit (default branch if no `branch`) | Ask     |
+| `github_delete_branch`       | Delete a branch                                                          | Block   |
+
+Rules see facts the gateway reads from GitHub, never the agent's word: `repo` (GitHub's own owner/name, lowercased), `repo_visibility`, `target_branch`, `is_default_branch` (against the repository's real default branch; an omitted branch counts as the default) and `touches_workflows` (a path under `.github/workflows/`, in any case). The Permissions page offers three presets on them, on each action that has the fact. Each adds an ordinary condition you can still edit, and its label says what it does: Ask presets start with "Ask before", and only a preset that refuses the call uses refusing words.
+
+| Preset                                  | Row                                                | Starts as | Reads as (on Commit a file)                              |
+| --------------------------------------- | -------------------------------------------------- | --------- | -------------------------------------------------------- |
+| Only these repos                        | `derived.repo` is not one of the repositories      | Block     | "Can only use acme/web"                                  |
+| Ask before targeting the default branch | `derived.is_default_branch` is true                | Ask       | "Will ask you before committing to a default branch"     |
+| Ask before changing workflow files      | `derived.touches_workflows` is true (commits only) | Ask       | "Will ask you before changing a GitHub Actions workflow" |
+
+The same sentences show in rule summaries and, for each tool, on the MCP consent screen. Repositories are compared as lowercase `owner/name`: the builder saves `Acme/Web/` as `acme/web`, and the rules API refuses a repository row in any other spelling (it would never match, so a Block on it would block nothing). `github_list_repos` and `github_search_issues` name no single repository, so "Only these repos" does not apply to them.
+
+To see the rules stop a prompt injection hidden in an issue, run the [repo agent demo](examples/repo-agent/README.md): it reads issue #42 of `acme/web`, tries to commit a token-stealing deploy workflow to `main` and to delete the `release` branch; the commit waits in **Approvals** and the delete is refused.
 
 ### Connect Slack
 
@@ -158,7 +217,7 @@ To use a real workspace, create a Slack app once:
 1. At [api.slack.com/apps](https://api.slack.com/apps), choose **Create New App > From scratch** and pick a workspace to develop in.
 2. **OAuth & Permissions > Redirect URLs**: add `<PUBLIC_BASE_URL>/v1/dashboard/slack/callback` (or your `SLACK_REDIRECT_URI`, character for character). Slack wants an https URL here, so for local development use the [tunnel](#connect-claude-or-chatgpt-through-a-tunnel) URL.
 3. **OAuth & Permissions > Bot Token Scopes**: add `chat:write` (post approval cards) and `channels:read` (list and check the approval channel). The gateway requests exactly these; it cannot read messages.
-4. **Basic Information > App Credentials**: copy the Client ID, Client Secret and Signing Secret into `gateway/.env` as `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` and `SLACK_SIGNING_SECRET`, make sure `VAULT_KEK_V1` is set, run `pnpm --filter @gatepoint/gateway exec prisma migrate deploy`, and restart the gateway.
+4. **Basic Information > App Credentials**: make sure `VAULT_KEK_V1` is set, then paste the Client ID, Client Secret and Signing Secret into **Connections → Gateway setup → Slack** and save. (Or set `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` and `SLACK_SIGNING_SECRET` in `gateway/.env` and restart the gateway: the environment wins.)
 
 **Connect Slack** is a browser navigation to `/v1/dashboard/slack/install` (a signed-in ADMIN only). It redirects to Slack's approval screen with a one-time state, which is also set in an HttpOnly cookie scoped to the callback, so the install only completes in the browser that started it. Slack sends the browser to `/v1/dashboard/slack/callback`, which exchanges the code, stores the bot token in the credential vault (never in the database row, logs or any response) and redirects to `WEB_APP_URL/settings?slack=installed`, or to `?slack_error=<code>` if nothing was stored (`invalid_state`, `state_expired`, `access_denied`, `token_exchange_failed`, `scope_not_granted`, `workspace_in_use` (another tenant already installed that Slack workspace; each workspace belongs to one tenant), `not_configured`, ...). Then pick the approval channel; Slack only lets the bot post in channels it was invited to (`/invite @<your app>`). The API: `GET /v1/dashboard/slack` (status, any member), `GET /v1/dashboard/slack/channels`, `PUT /v1/dashboard/slack/channel` with `{ "channel_id": "C..." }` and `DELETE /v1/dashboard/slack` (ADMIN; revokes the token at Slack and deletes it). Requests Slack sends to the gateway (`/v1/slack/*`) are verified with the signing secret over their raw body.
 
@@ -176,7 +235,7 @@ The response has the `token` (`gp_agt_...`) and a ready-made `claude_code_comman
 claude mcp add --transport http gatepoint http://localhost:3000/mcp --header "Authorization: Bearer gp_agt_..."
 ```
 
-`tools/list` shows the Gmail actions the user's connection has scopes for and the agent's connector policies do not block outright (`gmail_search_messages`, `gmail_get_message`, `gmail_create_draft`, `gmail_forward`); a user who has not connected Gmail sees none. Every `tools/call` goes through `executeAction`, so a hidden tool called by name is still denied. A call that needs approval returns `{ "status": "approval_pending", "approval_id": "..." }` without running. `GET /v1/dashboard/agents/<agentId>/grants` lists your grants (an ADMIN sees everyone's) and `DELETE /v1/dashboard/agents/<agentId>/grants/<grantId>` revokes one (the owner or an ADMIN); a revoked or unknown token gets `401` with `WWW-Authenticate: Bearer`.
+`tools/list` shows the actions the user's connections have scopes for and the agent's connector policies do not block outright (Gmail: `gmail_search_messages`, `gmail_get_message`, `gmail_create_draft`, `gmail_forward`; GitHub: the `github_*` tools above); a user with no connection sees none. Every `tools/call` goes through `executeAction`, so a hidden tool called by name is still denied. A call that needs approval returns `{ "status": "approval_pending", "approval_id": "..." }` without running. `GET /v1/dashboard/agents/<agentId>/grants` lists your grants (an ADMIN sees everyone's) and `DELETE /v1/dashboard/agents/<agentId>/grants/<grantId>` revokes one (the owner or an ADMIN); a revoked or unknown token gets `401` with `WWW-Authenticate: Bearer`.
 
 ### Connect Claude, ChatGPT or Claude Code with one URL
 
@@ -184,7 +243,7 @@ MCP clients that speak OAuth need nothing but the `/mcp` URL. The gateway is als
 
 1. Signs in if they are not signed in yet: **Continue with Google** (a new Google account gets its own workspace), or email and password. Either way the browser comes back to the consent screen afterwards.
 2. Sees which app is asking, in which workspace, where they go back to afterwards (with a warning when that is only a local app), and what it could do with each tool under the workspace's current rules ("Can search email", "Will ask you before it can forward an email", "Can't create a draft").
-3. Clicks **Connect Gmail** if they have no Gmail connection yet; Google's consent screen returns to the same page. **Allow** stays disabled until Gmail is connected.
+3. Sees each connector the gateway runs (Gmail, GitHub, ...) with their account for it, and which tools need a connection or more access. **Connect** or **Reconnect** opens the provider's sign-in, which returns to the same page. **Allow** stays disabled until at least one account is usable; the others stay optional.
 4. Clicks **Allow** (or **Deny**); the browser goes back to the app, which exchanges the code for tokens and lists the tools.
 
 For Claude Code against a local gateway, no tunnel is needed:
@@ -195,17 +254,13 @@ claude mcp add --transport http gatepoint http://localhost:3000/mcp
 
 then run `/mcp` in Claude Code and choose **Authenticate**. claude.ai and ChatGPT connect from the internet, so they need a public HTTPS URL: see the next section.
 
-A new workspace starts with a default rule per risk tier for every agent: reading is allowed, drafting and forwarding ask you first, and destructive actions are blocked. Change them on the **Permissions** page of the web UI (the permission grid; `PUT /v1/dashboard/rules/:agentKey/:actionId`). Policies written as JSON before the grid existed keep applying and show there as read-only custom cells, which an admin can remove.
+A new workspace starts with a default rule per risk tier for every agent: reading is allowed, drafting and forwarding ask you first, and destructive actions are blocked. Change them on the **Permissions** page of the web UI: pick the workspace default or one agent, then tick what each connector may do per verb (Read, Create, Update, Send / Share, Delete). Unticked blocks, ticked allows, and ticked with **Ask first** holds the call in Approvals; open a connector for per-action checkboxes, conditions and a preview against recent calls. A preset (Read-only, Assistant, Full with approvals) sets a whole agent at once. Under the hood each action is still one grid rule per agent (`PUT /v1/dashboard/rules/:agentKey/:actionId`); the page saves several of one agent's rules in one transaction with `PATCH /v1/dashboard/rules/:agentKey`. Policies written as JSON before the grid existed keep applying and show there as read-only custom cells, which an admin can remove.
 
 ### Connect Claude or ChatGPT through a tunnel
 
 `docker-compose.yml` has an optional [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) under the `tunnel` profile: a random `https://<name>.trycloudflare.com` URL, no Cloudflare account needed, in front of the web UI's origin (which proxies the gateway). That one URL serves `/mcp`, the OAuth endpoints and the consent screen.
 
-The tunnel makes your stack reachable by anyone who has the URL, and the default secrets in `docker-compose.yml` are public. Set your own first, in the shell you run compose from (the web proxy also refuses the `X-Root-Admin-Token` header, so the root token only works on `localhost:3000`):
-
-```bash
-export GATEPOINT_ROOT_ADMIN_TOKEN=$(openssl rand -hex 32)
-```
+The tunnel makes your stack reachable by anyone who has the URL. The gateway's secrets are its own, generated on first start (see [Run with Docker](#run-with-docker)), so there are no public defaults to change; the web proxy also refuses the `X-Root-Admin-Token` header, so the root token only works on `localhost:3000`. Do [limit who can sign up](#limit-who-can-sign-up) first.
 
 1. Start the stack with the tunnel:
 
@@ -268,7 +323,7 @@ Policies are deterministic JSON documents evaluated on both the request and the 
 
 ### Connector actions
 
-For connector actions (`gmail.search_messages`, `gmail.get_message`, `gmail.create_draft`, `gmail.forward`) the gateway runs the upstream call itself (`gateway/src/pipeline/executeAction.ts`, called by the MCP server's `tools/call`). It validates the agent's arguments with the action's schema, picks the user's active Gmail connection with the needed scopes, and computes policy facts such as `$.derived.external_recipients` from the arguments and the tenant's `verifiedDomains`: agents cannot supply facts. With no policy for the tenant, agent and action, the call is denied. A `deny` or `require_approval` decision records the call (`DENIED` or `APPROVAL_PENDING` with a pending approval) without running it. An allowed call runs, response rules redact or withhold the result, and the outcome is recorded on the `ToolCall` and in the audit log.
+For connector actions (Gmail's `gmail.search_messages`, `gmail.get_message`, `gmail.create_draft`, `gmail.forward`, and GitHub's `github.*`) the gateway runs the upstream call itself (`gateway/src/pipeline/executeAction.ts`, called by the MCP server's `tools/call`). It validates the agent's arguments with the action's schema, picks the user's active connection with the needed scopes, and computes policy facts such as `$.derived.external_recipients` from the arguments and the tenant's `verifiedDomains`, or, for GitHub, `$.derived.is_default_branch` from the repository GitHub reports: agents cannot supply facts. With no policy for the tenant, agent and action, the call is denied. A `deny` or `require_approval` decision records the call (`DENIED` or `APPROVAL_PENDING` with a pending approval) without running it. An allowed call runs, response rules redact or withhold the result, and the outcome is recorded on the `ToolCall` and in the audit log.
 
 Each gateway instance also runs an approval sweeper (`gateway/src/approvals/sweeper.ts`, every `APPROVAL_SWEEP_INTERVAL_MS`). An approval nobody decided within `APPROVAL_EXPIRY_MS` is denied as expired, its call never runs, and the agent gets `status: "expired"`. A call still running `TOOL_CALL_STUCK_AFTER_MS` after it started (its gateway most likely stopped mid-call) becomes `OUTCOME_UNKNOWN` and is never retried, because a sent email cannot be unsent; the agent gets `status: "outcome_unknown"`. Each change is a status-guarded update logged once, however many instances sweep.
 
@@ -276,6 +331,7 @@ Each gateway instance also runs an approval sweeper (`gateway/src/approvals/swee
 
 - **Root admin token** (`ROOT_ADMIN_TOKEN`): server-side admin credential, used to create tenants. Never ship it to agents or browsers.
 - **Credential vault**: OAuth refresh tokens the gateway holds for a tenant are stored encrypted (AES-256-GCM with a per-record key, wrapped by `VAULT_KEK_V1`) and bound to their tenant and owner, so a row copied elsewhere does not decrypt. Keep the key out of the database and its backups; losing it makes stored credentials unreadable.
+- **Generated secrets**: when the environment leaves `ROOT_ADMIN_TOKEN`, the vault key (no `VAULT_KEK_*` set) or `GW_CA_ED25519_PRIVATE_B64` unset and a data directory is mounted (`GATEPOINT_DATA_DIR`, default `/data`, used only when it is a mount point), the gateway generates the missing ones into `<data dir>/secrets.json`, mode 600, and reuses them afterwards (`gateway/src/lib/bootstrapSecrets.ts`). The environment always wins over the file; a file that can't be read or parsed stops the gateway instead of being regenerated.
 - **User connections**: when a user connects Gmail, only the refresh token is kept, in the vault, under the `Connection` row it belongs to. Access tokens are fetched from Google when the gateway needs one, cached in memory for at most 50 minutes, and never stored or logged. The OAuth flow uses PKCE and a one-time `state` bound to the signed-in user, valid for 10 minutes.
 - **Google sign-in**: nothing from Google is stored but the account's `sub` (`PortalUser.googleSub`); the access token from the sign-in exchange is dropped unread. The attempt's `state` is stored hashed, works once, expires after 10 minutes and must match a cookie set on the browser that started it.
 - **Agent grants** (`gp_agt_...`): the MCP bearer token for one agent acting for one user. Shown once, stored as a sha256 hash, compared in constant time, revocable from the dashboard. It stops working when it is revoked, its agent is deleted or its user leaves the tenant.

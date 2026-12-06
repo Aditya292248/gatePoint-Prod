@@ -34,7 +34,15 @@ const handleResponse = async <T = unknown>(response: Response): Promise<T> => {
 };
 
 export const authApi = {
-  async signup(payload: { tenantName: string; email: string; password: string; name?: string; returnTo?: string }) {
+  async signup(payload: {
+    tenantName: string;
+    email: string;
+    password: string;
+    name?: string;
+    returnTo?: string;
+    /** A sign-up invitation's secret (from a #signup_invite= link); a gateway with an allow-list needs it. */
+    invitation?: string;
+  }) {
     const response = await fetch(`${API_BASE_URL}/v1/portal/signup`, {
       method: 'POST',
       credentials: 'include',
@@ -45,6 +53,7 @@ export const authApi = {
         password: payload.password,
         name: payload.name,
         return_to: payload.returnTo,
+        invitation: payload.invitation,
       }),
     });
 
@@ -98,3 +107,51 @@ export const authApi = {
     await handleResponse(response);
   },
 };
+
+/** An operator's sign-up invitation: its secret, and the address it was issued for when the link says. */
+export type SignupInvitation = { secret: string; email?: string };
+
+/**
+ * The sign-up invitation in a location hash such as "#signup_invite=gpsi_...&email=priya%40acme.com",
+ * or undefined. The operator's link carries it in the fragment, which the browser never sends to a
+ * server. The address only fills in the form; the gateway checks the invitation is for it.
+ */
+export function signupInvitationFromHash(hash: string): SignupInvitation | undefined {
+  const params = new URLSearchParams(hash.replace(/^#/, ''));
+  const secret = params.get('signup_invite')?.trim();
+  if (!secret) return undefined;
+  const email = params.get('email')?.trim();
+  return email ? { secret, email } : { secret };
+}
+
+// The invitation, once read from the link and dropped from the address bar, lives here for this
+// tab so a reload still has it. Cleared once someone signs in.
+const SIGNUP_INVITATION_KEY = 'gatepoint.signupInvitation';
+
+export function rememberSignupInvitation(invitation: SignupInvitation): void {
+  try {
+    window.sessionStorage.setItem(SIGNUP_INVITATION_KEY, JSON.stringify(invitation));
+  } catch {
+    // Storage blocked: the invitation still works until the page is reloaded.
+  }
+}
+
+export function rememberedSignupInvitation(): SignupInvitation | undefined {
+  try {
+    const parsed: unknown = JSON.parse(window.sessionStorage.getItem(SIGNUP_INVITATION_KEY) ?? 'null');
+    if (typeof parsed !== 'object' || parsed === null) return undefined;
+    const { secret, email } = parsed as Record<string, unknown>;
+    if (typeof secret !== 'string' || secret === '') return undefined;
+    return typeof email === 'string' && email !== '' ? { secret, email } : { secret };
+  } catch {
+    return undefined;
+  }
+}
+
+export function forgetSignupInvitation(): void {
+  try {
+    window.sessionStorage.removeItem(SIGNUP_INVITATION_KEY);
+  } catch {
+    // Nothing stored, or storage blocked.
+  }
+}

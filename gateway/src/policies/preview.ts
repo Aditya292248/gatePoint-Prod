@@ -4,6 +4,7 @@
 // The candidate policy set is the tenant's enabled policies, minus the cell's current compiled
 // policy, plus the candidate compiled with the real compileGridCell. Each call is evaluated by the
 // real evaluatePolicies on the payload the engine saw when the call was made (ToolCall.evaluatedPayload).
+import { actionPreview, type DerivedFacts } from "@gatepoint/connectors";
 import type { Policy, PrismaClient, ToolCall } from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@gatepoint/policy";
 
 import { displayText } from "../approvals/summary";
+import { connectorRegistry } from "../pipeline/connectors";
 import { HttpError } from "../lib/errors";
 import { compileGridCell, gridPolicyIdentifier, type GridCell } from "./compileGrid";
 import { isCustomCell, POLICY_TO_GRID_EFFECT } from "./gridCells";
@@ -79,47 +81,15 @@ export function thenEffect(call: Pick<CallRow, "status" | "meta">): GridEffect {
   return "ALLOW";
 }
 
-const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
-
 /**
  * A short line about a call from the facts the gateway derived (recipient domains, counts), so a
- * preview never carries message text, subjects, message ids or addresses.
+ * preview never carries message text, subjects, message ids or addresses. The action's manifest
+ * words it (wording.preview); an action without one shows its title, an unknown one its id.
  */
 export function previewSummary(actionId: string, payload: Record<string, unknown>): string {
-  const derived = isRecord(payload.derived) ? payload.derived : {};
-  const domains = Array.isArray(derived.recipient_domains)
-    ? derived.recipient_domains.filter((d): d is string => typeof d === "string").map((d) => displayText(d, 60))
-    : [];
-  const count = typeof derived.recipient_count === "number" ? derived.recipient_count : domains.length;
-  const parts: string[] = [];
-
-  switch (actionId) {
-    case "gmail.forward":
-    case "gmail.create_draft": {
-      const verb = actionId === "gmail.forward" ? "Forward" : "Draft";
-      const shown = domains.slice(0, 3).join(", ");
-      const more = domains.length > 3 ? ` and ${domains.length - 3} more` : "";
-      parts.push(
-        domains.length
-          ? `${verb} to ${plural(count, "recipient")} at ${shown}${more}`
-          : `${verb} to ${plural(count, "recipient")}`,
-      );
-      if (derived.external_recipients === true) parts.push("outside your organization");
-      if (typeof derived.attachment_count === "number" && derived.attachment_count > 0) {
-        parts.push(plural(derived.attachment_count, "attachment"));
-      }
-      break;
-    }
-    case "gmail.get_message":
-      parts.push("Read an email");
-      break;
-    case "gmail.search_messages":
-      parts.push("Searched email");
-      break;
-    default:
-      parts.push(displayText(actionId, 60));
-  }
-  return parts.join(" · ");
+  const derived = (isRecord(payload.derived) ? payload.derived : {}) as DerivedFacts;
+  const action = connectorRegistry.findAction(actionId);
+  return action ? actionPreview(action, derived) : displayText(actionId, 60);
 }
 
 /** The stored row the candidate would be, shaped like a Policy so the engine loads it as it would the saved one. */

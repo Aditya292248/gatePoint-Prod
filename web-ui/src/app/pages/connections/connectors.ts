@@ -3,9 +3,10 @@
 // connector manifests), each action's scopes (→ actions[].scopes), and the accounts connected
 // (GET /v1/dashboard/connections). Adding a connector to the gateway adds its panel here with no
 // change to this file. The only per-provider knowledge is below (PROVIDERS): who signs the person in,
-// where to remove access by hand, and the gateway settings a provider's connect flow needs. Many
-// connectors share one provider (Gmail, Calendar and Drive would all be "google").
-import { Calendar, Github, HardDrive, Mail, Plug, type LucideIcon } from 'lucide-react';
+// where to remove access by hand, and what to call a provider's missing setup (the setup forms
+// themselves come from the gateway: ./GatewaySetup.tsx). Many connectors share one provider (Gmail,
+// Calendar and Drive would all be "google").
+import { Calendar, FileText, Github, HardDrive, List, Mail, Plug, Table, type LucideIcon } from 'lucide-react';
 import { API_BASE_URL } from '../../../config';
 import type { PermissionAction, Tool } from '../../data/types';
 import { githubPermissionsInWords, scopesInWords } from './messages';
@@ -20,8 +21,6 @@ export interface Provider {
   revokeHint: string;
   /** What the gateway needs before anyone can connect an account through this provider. */
   requirement: {
-    title: string;
-    description: string;
     /** For admins: "a Google OAuth client and a credential vault key". */
     adminNeeds: string;
     /** For everyone else: "Google sign-in and the credential vault". */
@@ -36,8 +35,6 @@ const PROVIDERS: Record<string, Provider> = {
     name: 'Google',
     revokeHint: 'Also remove Gatepoint at myaccount.google.com/permissions to be sure.',
     requirement: {
-      title: 'Google sign-in and credential vault',
-      description: 'Connect account needs a Google OAuth client and the vault key that encrypts saved sign-ins.',
       adminNeeds: 'a Google OAuth client and a credential vault key',
       memberNeeds: 'Google sign-in and the credential vault',
     },
@@ -47,8 +44,6 @@ const PROVIDERS: Record<string, Provider> = {
     name: 'GitHub',
     revokeHint: 'Also remove Gatepoint at github.com/settings/apps/authorizations to be sure.',
     requirement: {
-      title: 'GitHub App and credential vault',
-      description: 'Connect account needs a GitHub App and the vault key that encrypts saved sign-ins.',
       adminNeeds: 'a GitHub App and a credential vault key',
       memberNeeds: 'the GitHub App and the credential vault',
     },
@@ -70,8 +65,6 @@ export function providerOf(tool: Pick<Tool, 'connect'>): Provider | null {
     name,
     revokeHint: `Also remove Gatepoint from your ${name} account settings to be sure.`,
     requirement: {
-      title: `${name} sign-in and credential vault`,
-      description: `Connect account needs ${name} sign-in set up on the gateway and the vault key that encrypts saved sign-ins.`,
       adminNeeds: `${name} sign-in and a credential vault key`,
       memberNeeds: `${name} sign-in and the credential vault`,
     },
@@ -83,10 +76,14 @@ export function providerOf(tool: Pick<Tool, 'connect'>): Provider | null {
 export const setupOf = (tool: Pick<Tool, 'connect'>): Setup =>
   !tool.connect ? 'unknown' : tool.connect.available ? 'ready' : 'missing';
 
-/** The gateway URL that starts connecting an account, returning to `returnPath` in the web app. */
-export const connectUrl = (tool: Pick<Tool, 'connect'>, returnPath: string): string | null =>
+/**
+ * The gateway URL that starts connecting an account for this tool, returning to `returnPath` in the
+ * web app. ?connector asks the provider for this tool's permissions only: a Google account already
+ * connected for Gmail keeps them and adds Calendar's.
+ */
+export const connectUrl = (tool: Pick<Tool, 'id' | 'connect'>, returnPath: string): string | null =>
   tool.connect
-    ? `${API_BASE_URL}${tool.connect.path}?${new URLSearchParams({ return_to: returnPath }).toString()}`
+    ? `${API_BASE_URL}${tool.connect.path}?${new URLSearchParams({ connector: tool.id, return_to: returnPath }).toString()}`
     : null;
 
 /**
@@ -102,15 +99,26 @@ export function grantedActions(tool: Tool, actions: PermissionAction[] | null, g
   return providerOf(tool)?.scopesInWords(granted) ?? granted;
 }
 
-const ICONS: Record<string, LucideIcon> = { gmail: Mail, calendar: Calendar, drive: HardDrive, github: Github };
+// By the icon name a connector's manifest gives (Tool.icon).
+const ICONS: Record<string, LucideIcon> = {
+  mail: Mail,
+  calendar: Calendar,
+  'hard-drive': HardDrive,
+  github: Github,
+  'file-text': FileText,
+  table: Table,
+  list: List,
+  plug: Plug,
+};
 
-export const connectorIcon = (id: string): LucideIcon => ICONS[id] ?? Plug;
+export const connectorIcon = (icon: string | undefined): LucideIcon =>
+  icon !== undefined && Object.prototype.hasOwnProperty.call(ICONS, icon) ? ICONS[icon] : Plug;
 
 /** A tool the page only knows from an account connected to it (the gateway no longer lists it, or the list failed). */
 export const unlistedTool = (id: string): Tool => ({
   id,
   name: titleCase(id),
-  icon: 'activity',
+  icon: 'plug',
   description: null,
   verbLabels: {},
   connect: null,

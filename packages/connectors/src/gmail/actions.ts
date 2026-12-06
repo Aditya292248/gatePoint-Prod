@@ -14,6 +14,8 @@ import {
   parseEmail,
 } from "./mime.js";
 import { parseMailbox, recipientFacts, recipientListSchema, type Mailbox } from "./recipients.js";
+import { DEMO_PROMPT_MESSAGE_ID } from "./seed.js";
+import { GMAIL_WORDING } from "./wording.js";
 
 const CONNECTOR_ID = "gmail";
 
@@ -52,9 +54,14 @@ const RECIPIENT_FACTS = {
     kind: "boolean",
     label: "Any recipient is outside my organization",
     falseLabel: "Every recipient is in my organization",
+    askReason: "when it is addressed to someone outside your workspace",
   },
-  recipient_domains: { kind: "domains", label: "Recipient domains" },
-  recipient_count: { kind: "number", label: "Number of recipients" },
+  recipient_domains: { kind: "domains", label: "Recipient domains", askReason: "because of where it is addressed" },
+  recipient_count: {
+    kind: "number",
+    label: "Number of recipients",
+    askReason: "because of how many people it is addressed to",
+  },
 } as const satisfies Record<string, FactDeclaration>;
 
 // ---- gmail.search_messages ---------------------------------------------------------------------
@@ -95,6 +102,8 @@ export const searchMessages = defineGmailAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: { query: "Search text" },
+  example: { query: "invoice" },
+  wording: GMAIL_WORDING.searchMessages,
   async execute(ctx, args) {
     const page = await ctx.client.listMessages({
       q: args.query,
@@ -153,6 +162,8 @@ export const getMessage = defineGmailAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: {},
+  example: { messageId: DEMO_PROMPT_MESSAGE_ID },
+  wording: GMAIL_WORDING.getMessage,
   async execute(ctx, args) {
     const message = await ctx.client.getRawMessage(args.messageId);
     const email = parseEmail(decodeBase64Url(message.raw).toString("latin1"));
@@ -224,9 +235,11 @@ export const createDraft = defineGmailAction({
   facts: {
     ...RECIPIENT_FACTS,
     has_attachments: { kind: "boolean", label: "It has attachments", falseLabel: "It has no attachments" },
-    attachment_count: { kind: "number", label: "Number of attachments" },
+    attachment_count: { kind: "number", label: "Number of attachments", askReason: "because of its attachments" },
   },
   conditionArgs: { subject: "Subject", body: "Body" },
+  example: { to: ["dan@acme.com"], subject: "Q4 numbers", body: "Draft for review." },
+  wording: GMAIL_WORDING.createDraft,
   async execute(ctx, args) {
     const raw = buildEmail({
       to: toMailboxes(args.to),
@@ -284,6 +297,8 @@ export const forward = defineGmailAction({
   derive: (args, ctx) => recipientFacts([args.to, args.cc, args.bcc], ctx.tenantVerifiedDomains),
   facts: RECIPIENT_FACTS,
   conditionArgs: { note: "Note" },
+  example: { messageId: DEMO_PROMPT_MESSAGE_ID, to: ["dan@acme.com"] },
+  wording: GMAIL_WORDING.forward,
   // Gmail has no forward endpoint: fetch the raw original, build a new message around its text and
   // attachments, and send that.
   async execute(ctx, args) {
