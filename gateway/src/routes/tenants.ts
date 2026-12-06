@@ -1,4 +1,5 @@
 // POST /v1/tenants (root admin token only)
+import type { Prisma } from "@prisma/client";
 import express from "express";
 import { z } from "zod";
 
@@ -31,6 +32,16 @@ const createTenantSchema = z
 
 const router = express.Router();
 
+/**
+ * The rows of a tenant created by the root admin, in the caller's transaction. It has no users, so
+ * it never becomes the instance owner: that is the first workspace created with an ADMIN
+ * (portal/accounts.ts insertPortalAccount), whose admins can then reach /v1/admin/providers.
+ */
+export async function insertRootTenant(tx: Prisma.TransactionClient, id: string, name: string): Promise<void> {
+  await tx.tenant.create({ data: { id, name } });
+  await seedGridDefaults(tx, id);
+}
+
 router.post(
   "/v1/tenants",
   authenticateRootAdmin,
@@ -51,10 +62,7 @@ router.post(
       throw new HttpError(409, "tenant_exists", "Tenant with this ID already exists.");
     }
 
-    await prisma.$transaction(async (tx) => {
-      await tx.tenant.create({ data: { id: payload.tenant_id, name: payload.name } });
-      await seedGridDefaults(tx, payload.tenant_id);
-    });
+    await prisma.$transaction((tx) => insertRootTenant(tx, payload.tenant_id, payload.name));
 
     // Log tenant creation for audit
     console.info("Tenant created:", {

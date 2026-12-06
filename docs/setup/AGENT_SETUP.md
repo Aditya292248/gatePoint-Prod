@@ -2,9 +2,9 @@
 
 You are a coding agent (Claude Code, Codex, Cursor or similar) and your user asked you to set up Gatepoint on their machine. Follow this guide from top to bottom. People can read it too.
 
-**What Gatepoint is.** An open-source gateway between AI assistants and the user's accounts. It keeps the user's OAuth credentials (Gmail first) in an encrypted vault, runs each tool call itself, and applies Allow / Ask / Block rules per agent and action, with approvals and an audit log. MCP clients connect to one URL: `<gateway>/mcp`.
+**What Gatepoint is.** An open-source gateway between AI assistants and the user's accounts. It keeps the user's credentials (Gmail and GitHub so far) in an encrypted vault, runs each tool call itself, and applies Allow / Ask / Block rules per agent and action, with approvals and an audit log. MCP clients connect to one URL: `<gateway>/mcp`.
 
-**The goal.** A local Gatepoint stack running in Docker, first with a demo mailbox (no Google account needed), and your own MCP client connected to it and listing Gatepoint's tools. Real Gmail and Slack are optional steps that the human does.
+**The goal.** A local Gatepoint stack running in Docker, first with a demo mailbox and demo GitHub repositories (no Google or GitHub account needed), and your own MCP client connected to it and listing Gatepoint's tools. Real Gmail and Slack are optional steps that the human does.
 
 **Rules for you, the agent:**
 
@@ -88,7 +88,7 @@ The script generates the root admin token and the credential vault key (32 rando
 node scripts/setup/env.mjs --check
 ```
 
-`GATEPOINT_CONNECTOR_MODE=fake` replaces Gmail with an in-memory demo mailbox, so nothing below needs a Google account until step 9. Tell the user that losing `GATEPOINT_VAULT_KEK_V1` makes stored Google and Slack credentials unreadable, so `.env` should be kept (it is ignored by git).
+`GATEPOINT_CONNECTOR_MODE=fake` replaces Gmail with an in-memory demo mailbox and GitHub with two in-memory demo repositories (`acme/web`, `acme/docs`), so nothing below needs a Google or GitHub account until step 9. Tell the user that losing `GATEPOINT_VAULT_KEK_V1` makes stored Google and Slack credentials unreadable, so `.env` should be kept (it is ignored by git).
 
 `gateway/.env` is a different file: it is only used when the gateway runs outside Docker (the README's Quickstart). This guide doesn't need it.
 
@@ -121,12 +121,15 @@ If `/readyz` fails, look at `docker compose logs gateway`.
 node scripts/setup/demo.mjs
 ```
 
-It needs fake mode (step 4) and the stack from step 5. It signs up a demo workspace and user, creates an agent with a demo rule (everything allowed, but mail to anyone outside the workspace waits for approval), gives the user the demo mailbox, mints an agent grant token, and lists the tools over MCP with that token.
+It needs fake mode (step 4) and the stack from step 5. It signs up a demo workspace and user, creates an agent with demo rules, gives the user the demo mailbox, connects the demo GitHub repositories, mints an agent grant token, and lists the tools over MCP with that token. The demo rules:
+
+- Gmail: everything allowed, but mail to anyone outside the workspace waits for approval.
+- GitHub: commits allowed only to `acme/web` and `acme/docs`, and a commit to a default branch or a workflow file waits for approval. The other GitHub tools keep the workspace defaults: reads allowed, issues and pull requests wait for approval, deleting a branch is blocked (so `github_delete_branch` is not listed).
 
 Success: the last line is
 
 ```text
-tools/list: gmail_search_messages, gmail_get_message, gmail_create_draft, gmail_forward
+tools/list: gmail_search_messages, gmail_get_message, gmail_create_draft, gmail_forward, github_list_repos, github_get_file, github_search_issues, github_create_issue, github_comment_issue, github_create_pull_request, github_commit_file, gatepoint_await_approval
 ```
 
 The token is saved in `.gatepoint/demo-agent-token` and the demo account's web UI sign-in in `.gatepoint/demo-account.txt`. Neither is printed; the human can open the account file to sign in at `http://localhost:5173/dashboard`. Each run creates a new demo workspace.
@@ -144,7 +147,7 @@ Keep the default (local) scope: `--scope project` would write the token into `.m
 
 Success: `claude mcp list` shows `gatepoint: http://localhost:3000/mcp (HTTP) - ✔ Connected`.
 
-Then ask the user to start a new Claude Code session (a running session doesn't load new servers) and ask it: "List the Gatepoint tools." Success: it names the four `gmail_*` tools. Asking it to forward an invoice to an outside address should come back as `approval_pending`, because of the demo rule.
+Then ask the user to start a new Claude Code session (a running session doesn't load new servers) and ask it: "List the Gatepoint tools." Success: it names the `gmail_*` and `github_*` tools. Asking it to forward an invoice to an outside address, or to commit a file to `main` in `acme/web`, should come back as `approval_pending`, because of the demo rules. For a scripted prompt-injection run against the demo repositories, see [examples/repo-agent](https://github.com/Aditya292248/gatePoint-Prod/blob/main/examples/repo-agent/README.md).
 
 Other clients: add `http://localhost:3000/mcp` as a streamable HTTP MCP server in the client's MCP settings. Clients that support OAuth can sign in in the browser instead of using the token (step 9).
 
@@ -232,6 +235,8 @@ In Claude Code, the human runs `/mcp`, picks **gatepoint** and **Authenticate**.
 Signing in with Google creates a new workspace, which starts with a default rule per risk tier: reading is allowed and drafting or forwarding asks first, so the tools are listed right away. To change a rule, the human opens **Permissions** in the web UI while signed in as an admin; you can't do it with the root token.
 
 The demo workspace from step 6 stays in the database, but its mailbox only works in fake mode. Ignore it, or remove everything with `docker compose down -v` once the user agrees (that deletes every workspace).
+
+Real GitHub is the same kind of HUMAN-ONLY step: the human creates a GitHub App by following [docs/setup/GITHUB_APP.md](https://github.com/Aditya292248/gatePoint-Prod/blob/main/docs/setup/GITHUB_APP.md) and types its settings into `.env` themselves. `CONNECTOR_MODE` applies to every connector: once it is `real`, the demo repositories are gone too, and **Connect GitHub** stays unavailable until the GitHub App is set up.
 
 ## 10. Optional, HUMAN-ONLY: connect Slack
 

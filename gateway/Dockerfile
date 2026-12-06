@@ -45,6 +45,10 @@ COPY --from=build --chown=node:node /out/package.json ./
 COPY --from=build --chown=node:node /out/node_modules ./node_modules
 COPY --from=build --chown=node:node /out/prisma ./prisma
 COPY --from=build --chown=node:node /repo/gateway/dist ./dist
+# Where the gateway keeps the secrets it generates (src/lib/bootstrapSecrets.ts). Mount a volume here:
+# a new named volume takes this directory's owner, so the node user can write to it. Without a mount
+# the gateway does not use it, since secrets written into the container would vanish with it.
+RUN mkdir -p /data && chown node:node /data && chmod 700 /data
 USER node
 EXPOSE 3000
 # `migrate deploy` builds an empty database from prisma/migrations and applies new

@@ -3,7 +3,14 @@
 // "Allow, but Ask me when any recipient is outside my organization" must ask for exactly those
 // requests and allow the rest, never stricter or looser than it reads.
 import { describe, expect, it } from "vitest";
-import { forward } from "@gatepoint/connectors";
+import {
+  commitFile,
+  forward,
+  githubConnector,
+  gmailConnector,
+  presetCondition,
+  type AnyActionDefinition,
+} from "@gatepoint/connectors";
 import {
   evaluatePolicies,
   toLoadedPolicies,
@@ -161,5 +168,153 @@ describe("assertConditionsFitAction (what the rules API accepts)", () => {
     ["a boolean written as text", { field: "derived.external_recipients", operator: "equals", value: "true" }],
   ])("refuses %s", (_label, row) => {
     refuse({ ...row, effect: "ASK" } as GridCondition);
+  });
+});
+
+describe("GitHub presets through the rules API's validation and the grid compiler", () => {
+  // The rows the builder's presets add, compiled into a "*" cell whose own effect is Allow, then run
+  // with the facts github.commit_file derives.
+  function decideCommit(conditions: GridCondition[], derived: Record<string, unknown>): PolicyEffect {
+    assertConditionsFitAction(commitFile, conditions);
+    const document = compileGridCell({
+      tenantId: TENANT,
+      agentKey: "*",
+      actionId: commitFile.id,
+      effect: "ALLOW",
+      conditions,
+    });
+    const policies = toLoadedPolicies([
+      {
+        id: "row-0",
+        tenantId: TENANT,
+        agentId: null,
+        toolId: commitFile.id,
+        version: 1,
+        policyIdentifier: document.policy_id,
+        name: document.name,
+        policyJson: document,
+      },
+    ]);
+    return evaluatePolicies(policies, {
+      tenantId: TENANT,
+      agentId: AGENT,
+      toolId: commitFile.id,
+      phase: "request",
+      payload: { derived },
+    }).decision.effect;
+  }
+
+  const facts = (overrides: Record<string, unknown> = {}) => ({
+    repo: "acme/web",
+    repo_visibility: "private",
+    target_branch: "fix/x",
+    is_default_branch: false,
+    touches_workflows: false,
+    ...overrides,
+  });
+
+  it("Only these repos blocks another repository and allows the listed one", () => {
+    const rows = [presetCondition(commitFile, "only_repos", { values: ["Acme/Web/"] })];
+    expect(decideCommit(rows, facts())).toBe("allow");
+    expect(decideCommit(rows, facts({ repo: "acme/docs" }))).toBe("deny");
+    expect(decideCommit(rows, facts({ repo: "acme/web-evil" }))).toBe("deny");
+  });
+
+  it("Ask before targeting the default branch and Ask before changing workflow files hold the commit they describe", () => {
+    const rows = [
+      presetCondition(commitFile, "never_default_branch"),
+      presetCondition(commitFile, "never_workflow_files"),
+    ];
+    expect(decideCommit(rows, facts())).toBe("allow");
+    expect(decideCommit(rows, facts({ is_default_branch: true, target_branch: "main" }))).toBe("require_approval");
+    expect(decideCommit(rows, facts({ touches_workflows: true }))).toBe("require_approval");
+  });
+
+  it("a Block from Only these repos beats an Ask before targeting the default branch", () => {
+    const rows = [
+      presetCondition(commitFile, "only_repos", { values: ["acme/web"] }),
+      presetCondition(commitFile, "never_default_branch"),
+    ];
+    expect(decideCommit(rows, facts({ repo: "evil/web", is_default_branch: true }))).toBe("deny");
+  });
+
+  // Typed through the API rather than the builder: a repository in any other spelling would never
+  // match the derived name, so a Block row on it would block nothing. The API refuses it.
+  it.each([
+    ["different case", { operator: "in", value: ["Acme/Web"] }],
+    ["a trailing slash", { operator: "in", value: ["acme/web/"] }],
+    ["a mixed list", { operator: "not_in", value: ["acme/web", "ACME/docs"] }],
+    ["an exact match in another case", { operator: "equals", value: "Acme/web" }],
+    ["an uppercase prefix", { operator: "prefix", value: "Acme/" }],
+  ])("refuses a repository row with %s", (_label, row) => {
+    expect(() =>
+      assertConditionsFitAction(commitFile, [{ field: "derived.repo", effect: "BLOCK", ...row } as GridCondition]),
+    ).toThrow(/lowercase/);
+  });
+
+  it("accepts not_in / in on other text fields with any text", () => {
+    expect(() =>
+      assertConditionsFitAction(commitFile, [
+        { field: "derived.target_branch", operator: "in", value: ["Release", "main"], effect: "BLOCK" },
+      ]),
+    ).not.toThrow();
+  });
+});
+
+// A preset's label is the button the admin presses, so it has to say what the compiled rule does.
+// Each preset's row is compiled into an Allow cell the way the rules API saves it and run with facts
+// that match it. "Ask before ..." must hold the call for approval; refusing words ("Only", "Never",
+// "Block") are kept for a row that denies it. Negative case: no label with "Never" or "Block"
+// compiles to an Ask rule.
+describe("preset labels match what the compiled rule decides", () => {
+  const REFUSING = /\b(only|never|block|blocks|blocked|deny|denies|refuse|refuses)\b/i;
+  const everyPreset = [...githubConnector.actions, ...gmailConnector.actions].flatMap((action) =>
+    (action.presets ?? []).map((preset) => [action.id, preset.label, action, preset] as const),
+  );
+
+  function decide(action: AnyActionDefinition, condition: GridCondition, derived: Record<string, unknown>) {
+    assertConditionsFitAction(action, [condition]);
+    const document = compileGridCell({
+      tenantId: TENANT,
+      agentKey: "*",
+      actionId: action.id,
+      effect: "ALLOW",
+      conditions: [condition],
+    });
+    const policies = toLoadedPolicies([
+      {
+        id: "row-0",
+        tenantId: TENANT,
+        agentId: null,
+        toolId: action.id,
+        version: 1,
+        policyIdentifier: document.policy_id,
+        name: document.name,
+        policyJson: document,
+      },
+    ]);
+    return evaluatePolicies(policies, {
+      tenantId: TENANT,
+      agentId: AGENT,
+      toolId: action.id,
+      phase: "request",
+      payload: { derived },
+    }).decision.effect;
+  }
+
+  it.each(everyPreset)("%s: “%s”", (_id, label, action, preset) => {
+    const isList = preset.value === undefined;
+    const condition = presetCondition(action, preset.id, isList ? { values: ["acme/web"] } : {});
+    const fact = condition.field.replace(/^derived\./, "");
+    const decision = decide(action, condition, { [fact]: isList ? "acme/docs" : preset.value });
+    if (condition.effect === "ASK") {
+      expect(label).toMatch(/^Ask before /);
+      expect(label).not.toMatch(REFUSING);
+      expect(decision).toBe("require_approval");
+    } else {
+      expect(label).toMatch(REFUSING);
+      expect(condition.effect).toBe("BLOCK");
+      expect(decision).toBe("deny");
+    }
   });
 });

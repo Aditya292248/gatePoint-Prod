@@ -6,7 +6,20 @@ export type VerbId = 'read' | 'create' | 'update' | 'send' | 'delete';
 
 /** Icon names the app knows how to draw; see ../ui/icons.ts. */
 export type IconName =
-  'mail' | 'calendar' | 'hard-drive' | 'message-circle' | 'terminal' | 'users' | 'hash' | 'activity' | 'inbox';
+  | 'mail'
+  | 'calendar'
+  | 'hard-drive'
+  | 'github'
+  | 'file-text'
+  | 'table'
+  | 'list'
+  | 'plug'
+  | 'message-circle'
+  | 'terminal'
+  | 'users'
+  | 'hash'
+  | 'activity'
+  | 'inbox';
 
 export interface Workspace {
   name: string;
@@ -75,7 +88,7 @@ export interface Tool {
 export interface ToolConnect {
   /** Who signs the person in, e.g. "google". */
   provider: string;
-  /** The gateway route that starts it; the page adds ?return_to=<path>. */
+  /** The gateway route that starts it; the page adds ?connector=<tool id>&return_to=<path>. */
   path: string;
   /** Whether this gateway is set up to run it (OAuth client and vault key). */
   available: boolean;
@@ -106,6 +119,10 @@ export interface PermissionAction {
   args: string[];
   /** The upstream OAuth scopes it needs. */
   scopes: string[];
+  /** READ, WRITE or DESTRUCTIVE: how much harm a mistaken call can do. */
+  riskTier: string;
+  /** What a new workspace starts with for this action (from its risk tier): "changed from default" compares against it. */
+  defaultDecision: Decision;
   /** What a condition row may test on this action, from the gateway (derived facts, then arguments). */
   conditionFields: ConditionField[];
 }
@@ -123,6 +140,30 @@ export interface ConditionField {
   falseLabel: string | null;
   /** The operators the gateway accepts for this field. */
   operators: string[];
+  /** Values must be in this canonical form: "repository" is lowercase owner/name ("acme/web"). */
+  format?: 'repository' | null;
+  /** Named rows the builder offers for this field, such as "Only these repos". */
+  presets?: ConditionPreset[];
+}
+
+/**
+ * A condition row the builder offers by name ("Only these repos"). Adding one adds an ordinary row;
+ * a saved row that matches it (same field and operator, and value for a boolean) reads as its sentence.
+ */
+export interface ConditionPreset {
+  id: string;
+  label: string;
+  description: string;
+  field: string;
+  operator: string;
+  /** The fixed value of a boolean preset; null when the admin enters a list. */
+  value: boolean | null;
+  /** The effect the row starts with. */
+  decision: Decision;
+  /** For a list preset: what each entry is, e.g. "Repositories (owner/name)". */
+  entryLabel: string | null;
+  /** The row as a sentence per effect; "{values}" stands for the entries. */
+  sentences: Record<Decision, string>;
 }
 
 /** One condition row of a rule, as the gateway's grid conditions express it. */
@@ -183,6 +224,13 @@ export interface RemovedPolicy {
   /** For a custom grid rule: the cell the gateway set to Block in its place. Null when it simply stopped applying. */
   replacedBy: { agentId: string; actionId: string } | null;
 }
+
+/**
+ * One change to a row in PATCH /v1/dashboard/rules/:agentKey: a rule (decision and its own
+ * condition rows), or a reset so an agent follows the workspace default again.
+ */
+export type RuleChange =
+  { actionId: string; decision: Decision; conditions: RuleCondition[] } | { actionId: string; reset: true };
 
 /** What to save for one action: its decision and its own condition rows. */
 export interface ActionRuleUpdate {

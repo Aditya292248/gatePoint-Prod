@@ -22,10 +22,16 @@ An action (`ActionDefinition`, `src/types.ts`) has:
 | `scopes`      | Upstream OAuth scopes (or GitHub App permissions) the action needs.                               |
 | `lookup`      | Optional. Reads upstream state a fact depends on (a repo's default branch) through the client.    |
 | `derive`      | Validated args + tenant settings + `lookup`'s result → facts. Makes no upstream calls itself.     |
-| `execute`     | Calls the upstream service through the connector's client interface.                              |
+| `target`      | Optional. Validated args + `lookup`'s result → the concrete target (`{ repo, branch }`).          |
+| `execute`     | Calls the upstream service through the connector's client interface, on `ctx.target` if set.      |
+| `example`     | Arguments that run against the connector's fake. The conformance suite runs every one.            |
+| `wording`     | Optional. How the dashboard words it: `phrase`, `noun`, `quotedArg`, `summary`, `preview`.        |
 
 `deriveFacts(action, args, { client, tenantVerifiedDomains })` runs `lookup` (when the action has one)
-and then `derive`; callers holding a client use it instead of calling `derive` directly. An action with a
+and then `derive`; callers holding a client use it instead of calling `derive` directly.
+`derivePolicyInputs` also returns the action's `target` from the same read (the branch an omitted one
+resolves to). Pass it to `execute` as `ctx.target`: an action with a `target` writes there and resolves
+nothing again, and throws without it, so what runs is what policy decided on. An action with a
 `lookup` throws in `derive` when its result is missing, so skipping it fails closed. `runAction` validates,
 derives and executes with no policy step, for tests and the fake.
 
@@ -35,12 +41,16 @@ A connector (`ConnectorManifest`) lists its actions and describes itself to the 
 reads everything per connector from `GET /v1/dashboard/rules` (`connectors[]`, and each action's
 `scopes`). A new connector needs no web UI change:
 
-| Field         | Dashboard use                                                                                      |
-| ------------- | -------------------------------------------------------------------------------------------------- |
-| `id`, `name`  | Its Connections panel and its column group in Permissions.                                         |
-| `description` | One sentence on what connecting an account lets agents do (an empty Connections panel).            |
-| `verbLabels`  | Permission column names per verb, e.g. `{ read: "Read email" }`; others keep "Read", "Create"...   |
-| `connect`     | `{ provider, path }`: the gateway route that starts "Connect account". Omit it until there is one. |
+| Field              | Dashboard use                                                                                      |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| `id`, `name`       | Its Connections panel and its column group in Permissions.                                         |
+| `description`      | One sentence on what connecting an account lets agents do (an empty Connections panel).            |
+| `verbLabels`       | Permission column names per verb, e.g. `{ read: "Read email" }`; others keep "Read", "Create"...   |
+| `connect`          | `{ provider, path }`: the gateway route that starts "Connect account". Omit it until there is one. |
+| `icon`             | One of `CONNECTOR_ICONS` (`"mail"`, `"calendar"`, ...). Default `"plug"`.                          |
+| `fake`             | A fresh in-process client seeded with demo data (CONNECTOR_MODE=fake, tests, conformance).         |
+| `client`           | `{ create, errorKind }`: the real client, given tokens by the gateway (see "Adding a connector").  |
+| `untrustedContent` | What the tools return that other people wrote ("emails"), for the MCP instructions.                |
 
 The connect route returns to the web app with `?connected=<id>` or `?error=<code>&connector=<id>`. Without
 `connect`, the Connections panel says connecting isn't available yet. The gateway reports whether the
@@ -48,6 +58,16 @@ provider is set up (`connect.available`: for `google`, a Google OAuth client and
 
 On Connections, "Agents can" lists the action titles whose `scopes` the account granted. Approvals word
 what approving does from the action's `title`.
+
+## Adding a connector
+
+See [docs/connectors.md](../../docs/connectors.md): the files, declarations and tests a connector needs.
+In short: a folder exported from `src/index.ts` with one `export *` line (which puts it under
+`src/conformance.test.ts`), and its manifest added to `CONNECTORS` in `src/connectors.ts` (which wires it
+into the gateway). A connection serves an action when its granted scopes cover the action's
+(`grantsAction`: the same scope, `X` for `X.readonly`, or a higher GitHub permission level). Every action
+starts from its risk tier for every agent: READ Allow, WRITE Ask, DESTRUCTIVE Block
+(`RISK_TIER_DEFAULT_EFFECT`).
 
 ## Gmail
 

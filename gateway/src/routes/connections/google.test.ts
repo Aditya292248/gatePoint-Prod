@@ -5,7 +5,7 @@ import { gmailConnector } from "@gatepoint/connectors";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 
-import { gmailOAuthScopes } from "../../connections/google";
+import { googleOAuthScopes } from "../../connections/google";
 import { scrubUrl } from "../../lib/logger";
 
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
@@ -31,10 +31,10 @@ describe("Google OAuth not configured", () => {
   );
 });
 
-describe("gmailOAuthScopes", () => {
-  it("is openid email plus every Gmail scope the connector's actions need, once each", () => {
+describe("googleOAuthScopes", () => {
+  it("is openid email plus every scope of the connectors Google serves (Gmail today), once each", async () => {
     const manifestScopes = new Set(gmailConnector.actions.flatMap((action) => action.scopes));
-    const scopes = gmailOAuthScopes();
+    const scopes = await googleOAuthScopes();
 
     expect(scopes.slice(0, 2)).toEqual(["openid", "email"]);
     expect(new Set(scopes.slice(2))).toEqual(manifestScopes);

@@ -9,25 +9,40 @@
  *               everyone else sees 0 and does not execute (they wait for the outcome instead).
  *   2. verify:  the stored args still hash to the argsHash the reviewer approved, on both the
  *               ToolCall and the Approval, and still pass the action's schema. Anything else
- *               fails closed (args_mismatch) without calling upstream.
- *   3. execute: runUpstream with those args, through the call's own connection.
+ *               fails closed (args_mismatch) without calling upstream. For an action whose
+ *               facts are read upstream (`lookup`), they are read again and must equal the
+ *               ones the reviewer saw, or it fails closed (facts_changed). So must the action's
+ *               resolved target (evaluatedPayload.target, e.g. the branch an omitted one meant).
+ *   3. execute: runUpstream with those args and the approved target, through the call's own
+ *               connection. execute writes to that target and does not resolve it again, so a
+ *               change upstream after this last check cannot move the write.
  *   4. record:  SUCCEEDED / FAILED with the result, call.executed, and a NOTIFY for waiters.
  *
  * If the process dies between 1 and 4 the row stays EXECUTING. It is never retried: the sweeper
  * (sweeper.ts) marks it OUTCOME_UNKNOWN, because the email may or may not have been sent.
  */
-import type { AnyActionDefinition, DerivedFacts } from "@gatepoint/connectors";
+import {
+  factDriftExplained,
+  grantsAction,
+  type ActionTarget,
+  type AnyActionDefinition,
+  type DerivedFacts,
+  type FactDeclaration,
+} from "@gatepoint/connectors";
+import { canonicalize } from "json-canonicalize";
 import type { LoadedPolicy } from "@gatepoint/policy";
 import { ApprovalKind, ApprovalStatus, ConnectionStatus, ToolCallStatus, type ToolCall } from "@prisma/client";
 
 import type { Logger } from "../lib/logger";
 import { APPROVAL_EXPIRED, DENIED_BY_REVIEWER } from "./decide";
+import { storedDerivedFacts, storedTarget } from "./summary";
 import { loadActivePolicies } from "../policies/load";
 import { prisma } from "../prisma";
 import type { ClientFactoryOverrides } from "../pipeline/connectorRegistry";
 import { connectorRegistry } from "../pipeline/connectors";
 import { TOO_MANY_PENDING_APPROVALS } from "../pipeline/approvalCap";
 import {
+  derivePolicyFacts,
   hashArgs,
   recordOutcome,
   runUpstream,
@@ -49,6 +64,35 @@ export interface ExecuteApprovedDeps {
 }
 
 type Claimed = ToolCall & { userId: string; actionId: string; connectionId: string; argsHash: string };
+
+/**
+ * The names of the facts that differ between what the reviewer saw (`approved`, from
+ * ToolCall.evaluatedPayload) and `current`. No stored facts at all counts as every fact changed.
+ * A fact the action declares as counting down with time (countsDownEveryMs, e.g. Calendar's
+ * starts_within_hours) may have drifted by exactly what `elapsedMs` since the request explains;
+ * any other difference counts.
+ */
+export function changedFacts(
+  approved: DerivedFacts | null,
+  current: DerivedFacts,
+  declarations: Readonly<Record<string, FactDeclaration>> = {},
+  elapsedMs = 0,
+): string[] {
+  if (!approved) return Object.keys(current).length > 0 ? Object.keys(current).sort() : ["(no stored facts)"];
+  const names = new Set([...Object.keys(approved), ...Object.keys(current)]);
+  return [...names]
+    .filter((name) => canonicalize(approved[name] ?? null) !== canonicalize(current[name] ?? null))
+    .filter((name) => {
+      const declaration = Object.prototype.hasOwnProperty.call(declarations, name) ? declarations[name] : undefined;
+      return !(declaration && factDriftExplained(declaration, approved[name], current[name], elapsedMs));
+    })
+    .sort();
+}
+
+/** Whether the approved target and the one read again are the same. A missing one never matches. */
+export function sameTarget(approved: ActionTarget | null, current: ActionTarget | undefined): boolean {
+  return approved !== null && current !== undefined && canonicalize(approved) === canonicalize(current);
+}
 
 function stopped(code: ExecutionFailureCode, message: string): UpstreamOutcome {
   return { kind: "failed", code, message, upstreamCompleted: false, durationMs: 0 };
@@ -77,7 +121,7 @@ export async function executeApprovedCall(
   // recorded as FAILED (nothing was sent), so the row does not sit in EXECUTING.
   let prepared: Awaited<ReturnType<typeof prepare>>;
   try {
-    prepared = await prepare(target);
+    prepared = await prepare(target, deps.clients, log);
   } catch (error) {
     log.error({ err: error instanceof Error ? error.name : "unknown" }, "Preparing an approved call failed");
     prepared = {
@@ -116,11 +160,22 @@ export async function executeApprovedCall(
 
   // Only runUpstream itself is past the point of no return: a throw there leaves the row in
   // EXECUTING (the outcome is unknown), which the sweeper turns into OUTCOME_UNKNOWN.
-  const { call, action, args, approvalId, tenantVerifiedDomains, connectionId, derived, requestPayload, policies } =
-    prepared;
+  const {
+    call,
+    action,
+    args,
+    actionTarget,
+    approvalId,
+    tenantVerifiedDomains,
+    connectionId,
+    derived,
+    requestPayload,
+    policies,
+  } = prepared;
   const outcome = await runUpstream({
     action,
     args,
+    target: actionTarget,
     connection: { id: connectionId, tenantId: call.tenantId },
     tenantVerifiedDomains,
     requestPayload,
@@ -134,7 +189,14 @@ export async function executeApprovedCall(
     actionId: action.id,
     connectionId,
     outcome,
-    auditBase: { actionId: action.id, connectionId, derived, approvalId, approved: true },
+    auditBase: {
+      actionId: action.id,
+      connectionId,
+      derived,
+      ...(actionTarget ? { target: actionTarget } : {}),
+      approvalId,
+      approved: true,
+    },
     log,
     approvalId,
   });
@@ -146,6 +208,7 @@ type Prepared =
       call: Claimed;
       action: AnyActionDefinition;
       args: unknown;
+      actionTarget: ActionTarget | undefined;
       approvalId: string;
       tenantVerifiedDomains: readonly string[];
       connectionId: string;
@@ -156,7 +219,11 @@ type Prepared =
   | { ok: false; call: ToolCall | null; approvalId: string | null; outcome: UpstreamOutcome };
 
 /** Loads the claimed call and checks that it may run exactly as approved. */
-async function prepare(target: { tenantId: string; toolCallId: string }): Promise<Prepared> {
+async function prepare(
+  target: { tenantId: string; toolCallId: string },
+  clients: ClientFactoryOverrides | undefined,
+  log: Logger,
+): Promise<Prepared> {
   const call = await prisma.toolCall.findFirstOrThrow({
     where: { id: target.toolCallId, tenantId: target.tenantId },
     include: {
@@ -194,11 +261,9 @@ async function prepare(target: { tenantId: string; toolCallId: string }): Promis
     where: { id: call.connectionId, tenantId: call.tenantId, userId: call.userId },
     select: { id: true, status: true, grantedScopes: true },
   });
-  if (
-    !connection ||
-    connection.status !== ConnectionStatus.ACTIVE ||
-    !action.scopes.every((scope) => connection.grantedScopes.includes(scope))
-  ) {
+  // The same scope test as selecting a connection: a broader granted scope (calendar.events,
+  // contents:write) covers the narrower one an action names (calendar.events.readonly, contents:read).
+  if (!connection || connection.status !== ConnectionStatus.ACTIVE || !grantsAction(connection.grantedScopes, action)) {
     return fail(
       "connection_required",
       `The ${action.connectorId} connection this call was approved for is no longer usable.`,
@@ -208,12 +273,51 @@ async function prepare(target: { tenantId: string; toolCallId: string }): Promis
   const tenant = await prisma.tenant.findUnique({ where: { id: call.tenantId }, select: { verifiedDomains: true } });
   const tenantVerifiedDomains = tenant?.verifiedDomains ?? [];
   const args: unknown = parsed.data;
-  const derived = action.derive(args, { tenantVerifiedDomains });
+  const facts = await derivePolicyFacts({
+    action,
+    args,
+    connection: { id: connection.id, tenantId: call.tenantId },
+    tenantVerifiedDomains,
+    clients,
+    log,
+  });
+  if (!facts.ok) {
+    // Only the read before the action failed, so the action itself certainly did not run: a timeout
+    // here is not the "may or may not have happened" kind.
+    const { code, message } = facts.failure;
+    return fail(
+      code === "upstream_timeout" ? "upstream_error" : code,
+      `Gatepoint could not check this call again before running it, so it did not run: ${message}`,
+    );
+  }
+  const { derived } = facts;
+  // Facts read from upstream can change while a call waits (a repository's default branch, say). The
+  // reviewer approved the call as it looked then, so it runs only if it still looks the same.
+  const changed = action.lookup
+    ? changedFacts(
+        storedDerivedFacts(call.evaluatedPayload),
+        derived,
+        action.facts,
+        Date.now() - call.createdAt.getTime(),
+      )
+    : [];
+  // The same goes for the target (the branch an omitted one resolved to). The call then runs on the
+  // approved target, which this read has just confirmed, and execute does not resolve it again.
+  const approvedTarget = storedTarget(call.evaluatedPayload);
+  if (action.target && !sameTarget(approvedTarget, facts.target)) changed.push("target");
+  if (changed.length > 0) {
+    return fail(
+      "facts_changed",
+      `What this call acts on changed after it was approved (${changed.join(", ")}), so it was not run. Calling it again asks for a new approval.`,
+    );
+  }
+  const actionTarget = action.target ? (approvedTarget ?? undefined) : undefined;
   return {
     ok: true,
     call: call as Claimed,
     action,
     args,
+    actionTarget,
     approvalId: approval.id,
     tenantVerifiedDomains,
     connectionId: connection.id,
@@ -226,6 +330,7 @@ async function prepare(target: { tenantId: string; toolCallId: string }): Promis
       action_id: action.id,
       args,
       derived,
+      ...(actionTarget ? { target: actionTarget } : {}),
     },
     // The response phase uses the tenant's policies as they are now.
     policies: await loadActivePolicies(call.tenantId, call.agentId, action.id),
