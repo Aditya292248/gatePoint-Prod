@@ -16,7 +16,7 @@ import {
   type FactDeclaration,
 } from "../types.js";
 import {
-  GraphApiError,
+  OutlookMailApiError,
   OUTLOOK_FOLDERS,
   OUTLOOK_MAIL_SCOPES,
   type OutlookEmailAddress,
@@ -358,11 +358,37 @@ function unexpectedRecipients(draft: OutlookMessage, requested: ReadonlySet<stri
     .filter((key) => !requested.has(key));
 }
 
-async function discardDraft(client: OutlookMailClient, id: string): Promise<void> {
+// Deletes a forward draft the action created. Returns false, and logs, when the delete failed and the
+// draft is still in Drafts.
+async function discardDraft(client: OutlookMailClient, id: string, why: string): Promise<boolean> {
   try {
     await client.deleteMessage(id);
-  } catch {
-    // Best effort: the error the caller is about to throw matters more.
+    return true;
+  } catch (error) {
+    console.error(
+      `outlook_mail.forward: could not delete forward draft ${id} (${why}); it is still in Drafts: ${(error as Error).message}`,
+    );
+    return false;
+  }
+}
+
+// The forward draft Graph built had recipients the agent did not ask for (and the policy did not see),
+// so nothing was sent. `draftLeftBehind` is true when deleting that draft also failed: it is still in
+// the mailbox's Drafts folder, with those recipients, and a person could send it by mistake.
+export class OutlookMailUnexpectedRecipientsError extends Error {
+  constructor(
+    readonly draftId: string,
+    readonly unexpectedRecipients: readonly string[],
+    readonly draftLeftBehind: boolean,
+  ) {
+    super(
+      "outlook_mail.forward: the forward draft has recipients that were not requested; not sent." +
+        (draftLeftBehind
+          ? ` Deleting the draft failed, so a draft with unexpected recipients (${unexpectedRecipients.join(", ")}) ` +
+            `was left in Drafts: id ${draftId}. Delete it before anyone sends it.`
+          : ""),
+    );
+    this.name = "OutlookMailUnexpectedRecipientsError";
   }
 }
 
@@ -420,9 +446,10 @@ export const forward = defineOutlookMailAction({
     });
 
     const requested = new Set([...to, ...cc, ...bcc].map((r) => r.address.toLowerCase()));
-    if (unexpectedRecipients(draft, requested).length > 0) {
-      await discardDraft(ctx.client, draft.id);
-      throw new Error("outlook_mail.forward: the forward draft has recipients that were not requested; not sent");
+    const unexpected = unexpectedRecipients(draft, requested);
+    if (unexpected.length > 0) {
+      const discarded = await discardDraft(ctx.client, draft.id, "it has recipients that were not requested");
+      throw new OutlookMailUnexpectedRecipientsError(draft.id, unexpected, !discarded);
     }
 
     const attachments = await ctx.client.listAttachments(draft.id);
@@ -431,8 +458,10 @@ export const forward = defineOutlookMailAction({
     } catch (error) {
       // A definite refusal leaves an unsent draft behind; remove it. After a timeout or network failure
       // the message may have gone out, so the draft (now perhaps in Sent Items) is left alone.
-      if (error instanceof GraphApiError && (error.kind === "http" || error.kind === "rate_limited")) {
-        await discardDraft(ctx.client, draft.id);
+      if (error instanceof OutlookMailApiError && (error.kind === "http" || error.kind === "rate_limited")) {
+        // The send's own error is the one to report; a failed delete is logged (an unsent draft with only
+        // the requested recipients is left behind).
+        await discardDraft(ctx.client, draft.id, "sending it was refused");
       }
       throw error;
     }

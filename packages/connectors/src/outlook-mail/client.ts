@@ -108,12 +108,12 @@ export interface OutlookMailClient {
   deleteMessage(messageId: string): Promise<void>;
 }
 
-export type GraphApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
+export type OutlookMailApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
 
-export interface GraphApiErrorDetails {
+export interface OutlookMailApiErrorDetails {
   // Graph's error.code, e.g. "ErrorItemNotFound", "ErrorAccessDenied", "InvalidAuthenticationToken".
   code?: string;
-  kind?: GraphApiErrorKind;
+  kind?: OutlookMailApiErrorKind;
   // From Retry-After, on a 429 (or a 503 that sends one). The client never retries by itself: a send
   // retried after a timeout could send twice.
   retryAfterSeconds?: number;
@@ -124,19 +124,19 @@ export interface GraphApiErrorDetails {
 // An upstream failure. `status` is Graph's HTTP status (404 for an unknown message, 401 for an expired
 // or revoked token, 403 for a missing permission), 429 for throttling, 504 for a timeout and 502 when
 // Graph could not be reached or answered with something that is not the API.
-export class GraphApiError extends Error {
+export class OutlookMailApiError extends Error {
   readonly code: string | undefined;
-  readonly kind: GraphApiErrorKind;
+  readonly kind: OutlookMailApiErrorKind;
   readonly retryAfterSeconds: number | undefined;
   readonly requestId: string | undefined;
 
   constructor(
     readonly status: number,
     message: string,
-    details: GraphApiErrorDetails = {},
+    details: OutlookMailApiErrorDetails = {},
   ) {
     super(message);
-    this.name = "GraphApiError";
+    this.name = "OutlookMailApiError";
     this.code = details.code;
     this.kind = details.kind ?? "http";
     this.retryAfterSeconds = details.retryAfterSeconds;
@@ -146,7 +146,7 @@ export class GraphApiError extends Error {
 
 // ---- REST implementation ----------------------------------------------------------------------
 
-export const GRAPH_API_BASE_URL = "https://graph.microsoft.com/v1.0";
+export const OUTLOOK_MAIL_GRAPH_BASE_URL = "https://graph.microsoft.com/v1.0";
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_ERROR_MESSAGE_LENGTH = 300;
 // Attachment lists page at 10-ish entries; a message with more than this many pages is refused rather
@@ -311,7 +311,7 @@ function decodePageToken(token: string): PagePosition {
   } catch {
     // Fall through.
   }
-  throw new GraphApiError(400, "Invalid pageToken", { code: "InvalidPageToken" });
+  throw new OutlookMailApiError(400, "Invalid pageToken", { code: "InvalidPageToken" });
 }
 
 function encodeId(id: string): string {
@@ -319,7 +319,7 @@ function encodeId(id: string): string {
 }
 
 // Seconds from a Retry-After header: delta-seconds or an HTTP date.
-export function parseRetryAfter(value: string | null, now: number = Date.now()): number | undefined {
+export function parseOutlookMailRetryAfter(value: string | null, now: number = Date.now()): number | undefined {
   if (value === null || value.trim() === "") return undefined;
   const trimmed = value.trim();
   if (/^\d+$/.test(trimmed)) return Number(trimmed);
@@ -334,12 +334,12 @@ export class OutlookMailRestClient implements OutlookMailClient {
   private readonly fetchImpl: typeof fetch;
 
   constructor(private readonly options: OutlookMailRestClientOptions) {
-    this.baseUrl = (options.baseUrl ?? GRAPH_API_BASE_URL).replace(/\/+$/, "");
+    this.baseUrl = (options.baseUrl ?? OUTLOOK_MAIL_GRAPH_BASE_URL).replace(/\/+$/, "");
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetch ?? fetch;
   }
 
-  // One API call: JSON in, parsed JSON out (null for an empty 202/204). Every failure is a GraphApiError.
+  // One API call: JSON in, parsed JSON out (null for an empty 202/204). Every failure is a OutlookMailApiError.
   // `path` starts with "/" and is under the base URL; it may carry a query string.
   private async request<T extends z.ZodTypeAny>(
     method: string,
@@ -368,11 +368,11 @@ export class OutlookMailRestClient implements OutlookMailClient {
       text = await response.text();
     } catch (error) {
       if (signal.aborted) {
-        throw new GraphApiError(504, `Microsoft Graph did not answer within ${this.timeoutMs} ms`, {
+        throw new OutlookMailApiError(504, `Microsoft Graph did not answer within ${this.timeoutMs} ms`, {
           kind: "timeout",
         });
       }
-      throw new GraphApiError(502, `Could not reach Microsoft Graph: ${(error as Error).message}`, {
+      throw new OutlookMailApiError(502, `Could not reach Microsoft Graph: ${(error as Error).message}`, {
         kind: "network",
       });
     }
@@ -384,14 +384,16 @@ export class OutlookMailRestClient implements OutlookMailClient {
       try {
         json = JSON.parse(text);
       } catch {
-        throw new GraphApiError(502, `Microsoft Graph answered ${method} with a body that is not JSON`, {
+        throw new OutlookMailApiError(502, `Microsoft Graph answered ${method} with a body that is not JSON`, {
           kind: "network",
         });
       }
     }
     const parsed = schema.safeParse(json);
     if (!parsed.success) {
-      throw new GraphApiError(502, `Microsoft Graph answered ${method} in an unexpected shape`, { kind: "network" });
+      throw new OutlookMailApiError(502, `Microsoft Graph answered ${method} in an unexpected shape`, {
+        kind: "network",
+      });
     }
     return parsed.data;
   }
@@ -428,7 +430,9 @@ export class OutlookMailRestClient implements OutlookMailClient {
     let path: string | null = `/me/messages/${encodeId(messageId)}/attachments?${first}`;
     for (let page = 0; path !== null; page++) {
       if (page === MAX_ATTACHMENT_PAGES) {
-        throw new GraphApiError(502, "Microsoft Graph returned too many pages of attachments", { kind: "network" });
+        throw new OutlookMailApiError(502, "Microsoft Graph returned too many pages of attachments", {
+          kind: "network",
+        });
       }
       const json: { value: z.infer<typeof attachmentJson>[]; "@odata.nextLink"?: string } = await this.request(
         "GET",
@@ -453,7 +457,7 @@ export class OutlookMailRestClient implements OutlookMailClient {
   // go to Graph.
   private sameApiPath(link: string): string {
     if (!link.startsWith(`${this.baseUrl}/`)) {
-      throw new GraphApiError(502, "Microsoft Graph returned a next page outside the API", { kind: "network" });
+      throw new OutlookMailApiError(502, "Microsoft Graph returned a next page outside the API", { kind: "network" });
     }
     return link.slice(this.baseUrl.length);
   }
@@ -513,7 +517,7 @@ const graphErrorJson = z.object({
 
 // Graph's error body is { error: { code, message, innerError: { request-id, date } } }. The message is
 // kept short and the token never appears in it (it is only ever in the request headers).
-function errorFromResponse(response: Response, text: string): GraphApiError {
+function errorFromResponse(response: Response, text: string): OutlookMailApiError {
   let code: string | undefined;
   let message = "";
   let requestId = response.headers.get("request-id") ?? undefined;
@@ -528,19 +532,19 @@ function errorFromResponse(response: Response, text: string): GraphApiError {
     // Not JSON: fall back to the status text.
   }
   message = (message || response.statusText || "Microsoft Graph request failed").slice(0, MAX_ERROR_MESSAGE_LENGTH);
-  const retryAfterSeconds = parseRetryAfter(response.headers.get("retry-after"));
+  const retryAfterSeconds = parseOutlookMailRetryAfter(response.headers.get("retry-after"));
   const details = {
     ...(code ? { code } : {}),
     ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
     ...(requestId ? { requestId } : {}),
   };
   if (response.status === 429) {
-    return new GraphApiError(429, `Microsoft Graph throttled the request: ${message}`, {
+    return new OutlookMailApiError(429, `Microsoft Graph throttled the request: ${message}`, {
       ...details,
       kind: "rate_limited",
     });
   }
-  return new GraphApiError(response.status, message, details);
+  return new OutlookMailApiError(response.status, message, details);
 }
 
 // The REST client the gateway registers for the outlook_mail connector.

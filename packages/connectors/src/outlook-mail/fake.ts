@@ -6,7 +6,7 @@ import { htmlToText } from "../gmail/mime.js";
 import { parseMailbox } from "../gmail/recipients.js";
 import { runAction, type ActionContext, type DerivedFacts } from "../types.js";
 import {
-  GraphApiError,
+  OutlookMailApiError,
   type OutlookAttachmentInfo,
   type OutlookEmailAddress,
   type OutlookFolder,
@@ -90,8 +90,8 @@ function textOf(message: FakeOutlookMessage): string {
   return message.body.contentType === "html" ? htmlToText(message.body.content) : message.body.content;
 }
 
-function notFound(id: string): GraphApiError {
-  return new GraphApiError(404, `The specified object was not found in the store. (${id})`, {
+function notFound(id: string): OutlookMailApiError {
+  return new OutlookMailApiError(404, `The specified object was not found in the store. (${id})`, {
     code: "ErrorItemNotFound",
   });
 }
@@ -287,7 +287,7 @@ export class FakeOutlookMailClient implements OutlookMailClient {
 
   private requireRecipients(message: { toRecipients: unknown[]; ccRecipients: unknown[]; bccRecipients: unknown[] }) {
     if (message.toRecipients.length + message.ccRecipients.length + message.bccRecipients.length === 0) {
-      throw new GraphApiError(400, "At least one recipient is required.", { code: "ErrorInvalidRecipients" });
+      throw new OutlookMailApiError(400, "At least one recipient is required.", { code: "ErrorInvalidRecipients" });
     }
   }
 
@@ -328,7 +328,7 @@ export class FakeOutlookMailClient implements OutlookMailClient {
       .filter((m) => matches(m, params.search ?? ""));
     const start = params.pageToken ? Number(params.pageToken) : 0;
     if (!Number.isInteger(start) || start < 0) {
-      throw new GraphApiError(400, "Invalid pageToken", { code: "InvalidPageToken" });
+      throw new OutlookMailApiError(400, "Invalid pageToken", { code: "InvalidPageToken" });
     }
     const page = all.slice(start, start + params.top);
     const next = start + page.length;
@@ -405,7 +405,8 @@ export class FakeOutlookMailClient implements OutlookMailClient {
 
   async sendDraft(messageId: string) {
     const draft = this.require(messageId);
-    if (!draft.isDraft) throw new GraphApiError(400, "Only a draft can be sent.", { code: "ErrorInvalidOperation" });
+    if (!draft.isDraft)
+      throw new OutlookMailApiError(400, "Only a draft can be sent.", { code: "ErrorInvalidOperation" });
     this.requireRecipients(draft);
     draft.isDraft = false;
     draft.folder = "sentitems";

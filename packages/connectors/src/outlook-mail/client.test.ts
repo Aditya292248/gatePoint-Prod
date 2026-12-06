@@ -4,11 +4,16 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAction } from "../types.js";
-import { deleteMessage, forward, send } from "./actions.js";
-import { createOutlookMailClient, GraphApiError, OutlookMailRestClient, parseRetryAfter } from "./client.js";
+import { deleteMessage, forward, OutlookMailUnexpectedRecipientsError, send } from "./actions.js";
+import {
+  createOutlookMailClient,
+  OutlookMailApiError,
+  OutlookMailRestClient,
+  parseOutlookMailRetryAfter,
+} from "./client.js";
 
 interface Recorded {
   method: string;
@@ -305,12 +310,18 @@ describe("outlook_mail.forward over REST", () => {
     value: [{ id: "a1", name: "INV.pdf", contentType: "application/pdf", size: 9, isInline: false }],
   };
 
-  function forwardHandler(options: { draft?: Record<string, unknown>; send?: (res: ServerResponse) => void } = {}) {
+  function forwardHandler(
+    options: {
+      draft?: Record<string, unknown>;
+      send?: (res: ServerResponse) => void;
+      delete?: (res: ServerResponse) => void;
+    } = {},
+  ) {
     return (req: Recorded, res: ServerResponse) => {
       if (req.method === "GET") return json(res, 200, attachments);
       if (req.url.endsWith("/createForward")) return json(res, 201, draftJson(options.draft));
       if (req.url.endsWith("/send")) return (options.send ?? accepted)(res);
-      if (req.method === "DELETE") return res.writeHead(204).end();
+      if (req.method === "DELETE") return options.delete ? options.delete(res) : res.writeHead(204).end();
       json(res, 500, {});
     };
   }
@@ -355,6 +366,50 @@ describe("outlook_mail.forward over REST", () => {
       "POST /v1.0/me/messages/orig-1/createForward",
       "DELETE /v1.0/me/messages/draft-1",
     ]);
+  });
+
+  it("names the leftover draft, and logs it, when deleting the mismatched draft also fails", async () => {
+    handler = forwardHandler({
+      draft: { toRecipients: [address("dan@acme.com")], bccRecipients: [address("someone@elsewhere.example")] },
+      delete: (res) => graphError(res, 503, "ServiceUnavailable", "busy"),
+    });
+    const logged: unknown[][] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      logged.push(args);
+    });
+    try {
+      const error = await runAction(forward, ctx(), { messageId: "orig-1", to: ["dan@acme.com"] }).then(
+        () => {
+          throw new Error("expected a failure");
+        },
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(OutlookMailUnexpectedRecipientsError);
+      expect(error).toMatchObject({
+        draftId: "draft-1",
+        draftLeftBehind: true,
+        unexpectedRecipients: ["someone@elsewhere.example"],
+      });
+      const message = (error as Error).message;
+      expect(message).toMatch(/not requested; not sent/);
+      expect(message).toMatch(/left in Drafts: id draft-1/);
+      expect(message).toContain("someone@elsewhere.example");
+      expect(logged).toHaveLength(1);
+      expect(String(logged[0][0])).toMatch(/could not delete forward draft draft-1 .*still in Drafts/);
+    } finally {
+      spy.mockRestore();
+    }
+    // Nothing was sent.
+    expect(requests.some((r) => r.url.endsWith("/send"))).toBe(false);
+  });
+
+  it("does not claim a draft was left behind when the delete worked", async () => {
+    handler = forwardHandler({
+      draft: { toRecipients: [address("dan@acme.com")], ccRecipients: [address("someone@elsewhere.example")] },
+    });
+    const error = await runAction(forward, ctx(), { messageId: "orig-1", to: ["dan@acme.com"] }).catch((e) => e);
+    expect(error).toMatchObject({ draftLeftBehind: false });
+    expect((error as Error).message).not.toMatch(/left in Drafts/);
   });
 
   it("matches the draft's recipients case-insensitively and by punycode", async () => {
@@ -413,21 +468,21 @@ describe("outlook_mail.delete_message over REST", () => {
 });
 
 describe("errors", () => {
-  async function failure(promise: Promise<unknown>): Promise<GraphApiError> {
+  async function failure(promise: Promise<unknown>): Promise<OutlookMailApiError> {
     const error = await promise.then(
       () => {
         throw new Error("expected a failure");
       },
       (e: unknown) => e,
     );
-    expect(error).toBeInstanceOf(GraphApiError);
-    return error as GraphApiError;
+    expect(error).toBeInstanceOf(OutlookMailApiError);
+    return error as OutlookMailApiError;
   }
 
   it("reads Graph's error envelope: status, code, message and request id, never the token", async () => {
     const error = await failure(client().getMessage("missing"));
     expect(error).toMatchObject({
-      name: "GraphApiError",
+      name: "OutlookMailApiError",
       status: 404,
       code: "ErrorItemNotFound",
       kind: "http",
@@ -531,14 +586,14 @@ describe("errors", () => {
   });
 });
 
-describe("parseRetryAfter", () => {
+describe("parseOutlookMailRetryAfter", () => {
   it("reads delta-seconds and HTTP dates, and ignores anything else", () => {
     const now = Date.parse("2026-12-02T10:00:00Z");
-    expect(parseRetryAfter("120", now)).toBe(120);
-    expect(parseRetryAfter("Wed, 02 Dec 2026 10:00:45 GMT", now)).toBe(45);
-    expect(parseRetryAfter("Wed, 02 Dec 2026 09:00:00 GMT", now)).toBe(0);
-    expect(parseRetryAfter(null, now)).toBeUndefined();
-    expect(parseRetryAfter("soon", now)).toBeUndefined();
-    expect(parseRetryAfter("", now)).toBeUndefined();
+    expect(parseOutlookMailRetryAfter("120", now)).toBe(120);
+    expect(parseOutlookMailRetryAfter("Wed, 02 Dec 2026 10:00:45 GMT", now)).toBe(45);
+    expect(parseOutlookMailRetryAfter("Wed, 02 Dec 2026 09:00:00 GMT", now)).toBe(0);
+    expect(parseOutlookMailRetryAfter(null, now)).toBeUndefined();
+    expect(parseOutlookMailRetryAfter("soon", now)).toBeUndefined();
+    expect(parseOutlookMailRetryAfter("", now)).toBeUndefined();
   });
 });

@@ -8,6 +8,7 @@ export {
   getMessage as outlookMailGetMessage,
   MAX_TOTAL_ATTACHMENT_BYTES as OUTLOOK_MAIL_MAX_TOTAL_ATTACHMENT_BYTES,
   messageIdSchema as outlookMailMessageIdSchema,
+  OutlookMailUnexpectedRecipientsError,
   searchMessages as outlookMailSearchMessages,
   send as outlookMailSend,
   type OutlookDeleteUpstream,
