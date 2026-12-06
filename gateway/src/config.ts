@@ -68,7 +68,8 @@ export const CORS_CREDENTIALS = true;
 
 export const DEFAULT_PORT = 3000;
 
-export const DEFAULT_GOOGLE_REDIRECT_URI = "http://localhost:3000/v1/connections/google/callback";
+export const GOOGLE_CALLBACK_PATH = "/v1/connections/google/callback";
+export const DEFAULT_GOOGLE_REDIRECT_URI = `http://localhost:3000${GOOGLE_CALLBACK_PATH}`;
 export const GOOGLE_ENDPOINT_DEFAULTS = Object.freeze({
   authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
   tokenUrl: "https://oauth2.googleapis.com/token",
@@ -760,6 +761,38 @@ function parseGitHubApp(
     webUrl: url("GITHUB_WEB_URL", GITHUB_ENDPOINT_DEFAULTS.webUrl),
     apiUrl: url("GITHUB_API_URL", GITHUB_ENDPOINT_DEFAULTS.apiUrl),
   });
+}
+
+/** The providers whose credentials can be set in the dashboard as well as in the environment. */
+export type CredentialProviderId = "google" | "github" | "slack";
+
+/**
+ * A provider's config built from credentials given by their environment variable names (the
+ * dashboard's values, providers/credentials.ts), with every other setting (redirect URIs, endpoint
+ * overrides) read from `source` as at boot. The same parser as the environment's, so dashboard values
+ * are held to the same rules. Always real mode: in CONNECTOR_MODE=fake the environment's placeholders
+ * are used and the dashboard is never read. Google's connect callback defaults to PUBLIC_BASE_URL
+ * here (the URL the dashboard shows), not to the localhost default of the environment path.
+ */
+export function providerConfigFromCredentials<K extends CredentialProviderId>(
+  id: K,
+  credentials: Readonly<Record<string, string>>,
+  base: Pick<Config, "oauth">,
+  source: NodeJS.ProcessEnv = process.env,
+): { config: Config[K]; issues: string[] } {
+  const issues: string[] = [];
+  const merged: NodeJS.ProcessEnv = { ...source, ...credentials };
+  const publicBaseUrl = base.oauth.publicBaseUrl;
+  let config: Config[CredentialProviderId];
+  if (id === "google") {
+    if (!optional(source.GOOGLE_REDIRECT_URI)) merged.GOOGLE_REDIRECT_URI = `${publicBaseUrl}${GOOGLE_CALLBACK_PATH}`;
+    config = parseGoogleOAuth(merged, issues);
+  } else if (id === "github") {
+    config = parseGitHubApp(merged, "real", publicBaseUrl, issues);
+  } else {
+    config = parseSlack(merged, "real", publicBaseUrl, issues);
+  }
+  return { config: (issues.length ? null : config) as Config[K], issues };
 }
 
 /** Reads CONNECTOR_MODE (default "real") and GMAIL_API_URL (https only in production). */

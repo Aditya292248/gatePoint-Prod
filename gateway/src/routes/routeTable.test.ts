@@ -125,6 +125,9 @@ describe("route table", () => {
         "POST /v1/demo/redeem [requireDemoMode, <anonymous>]",
         "GET /v1/demo/current [requireDemoMode, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/demo/progress [requireDemoMode, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "GET /v1/admin/providers [authenticateRootAdmin, requireTenantRole(ADMIN, session), requireInstanceAdmin, <anonymous>]",
+        "PUT /v1/admin/providers/:providerId [authenticateRootAdmin, requireTenantRole(ADMIN, session), requireInstanceAdmin, <anonymous>]",
+        "DELETE /v1/admin/providers/:providerId [authenticateRootAdmin, requireTenantRole(ADMIN, session), requireInstanceAdmin, <anonymous>]",
       ]
     `);
   });

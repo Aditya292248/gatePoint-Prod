@@ -7,6 +7,7 @@ import { prisma } from "../prisma";
 import { sanitizeTenantId } from "../utils/security";
 import { asyncHandler } from "../lib/asyncHandler";
 import { seedGridDefaults } from "../policies/gridCells";
+import { claimInstanceOwnerIfFirst } from "../providers/instanceOwner";
 import { type PortalRequest, authenticateRootAdmin } from "../middleware/portalAuth";
 
 const createTenantSchema = z
@@ -53,6 +54,7 @@ router.post(
 
     await prisma.$transaction(async (tx) => {
       await tx.tenant.create({ data: { id: payload.tenant_id, name: payload.name } });
+      await claimInstanceOwnerIfFirst(tx, payload.tenant_id);
       await seedGridDefaults(tx, payload.tenant_id);
     });
 

@@ -12,6 +12,7 @@
 import { z } from "zod";
 
 import type { Logger } from "../lib/logger";
+import { providerConfig } from "../providers/credentials";
 import {
   createOAuth2Provider,
   OAuth2AuthorizationError,
@@ -81,7 +82,8 @@ function readIdToken(idToken: unknown, clientId: string): { sub: string; email: 
 export const googleProvider = createOAuth2Provider({
   id: GOOGLE_PROVIDER_ID,
   name: "Google",
-  client: (config) => config.google,
+  // Env or dashboard (providers/credentials.ts), read on every request: a save applies at once.
+  client: () => providerConfig("google"),
   notConfigured: "set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET",
   // `openid email` tells which Google account this is.
   identityScopes: ["openid", "email"],

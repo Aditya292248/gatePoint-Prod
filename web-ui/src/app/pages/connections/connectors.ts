@@ -3,8 +3,9 @@
 // connector manifests), each action's scopes (→ actions[].scopes), and the accounts connected
 // (GET /v1/dashboard/connections). Adding a connector to the gateway adds its panel here with no
 // change to this file. The only per-provider knowledge is below (PROVIDERS): who signs the person in,
-// where to remove access by hand, and the gateway settings a provider's connect flow needs. Many
-// connectors share one provider (Gmail, Calendar and Drive would all be "google").
+// where to remove access by hand, and what to call a provider's missing setup (the setup forms
+// themselves come from the gateway: ./GatewaySetup.tsx). Many connectors share one provider (Gmail,
+// Calendar and Drive would all be "google").
 import { Calendar, FileText, Github, HardDrive, List, Mail, Plug, Table, type LucideIcon } from 'lucide-react';
 import { API_BASE_URL } from '../../../config';
 import type { PermissionAction, Tool } from '../../data/types';
@@ -20,8 +21,6 @@ export interface Provider {
   revokeHint: string;
   /** What the gateway needs before anyone can connect an account through this provider. */
   requirement: {
-    title: string;
-    description: string;
     /** For admins: "a Google OAuth client and a credential vault key". */
     adminNeeds: string;
     /** For everyone else: "Google sign-in and the credential vault". */
@@ -36,8 +35,6 @@ const PROVIDERS: Record<string, Provider> = {
     name: 'Google',
     revokeHint: 'Also remove Gatepoint at myaccount.google.com/permissions to be sure.',
     requirement: {
-      title: 'Google sign-in and credential vault',
-      description: 'Connect account needs a Google OAuth client and the vault key that encrypts saved sign-ins.',
       adminNeeds: 'a Google OAuth client and a credential vault key',
       memberNeeds: 'Google sign-in and the credential vault',
     },
@@ -47,8 +44,6 @@ const PROVIDERS: Record<string, Provider> = {
     name: 'GitHub',
     revokeHint: 'Also remove Gatepoint at github.com/settings/apps/authorizations to be sure.',
     requirement: {
-      title: 'GitHub App and credential vault',
-      description: 'Connect account needs a GitHub App and the vault key that encrypts saved sign-ins.',
       adminNeeds: 'a GitHub App and a credential vault key',
       memberNeeds: 'the GitHub App and the credential vault',
     },
@@ -70,8 +65,6 @@ export function providerOf(tool: Pick<Tool, 'connect'>): Provider | null {
     name,
     revokeHint: `Also remove Gatepoint from your ${name} account settings to be sure.`,
     requirement: {
-      title: `${name} sign-in and credential vault`,
-      description: `Connect account needs ${name} sign-in set up on the gateway and the vault key that encrypts saved sign-ins.`,
       adminNeeds: `${name} sign-in and a credential vault key`,
       memberNeeds: `${name} sign-in and the credential vault`,
     },

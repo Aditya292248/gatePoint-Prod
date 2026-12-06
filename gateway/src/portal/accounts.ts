@@ -13,6 +13,7 @@ import { randomUUID } from "crypto";
 import { MembershipRole, Prisma, type PortalUser } from "@prisma/client";
 
 import { seedGridDefaults } from "../policies/gridCells";
+import { claimInstanceOwnerIfFirst } from "../providers/instanceOwner";
 import { prisma } from "../prisma";
 import { normalizeDomain, splitAccountEmail } from "../utils/accountEmail";
 import { SignupNotAllowedError, isSignupAllowed } from "./signupGate";
@@ -119,6 +120,9 @@ export async function insertPortalAccount(
     },
     select: { id: true, name: true },
   });
+
+  // The first workspace on the server owns the instance; a hosted-demo one (with an access end) never does.
+  if (!workspace.accessEndsAt) await claimInstanceOwnerIfFirst(tx, tenant.id);
 
   const user = await tx.portalUser.create({
     data: {

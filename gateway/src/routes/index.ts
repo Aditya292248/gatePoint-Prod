@@ -25,6 +25,7 @@ import { githubConnectionRoutes } from "./connections/github";
 import { oauthConsentRoutes } from "./oauth/consent";
 import { auditRoutes } from "./audit";
 import { demoRoutes } from "./demo";
+import { adminProviderRoutes } from "./admin/providers";
 
 const router = express.Router();
 
@@ -50,5 +51,6 @@ router.use(githubConnectionRoutes);
 router.use(oauthConsentRoutes);
 router.use(auditRoutes);
 router.use(demoRoutes);
+router.use(adminProviderRoutes);
 
 export { router as gatewayRoutes };

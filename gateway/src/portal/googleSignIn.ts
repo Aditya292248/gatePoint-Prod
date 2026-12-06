@@ -42,6 +42,7 @@ import { createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWTVerifyGetK
 import { z } from "zod";
 
 import { GOOGLE_SIGNIN_CALLBACK_PATH, getConfig, type GoogleOAuthConfig } from "../config";
+import { providerConfig } from "../providers/credentials";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
@@ -125,7 +126,7 @@ export interface GoogleIdentity {
  */
 export function googleSignInMode(): GoogleSignInMode {
   const config = getConfig();
-  if (config.google) return "google";
+  if (providerConfig("google")) return "google";
   if (config.googleSignInFake) return "fake";
   throw new HttpError(
     503,
@@ -173,7 +174,7 @@ export async function startGoogleSignIn(input: { returnPath?: string }): Promise
     return { url: `${GOOGLE_SIGNIN_CALLBACK_PATH}?${params.toString()}`, state };
   }
 
-  const google = getConfig().google!;
+  const google = providerConfig("google")!;
   const url = new URL(google.authUrl);
   url.search = new URLSearchParams({
     client_id: google.clientId,
@@ -399,7 +400,7 @@ async function identify(
   if (mode === "fake") {
     return { ...FAKE_GOOGLE_IDENTITY };
   }
-  const google = getConfig().google!;
+  const google = providerConfig("google")!;
   const idToken = await exchangeCode(google, query.code, codeVerifier, log);
   return verifyGoogleIdToken(idToken, google, nonce);
 }
