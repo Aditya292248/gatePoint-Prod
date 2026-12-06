@@ -22,7 +22,10 @@ interface Recorded {
 }
 
 const recorded: Recorded[] = [];
-let tokenResponse: () => { status: number; body: unknown } = () => ({ status: 500, body: {} });
+let tokenResponse: () => { status: number; body: unknown } | Promise<{ status: number; body: unknown }> = () => ({
+  status: 500,
+  body: {},
+});
 
 const server: Server = createServer(async (req, res) => {
   const chunks: Buffer[] = [];
@@ -33,7 +36,7 @@ const server: Server = createServer(async (req, res) => {
     headers: req.headers,
     body: text ? (JSON.parse(text) as Record<string, unknown>) : {},
   });
-  const { status, body } = req.url === "/revoke" ? { status: 200, body: {} } : tokenResponse();
+  const { status, body } = req.url === "/revoke" ? { status: 200, body: {} } : await tokenResponse();
   res.writeHead(status, { "Content-Type": "application/json" });
   res.end(JSON.stringify(body));
 });
@@ -41,6 +44,7 @@ await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 const { createOAuth2Provider, OAuth2AuthorizationError } = await import("./oauth2");
+const { putCredential } = await import("../vault");
 
 const CLIENT = {
   clientId: "notion-client-id",
@@ -187,6 +191,40 @@ describe.skipIf(!databaseUrl)(
       recorded.length = 0;
       expect((await provider.getAccessToken(ref, { forceRefresh: true })).accessToken).toBe("notion-access-4");
       expect(recorded[0].body).toMatchObject({ refresh_token: "notion-refresh-3" });
+    });
+
+    it("does not mark a connection ERROR for a token a reconnect replaced while the refresh was out", async () => {
+      const { completed } = await connect(t.userIds.admin, {
+        access_token: "notion-access-5",
+        refresh_token: "notion-refresh-5",
+        workspace_id: "ws-5",
+        workspace_name: "Acme ops",
+      });
+      const ref = { tenantId: t.tenantId, connectionId: completed.connection.id };
+      const vault = { tenantId: t.tenantId, ownerType: "connection" as const, ownerId: completed.connection.id };
+
+      // The provider refuses the old token after a reconnect stored a new one.
+      tokenResponse = async () => {
+        await putCredential({ ...vault, secret: { refreshToken: "notion-refresh-6" } });
+        return { status: 400, body: { error: "invalid_grant" } };
+      };
+      await expect(provider.getAccessToken(ref, { forceRefresh: true })).rejects.toMatchObject({
+        code: "token_refresh_failed",
+      });
+      expect(await prisma.connection.findUniqueOrThrow({ where: { id: ref.connectionId } })).toMatchObject({
+        status: "ACTIVE",
+        lastError: null,
+      });
+
+      // NEGATIVE: refused while the vault still holds that token: the grant is gone.
+      tokenResponse = () => ({ status: 400, body: { error: "invalid_grant" } });
+      await expect(provider.getAccessToken(ref, { forceRefresh: true })).rejects.toMatchObject({
+        code: "invalid_grant",
+      });
+      expect(await prisma.connection.findUniqueOrThrow({ where: { id: ref.connectionId } })).toMatchObject({
+        status: "ERROR",
+        lastError: "invalid_grant",
+      });
     });
 
     it("NEGATIVE: a callback error is refused with the provider's own code, and nothing is stored", async () => {

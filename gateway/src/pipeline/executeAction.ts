@@ -62,6 +62,7 @@ import { canonicalize } from "json-canonicalize";
 
 import { APPROVAL_CHANNEL } from "../approvals/listener";
 import { appendDecision, appendDecisionBestEffort, CHAIN_TX_OPTIONS } from "../audit/chain";
+import { connectionKeysOf } from "../connections/keys";
 import { connectionKeyOf } from "../connections/match";
 import { checkApprovalCap, TOO_MANY_PENDING_APPROVALS, type ApprovalCapBreach } from "./approvalCap";
 import { getConfig } from "../config";
@@ -233,7 +234,7 @@ async function selectConnection(input: ExecuteActionInput, action: AnyActionDefi
   const key = connectionKeyOf(action.connectorId);
   const connections = key
     ? await prisma.connection.findMany({
-        where: { tenantId: input.tenantId, userId: input.userId, connectorId: key },
+        where: { tenantId: input.tenantId, userId: input.userId, connectorId: { in: connectionKeysOf(key) } },
         orderBy: { createdAt: "desc" },
       })
     : [];

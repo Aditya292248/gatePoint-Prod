@@ -33,6 +33,7 @@ import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
 import { currentConnectorRegistry } from "../pipeline/connectorRegistry";
+import { connectionKeysOf, providerOfConnectionKey } from "./keys";
 import { prisma } from "../prisma";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
 
@@ -586,16 +587,17 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       status: ConnectionStatus.ACTIVE,
       lastError: null,
     };
-    const existing = await prisma.connection.findUnique({
+    // The account's row, keyed by this provider, or by a legacy key (healed below); the current key wins.
+    const keys = connectionKeysOf(id);
+    const rows = await prisma.connection.findMany({
       where: {
-        tenantId_userId_connectorId_externalAccountId: {
-          tenantId: input.tenantId,
-          userId: input.userId,
-          connectorId: id,
-          externalAccountId: input.account.externalAccountId,
-        },
+        tenantId: input.tenantId,
+        userId: input.userId,
+        connectorId: { in: keys },
+        externalAccountId: input.account.externalAccountId,
       },
     });
+    const existing = rows.sort((a, b) => keys.indexOf(a.connectorId) - keys.indexOf(b.connectorId))[0];
 
     // Recorded after the connection is stored, best effort: the user granted access at the provider
     // whatever the log says, so a log failure must not fail the connect. The account itself is not
@@ -621,7 +623,10 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       // first, so a failed token write leaves the old token and row as they were.
       await putCredential({ ...credentialRef(existing), secret: input.secret });
       forgetAccessToken(existing.id);
-      const connection = await prisma.connection.update({ where: { id: existing.id }, data: fields });
+      const connection = await prisma.connection.update({
+        where: { id: existing.id },
+        data: { ...fields, connectorId: id },
+      });
       await recordAdded(connection, true);
       return { connection, created: false };
     }
@@ -769,7 +774,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     const log = baseLog.child({ component, connectionId: ref.connectionId });
 
     const connection = await prisma.connection.findFirst({ where: { id: ref.connectionId, tenantId: ref.tenantId } });
-    if (!connection || connection.connectorId !== id) {
+    if (!connection || providerOfConnectionKey(connection.connectorId) !== id) {
       throw new OAuth2ConnectionError("connection_not_found", "No such connection in this tenant.", id);
     }
     if (connection.status !== ConnectionStatus.ACTIVE) {
@@ -802,6 +807,17 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
 
     const oauthError = oauthErrorOf(body);
     if (oauthError?.error === "invalid_grant") {
+      // A reconnect may have stored a new token while this refresh was out: then the refused one is
+      // simply old, and the connection is fine. Try again with what the vault holds now.
+      const now = vaultedTokenSchema.safeParse(await getCredential(credentialRef(connection)).catch(() => null));
+      if (now.success && now.data.refreshToken !== refreshToken) {
+        log.info({ status }, `${definition.name} refused a refresh token that a reconnect had already replaced`);
+        throw new OAuth2ConnectionError(
+          "token_refresh_failed",
+          `${definition.name} refused an old token; the connection was reconnected meanwhile, so try again.`,
+          id,
+        );
+      }
       // Revoked by the user, expired, or the password changed.
       const lastError = oauthError.description ? `invalid_grant: ${oauthError.description}` : "invalid_grant";
       await markConnectionError(connection, lastError);

@@ -43,6 +43,9 @@ process.env.CONNECTOR_MODE = "fake";
 const databaseUrl = useTestDatabase();
 
 const { executeAction } = await import("./executeAction");
+const { executeApprovedCall } = await import("../approvals/execute");
+const { decide } = await import("../approvals/decide");
+const { saveGridCell } = await import("../policies/gridCells");
 const { existingKitFake, resetKitFakes } = await import("./connectors/kit");
 const { listToolsFor } = await import("../mcp/tools");
 const { createApp } = await import("../app");
@@ -238,6 +241,64 @@ describe.skipIf(!databaseUrl)(
       expect(calendar()).toBe(fake);
       expect(fake.event(CALENDAR_DEMO_BOARD_MEETING_ID)).toBeDefined();
       expect(fake.writes).toEqual([]);
+    });
+
+    // The re-check before an approved call runs uses the same scope test as picking the connection:
+    // a broader granted scope covers the narrower one the action names.
+    it.each([
+      {
+        name: "calendar.events covers calendar.get_event's calendar.events.readonly",
+        actionId: "calendar.get_event",
+        args: { eventId: CALENDAR_DEMO_BOARD_MEETING_ID },
+        key: "google",
+        scopes: [CALENDAR_SCOPES.events],
+      },
+      {
+        name: "contents:write covers github.get_file's contents:read",
+        actionId: "github.get_file",
+        args: { repo: "acme/web", path: "README.md" },
+        key: "github",
+        scopes: ["metadata:read", "contents:write"],
+      },
+    ])("runs an approved read under a covering scope: $name", async ({ actionId, args, key, scopes }) => {
+      const userId = t.userIds.admin;
+      await prisma.connection.deleteMany({ where: { tenantId: t.tenantId, userId } });
+      const connection = await prisma.connection.create({
+        data: {
+          tenantId: t.tenantId,
+          userId,
+          connectorId: key,
+          externalAccountId: `acct-${actionId}`,
+          externalEmail: "admin@acme.example.test",
+          grantedScopes: scopes,
+        },
+      });
+      await prisma.$transaction((tx) =>
+        saveGridCell(tx, { tenantId: t.tenantId, agentKey: "*", actionId, effect: "ASK", conditions: [] }, userId),
+      );
+      try {
+        const outcome = await executeAction(
+          { tenantId: t.tenantId, agentId: t.agentId, userId, actionId, args },
+          { log },
+        );
+        expect(outcome.status).toBe("approval_pending");
+        if (outcome.status !== "approval_pending") return;
+        await decide({
+          tenantId: t.tenantId,
+          approvalId: outcome.approvalId,
+          decision: "approved",
+          reviewer: { role: "ADMIN", actor: { kind: "session", userId } },
+          via: "dashboard",
+        });
+        const ran = await executeApprovedCall({ tenantId: t.tenantId, toolCallId: outcome.toolCallId }, { log });
+        expect(ran).toMatchObject({ status: "succeeded" });
+        const call = await prisma.toolCall.findUniqueOrThrow({ where: { id: outcome.toolCallId } });
+        expect(call).toMatchObject({ status: "SUCCEEDED", connectionId: connection.id });
+      } finally {
+        await prisma.$transaction((tx) =>
+          saveGridCell(tx, { tenantId: t.tenantId, agentKey: "*", actionId, effect: "ALLOW", conditions: [] }, userId),
+        );
+      }
     });
 
     it("NEGATIVE: a Google connection granted only Gmail does not serve Calendar", async () => {
