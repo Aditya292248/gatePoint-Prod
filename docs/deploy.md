@@ -65,7 +65,9 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/app -w /app node:24-alpine
   node scripts/setup/env.mjs --prod --domain gatepoint.example.com
 ```
 
-The script generates the root admin token, the credential vault key (`GATEPOINT_VAULT_KEK_V1`) and the Postgres password on the server and writes them to `.env` without printing them (mode 600). (The gateway would generate the first two itself if `.env` left them out, see [What you get](#what-you-get); once they are in `.env`, keep them there: a vault key removed from `.env` is replaced by a new one, and credentials stored with the old one can no longer be read.) It sets `GATEPOINT_DOMAIN`, derives every URL from it, forces real connectors and no fake sign-in, and prints the two Google redirect URIs for step 5. It refuses an IP address, a URL, a port, a name that can't be public, `GATEPOINT_GOOGLE_SIGNIN_FAKE=true` and `GATEPOINT_CONNECTOR_MODE=fake`, and writes nothing when it refuses. Running it again keeps existing values.
+The script generates the root admin token, the credential vault key (`GATEPOINT_VAULT_KEK_V1`) and the Postgres password on the server and writes them to `.env` without printing them (mode 600). It sets `GATEPOINT_DOMAIN`, derives every URL from it, forces real connectors and no fake sign-in, and prints the two Google redirect URIs for step 5. It refuses an IP address, a URL, a port, a name that can't be public, `GATEPOINT_GOOGLE_SIGNIN_FAKE=true` and `GATEPOINT_CONNECTOR_MODE=fake`, and writes nothing when it refuses. Running it again keeps existing values.
+
+Where the gateway's secrets live: **values in `.env` win.** Anything `.env` doesn't set, the gateway generates on its first start into `/data/secrets.json` in the `gateway-data` volume: with this script that is the CA key that signs audit checkpoints, and on a setup without these `.env` lines also the root admin token and the vault key. Back up both `.env` and that file ([Back up](#back-up)): losing the vault key, wherever it lives, makes every stored credential unreadable. Once the vault key is in `.env`, keep it there: removed, it is replaced by a new one, and credentials stored with the old one can no longer be read.
 
 Then set who may sign up. Until you do, **anyone who can open the URL can create a workspace**, and the script warns about it:
 
@@ -163,7 +165,7 @@ The URL never changes, so none of this is redone when the server restarts.
 
 ## Back up
 
-Two separate things need backing up, and they must not be stored together: the database, and the keys (`.env` and the gateway's `secrets.json`).
+Two separate things need backing up, and they must not be stored together: the database, and the keys, meaning `.env` and the gateway's `/data/secrets.json` in the `gateway-data` volume. Losing the vault key loses every stored Google, GitHub and Slack token.
 
 ### The database, nightly
 
