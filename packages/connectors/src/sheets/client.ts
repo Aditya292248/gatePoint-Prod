@@ -31,11 +31,28 @@ export interface SheetsTab {
   columnCount: number;
 }
 
+// A block of one tab, 0-based with exclusive ends, as the API's GridRange has it. A missing index
+// means the block is unbounded on that side.
+export interface SheetsGridRange {
+  sheetId: number;
+  startRowIndex?: number;
+  endRowIndex?: number;
+  startColumnIndex?: number;
+  endColumnIndex?: number;
+}
+
+export interface SheetsNamedRange {
+  name: string;
+  range: SheetsGridRange;
+}
+
 export interface SheetsSpreadsheet {
   spreadsheetId: string;
   title: string;
   url: string;
   sheets: SheetsTab[];
+  // The spreadsheet's named ranges ("Salaries" -> a block of the Payroll tab).
+  namedRanges: SheetsNamedRange[];
 }
 
 export interface SheetsValueRange {
@@ -53,7 +70,7 @@ export interface SheetsUpdateResult {
 }
 
 export interface SheetsClient {
-  // spreadsheets.get, properties only (no cell data).
+  // spreadsheets.get: tab properties and named ranges, no cell data.
   getSpreadsheet(params: { spreadsheetId: string }): Promise<SheetsSpreadsheet>;
   // spreadsheets.values.get, row-major.
   getValues(params: { spreadsheetId: string; range: string; render: SheetsValueRender }): Promise<SheetsValueRange>;
@@ -99,7 +116,7 @@ const MAX_ERROR_MESSAGE_LENGTH = 300;
 const RATE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"]);
 const SPREADSHEET_FIELDS =
   "spreadsheetId,spreadsheetUrl,properties.title," +
-  "sheets.properties(sheetId,title,index,hidden,gridProperties(rowCount,columnCount))";
+  "sheets.properties(sheetId,title,index,hidden,gridProperties(rowCount,columnCount)),namedRanges(name,range)";
 
 export interface SheetsRestClientOptions {
   // Returns the user's Google access token; called once per request, so a refreshed token is used.
@@ -129,16 +146,34 @@ const spreadsheetJson = z.object({
   spreadsheetId: z.string(),
   spreadsheetUrl: z.string().optional(),
   properties: z.object({ title: z.string() }),
+  // Google leaves out a field at its default: the first tab can arrive with no sheetId or index.
   sheets: z
     .array(
       z.object({
         properties: z.object({
-          sheetId: z.number(),
+          sheetId: z.number().optional(),
           title: z.string(),
-          index: z.number(),
+          index: z.number().optional(),
           hidden: z.boolean().optional(),
           gridProperties: z.object({ rowCount: z.number(), columnCount: z.number() }).partial().optional(),
         }),
+      }),
+    )
+    .optional(),
+  // Google leaves out a field at its default, so sheetId 0 and a start index of 0 arrive missing.
+  namedRanges: z
+    .array(
+      z.object({
+        name: z.string(),
+        range: z
+          .object({
+            sheetId: z.number().optional(),
+            startRowIndex: z.number().optional(),
+            endRowIndex: z.number().optional(),
+            startColumnIndex: z.number().optional(),
+            endColumnIndex: z.number().optional(),
+          })
+          .optional(),
       }),
     )
     .optional(),
@@ -226,12 +261,16 @@ export class SheetsRestClient implements SheetsClient {
       title: json.properties.title,
       url: json.spreadsheetUrl ?? `https://docs.google.com/spreadsheets/d/${json.spreadsheetId}/edit`,
       sheets: (json.sheets ?? []).map(({ properties }) => ({
-        sheetId: properties.sheetId,
+        sheetId: properties.sheetId ?? 0,
         title: properties.title,
-        index: properties.index,
+        index: properties.index ?? 0,
         hidden: properties.hidden ?? false,
         rowCount: properties.gridProperties?.rowCount ?? 0,
         columnCount: properties.gridProperties?.columnCount ?? 0,
+      })),
+      namedRanges: (json.namedRanges ?? []).map(({ name, range }) => ({
+        name,
+        range: { ...range, sheetId: range?.sheetId ?? 0 },
       })),
     };
   }

@@ -154,7 +154,7 @@ describe("sheets condition fields", () => {
     },
   );
 
-  it("lists sheets.update_range's fields: derived facts first, then the range", () => {
+  it("lists sheets.update_range's fields: derived facts only, the tab as Sheets names it, no raw range", () => {
     expect(conditionFields(findAction(sheetsConnector, "sheets.update_range")!)).toEqual([
       { field: "derived.spreadsheet_id", kind: "text", label: "Spreadsheet id" },
       { field: "derived.cells_written", kind: "number", label: "Number of cells written" },
@@ -170,18 +170,34 @@ describe("sheets condition fields", () => {
         label: "It writes a formula that loads or links to web content (IMPORTXML, IMAGE, HYPERLINK and similar)",
         falseLabel: "It writes no formula that reaches the web",
       },
+      { field: "derived.sheet_title", kind: "text", label: "Tab (its name as Sheets shows it)" },
       {
         field: "derived.overwrites_nonempty",
         kind: "boolean",
         label: "It overwrites cells that have data",
         falseLabel: "It writes only into empty cells",
       },
-      { field: "args.range", kind: "text", label: "Range" },
     ]);
   });
 
-  it("actions whose facts depend on the sheet's contents look them up first", () => {
+  // The raw range is not canonical ('payroll'!A1, a named range), so no rule may key on it.
+  it("offers sheet_title, never the raw range, wherever an action takes a range", () => {
+    for (const action of sheetsConnector.actions) {
+      const fields = conditionFields(action).map((field) => field.field);
+      expect(fields, action.id).not.toContain("args.range");
+      const takesRange = "range" in (actionInputSchema(action).properties as object);
+      expect(fields.includes("derived.sheet_title"), action.id).toBe(takesRange);
+      if (takesRange) expect(action.target, action.id).toBeTypeOf("function");
+    }
+  });
+
+  it("every action that takes a range looks it up first", () => {
     const withLookup = sheetsConnector.actions.filter((a) => a.lookup).map((a) => a.id);
-    expect(withLookup).toEqual(["sheets.update_range", "sheets.clear_range"]);
+    expect(withLookup).toEqual([
+      "sheets.read_range",
+      "sheets.append_rows",
+      "sheets.update_range",
+      "sheets.clear_range",
+    ]);
   });
 });

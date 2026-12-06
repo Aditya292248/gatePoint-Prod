@@ -158,6 +158,7 @@ describe("sheets.append_rows", () => {
     });
     expect(facts).toEqual({
       spreadsheet_id: ID,
+      sheet_title: "Customers",
       cells_written: 11,
       writes_formula: false,
       writes_external_formula: false,
@@ -237,7 +238,12 @@ describe("sheets.clear_range", () => {
   it("empties the range and reports what it cleared", async () => {
     const demo = FakeSheetsExecutor.demo();
     const { facts, result } = await demo.run("sheets.clear_range", { spreadsheetId: ID, range: "Customers!F2:F8" });
-    expect(facts).toEqual({ spreadsheet_id: ID, cells_cleared: 5, overwrites_nonempty: true });
+    expect(facts).toEqual({
+      spreadsheet_id: ID,
+      sheet_title: "Customers",
+      cells_cleared: 5,
+      overwrites_nonempty: true,
+    });
     expect(result).toEqual({ spreadsheetId: ID, clearedRange: "Customers!F2:F8" });
     const after = await demo.run("sheets.read_range", { spreadsheetId: ID, range: "Customers!F2:F8" });
     expect((after.result as { values: unknown[] }).values).toEqual([]);

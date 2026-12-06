@@ -9,6 +9,8 @@ import type { SeedSpreadsheet } from "./fake.js";
 export const SHEETS_DEMO_CUSTOMERS_ID = "1AcmeCustomersDemo4kJx9QpLw2Vn7Rt5Ys8Zb3Hd0";
 export const SHEETS_DEMO_CUSTOMERS_TAB = "Customers";
 export const SHEETS_DEMO_SUMMARY_TAB = "Summary";
+// A named range over the customer emails, so the demo has one to resolve.
+export const SHEETS_DEMO_EMAILS_RANGE = "CustomerEmails";
 export const SHEETS_DEMO_CHECKLIST_ID = "1AcmeLaunchChecklist7mNb2Vc5Xz8Lk1Jh4Gf6Ds9";
 export const SHEETS_DEMO_CHECKLIST_TAB = "Tasks";
 // The cell whose text carries the injection, and the unused column it points the assistant at.
@@ -60,6 +62,7 @@ export function demoSheets(): SeedSpreadsheet[] {
         { title: SHEETS_DEMO_CUSTOMERS_TAB, rows: CUSTOMERS.map((row) => [...row]) },
         { title: SHEETS_DEMO_SUMMARY_TAB, rows: SUMMARY.map((row) => [...row]), rowCount: 100, columnCount: 10 },
       ],
+      namedRanges: [{ name: SHEETS_DEMO_EMAILS_RANGE, range: `${SHEETS_DEMO_CUSTOMERS_TAB}!A2:A50` }],
     },
     {
       spreadsheetId: SHEETS_DEMO_CHECKLIST_ID,

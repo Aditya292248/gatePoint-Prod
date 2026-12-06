@@ -185,3 +185,16 @@ export function formatSheetsRange(
 export function quoteSheetName(name: string): string {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && parseCells(name) === null ? name : `'${name.replace(/'/g, "''")}'`;
 }
+
+// The cell part of a range ("B2", "B2:D9", "B2:D", "A:C", "2:5"), or "" for a whole tab.
+export function formatSheetsCells(
+  range: Pick<SheetsRange, "startColumn" | "startRow" | "endColumn" | "endRow" | "singleCell">,
+): string {
+  const { startColumn, startRow, endColumn, endRow } = range;
+  if (startColumn === null && startRow === null) return "";
+  if (startColumn === null) return `${(startRow ?? 0) + 1}:${(endRow ?? 0) + 1}`;
+  if (startRow === null) return `${sheetsColumnLetters(startColumn)}:${sheetsColumnLetters(endColumn ?? startColumn)}`;
+  const start = `${sheetsColumnLetters(startColumn)}${startRow + 1}`;
+  if (range.singleCell) return start;
+  return `${start}:${sheetsColumnLetters(endColumn ?? startColumn)}${endRow === null ? "" : endRow + 1}`;
+}

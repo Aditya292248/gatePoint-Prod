@@ -56,7 +56,10 @@ describe("spreadsheet ids", () => {
   it("spreadsheet_id is the same fact whichever form the agent sends", async () => {
     const { facts } = setup();
     const link = `https://docs.google.com/spreadsheets/d/${ID}/edit`;
-    expect(await facts(readRange, { spreadsheetId: link, range: "Customers" })).toEqual({ spreadsheet_id: ID });
+    expect(await facts(readRange, { spreadsheetId: link, range: "Customers" })).toEqual({
+      spreadsheet_id: ID,
+      sheet_title: "Customers",
+    });
     expect(await facts(listSheets, { spreadsheetId: ID })).toEqual({ spreadsheet_id: ID });
   });
 });
@@ -112,22 +115,29 @@ describe("sheetsWriteRegion", () => {
 });
 
 describe("write facts", () => {
-  it("append_rows: counts written cells and flags formulas; it never overwrites, so it has no lookup", async () => {
+  it("append_rows: counts written cells and flags formulas; it never overwrites", async () => {
     const { facts } = setup();
-    expect(appendRows.lookup).toBeUndefined();
+    expect(Object.keys(appendRows.facts)).not.toContain("overwrites_nonempty");
     expect(
       await facts(appendRows, {
         spreadsheetId: ID,
         range: "Customers",
         values: [["new@example.com", "New Person", null, "Team", "=TODAY()+365", ""]],
       }),
-    ).toEqual({ spreadsheet_id: ID, cells_written: 5, writes_formula: true, writes_external_formula: false });
+    ).toEqual({
+      spreadsheet_id: ID,
+      sheet_title: "Customers",
+      cells_written: 5,
+      writes_formula: true,
+      writes_external_formula: false,
+    });
   });
 
   it("append_rows: plain values write no formula", async () => {
     const { facts } = setup();
     expect(await facts(appendRows, { spreadsheetId: ID, range: "Customers", values: [["a", 1, true, "-5"]] })).toEqual({
       spreadsheet_id: ID,
+      sheet_title: "Customers",
       cells_written: 4,
       writes_formula: false,
       writes_external_formula: false,
@@ -141,6 +151,7 @@ describe("write facts", () => {
       await facts(updateRange, { spreadsheetId: ID, range: "Customers!G1", values: [[SHEETS_DEMO_INJECTED_FORMULA]] }),
     ).toEqual({
       spreadsheet_id: ID,
+      sheet_title: "Customers",
       cells_written: 1,
       writes_formula: true,
       writes_external_formula: true,
@@ -245,12 +256,14 @@ describe("clear facts", () => {
     const { facts } = setup();
     expect(await facts(clearRange, { spreadsheetId: ID, range: "Customers!A2:B3" })).toEqual({
       spreadsheet_id: ID,
+      sheet_title: "Customers",
       cells_cleared: 4,
       overwrites_nonempty: true,
     });
     // F3 is "", G is unused.
     expect(await facts(clearRange, { spreadsheetId: ID, range: "Customers!F3:G3" })).toEqual({
       spreadsheet_id: ID,
+      sheet_title: "Customers",
       cells_cleared: 0,
       overwrites_nonempty: false,
     });

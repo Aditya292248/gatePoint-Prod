@@ -28,10 +28,17 @@ export interface SeedSheet {
   columnCount?: number;
 }
 
+export interface SeedNamedRange {
+  name: string;
+  // A block on one tab, with the tab named: "Payroll!B2:B20".
+  range: string;
+}
+
 export interface SeedSpreadsheet {
   spreadsheetId: string;
   title: string;
   sheets: SeedSheet[];
+  namedRanges?: SeedNamedRange[];
 }
 
 // A write the fake received, for assertions.
@@ -58,6 +65,7 @@ interface FakeSpreadsheet {
   spreadsheetId: string;
   title: string;
   tabs: FakeTab[];
+  namedRanges: SeedNamedRange[];
 }
 
 interface Bounds {
@@ -95,9 +103,19 @@ export class FakeSheetsClient implements SheetsClient {
         throw new Error(`Duplicate seed spreadsheet: ${seed.spreadsheetId}`);
       }
       if (seed.sheets.length === 0) throw new Error(`Seed spreadsheet ${seed.spreadsheetId} has no tabs`);
+      for (const named of seed.namedRanges ?? []) {
+        const parsed = parseSheetsRange(named.range);
+        if (!parsed?.sheet || parsed.startColumn === null || parsed.startRow === null) {
+          throw new Error(`Seed named range ${named.name} must be a block on a named tab`);
+        }
+        if (!seed.sheets.some((sheet) => sheet.title === parsed.sheet)) {
+          throw new Error(`Seed named range ${named.name} points at no tab`);
+        }
+      }
       this.spreadsheets.set(seed.spreadsheetId, {
         spreadsheetId: seed.spreadsheetId,
         title: seed.title,
+        namedRanges: (seed.namedRanges ?? []).map((named) => ({ ...named })),
         tabs: seed.sheets.map((sheet, index) => {
           const rowCount = sheet.rowCount ?? 1000;
           const columnCount = sheet.columnCount ?? 26;
@@ -130,6 +148,15 @@ export class FakeSheetsClient implements SheetsClient {
     return bounds.tab.cells[bounds.startRow]?.[bounds.startColumn] ?? "";
   }
 
+  // Points a named range somewhere else, as an editor of the spreadsheet could at any time.
+  setNamedRange(spreadsheetId: string, name: string, range: string): void {
+    const spreadsheet = this.require(spreadsheetId);
+    const named = this.namedRange(spreadsheet, name);
+    if (!named) throw new Error(`No named range ${name} in ${spreadsheetId}`);
+    this.resolve(spreadsheet, range);
+    named.range = range;
+  }
+
   // A tab's grid size and contents.
   tab(spreadsheetId: string, title: string): { rowCount: number; columnCount: number; rows: SheetsCellValue[][] } {
     const tab = this.require(spreadsheetId).tabs.find((t) => t.title === title);
@@ -145,14 +172,31 @@ export class FakeSheetsClient implements SheetsClient {
     return found;
   }
 
+  private tabByTitle(spreadsheet: FakeSpreadsheet, title: string): FakeTab | undefined {
+    return (
+      spreadsheet.tabs.find((t) => t.title === title) ??
+      spreadsheet.tabs.find((t) => t.title.toLowerCase() === title.toLowerCase())
+    );
+  }
+
+  private namedRange(spreadsheet: FakeSpreadsheet, name: string): SeedNamedRange | undefined {
+    return spreadsheet.namedRanges.find((named) => named.name.toLowerCase() === name.toLowerCase());
+  }
+
+  // Like Google: no tab means the first visible tab; a bare name that is not a tab may be a named range.
   private resolve(spreadsheet: FakeSpreadsheet, range: string): Bounds {
     const parsed = parseSheetsRange(range);
     if (!parsed) throw new SheetsApiError(400, `Unable to parse range: ${range}`);
+    const bareName =
+      parsed.sheet !== null && parsed.startColumn === null && parsed.startRow === null && !range.includes("!");
+    if (bareName && !range.startsWith("'") && !this.tabByTitle(spreadsheet, parsed.sheet!)) {
+      const named = this.namedRange(spreadsheet, parsed.sheet!);
+      if (named) return this.resolve(spreadsheet, named.range);
+    }
     const tab =
       parsed.sheet === null
-        ? spreadsheet.tabs.find((t) => !t.hidden)
-        : (spreadsheet.tabs.find((t) => t.title === parsed.sheet) ??
-          spreadsheet.tabs.find((t) => t.title.toLowerCase() === parsed.sheet?.toLowerCase()));
+        ? [...spreadsheet.tabs].sort((a, b) => a.index - b.index).find((t) => !t.hidden)
+        : this.tabByTitle(spreadsheet, parsed.sheet);
     if (!tab) throw new SheetsApiError(400, `Unable to parse range: ${range}`);
     const bounds: Bounds = {
       tab,
@@ -216,6 +260,20 @@ export class FakeSheetsClient implements SheetsClient {
         rowCount: tab.rowCount,
         columnCount: tab.columnCount,
       })),
+      // As Google sends them: a GridRange with exclusive ends.
+      namedRanges: spreadsheet.namedRanges.map((named) => {
+        const b = this.resolve(spreadsheet, named.range);
+        return {
+          name: named.name,
+          range: {
+            sheetId: b.tab.sheetId,
+            startRowIndex: b.startRow,
+            endRowIndex: b.endRow + 1,
+            startColumnIndex: b.startColumn,
+            endColumnIndex: b.endColumn + 1,
+          },
+        };
+      }),
     };
   }
 

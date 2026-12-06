@@ -80,7 +80,7 @@ describe("requests", () => {
     expect(requests[0]!.headers["content-type"]).toBeUndefined();
   });
 
-  it("getSpreadsheet asks for properties only and maps tabs", async () => {
+  it("getSpreadsheet asks for properties and named ranges only, and maps them", async () => {
     handler = (_req, res) =>
       json(res, 200, {
         spreadsheetId: ID,
@@ -97,6 +97,11 @@ describe("requests", () => {
           },
           { properties: { sheetId: 7, title: "Old", index: 1, hidden: true } },
         ],
+        // Google leaves out sheetId 0 and a start index of 0.
+        namedRanges: [
+          { namedRangeId: "n1", name: "Emails", range: { startRowIndex: 1, endRowIndex: 50, endColumnIndex: 1 } },
+          { namedRangeId: "n2", name: "OldTab", range: { sheetId: 7 } },
+        ],
       });
     expect(await client().getSpreadsheet({ spreadsheetId: ID })).toEqual({
       spreadsheetId: ID,
@@ -106,11 +111,16 @@ describe("requests", () => {
         { sheetId: 0, title: "Customers", index: 0, hidden: false, rowCount: 1000, columnCount: 26 },
         { sheetId: 7, title: "Old", index: 1, hidden: true, rowCount: 0, columnCount: 0 },
       ],
+      namedRanges: [
+        { name: "Emails", range: { sheetId: 0, startRowIndex: 1, endRowIndex: 50, endColumnIndex: 1 } },
+        { name: "OldTab", range: { sheetId: 7 } },
+      ],
     });
     const url = new URL(requests[0]!.url, "http://x");
     expect(requests[0]!.method).toBe("GET");
     expect(url.pathname).toBe(`/v4/spreadsheets/${ID}`);
     expect(url.searchParams.get("fields")).toContain("sheets.properties(");
+    expect(url.searchParams.get("fields")).toContain("namedRanges(name,range)");
     expect(url.searchParams.get("fields")).not.toContain("data");
   });
 
@@ -177,8 +187,17 @@ describe("requests", () => {
     expect(JSON.parse(requests[0]!.body)).toEqual({});
   });
 
-  it("update_range runs end to end: lookup reads the block, then the write goes to the same block", async () => {
+  it("update_range runs end to end: lookup resolves the tab and reads the block, then the write goes there", async () => {
     handler = (req, res) => {
+      if (req.method === "GET" && !req.url.includes("/values/")) {
+        return json(res, 200, {
+          spreadsheetId: ID,
+          properties: { title: "Acme customers" },
+          sheets: [
+            { properties: { title: "Customers", index: 0, gridProperties: { rowCount: 1000, columnCount: 26 } } },
+          ],
+        });
+      }
       if (req.method === "GET") return json(res, 200, { range: "Customers!G2:G3", values: [[], ["old"]] });
       json(res, 200, { updatedRange: "Customers!G2:G3", updatedRows: 2, updatedColumns: 1, updatedCells: 2 });
     };
@@ -187,13 +206,20 @@ describe("requests", () => {
       { client: client(), tenantVerifiedDomains: [] },
       {
         spreadsheetId: `https://docs.google.com/spreadsheets/d/${ID}/edit`,
-        range: "Customers!G2",
+        // The agent's spelling; the write goes to the tab as Sheets names it.
+        range: "'customers'!g2",
         values: [["a"], ["b"]],
       },
     );
-    expect(facts).toMatchObject({ spreadsheet_id: ID, overwrites_nonempty: true, cells_written: 2 });
+    expect(facts).toMatchObject({
+      spreadsheet_id: ID,
+      sheet_title: "Customers",
+      overwrites_nonempty: true,
+      cells_written: 2,
+    });
     expect(result).toEqual({ spreadsheetId: ID, updatedRange: "Customers!G2:G3", updatedCells: 2 });
     expect(requests.map((r) => [r.method, decodeURIComponent(new URL(r.url, "http://x").pathname)])).toEqual([
+      ["GET", `/v4/spreadsheets/${ID}`],
       ["GET", `/v4/spreadsheets/${ID}/values/Customers!G2:G3`],
       ["PUT", `/v4/spreadsheets/${ID}/values/Customers!G2:G3`],
     ]);
