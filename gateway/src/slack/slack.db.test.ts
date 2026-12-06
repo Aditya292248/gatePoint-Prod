@@ -7,12 +7,13 @@
 // install a workspace this one has (and this one's token is not revoked); a token Slack issued is
 // revoked when storing it fails; DELETE with a cookie session but no CSRF token is refused. The bot
 // token is stored encrypted and never logged or returned.
-import { randomBytes } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { EXPIRED_STATE_GRACE_MS } from "../lib/stateSweep";
 import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
 
 const WEB_APP_URL = "http://web.test";
@@ -179,8 +180,6 @@ describe.skipIf(!databaseUrl)("Slack install (real database, fake Slack)", () =>
 
     it("rejects an expired state", async () => {
       const { callback: url, cookie } = await startInstall(t.tokens.admin);
-      // Move only this process's clock past the TTL: a row expired in the database could be swept
-      // by another test file's /start meanwhile, which would answer invalid_state instead.
       vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + SLACK_STATE_TTL_MS + 1000 });
       try {
         const response = await callback(t.tokens.admin, Object.fromEntries(url.searchParams), cookie);
@@ -189,6 +188,31 @@ describe.skipIf(!databaseUrl)("Slack install (real database, fake Slack)", () =>
         vi.useRealTimers();
       }
       expect((await slackRows()).installations).toEqual([]);
+    });
+
+    it("a just-expired state survives another tenant's start and still answers state_expired", async () => {
+      const { callback: url, cookie } = await startInstall(t.tokens.admin);
+      const stateHash = createHash("sha256").update(url.searchParams.get("state")!).digest("hex");
+      await prisma.oAuthState.update({ where: { stateHash }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      const abandoned = await prisma.oAuthState.create({
+        data: {
+          stateHash: randomBytes(32).toString("hex"),
+          tenantId: t.tenantId,
+          userId: t.userIds.admin,
+          connectorId: "slack",
+          codeVerifier: "",
+          expiresAt: new Date(Date.now() - EXPIRED_STATE_GRACE_MS - 1000),
+        },
+      });
+
+      // The worst interleaving of a concurrent install start: its sweep runs before this callback.
+      await startInstall(other.tokens.admin);
+      const response = await callback(t.tokens.admin, Object.fromEntries(url.searchParams), cookie);
+
+      expect(response.headers.location).toBe(settings("slack_error=state_expired"));
+      expect((await slackRows()).installations).toEqual([]);
+      // The sweep still deletes rows expired for longer than the grace.
+      expect(await prisma.oAuthState.count({ where: { stateHash: abandoned.stateHash } })).toBe(0);
     });
 
     it("reports a declined install as access_denied", async () => {
