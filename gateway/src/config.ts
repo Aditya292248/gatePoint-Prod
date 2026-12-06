@@ -1,5 +1,6 @@
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
+import { applyBootstrapSecretsOnce } from "./lib/bootstrapSecrets";
 import { parseEd25519SigningKey, type Ed25519SigningKey } from "./lib/ed25519";
 import { parseCorsOrigins, parsePositiveInt, parseTrustProxy } from "./utils/httpConfig";
 import { parseAllowedIps } from "./utils/rootScope";
@@ -535,8 +536,14 @@ function parseVaultKeyring(source: NodeJS.ProcessEnv, issues: string[]): VaultKe
   // A current KEK that is set but invalid was reported above.
   if (!keys.has(currentVersion) && !invalidVersions.has(currentVersion)) {
     if (source.NODE_ENV === "production") {
+      // Nothing about the vault set at all: the gateway would have generated a key into a mounted data
+      // directory (lib/bootstrapSecrets.ts), so there is none.
+      const dataDirHint =
+        versionSet || keys.size > 0 || invalidVersions.size > 0
+          ? ""
+          : " Mount a volume at /data (or set GATEPOINT_DATA_DIR to a directory) and the gateway generates one into secrets.json there on first start, or set it yourself.";
       issues.push(
-        `${currentName} is required in production: the credential vault encrypts stored credentials with it (generate one with: ${KEK_GENERATE_COMMAND}).`,
+        `${currentName} is required in production: the credential vault encrypts stored credentials with it.${dataDirHint} (Generate one with: ${KEK_GENERATE_COMMAND}.)`,
       );
     } else if (versionSet) {
       issues.push(`VAULT_KEK_CURRENT_VERSION is ${currentVersion}, but ${currentName} is not set.`);
@@ -1069,12 +1076,15 @@ let cached: Config | undefined;
 
 /**
  * The process-wide config: loads gateway/.env into process.env (without overriding
- * variables that are already set), validates once, and returns the same object
- * on every later call. Throws ConfigError when the environment is invalid.
+ * variables that are already set), fills the bootstrap secrets that are still unset from
+ * the data directory (lib/bootstrapSecrets.ts), validates once, and returns the same object
+ * on every later call. Throws ConfigError when the environment is invalid, and
+ * BootstrapSecretsError when the secrets file can't be used.
  */
 export function getConfig(): Config {
   if (!cached) {
     loadDotenv();
+    applyBootstrapSecretsOnce();
     cached = loadConfig(process.env);
   }
   return cached;
