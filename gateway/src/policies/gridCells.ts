@@ -1,9 +1,15 @@
-// Permission-grid cells in the database: risk-tier defaults, saving a cell (compile + version its
+// Permission-grid cells in the database: the default cells (by risk tier), saving a cell (compile + version its
 // policy in one transaction) and telling which cells are backed by a hand-edited policy.
 import type { Policy, Prisma, PrismaClient, RuleGridCell } from "@prisma/client";
-import { conditionFields, type AnyActionDefinition, type RiskTier } from "@gatepoint/connectors";
+import {
+  conditionFields,
+  defaultEffectFor,
+  RISK_TIER_DEFAULT_EFFECT,
+  type AnyActionDefinition,
+} from "@gatepoint/connectors";
 import {
   GRID_ANY_AGENT,
+  gridConditionFormatProblem,
   gridConditionKindProblem,
   gridConditionsSchema,
   type GridCondition,
@@ -27,12 +33,13 @@ export const POLICY_TO_GRID_EFFECT = {
   deny: "BLOCK",
 } as const satisfies Record<"allow" | "require_approval" | "deny", GridEffect>;
 
-/** The "*" x action cell every tenant starts with. */
-export const RISK_TIER_DEFAULT_EFFECT: Record<RiskTier, GridEffect> = {
-  READ: "ALLOW",
-  WRITE: "ASK",
-  DESTRUCTIVE: "BLOCK",
-};
+/** The "*" x action cell every tenant starts with, by risk tier. */
+export { RISK_TIER_DEFAULT_EFFECT };
+
+/** The effect of the "*" x action cell every tenant starts with (@gatepoint/connectors defaultEffectFor). */
+export function gridDefaultEffect(action: AnyActionDefinition): GridEffect {
+  return defaultEffectFor(action);
+}
 
 /** Every connector action, in manifest order: the grid's columns. */
 export function gridActions(): AnyActionDefinition[] {
@@ -63,7 +70,8 @@ export function isCustomCell(cell: StoredCell | null, policy: Pick<Policy, "id">
  * Rejects any condition row the Permissions page's condition builder could not have made: the
  * field must be one of the action's condition fields (its declared derived facts and the arguments
  * it offers, see conditionFields), and the operator and value must fit that field's kind (no
- * presence checks, no domain operator on a subject, no number written as text). Rows the builder
+ * presence checks, no domain operator on a subject, no number written as text), and the value must
+ * be in the field's canonical form when it has one (see GRID_VALUE_FORMATS). Rows the builder
  * cannot show in words are refused here rather than stored and shown as raw JSON.
  */
 export function assertConditionsFitAction(action: AnyActionDefinition, conditions: readonly GridCondition[]): void {
@@ -78,7 +86,11 @@ export function assertConditionsFitAction(action: AnyActionDefinition, condition
         `Condition ${index + 1}: ${action.id} has no condition field "${condition.field}". Fields: ${fields.map((f) => f.field).join(", ") || "none"}.`,
       );
     }
-    const problem = gridConditionKindProblem(condition, field.kind);
+    // A formatted field (a repository's lowercase owner/name) also needs its values in that form:
+    // any other spelling would never match, so a Block row written that way would block nothing.
+    const problem =
+      gridConditionKindProblem(condition, field.kind) ??
+      (field.format ? gridConditionFormatProblem(condition, field.format) : null);
     if (problem) {
       throw new HttpError(400, "invalid_condition", `Condition ${index + 1} (${field.label}): ${problem}.`);
     }
@@ -278,7 +290,7 @@ export async function removeCustomPolicy(
 
 /**
  * Creates the "*" x action cell (and its policy) for every connector action the tenant has no
- * "*" cell for, with the action's risk-tier default. Idempotent: existing cells, whatever their
+ * "*" cell for, with the action's default (gridDefaultEffect). Idempotent: existing cells, whatever their
  * effect, are left alone, so running it again (or for a new action) only fills gaps. An enabled
  * grid policy that already exists without a cell was written by hand: it is kept, and the new
  * cell is flagged custom.
@@ -299,7 +311,7 @@ export async function seedGridDefaults(db: Db, tenantId: string): Promise<number
       tenantId,
       agentKey: GRID_ANY_AGENT,
       actionId: action.id,
-      effect: RISK_TIER_DEFAULT_EFFECT[action.riskTier],
+      effect: gridDefaultEffect(action),
       conditions: [],
     };
     const policyIdentifier = gridPolicyIdentifier(cell.agentKey, cell.actionId);

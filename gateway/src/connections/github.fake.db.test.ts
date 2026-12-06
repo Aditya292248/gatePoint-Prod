@@ -47,8 +47,8 @@ describe.skipIf(!databaseUrl)("GitHub connections in CONNECTOR_MODE=fake", () =>
     expect(connectAvailable("github")).toBe(true);
   });
 
-  async function start() {
-    const response = await request(app).get("/v1/connections/github/start").set(as(t.tokens.viewer));
+  async function start(query: Record<string, string> = {}) {
+    const response = await request(app).get("/v1/connections/github/start").query(query).set(as(t.tokens.viewer));
     expect(response.status, JSON.stringify(response.body)).toBe(302);
     const location = new URL(response.headers.location);
     const cookie = ([] as string[]).concat(response.headers["set-cookie"] ?? [])[0].split(";")[0];
@@ -88,6 +88,15 @@ describe.skipIf(!databaseUrl)("GitHub connections in CONNECTOR_MODE=fake", () =>
 
     const removed = await request(app).delete(`/v1/dashboard/connections/${connection.id}`).set(as(t.tokens.viewer));
     expect(removed.body).toEqual({ revoked: true, status: "REVOKED", upstream_revoked: true });
+  });
+
+  it("Connect GitHub from the consent screen comes back to the same consent request", async () => {
+    const { location, cookie } = await start({ return_to: "/connect/consent?request=req-gh-1" });
+    const callback = await request(app)
+      .get(location.pathname + location.search)
+      .set(as(t.tokens.viewer))
+      .set("Cookie", cookie);
+    expect(callback.headers.location).toBe("http://web.test/connect/consent?request=req-gh-1&connected=github");
   });
 
   it("still refuses the callback from another browser", async () => {

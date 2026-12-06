@@ -60,7 +60,7 @@ describe.skipIf(!databaseUrl)("MCP tool-call rate limits (real database, fake Gm
       data: {
         tenantId: t.tenantId,
         userId: t.userIds.admin,
-        connectorId: "gmail",
+        connectorId: "google",
         externalAccountId: `sub-${randomBytes(4).toString("hex")}`,
         externalEmail: "priya@acme.com",
         grantedScopes: [GMAIL_SCOPES.readonly, GMAIL_SCOPES.compose, GMAIL_SCOPES.send],

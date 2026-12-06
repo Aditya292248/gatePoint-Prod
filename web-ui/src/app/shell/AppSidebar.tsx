@@ -15,7 +15,7 @@ const NavEntry: React.FC<{ item: NavItem; count?: number; onNavigate: () => void
   const { pathname } = useLocation();
   const active = isActive(item, pathname);
   return (
-    // A plain Link: the selected item is ours to decide (Add agent selects Agents), not the router's.
+    // A plain Link: the selected item is ours to decide (isActive, which counts sub-paths), not the router's.
     <Link
       to={item.to}
       onClick={onNavigate}

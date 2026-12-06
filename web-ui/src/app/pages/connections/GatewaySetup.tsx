@@ -1,0 +1,250 @@
+// Gateway setup on the Connections page, for instance admins (admins of the workspace that owns this
+// Gatepoint server): one form per provider, generated from the setup spec the gateway sends with GET
+// /v1/admin/providers. Nothing here knows Google, GitHub or Slack: a provider added to the gateway
+// gets its form, callback URLs and status with no change to this file.
+//
+// - The environment wins: a provider it sets shows its values read-only, with the variable names.
+// - Secrets never come back from the gateway. A saved one shows as "•••• set" with a Replace button;
+//   left alone, saving keeps it.
+// - Saving applies at once (Connect account uses the new values on the next request).
+import React, { useState } from 'react';
+import { ExternalLink, KeyRound } from 'lucide-react';
+import { Button, useToast } from '../../../ui';
+import type { Tool } from '../../data/types';
+import CopyField from '../../ui/CopyField';
+import { Notice, Status, type StatusTone } from '../../ui/kit';
+import { card, cx, fieldControl, textLink } from '../../ui/styles';
+import {
+  clearProviderSettings,
+  saveProviderSettings,
+  type ProviderSettings,
+  type ProviderSettingsList,
+} from './providerSettings';
+
+function statusOf(provider: ProviderSettings): { tone: StatusTone; label: string } {
+  if (!provider.configured) return { tone: 'block', label: 'Not configured' };
+  return provider.source === 'env'
+    ? { tone: 'done', label: 'Configured by environment' }
+    : { tone: 'done', label: 'Configured' };
+}
+
+const mono = 'font-mono text-[13px] text-white';
+
+/** The provider's values as the environment sets them: read only. */
+const EnvironmentValues: React.FC<{ provider: ProviderSettings }> = ({ provider }) => (
+  <div>
+    <p className="font-semibold text-white">Set by environment (read-only)</p>
+    <p className="mt-1">
+      This server&apos;s environment sets {provider.name}, and it overrides the dashboard. Change the values there and
+      restart, or unset them to manage {provider.name} here.
+    </p>
+    <dl className="mt-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5">
+      {provider.fields.map((field) => (
+        <React.Fragment key={field.key}>
+          <dt>
+            {field.label} <code className={mono}>{field.env}</code>
+          </dt>
+          <dd className="min-w-0 break-all text-white">
+            {field.secret
+              ? provider.secretsSet[field.key]
+                ? '•••• set'
+                : 'not set'
+              : (provider.values[field.key] ?? 'not set')}
+          </dd>
+        </React.Fragment>
+      ))}
+    </dl>
+  </div>
+);
+
+/** The form for a provider the environment does not set. */
+const ProviderForm: React.FC<{
+  provider: ProviderSettings;
+  vaultConfigured: boolean;
+  onSaved: () => void;
+}> = ({ provider, vaultConfigured, onSaved }) => {
+  const { toast } = useToast();
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      provider.fields.map((field) => [field.key, field.secret ? '' : (provider.values[field.key] ?? '')]),
+    ),
+  );
+  const [replacing, setReplacing] = useState<Set<string>>(() => new Set());
+  const [busy, setBusy] = useState<'save' | 'clear' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const editable = (key: string) => !provider.secretsSet[key] || replacing.has(key);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy('save');
+    setError(null);
+    try {
+      // A saved secret left alone is not sent, and the gateway keeps it.
+      const body = Object.fromEntries(
+        provider.fields.filter((field) => editable(field.key)).map((field) => [field.key, values[field.key]]),
+      );
+      await saveProviderSettings(provider.id, body);
+      toast({ title: `${provider.name} saved`, description: 'It applies now, with no restart.', tone: 'success' });
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save. Try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const clear = async () => {
+    setBusy('clear');
+    setError(null);
+    try {
+      await clearProviderSettings(provider.id);
+      toast({ title: `${provider.name} credentials removed`, tone: 'success' });
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not remove them. Try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} aria-label={`${provider.name} credentials`} className="flex flex-col gap-3">
+      {provider.fields.map((field) => {
+        const id = `provider-${provider.id}-${field.key}`;
+        return (
+          <div key={field.key} className="flex flex-col gap-1.5">
+            <label htmlFor={id} className="font-medium text-white">
+              {field.label} <code className="font-mono text-[12px] text-gp-fg-3">{field.env}</code>
+            </label>
+            {editable(field.key) ? (
+              <input
+                id={id}
+                className={cx(fieldControl, 'font-mono text-[14px]')}
+                type={field.secret ? 'password' : 'text'}
+                autoComplete="off"
+                spellCheck={false}
+                value={values[field.key]}
+                onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
+              />
+            ) : (
+              <div className="flex items-center gap-3">
+                <span id={id} className="text-white">
+                  •••• set
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setReplacing((current) => new Set(current).add(field.key))}
+                >
+                  Replace<span className="sr-only"> {field.label}</span>
+                </Button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {error ? (
+        <p role="alert" className="text-gp-block">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="submit"
+          variant="primary"
+          size="sm"
+          loading={busy === 'save'}
+          disabled={!vaultConfigured || busy !== null}
+        >
+          Save {provider.name}
+        </Button>
+        {provider.source === 'dashboard' ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            loading={busy === 'clear'}
+            disabled={busy !== null}
+            onClick={clear}
+          >
+            Remove saved credentials
+          </Button>
+        ) : null}
+      </div>
+    </form>
+  );
+};
+
+/** The gateway settings behind each provider, generated from the gateway's setup specs. */
+const GatewaySetup = React.forwardRef<
+  HTMLDetailsElement,
+  { settings: ProviderSettingsList; usedBy: Record<string, Tool[]>; onSaved: () => void }
+>(({ settings, usedBy, onSaved }, ref) => (
+  <details ref={ref} className="group border-t border-gp-line pt-4">
+    <summary className="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm text-[15px]/normal font-semibold text-gp-link">
+      Gateway setup
+    </summary>
+    {!settings.vaultConfigured ? (
+      <Notice icon={KeyRound} tone="warning" title="The credential vault has no key" className="mt-3">
+        Set <code className={mono}>VAULT_KEK_V1</code> on the gateway (32 random bytes, base64:{' '}
+        <code className={mono}>openssl rand -base64 32</code>) and restart it. It encrypts the credentials saved here
+        and the accounts people connect.
+      </Notice>
+    ) : null}
+    <div className={cx(card, 'mt-3')}>
+      {settings.providers.map((provider) => {
+        const status = statusOf(provider);
+        const tools = usedBy[provider.id] ?? [];
+        return (
+          <section
+            key={provider.id}
+            aria-label={`${provider.name} setup`}
+            className="border-t border-gp-line first:border-t-0"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-4 max-md:px-4">
+              <div className="min-w-0 flex-1 basis-64">
+                <h3 className="text-base/snug font-semibold text-white">{provider.name}</h3>
+                <p className="mt-1 text-sm/normal text-gp-fg-2">
+                  {provider.purpose}
+                  {tools.length ? ` Used by ${tools.map((tool) => tool.name).join(', ')}.` : ''}
+                </p>
+              </div>
+              <Status tone={status.tone}>{status.label}</Status>
+            </div>
+            <div className="flex flex-col gap-4 border-t border-gp-line px-5 py-4 text-sm/normal text-gp-fg-2 max-md:px-4">
+              <div className="flex flex-col gap-2">
+                <p>
+                  Create the app at{' '}
+                  <a href={provider.docsUrl} target="_blank" rel="noreferrer" className={textLink}>
+                    {provider.docsUrl.replace(/^https:\/\//, '')}
+                    <ExternalLink className="ml-1 inline h-3.5 w-3.5" aria-hidden="true" />
+                  </a>{' '}
+                  with {provider.callbackUrls.length > 1 ? 'these callback URLs' : 'this callback URL'}:
+                </p>
+                {provider.callbackUrls.map((url) => (
+                  <CopyField key={url} value={url} label={`Copy the ${provider.name} callback URL ${url}`} />
+                ))}
+              </div>
+              {provider.source === 'env' ? (
+                <EnvironmentValues provider={provider} />
+              ) : (
+                <ProviderForm
+                  // A fresh form after each save, so it shows what the gateway now holds.
+                  key={`${provider.source}:${JSON.stringify(provider.values)}:${JSON.stringify(provider.secretsSet)}`}
+                  provider={provider}
+                  vaultConfigured={settings.vaultConfigured}
+                  onSaved={onSaved}
+                />
+              )}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  </details>
+));
+GatewaySetup.displayName = 'GatewaySetup';
+
+export default GatewaySetup;

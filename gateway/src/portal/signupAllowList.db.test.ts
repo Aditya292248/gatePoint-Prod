@@ -1,6 +1,7 @@
 // SIGNUP_ALLOWED_EMAILS end to end against a real Postgres and the local fake of Google's token and
 // JWKS endpoints (test/fakeGoogle.ts). Nothing is mocked: the list comes from the environment the
-// way it does in production, read once by getConfig().
+// way it does in production, read once by getConfig(). Password sign-up for a listed address also
+// needs an invitation (audit #8); signupOwnership.db.test.ts covers that part.
 //
 // Negative cases: an unlisted verified Google account creates no user and no tenant (and is sent
 // back with google_error=signup_not_allowed, no session); an unlisted address is refused by
@@ -45,6 +46,7 @@ const databaseUrl = useTestDatabase();
 process.env.SIGNUP_ALLOWED_EMAILS = ` ${LISTED_EMAIL.toUpperCase()} , @${LISTED_DOMAIN.toUpperCase()} `;
 
 const { createApp } = await import("../app");
+const { createSignupInvitation } = await import("./signupInvitations");
 
 const REFUSAL = {
   error: { code: "signup_not_allowed", message: "This Gatepoint only accepts invited emails." },
@@ -76,6 +78,7 @@ describe.skipIf(!databaseUrl)("sign-up allow-list (real database, fake Google)",
       });
       await cleanupTenants(prisma, [...new Set(users.flatMap((user) => user.memberships.map((m) => m.tenantId)))]);
       await prisma.portalUser.deleteMany({ where: { id: { in: users.map((user) => user.id) } } });
+      await prisma.signupInvitation.deleteMany({ where: { email: { contains: run } } });
       await prisma.auditLog.deleteMany({
         where: { eventType: "signup.refused", metadata: { path: ["email"], string_contains: run } },
       });
@@ -84,8 +87,18 @@ describe.skipIf(!databaseUrl)("sign-up allow-list (real database, fake Google)",
     await fake.close();
   });
 
-  const signup = (email: string, tenantName = `allowlist ${randomBytes(4).toString("hex")} ${run}`) =>
-    request(app).post("/v1/portal/signup").send({ tenant_name: tenantName, email, password });
+  const signup = (
+    email: string,
+    tenantName = `allowlist ${randomBytes(4).toString("hex")} ${run}`,
+    invitation?: string,
+  ) =>
+    request(app)
+      .post("/v1/portal/signup")
+      .send({ tenant_name: tenantName, email, password, ...(invitation ? { invitation } : {}) });
+
+  /** A listed address signing up with the invitation the operator sent it. */
+  const invitedSignup = async (email: string) =>
+    signup(email, undefined, (await createSignupInvitation({ email })).secret);
 
   const refusedAudits = (email: string) =>
     prisma.auditLog.findMany({
@@ -111,7 +124,7 @@ describe.skipIf(!databaseUrl)("sign-up allow-list (real database, fake Google)",
   }
 
   /** Runs "Continue with Google" end to end as this Google account. */
-  async function googleSignIn(identity: { sub: string; email: string; name?: string }) {
+  async function googleSignIn(identity: { sub: string; email: string; name?: string; hd?: string }) {
     const start = await request(app).get("/v1/portal/google/start");
     expect(start.status, JSON.stringify(start.body)).toBe(302);
     const authUrl = new URL(start.headers.location);
@@ -122,7 +135,10 @@ describe.skipIf(!databaseUrl)("sign-up allow-list (real database, fake Google)",
       sub: identity.sub,
       email: identity.email,
       scope: "openid email profile",
-      idTokenClaims: identity.name ? { name: identity.name } : {},
+      idTokenClaims: {
+        ...(identity.name ? { name: identity.name } : {}),
+        ...(identity.hd ? { hd: identity.hd } : {}),
+      },
     });
     return request(app)
       .get("/v1/portal/google/callback")
@@ -133,7 +149,7 @@ describe.skipIf(!databaseUrl)("sign-up allow-list (real database, fake Google)",
   describe("password sign-up", () => {
     // The list itself was written in upper case with spaces around entries.
     it("lets a listed address sign up, whatever its case", async () => {
-      const response = await signup(LISTED_EMAIL.replace("priya", "Priya").replace("acme", "ACME"));
+      const response = await invitedSignup(LISTED_EMAIL.replace("priya", "Priya").replace("acme", "ACME"));
       expect(response.status, JSON.stringify(response.body)).toBe(201);
       expect(response.body.email).toBe(LISTED_EMAIL);
       expect(cookieValue(response, "gp_session")).toBeDefined();
@@ -141,7 +157,7 @@ describe.skipIf(!databaseUrl)("sign-up allow-list (real database, fake Google)",
 
     it("lets any address in a listed domain sign up", async () => {
       const email = `omar-${run}@${LISTED_DOMAIN.toUpperCase()}`;
-      const response = await signup(email);
+      const response = await invitedSignup(email);
       expect(response.status, JSON.stringify(response.body)).toBe(201);
       expect(response.body.email).toBe(email.toLowerCase());
     });
@@ -180,7 +196,7 @@ describe.skipIf(!databaseUrl)("sign-up allow-list (real database, fake Google)",
     });
 
     it("still says user_exists to a listed address that already has an account", async () => {
-      const response = await signup(LISTED_EMAIL);
+      const response = await invitedSignup(LISTED_EMAIL);
       expect(response.status).toBe(409);
       expect(response.body.error.code).toBe("user_exists");
     });
@@ -198,9 +214,10 @@ describe.skipIf(!databaseUrl)("sign-up allow-list (real database, fake Google)",
   describe("Sign in with Google", () => {
     const sub = () => `allowlist-sub-${randomBytes(6).toString("hex")}-${run}`;
 
-    it("creates an account for a verified Google email in a listed domain", async () => {
+    // Managed by that domain's Google Workspace (hd); signupOwnership.db.test.ts has the other cases.
+    it("creates an account for a Workspace Google account in a listed domain", async () => {
       const email = `lena-${run}@${LISTED_DOMAIN}`;
-      const response = await googleSignIn({ sub: sub(), email });
+      const response = await googleSignIn({ sub: sub(), email, hd: LISTED_DOMAIN });
       expect(response.status).toBe(302);
       expect(response.headers.location).toBe(`${WEB_APP_URL}/dashboard`);
       expect(cookieValue(response, "gp_session")).toBeDefined();

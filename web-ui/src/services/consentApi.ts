@@ -19,8 +19,37 @@ export interface ConsentTool {
   has_exceptions?: boolean;
   /** Every call is denied; the app never sees this tool. */
   blocked?: boolean;
+  /** Rule presets that narrow it, in plain words: "Can only use acme/web". */
+  limits?: string[];
   /** The user's connections cover what this tool needs. */
   available: boolean;
+  /** Whether the app can use it now, and if not why: no connection, missing scopes, or the rules. */
+  availability?: ToolAvailability;
+}
+
+export type ToolAvailability = 'available' | 'needs_connection' | 'needs_scopes' | 'blocked';
+
+/**
+ * connected: covers every tool. partial: covers some, the rest need more access. needs_scopes:
+ * connected without the access any tool needs. reconnect: broken or disconnected. not_connected.
+ */
+export type ConnectorState = 'connected' | 'partial' | 'needs_scopes' | 'reconnect' | 'not_connected';
+
+/** One connector from the gateway's registry, with the user's account for it. */
+export interface ConsentConnector {
+  connector_id: string;
+  name: string;
+  /** The manifest's icon name ("mail"); older gateways leave it out. */
+  icon?: string;
+  state: ConnectorState;
+  /** The app can use at least one of its tools through this account. */
+  usable: boolean;
+  status: 'ACTIVE' | 'ERROR' | 'REVOKED' | null;
+  /** Email address or login. */
+  account: string | null;
+  /** How to connect an account; available is false when this gateway can't run that flow. */
+  connect: { provider: string; path: string; available: boolean } | null;
+  tools: Record<ToolAvailability, number>;
 }
 
 export interface ConsentDetails {
@@ -40,15 +69,8 @@ export interface ConsentDetails {
   user: { id: string; email: string; display_name: string | null };
   agent: { id: string | null; name: string; exists: boolean };
   tools: ConsentTool[];
-  connections: {
-    gmail: {
-      connected: boolean;
-      status: string | null;
-      email: string | null;
-      /** This gateway can run "Connect Gmail" (it has a Google OAuth client). */
-      can_connect?: boolean;
-    };
-  };
+  /** Every connector the gateway runs, in its order. */
+  connectors: ConsentConnector[];
 }
 
 export interface ConsentOutcome {
@@ -109,8 +131,10 @@ export const consentApi = {
     });
   },
 
-  /** "Connect Gmail", coming back to `returnTo` (a web app path) when Google is done. */
-  googleConnectUrl(returnTo: string): string {
-    return `${API_BASE_URL}/v1/connections/google/start?${new URLSearchParams({ return_to: returnTo }).toString()}`;
+  /** "Connect GitHub" and the like, coming back to `returnTo` (a web app path) when the provider is done. */
+  connectUrl(connector: Pick<ConsentConnector, 'connector_id' | 'connect'>, returnTo: string): string | null {
+    if (!connector.connect) return null;
+    const query = new URLSearchParams({ connector: connector.connector_id, return_to: returnTo });
+    return `${API_BASE_URL}${connector.connect.path}?${query.toString()}`;
   },
 };

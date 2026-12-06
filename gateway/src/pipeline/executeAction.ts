@@ -6,7 +6,13 @@
  *   1. find the action in the connector registry           (unknown_action)
  *   2. validate the arguments with its zod schema           (invalid_args; nothing recorded but audit)
  *   3. pick the user's ACTIVE connection with the scopes    (connection_required)
- *   4. derive policy facts server-side, from validated args only
+ *   4. derive policy facts server-side, from validated args and, for an action with a `lookup`,
+ *      upstream state read through the connection (a repository's real default branch)
+ *                                                           (upstream_failed when that read fails;
+ *                                                            skipped when no rule could allow the call)
+ *      From the same read, an action with a `target` resolves what it acts on (the branch an omitted
+ *      one stands for). It is recorded beside the args (evaluatedPayload.target, call.requested) and
+ *      execute writes to it, so the call runs on what policy decided on, not on a second read.
  *   5. evaluate the tenant's policies (request phase)
  *        deny             -> ToolCall DENIED, nothing executed
  *        require_approval -> ToolCall APPROVAL_PENDING + Approval PENDING, nothing executed;
@@ -24,14 +30,22 @@
  * even when the result was then withheld (errorCode response_withheld / result_invalid).
  *
  * An approved call is executed later by approvals/execute.ts, which claims the APPROVED row
- * (so it runs at most once), checks the stored args against argsHash, then calls runUpstream()
- * and recordOutcome() like an allowed call does here.
+ * (so it runs at most once), checks the stored args against argsHash and its facts and target
+ * against upstream, then calls runUpstream() and recordOutcome() like an allowed call does here.
  */
 import { createHash } from "crypto";
-import type { AnyActionDefinition, DerivedFacts } from "@gatepoint/connectors";
+import {
+  grantsAction,
+  missingScopes,
+  derivePolicyInputs,
+  type ActionTarget,
+  type AnyActionDefinition,
+  type DerivedFacts,
+} from "@gatepoint/connectors";
 import {
   applyRedactionsToPayload,
   evaluatePolicies,
+  summarizeRequestPolicies,
   type EvaluationResult,
   type LoadedPolicy,
 } from "@gatepoint/policy";
@@ -48,13 +62,20 @@ import { canonicalize } from "json-canonicalize";
 
 import { APPROVAL_CHANNEL } from "../approvals/listener";
 import { appendDecision, appendDecisionBestEffort, CHAIN_TX_OPTIONS } from "../audit/chain";
+import { connectionKeysOf } from "../connections/keys";
+import { connectionKeyOf } from "../connections/match";
 import { checkApprovalCap, TOO_MANY_PENDING_APPROVALS, type ApprovalCapBreach } from "./approvalCap";
 import { getConfig } from "../config";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { loadActivePolicies } from "../policies/load";
 import { prisma } from "../prisma";
 import { logAuditEvent, type AuditEventType } from "../services/auditLog";
-import { clientFactoryFor, type ClientFactoryOverrides, type UpstreamFailureCode } from "./connectorRegistry";
+import {
+  clientFactoryFor,
+  type ClientFactoryOverrides,
+  type UpstreamFailure,
+  type UpstreamFailureCode,
+} from "./connectorRegistry";
 import { connectorRegistry } from "./connectors";
 
 export interface ExecuteActionInput {
@@ -76,11 +97,17 @@ export interface ExecuteActionDeps {
   log?: Logger;
 }
 
-export type ExecuteActionErrorCode = "unknown_action" | "unknown_agent" | "invalid_args" | "connection_required";
+/**
+ * upstream_failed: reading the upstream state a fact depends on (the action's `lookup`, such as a
+ * repository's default branch) failed, so there were no facts to decide with and nothing ran.
+ */
+export type ExecuteActionErrorCode =
+  "unknown_action" | "unknown_agent" | "invalid_args" | "connection_required" | "upstream_failed";
 
 /**
  * The call was refused before policy evaluation, so no ToolCall was recorded (an audit
- * entry was). `details` is safe to show the agent: zod issues, or why no connection fits.
+ * entry was). `details` is safe to show the agent: zod issues, why no connection fits, or the
+ * upstream failure ({ code, message }) that kept the facts from being derived.
  */
 export class ExecuteActionError extends Error {
   constructor(
@@ -103,6 +130,11 @@ export type ExecutionFailureCode =
   | "result_invalid"
   /** An approved call's stored args no longer match what the reviewer approved; it did not run. */
   | "args_mismatch"
+  /**
+   * An approved call's facts, read from upstream again just before it ran, differ from the ones the
+   * reviewer saw (the repository's default branch changed, say); it did not run.
+   */
+  | "facts_changed"
   /** The gateway stopped while the call was running: it may or may not have happened. */
   | "outcome_unknown"
   | "internal_error";
@@ -193,25 +225,30 @@ async function reject(
 }
 
 /**
- * The newest ACTIVE connection of the user for this connector that has every scope the action
- * needs. Users can untick scopes on Google's consent screen, so ACTIVE alone is not enough.
+ * The newest ACTIVE connection of the user, of the action's provider, that grants every scope the
+ * action needs (a broader scope covers a narrower one). Users can untick scopes on Google's consent
+ * screen, and one Google connection may have been granted Gmail but not Calendar, so ACTIVE alone is
+ * not enough.
  */
 async function selectConnection(input: ExecuteActionInput, action: AnyActionDefinition): Promise<Connection> {
-  const connections = await prisma.connection.findMany({
-    where: { tenantId: input.tenantId, userId: input.userId, connectorId: action.connectorId },
-    orderBy: { createdAt: "desc" },
-  });
+  const key = connectionKeyOf(action.connectorId);
+  const connections = key
+    ? await prisma.connection.findMany({
+        where: { tenantId: input.tenantId, userId: input.userId, connectorId: { in: connectionKeysOf(key) } },
+        orderBy: { createdAt: "desc" },
+      })
+    : [];
   const active = connections.filter((connection) => connection.status === ConnectionStatus.ACTIVE);
-  const usable = active.find((connection) => action.scopes.every((scope) => connection.grantedScopes.includes(scope)));
+  const usable = active.find((connection) => grantsAction(connection.grantedScopes, action));
   if (usable) return usable;
 
   if (active.length > 0) {
-    const missingScopes = action.scopes.filter((scope) => !active[0].grantedScopes.includes(scope));
+    const missing = missingScopes(active[0].grantedScopes, action.scopes);
     return reject(
       input,
       "connection_required",
       `Your ${action.connectorId} connection does not grant everything ${action.id} needs; reconnect it and allow all permissions.`,
-      { connectorId: action.connectorId, reason: "missing_scopes", missingScopes },
+      { connectorId: action.connectorId, reason: "missing_scopes", missingScopes: missing },
     );
   }
   const inactive = connections[0];
@@ -226,6 +263,55 @@ async function selectConnection(input: ExecuteActionInput, action: AnyActionDefi
 }
 
 const INTERNAL_FAILURE = { code: "internal_error", message: "The action failed inside the gateway." } as const;
+
+export type DerivedFactsResult =
+  | { ok: true; derived: DerivedFacts; target?: ActionTarget }
+  | { ok: false; failure: UpstreamFailure | typeof INTERNAL_FAILURE };
+
+/**
+ * The facts policy sees for validated args, and for an action with a `target`, the concrete target
+ * they describe (derivePolicyInputs: both from one upstream read). An action without a `lookup`
+ * derives from its args and tenant settings alone, with no client built. One with a lookup reads
+ * upstream through the connection's client first; an error there is mapped by the connector
+ * (connectorRegistry.ts), or is internal_error.
+ */
+export async function derivePolicyFacts(options: {
+  action: AnyActionDefinition;
+  args: unknown;
+  connection: Pick<Connection, "id" | "tenantId">;
+  tenantVerifiedDomains: readonly string[];
+  clients?: ClientFactoryOverrides;
+  log: Logger;
+}): Promise<DerivedFactsResult> {
+  const { action, args, connection, tenantVerifiedDomains, log } = options;
+  if (!action.lookup) {
+    const ctx = { tenantVerifiedDomains };
+    const derived = action.derive(args, ctx);
+    return action.target ? { ok: true, derived, target: action.target(args, ctx) } : { ok: true, derived };
+  }
+  const connector = connectorRegistry.connector(action.connectorId);
+  if (!connector) {
+    log.error({ connectorId: action.connectorId }, "Connector action has no registered connector");
+    return { ok: false, failure: INTERNAL_FAILURE };
+  }
+  try {
+    const client = clientFactoryFor(connector, options.clients)(
+      { tenantId: connection.tenantId, connectionId: connection.id },
+      log,
+    );
+    const { facts, target } = await derivePolicyInputs(action, args, { client, tenantVerifiedDomains });
+    return target ? { ok: true, derived: facts, target } : { ok: true, derived: facts };
+  } catch (error) {
+    const failure = connector.upstreamFailure(error);
+    if (!failure) {
+      log.error(
+        { err: error instanceof Error ? error.name : "unknown" },
+        "Deriving facts for a connector action threw",
+      );
+    }
+    return { ok: false, failure: failure ?? INTERNAL_FAILURE };
+  }
+}
 
 export async function executeAction(
   input: ExecuteActionInput,
@@ -260,11 +346,45 @@ export async function executeAction(
 
   const connection = await selectConnection(input, action);
 
-  // Facts come from the validated args and tenant settings only, never from the agent.
   const tenant = await prisma.tenant.findUnique({ where: { id: input.tenantId }, select: { verifiedDomains: true } });
   const tenantVerifiedDomains = tenant?.verifiedDomains ?? [];
-  const derived: DerivedFacts = action.derive(args, { tenantVerifiedDomains });
+  const policies = await loadActivePolicies(input.tenantId, input.agentId, action.id);
 
+  // Facts come from the validated args, tenant settings and (through the action's lookup) the
+  // upstream API, never from the agent. A call no rule could let through is denied whatever the
+  // facts, so it does not cost an upstream read (or fail on one).
+  const hardBlocked =
+    action.lookup !== undefined &&
+    summarizeRequestPolicies(policies, { tenantId: input.tenantId, agentId: input.agentId, toolId: action.id })
+      .hardBlocked;
+  let derived: DerivedFacts = {};
+  // The concrete target those facts describe (the branch an omitted one resolved to), for an action
+  // that has one. Recorded with the decision and handed to execute, which resolves nothing again.
+  let target: ActionTarget | undefined;
+  if (!hardBlocked) {
+    const facts = await derivePolicyFacts({
+      action,
+      args,
+      connection,
+      tenantVerifiedDomains,
+      clients: deps.clients,
+      log,
+    });
+    if (!facts.ok) {
+      const { failure } = facts;
+      if (failure.code === "connection_required") {
+        return reject(input, "connection_required", `${failure.message} Reconnect ${action.connectorId}.`, {
+          connectorId: action.connectorId,
+          reason: "connection_broken",
+        });
+      }
+      return reject(input, "upstream_failed", failure.message, { code: failure.code, message: failure.message });
+    }
+    derived = facts.derived;
+    target = facts.target;
+  }
+
+  // argsHash stays the hash of the agent's validated args; the resolved target sits beside them.
   const requestPayload = {
     tenant_id: input.tenantId,
     agent_id: input.agentId,
@@ -273,9 +393,9 @@ export async function executeAction(
     action_id: action.id,
     args,
     derived,
+    ...(target ? { target } : {}),
   };
 
-  const policies = await loadActivePolicies(input.tenantId, input.agentId, action.id);
   const evaluation = evaluatePolicies(policies, {
     tenantId: input.tenantId,
     agentId: input.agentId,
@@ -298,7 +418,13 @@ export async function executeAction(
     evaluatedPayload: asJson(boundForStorage(requestPayload)),
     meta: asJson({ decision }),
   };
-  const auditBase = { actionId: action.id, connectionId: connection.id, derived, decision };
+  const auditBase = {
+    actionId: action.id,
+    connectionId: connection.id,
+    derived,
+    ...(target ? { target } : {}),
+    decision,
+  };
 
   // The decision log gets ids, the args hash and derived facts, never the args themselves.
   const recordRequest = async (
@@ -318,6 +444,7 @@ export async function executeAction(
         connectionId: connection.id,
         argsHash: base.argsHash,
         derived,
+        ...(target ? { target } : {}),
       },
     });
     await appendDecision(tx, {
@@ -448,6 +575,7 @@ export async function executeAction(
   const outcome = await runUpstream({
     action,
     args,
+    target,
     connection,
     tenantVerifiedDomains,
     requestPayload,
@@ -586,6 +714,8 @@ export type UpstreamOutcome = { durationMs: number; upstreamCompleted: boolean }
 export async function runUpstream(options: {
   action: AnyActionDefinition;
   args: unknown;
+  /** The target resolved when policy decided, for an action that has one; execute writes there. */
+  target?: ActionTarget;
   connection: Pick<Connection, "id" | "tenantId">;
   tenantVerifiedDomains: readonly string[];
   requestPayload: Record<string, unknown> & { agent_id: string };
@@ -605,6 +735,11 @@ export async function runUpstream(options: {
     log.error({ connectorId: action.connectorId }, "Connector action has no registered connector");
     return { kind: "failed", ...INTERNAL_FAILURE, upstreamCompleted: false, durationMs: elapsed() };
   }
+  // An action with a target runs only on the one policy decided on; without it, nothing is called.
+  if (action.target && !options.target) {
+    log.error("A connector action with a target was about to run without the one policy decided on");
+    return { kind: "failed", ...INTERNAL_FAILURE, upstreamCompleted: false, durationMs: elapsed() };
+  }
 
   let raw: unknown;
   try {
@@ -612,7 +747,8 @@ export async function runUpstream(options: {
       { tenantId: connection.tenantId, connectionId: connection.id },
       log,
     );
-    raw = await action.execute({ client, tenantVerifiedDomains: options.tenantVerifiedDomains }, options.args);
+    const ctx = { client, tenantVerifiedDomains: options.tenantVerifiedDomains };
+    raw = await action.execute(options.target ? { ...ctx, target: options.target } : ctx, options.args);
   } catch (error) {
     const failure = connector.upstreamFailure(error);
     if (!failure) {

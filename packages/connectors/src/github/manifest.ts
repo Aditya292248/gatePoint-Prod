@@ -10,6 +10,8 @@ import {
   searchIssues,
 } from "./actions.js";
 import type { GitHubClient } from "./client.js";
+import { FakeGitHubClient } from "./fake.js";
+import { demoRepos } from "./seed.js";
 
 export const githubConnector: ConnectorManifest<GitHubClient> = {
   id: "github",
@@ -24,4 +26,7 @@ export const githubConnector: ConnectorManifest<GitHubClient> = {
     delete: "Delete branches",
   },
   connect: { provider: "github", path: "/v1/connections/github/start" },
+  icon: "github",
+  untrustedContent: "issues, comments, files",
+  fake: () => new FakeGitHubClient({ repos: demoRepos() }),
 };

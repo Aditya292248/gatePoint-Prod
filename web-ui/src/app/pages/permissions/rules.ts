@@ -1,13 +1,13 @@
-// How the page reads and writes the rules table. The gateway keeps one rule per agent and action; a
-// cell on this page is one tool and verb, so it stands for every action of that verb (Gmail "Read" is
-// gmail.search_messages and gmail.get_message). A cell shows one decision and saving it applies
-// that decision to all of its actions.
+// Rule helpers the Permissions page shares (and the Overview reads): resolving a tool and verb into
+// the rules of its actions, condition wording, the condition builder's draft rows, optimistic
+// updates and preview wording. The gateway keeps one rule per agent and action; grid.ts turns them
+// into the page's checkboxes.
 import {
   ALL_AGENTS,
   type ActionRule,
-  type ActionRuleUpdate,
   type ConditionField,
   type ConditionFieldKind,
+  type ConditionPreset,
   type Decision,
   type PermissionAction,
   type PermissionsData,
@@ -101,10 +101,6 @@ export function describeDecision(decision: Decision, phrase: string): string {
   return `Can't ${phrase}`;
 }
 
-const NEXT: Record<Decision, Decision> = { allow: 'ask', ask: 'block', block: 'allow' };
-
-const nextDecision = (decision: Decision) => NEXT[decision];
-
 const conditionKey = (condition: RuleCondition) =>
   JSON.stringify([condition.field, condition.operator, condition.value ?? null, condition.decision]);
 
@@ -141,6 +137,8 @@ export const OPERATOR_WORDS: Record<ConditionFieldKind, Record<string, string>> 
     equals: 'is exactly',
     prefix: 'starts with',
     suffix: 'ends with',
+    in: 'is one of',
+    not_in: 'is not one of',
   },
   domains: { any_domain_not_in: 'include one outside', any_domain_in: 'include one at' },
 };
@@ -180,7 +178,7 @@ export function fitsField(condition: RuleCondition, field: ConditionField | unde
     case 'number':
       return typeof value === 'number' && value >= 0;
     case 'text':
-      return condition.operator === 'contains_any'
+      return isListOperator(condition.operator)
         ? Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string' && v.trim() !== '')
         : typeof value === 'string' && value.trim() !== '';
     case 'domains':
@@ -215,9 +213,32 @@ export function conditionPhrase(condition: RuleCondition, field: ConditionField 
 export const fieldOf = (actions: readonly PermissionAction[], condition: RuleCondition) =>
   actions.flatMap((action) => action.conditionFields).find((field) => field.field === condition.field);
 
-/** A row as one sentence, e.g. "Ask for approval when any recipient is outside my organization". */
-export const conditionSentence = (condition: RuleCondition, field: ConditionField | undefined) =>
-  `${EFFECT_LEAD[condition.decision]} ${conditionPhrase(condition, field)}`;
+/**
+ * The field's preset a stored row matches: same field and operator, and for a boolean preset the same
+ * value. The effect may differ (the preset has a sentence for each); a list preset takes any entries.
+ */
+export function presetOf(condition: RuleCondition, field: ConditionField | undefined): ConditionPreset | undefined {
+  if (!fitsField(condition, field)) return undefined;
+  return field.presets?.find(
+    (preset) =>
+      preset.operator === condition.operator &&
+      (preset.value === null ? Array.isArray(condition.value) : condition.value === preset.value),
+  );
+}
+
+/**
+ * A row as one sentence, e.g. "Ask for approval when any recipient is outside my organization". A row
+ * that matches a preset reads as the preset says: "Can only use acme/web".
+ */
+export function conditionSentence(condition: RuleCondition, field: ConditionField | undefined): string {
+  const preset = presetOf(condition, field);
+  if (preset) return preset.sentences[condition.decision].replace('{values}', joinWords(asList(condition.value), 'or'));
+  return `${EFFECT_LEAD[condition.decision]} ${conditionPhrase(condition, field)}`;
+}
+
+/** The presets the builder offers on a cell: those of its fields (see cellFields), in field order. */
+export const cellPresets = (fields: readonly ConditionField[]): ConditionPreset[] =>
+  fields.flatMap((field) => field.presets ?? []);
 
 /** Every distinct condition row on a cell (own, then those from the workspace default), each as a sentence. */
 export function cellConditionSentences(cell: Pick<ResolvedCell, 'actions' | 'perAction'>): string[] {
@@ -260,7 +281,13 @@ export function describeCondition(condition: RuleCondition): string {
  * save and never joins them into one text: an entry such as “Acme, Inc.” stays one entry, so
  * editing anything else on the cell cannot split it into “Acme” and “Inc.” (which would match more).
  */
-const LIST_OPERATORS: ReadonlySet<string> = new Set(['contains_any', 'any_domain_in', 'any_domain_not_in']);
+const LIST_OPERATORS: ReadonlySet<string> = new Set([
+  'contains_any',
+  'in',
+  'not_in',
+  'any_domain_in',
+  'any_domain_not_in',
+]);
 
 export const isListOperator = (operator: string) => LIST_OPERATORS.has(operator);
 
@@ -304,6 +331,61 @@ export function newDraftRow(
     decision: decision === 'ask' ? 'block' : 'ask',
   };
 }
+
+/** The row a preset adds: its field, operator and effect, with no entries yet for a list preset. */
+export function presetDraftRow(key: number, preset: ConditionPreset): DraftRow {
+  return {
+    key,
+    field: preset.field,
+    operator: preset.operator,
+    truth: preset.value ?? true,
+    input: '',
+    entries: [],
+    decision: preset.decision,
+  };
+}
+
+/**
+ * The condition a preset on a boolean fact stands for, ready to add as it is ("Ask before targeting
+ * the default branch"). Null for a list preset ("Only these repos"), which needs the admin's entries
+ * first (see presetDraftRow).
+ */
+export function presetConditionOf(preset: ConditionPreset): RuleCondition | null {
+  if (preset.value === null) return null;
+  return { field: preset.field, operator: preset.operator, value: preset.value, decision: preset.decision };
+}
+
+/** Whether an action already has a boolean preset's condition (with any effect). A list preset can be added again. */
+export const hasPreset = (conditions: readonly RuleCondition[], preset: ConditionPreset) =>
+  preset.value !== null &&
+  conditions.some(
+    (condition) =>
+      condition.field === preset.field && condition.operator === preset.operator && condition.value === preset.value,
+  );
+
+// GitHub's rules, lowercased: owner/name. The gateway checks again (@gatepoint/policy isRepositoryName).
+const REPOSITORY_NAME = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}\/(?!\.{1,2}$)[a-z0-9._-]{1,100}$/;
+
+/**
+ * A repository as typed ("Acme/Web", "acme/web/", "acme/web.git", "https://github.com/acme/web") as
+ * the gateway derives it: lowercase owner/name. Any other spelling would never match.
+ */
+export function normalizeRepository(entry: string): string {
+  return entry
+    .trim()
+    .replace(/^https?:\/\/(?:www\.)?github\.com\//i, '')
+    .replace(/\/+$/, '')
+    .replace(/\.git$/i, '')
+    .toLowerCase();
+}
+
+export const isRepository = (entry: string) => REPOSITORY_NAME.test(entry);
+
+/** The draft with its entries as repositories are saved: canonical, without repeats ("Acme/Web/" -> "acme/web"). */
+export const withRepositoryEntries = (row: DraftRow): DraftRow => ({
+  ...row,
+  entries: [...new Set(row.entries.map(normalizeRepository).filter(Boolean))],
+});
 
 /** A stored row as a draft (only for rows that fit a field; see fitsField). */
 export function draftFromCondition(key: number, condition: RuleCondition, field: ConditionField): DraftRow {
@@ -488,7 +570,8 @@ export function draftToCondition(
       return { condition: { ...base, value } };
     }
     case 'text': {
-      if (row.operator === 'contains_any') {
+      if (field.format === 'repository') return repositoryCondition(row, base);
+      if (isListOperator(row.operator)) {
         const parts = commaParts(row, 'text');
         if (parts) {
           return {
@@ -516,41 +599,26 @@ export function draftToCondition(
 }
 
 /**
- * The saves for a cell: every action gets `decision` and the builder's rows. Rows the builder
- * cannot show (`kept`, saved some other way) stay on the actions that had them.
+ * A row on a repository field: entries (and what is left in the box, split on commas and spaces,
+ * which a name cannot contain) put in canonical form, without repeats. Prefix, suffix and contains
+ * rows keep part of a name ("acme/"), lowercased.
  */
-export function cellUpdates(
-  cell: Pick<ResolvedCell, 'actions' | 'perAction'>,
-  decision: Decision,
-  rows: readonly RuleCondition[],
-  kept: readonly RuleCondition[] = [],
-): ActionRuleUpdate[] {
-  return cell.actions.map((action, i) => {
-    const own = cell.perAction[i].conditions.filter((condition) => kept.some((k) => sameCondition(k, condition)));
-    return { actionId: action.id, decision, conditions: [...rows, ...own] };
-  });
-}
-
-/** Whether these saves would change nothing about the cell. */
-export const sameAsSaved = (cell: Pick<ResolvedCell, 'perAction'>, updates: readonly ActionRuleUpdate[]) =>
-  updates.every((update, i) => {
-    const rule = cell.perAction[i];
-    return (
-      rule.source === 'own' &&
-      rule.decision === update.decision &&
-      rule.conditions.length === update.conditions.length &&
-      rule.conditions.every((condition, j) => sameCondition(condition, update.conditions[j]))
-    );
-  });
-
-/**
- * The saves when Space moves a cell to its next decision. Only for cells with no condition rows of
- * their own: a condition is written for one decision (an Allow that asks for outside recipients),
- * so cycling past it could loosen the rule. The page opens the editor for those instead.
- */
-export function cycledUpdates(cell: ResolvedCell): ActionRuleUpdate[] {
-  if (cell.ownConditionCount > 0) throw new Error('A cell with conditions of its own is changed in the editor.');
-  return cellUpdates(cell, nextDecision(cell.decision ?? 'allow'), []);
+function repositoryCondition(
+  row: DraftRow,
+  base: Pick<RuleCondition, 'field' | 'operator' | 'decision'>,
+): { condition: RuleCondition } | { error: string } {
+  const typed = [...row.entries, ...row.input.split(/[\s,;]+/)].map(normalizeRepository).filter(Boolean);
+  if (isListOperator(row.operator) || row.operator === 'equals') {
+    const bad = typed.find((entry) => !isRepository(entry));
+    if (bad) return { error: `“${bad}” is not a repository. Enter repositories as owner/name, such as acme/web.` };
+    const entries = [...new Set(typed)];
+    if (!entries.length) return { error: 'Enter at least one repository, such as acme/web.' };
+    if (isListOperator(row.operator)) return { condition: { ...base, value: entries } };
+    if (entries.length > 1) return { error: 'Enter one repository, or choose “is one of”.' };
+    return { condition: { ...base, value: entries[0] } };
+  }
+  const value = row.input.trim().toLowerCase();
+  return value ? { condition: { ...base, value } } : { error: 'Enter the text to look for.' };
 }
 
 /**

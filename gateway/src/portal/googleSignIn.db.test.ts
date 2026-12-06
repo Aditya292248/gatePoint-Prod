@@ -15,6 +15,7 @@ import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { EXPIRED_STATE_GRACE_MS } from "../lib/stateSweep";
 import { cleanupTenants, useTestDatabase } from "../test/db";
 import { FakeGoogle, type IssueCodeOptions } from "../test/fakeGoogle";
 
@@ -389,6 +390,28 @@ describe.skipIf(!databaseUrl)("Sign in with Google (real database, fake Google)"
 
       const response = await callback({ code: consent(started), state: started.state }, started.cookie);
       expectRefused(response, "state_expired", CONSENT_PATH);
+    });
+
+    it("a just-expired state survives another sign-in's start and still answers state_expired", async () => {
+      const started = await start({ return_to: CONSENT_PATH });
+      const stateHash = createHash("sha256").update(started.state).digest("hex");
+      await prisma.portalLoginState.update({ where: { stateHash }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      const abandoned = await prisma.portalLoginState.create({
+        data: {
+          stateHash: randomBytes(32).toString("hex"),
+          nonce: "abandoned",
+          codeVerifier: "abandoned",
+          expiresAt: new Date(Date.now() - EXPIRED_STATE_GRACE_MS - 1000),
+        },
+      });
+
+      // The worst interleaving of a concurrent start: its sweep runs before this callback.
+      await start();
+      const response = await callback({ code: consent(started), state: started.state }, started.cookie);
+
+      expectRefused(response, "state_expired", CONSENT_PATH);
+      // The sweep still deletes rows expired for longer than the grace.
+      expect(await prisma.portalLoginState.count({ where: { stateHash: abandoned.stateHash } })).toBe(0);
     });
 
     it("rejects an id_token whose nonce is not this sign-in's", async () => {

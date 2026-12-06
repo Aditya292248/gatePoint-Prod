@@ -20,7 +20,18 @@ import {
 
 const databaseUrl = useTestDatabase();
 
-const ACTIONS = ["gmail.search_messages", "gmail.get_message", "gmail.create_draft", "gmail.forward"];
+const GMAIL_ACTIONS = ["gmail.search_messages", "gmail.get_message", "gmail.create_draft", "gmail.forward"];
+const GITHUB_ACTIONS = [
+  "github.list_repos",
+  "github.get_file",
+  "github.search_issues",
+  "github.create_issue",
+  "github.comment_issue",
+  "github.create_pull_request",
+  "github.commit_file",
+  "github.delete_branch",
+];
+const ACTIONS = [...GMAIL_ACTIONS, ...GITHUB_ACTIONS];
 
 interface CellBody {
   agent_key: string;
@@ -77,6 +88,15 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "gmail.get_message": ["*", "ALLOW"],
         "gmail.create_draft": ["*", "ASK"],
         "gmail.forward": ["*", "ASK"],
+        // GitHub: reads run, every write asks first, deleting a branch is blocked.
+        "github.list_repos": ["*", "ALLOW"],
+        "github.get_file": ["*", "ALLOW"],
+        "github.search_issues": ["*", "ALLOW"],
+        "github.create_issue": ["*", "ASK"],
+        "github.comment_issue": ["*", "ASK"],
+        "github.create_pull_request": ["*", "ASK"],
+        "github.commit_file": ["*", "ASK"],
+        "github.delete_branch": ["*", "BLOCK"],
       });
       expect((await gridPolicies(a.tenantId)).map((p) => [p.policyIdentifier, p.version, p.isEnabled])).toEqual(
         [...ACTIONS].sort().map((action) => [`grid:*:${action}`, 1, true]),
@@ -97,9 +117,13 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
     it("backfills a tenant that has no cells yet, then nothing on the second run", async () => {
       const { tenantId } = await seedTenant(prisma, "grid-backfill");
       try {
-        expect(await backfillGridDefaults(prisma, { tenantIds: [tenantId] })).toMatchObject({ cellsCreated: 4 });
+        expect(await backfillGridDefaults(prisma, { tenantIds: [tenantId] })).toMatchObject({
+          cellsCreated: ACTIONS.length,
+        });
         expect(await backfillGridDefaults(prisma, { tenantIds: [tenantId] })).toMatchObject({ cellsCreated: 0 });
-        expect(await prisma.policy.count({ where: { tenantId, policyIdentifier: { startsWith: "grid:" } } })).toBe(4);
+        expect(await prisma.policy.count({ where: { tenantId, policyIdentifier: { startsWith: "grid:" } } })).toBe(
+          ACTIONS.length,
+        );
       } finally {
         await cleanupTenants(prisma, [tenantId]);
       }
@@ -119,7 +143,21 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
           name: "Gmail",
           description: expect.stringContaining("email"),
           verb_labels: { read: "Read email", create: "Create draft", send: "Forward email" },
+          icon: "mail",
           connect: { provider: "google", path: "/v1/connections/google/start", available: expect.any(Boolean) },
+        },
+        {
+          id: "github",
+          name: "GitHub",
+          description: expect.stringContaining("pull requests"),
+          verb_labels: {
+            read: "Read code and issues",
+            create: "Open issues and PRs",
+            send: "Commit files",
+            delete: "Delete branches",
+          },
+          icon: "github",
+          connect: { provider: "github", path: "/v1/connections/github/start", available: expect.any(Boolean) },
         },
       ]);
       expect(response.body.actions.find((action: { id: string }) => action.id === "gmail.forward").scopes).toEqual([
@@ -135,6 +173,14 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "gmail.get_message": "read",
         "gmail.create_draft": "create",
         "gmail.forward": "send",
+        "github.list_repos": "read",
+        "github.get_file": "read",
+        "github.search_issues": "read",
+        "github.create_issue": "create",
+        "github.comment_issue": "create",
+        "github.create_pull_request": "create",
+        "github.commit_file": "send",
+        "github.delete_branch": "delete",
       });
       // A VIEWER sees the grid but cannot change it.
       expect(response.body.can_edit).toBe(false);
@@ -165,6 +211,7 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
           kind: "boolean",
           label: "Any recipient is outside my organization",
           false_label: "Every recipient is in my organization",
+          format: null,
           operators: ["equals"],
         },
         {
@@ -172,6 +219,7 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
           kind: "domains",
           label: "Recipient domains",
           false_label: null,
+          format: null,
           operators: ["any_domain_not_in", "any_domain_in"],
         },
         expect.objectContaining({ field: "derived.recipient_count", kind: "number" }),

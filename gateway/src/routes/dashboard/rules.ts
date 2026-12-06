@@ -1,11 +1,12 @@
 // /v1/dashboard/rules: the permission grid (agents x connector actions). GET returns every cell with
 // the effect the engine would actually apply (from all enabled policies, so a hand-written policy that
 // overrides a cell shows as overridden_by); PUT saves one cell and compiles it into its policy (see
-// policies/compileGrid.ts); DELETE removes an agent's own cell so the agent follows the "*" row again.
+// policies/compileGrid.ts); DELETE removes an agent's own cell so the agent follows the "*" row again;
+// PATCH saves or resets several cells of one row in a single transaction (all or nothing).
 // Each action carries its connector's verb (read, create, update, send, delete): the web UI shows
 // one column per connector and verb, and a verb cell applies one effect to all of its actions.
 import express from "express";
-import { MembershipRole, type Policy, type RuleGridCell } from "@prisma/client";
+import { MembershipRole, type Policy, type Prisma, type RuleGridCell } from "@prisma/client";
 import { z } from "zod";
 import {
   GRID_ANY_AGENT,
@@ -18,7 +19,7 @@ import {
   type GridEffect,
   type LoadedPolicy,
 } from "@gatepoint/policy";
-import { actionInputSchema, conditionFields } from "@gatepoint/connectors";
+import { actionInputSchema, conditionFields, type AnyActionDefinition } from "@gatepoint/connectors";
 
 import { CHAIN_TX_OPTIONS } from "../../audit/chain";
 import { connectAvailable } from "../../connections/providers";
@@ -31,13 +32,15 @@ import { connectorRegistry } from "../../pipeline/connectors";
 import { gridPolicyIdentifier, isGridPolicyIdentifier } from "../../policies/compileGrid";
 import {
   POLICY_TO_GRID_EFFECT,
-  RISK_TIER_DEFAULT_EFFECT,
+  gridDefaultEffect,
   assertConditionsFitAction,
   clearGridCell,
   gridActions,
   isCustomCell,
   saveGridCell,
   storedConditions,
+  type ClearedGridCell,
+  type SavedGridCell,
 } from "../../policies/gridCells";
 import { previewGridCell } from "../../policies/preview";
 import { isConcurrentPolicyWrite } from "../../utils/policyUpdate";
@@ -186,6 +189,7 @@ router.get(
         name: manifest.name,
         description: manifest.description ?? null,
         verb_labels: manifest.verbLabels ?? {},
+        icon: manifest.icon ?? "plug",
         connect: manifest.connect
           ? {
               provider: manifest.connect.provider,
@@ -206,7 +210,8 @@ router.get(
         risk_tier: action.riskTier,
         // The upstream OAuth scopes it needs: an account whose granted scopes cover them can run it.
         scopes: [...action.scopes],
-        default_effect: RISK_TIER_DEFAULT_EFFECT[action.riskTier],
+        // What the "*" cell is seeded with (gridDefaultEffect).
+        default_effect: gridDefaultEffect(action),
         args: Object.keys((actionInputSchema(action).properties as Record<string, unknown> | undefined) ?? {}),
         // What a condition row may test on this action, with the operators PUT accepts for each.
         condition_fields: conditionFields(action).map((field) => ({
@@ -214,13 +219,146 @@ router.get(
           kind: field.kind,
           label: field.label,
           false_label: field.falseLabel ?? null,
+          // Values must be in this canonical form ("repository": lowercase owner/name), or null.
+          format: field.format ?? null,
           operators: GRID_KIND_OPERATORS[field.kind],
+        })),
+        // Named rows the builder offers for this action ("Only these repos"). Each is an ordinary
+        // row once added; `sentences` is how a saved row that matches it reads, per effect.
+        condition_presets: (action.presets ?? []).map((preset) => ({
+          id: preset.id,
+          label: preset.label,
+          description: preset.description,
+          field: preset.field,
+          operator: preset.operator,
+          value: preset.value ?? null,
+          effect: preset.effect,
+          entry_label: preset.entryLabel ?? null,
+          sentences: preset.sentences,
         })),
       })),
       cells: views,
     });
   }),
 );
+
+// ---------- Writing cells ----------
+// PUT, DELETE and PATCH share these, so a cell saved alone or in a batch is compiled, versioned and
+// logged the same way.
+
+type Tx = Prisma.TransactionClient;
+
+type CellPayload = z.infer<typeof saveCellSchema>;
+
+function actionOr404(actionId: string): AnyActionDefinition {
+  const action = connectorRegistry.findAction(actionId);
+  if (!action) {
+    throw new HttpError(404, "unknown_action", `There is no action called ${actionId}.`);
+  }
+  return action;
+}
+
+/** 404 unless the agent key is the "*" row or one of this tenant's agents. */
+async function assertAgentKey(tenantId: string, agentKey: string): Promise<void> {
+  if (agentKey === GRID_ANY_AGENT) return;
+  const agent = await prisma.agent.findFirst({ where: { id: agentKey, tenantId }, select: { id: true } });
+  if (!agent) {
+    throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
+  }
+}
+
+function signedInUser(tenant: ReturnType<typeof tenantOf>, doing: string): string {
+  const userId = tenant.actor.userId;
+  if (!userId) {
+    throw new HttpError(403, "forbidden", `${doing} needs a signed-in user.`);
+  }
+  return userId;
+}
+
+/** A concurrent save of the same cell is a 409 the caller can retry; anything else is rethrown. */
+function conflictOnConcurrentWrite(error: unknown): never {
+  if (isConcurrentPolicyWrite(error)) {
+    throw new HttpError(409, "conflict", "This cell was saved concurrently. Reload and try again.");
+  }
+  throw error;
+}
+
+/** Saves one cell, compiles it and writes the audit log row, all in the caller's transaction. */
+async function saveCellInTx(
+  tx: Tx,
+  key: { tenantId: string; agentKey: string; actionId: string },
+  payload: CellPayload,
+  userId: string,
+  batchSize?: number,
+): Promise<SavedGridCell> {
+  const result = await saveGridCell(tx, { ...key, effect: payload.effect, conditions: payload.conditions }, userId);
+  await tx.auditLog.create({
+    data: {
+      tenantId: key.tenantId,
+      agentId: key.agentKey === GRID_ANY_AGENT ? null : key.agentKey,
+      userId,
+      eventType: "POLICY_UPDATED",
+      success: true,
+      metadata: {
+        source: "grid",
+        policy_id: result.policy.policyIdentifier,
+        old_version: result.previousVersion,
+        new_version: result.policy.version,
+        effect: payload.effect,
+        condition_count: payload.conditions.length,
+        ...(batchSize === undefined ? {} : { batch_size: batchSize }),
+      },
+    },
+  });
+  return result;
+}
+
+/** Clears an agent's own cell and writes the audit log row, in the caller's transaction. */
+async function clearCellInTx(
+  tx: Tx,
+  key: { tenantId: string; agentKey: string; actionId: string },
+  userId: string,
+  batchSize?: number,
+): Promise<ClearedGridCell> {
+  const result = await clearGridCell(tx, key, userId);
+  await tx.auditLog.create({
+    data: {
+      tenantId: key.tenantId,
+      agentId: key.agentKey,
+      userId,
+      eventType: "POLICY_UPDATED",
+      success: true,
+      metadata: {
+        source: "grid",
+        change: "cleared",
+        policy_id: result.cell.compiledPolicyIdentifier,
+        old_version: result.disabledPolicy?.version ?? null,
+        new_version: null,
+        ...(batchSize === undefined ? {} : { batch_size: batchSize }),
+      },
+    },
+  });
+  return result;
+}
+
+const savedCellJson = (saved: SavedGridCell) => ({
+  agent_key: saved.cell.agentKey,
+  action_id: saved.cell.actionId,
+  effect: saved.cell.effect,
+  conditions: storedConditions(saved.cell) ?? [],
+  custom: saved.cell.custom,
+  policy_id: saved.policy.policyIdentifier,
+  policy_version: saved.policy.version,
+  updated_by_user_id: saved.cell.updatedByUserId,
+  updated_at: saved.cell.updatedAt.toISOString(),
+});
+
+const clearedCellJson = (cleared: ClearedGridCell) => ({
+  agent_key: cleared.cell.agentKey,
+  action_id: cleared.cell.actionId,
+  policy_id: cleared.cell.compiledPolicyIdentifier,
+  disabled_version: cleared.disabledPolicy?.version ?? null,
+});
 
 router.put(
   "/v1/dashboard/rules/:agentKey/:actionId",
@@ -229,75 +367,128 @@ router.put(
   asyncHandler(async (req, res) => {
     const tenant = tenantOf(req);
     const { agentKey, actionId } = req.params;
-    const userId = tenant.actor.userId;
-    if (!userId) {
-      throw new HttpError(403, "forbidden", "Saving a grid cell needs a signed-in user.");
-    }
-
-    const action = connectorRegistry.findAction(actionId);
-    if (!action) {
-      throw new HttpError(404, "unknown_action", `There is no action called ${actionId}.`);
-    }
-
-    if (agentKey !== GRID_ANY_AGENT) {
-      const agent = await prisma.agent.findFirst({
-        where: { id: agentKey, tenantId: tenant.id },
-        select: { id: true },
-      });
-      if (!agent) {
-        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
-      }
-    }
+    const userId = signedInUser(tenant, "Saving a grid cell");
+    const action = actionOr404(actionId);
+    await assertAgentKey(tenant.id, agentKey);
 
     const payload = saveCellSchema.parse(req.body ?? {});
     assertConditionsFitAction(action, payload.conditions);
 
     const saved = await prisma
-      .$transaction(async (tx) => {
-        const result = await saveGridCell(
-          tx,
-          { tenantId: tenant.id, agentKey, actionId, effect: payload.effect, conditions: payload.conditions },
-          userId,
-        );
-        await tx.auditLog.create({
-          data: {
-            tenantId: tenant.id,
-            agentId: agentKey === GRID_ANY_AGENT ? null : agentKey,
-            userId,
-            eventType: "POLICY_UPDATED",
-            success: true,
-            metadata: {
-              source: "grid",
-              policy_id: result.policy.policyIdentifier,
-              old_version: result.previousVersion,
-              new_version: result.policy.version,
-              effect: payload.effect,
-              condition_count: payload.conditions.length,
-            },
-          },
+      .$transaction(
+        (tx) => saveCellInTx(tx, { tenantId: tenant.id, agentKey, actionId }, payload, userId),
+        CHAIN_TX_OPTIONS,
+      )
+      .catch(conflictOnConcurrentWrite);
+
+    res.json({ cell: savedCellJson(saved), previous_version: saved.previousVersion });
+  }),
+);
+
+// ---------- PATCH: several cells of one row, in one transaction ----------
+
+/** More than any row has today (every action of every connector), so a whole-row preset fits. */
+const MAX_BATCH_CHANGES = 200;
+
+const batchChangeSchema = z.union([
+  z
+    .object({
+      action_id: z.string().min(1),
+      effect: gridEffectSchema,
+      conditions: gridConditionsSchema.default([]),
+    })
+    .strict("Unknown fields are not allowed"),
+  z.object({ action_id: z.string().min(1), reset: z.literal(true) }).strict("Unknown fields are not allowed"),
+]);
+
+const batchSchema = z
+  .object({ changes: z.array(batchChangeSchema).min(1).max(MAX_BATCH_CHANGES) })
+  .strict("Unknown fields are not allowed")
+  .superRefine((body, ctx) => {
+    const seen = new Set<string>();
+    body.changes.forEach((change, index) => {
+      if (seen.has(change.action_id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["changes", index, "action_id"],
+          message: `${change.action_id} appears more than once; send one change per action.`,
         });
-        return result;
-      }, CHAIN_TX_OPTIONS)
-      .catch((error: unknown) => {
-        if (isConcurrentPolicyWrite(error)) {
-          throw new HttpError(409, "conflict", "This cell was saved concurrently. Reload and try again.");
+      }
+      seen.add(change.action_id);
+    });
+  });
+
+// Saves or resets several cells of one row (the "*" row or one agent) all at once: every change
+// is validated first, then all of them run in one transaction, so either every cell changes or
+// none does. The web UI uses it for a verb column, a connector's panel and a preset. Each cell is
+// still compiled, versioned and logged (rule.changed, audit log) exactly as PUT and DELETE do.
+// `reset` drops an agent's own cell so it follows "*" again; resetting a cell the agent does not
+// have is a no-op (listed under `unchanged`), and the "*" row cannot be reset.
+router.patch(
+  "/v1/dashboard/rules/:agentKey",
+  authenticateRootAdmin,
+  requireTenantRole("ADMIN", { actors: ["session", "pat"] }),
+  asyncHandler(async (req, res) => {
+    const tenant = tenantOf(req);
+    const { agentKey } = req.params;
+    const userId = signedInUser(tenant, "Saving grid cells");
+
+    const { changes } = batchSchema.parse(req.body ?? {});
+    for (const change of changes) {
+      const action = actionOr404(change.action_id);
+      if ("reset" in change) {
+        if (agentKey === GRID_ANY_AGENT) {
+          throw new HttpError(
+            400,
+            "cannot_clear_default",
+            "The All agents row is the fallback for every agent, so it cannot be reset. Save a different effect instead.",
+          );
+        }
+        continue;
+      }
+      try {
+        assertConditionsFitAction(action, change.conditions);
+      } catch (error) {
+        if (error instanceof HttpError) {
+          throw new HttpError(error.status, error.code, `${change.action_id}: ${error.message}`);
         }
         throw error;
-      });
+      }
+    }
+    await assertAgentKey(tenant.id, agentKey);
+
+    const result = await prisma
+      .$transaction(async (tx) => {
+        const saved: SavedGridCell[] = [];
+        const cleared: ClearedGridCell[] = [];
+        const unchanged: string[] = [];
+        for (const change of changes) {
+          const key = { tenantId: tenant.id, agentKey, actionId: change.action_id };
+          if ("reset" in change) {
+            // Nothing to reset is not an error: the agent already follows "*" for this action.
+            // clearGridCell checks this before it writes anything, so the transaction is intact.
+            try {
+              cleared.push(await clearCellInTx(tx, key, userId, changes.length));
+            } catch (error) {
+              if (error instanceof HttpError && error.code === "cell_not_found") {
+                unchanged.push(change.action_id);
+                continue;
+              }
+              throw error;
+            }
+          } else {
+            saved.push(await saveCellInTx(tx, key, change, userId, changes.length));
+          }
+        }
+        return { saved, cleared, unchanged };
+      }, CHAIN_TX_OPTIONS)
+      .catch(conflictOnConcurrentWrite);
 
     res.json({
-      cell: {
-        agent_key: saved.cell.agentKey,
-        action_id: saved.cell.actionId,
-        effect: saved.cell.effect,
-        conditions: storedConditions(saved.cell) ?? [],
-        custom: saved.cell.custom,
-        policy_id: saved.policy.policyIdentifier,
-        policy_version: saved.policy.version,
-        updated_by_user_id: saved.cell.updatedByUserId,
-        updated_at: saved.cell.updatedAt.toISOString(),
-      },
-      previous_version: saved.previousVersion,
+      agent_key: agentKey,
+      saved: result.saved.map(savedCellJson),
+      reset: result.cleared.map(clearedCellJson),
+      unchanged: result.unchanged,
     });
   }),
 );
@@ -312,21 +503,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const tenant = tenantOf(req);
     const { agentKey, actionId } = req.params;
-
-    const action = connectorRegistry.findAction(actionId);
-    if (!action) {
-      throw new HttpError(404, "unknown_action", `There is no action called ${actionId}.`);
-    }
-
-    if (agentKey !== GRID_ANY_AGENT) {
-      const agent = await prisma.agent.findFirst({
-        where: { id: agentKey, tenantId: tenant.id },
-        select: { id: true },
-      });
-      if (!agent) {
-        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
-      }
-    }
+    const action = actionOr404(actionId);
+    await assertAgentKey(tenant.id, agentKey);
 
     const payload = saveCellSchema.parse(req.body ?? {});
     assertConditionsFitAction(action, payload.conditions);
@@ -350,61 +528,15 @@ router.delete(
   asyncHandler(async (req, res) => {
     const tenant = tenantOf(req);
     const { agentKey, actionId } = req.params;
-    const userId = tenant.actor.userId;
-    if (!userId) {
-      throw new HttpError(403, "forbidden", "Clearing a grid cell needs a signed-in user.");
-    }
-
-    if (!connectorRegistry.findAction(actionId)) {
-      throw new HttpError(404, "unknown_action", `There is no action called ${actionId}.`);
-    }
-
-    if (agentKey !== GRID_ANY_AGENT) {
-      const agent = await prisma.agent.findFirst({
-        where: { id: agentKey, tenantId: tenant.id },
-        select: { id: true },
-      });
-      if (!agent) {
-        throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
-      }
-    }
+    const userId = signedInUser(tenant, "Clearing a grid cell");
+    actionOr404(actionId);
+    await assertAgentKey(tenant.id, agentKey);
 
     const cleared = await prisma
-      .$transaction(async (tx) => {
-        const result = await clearGridCell(tx, { tenantId: tenant.id, agentKey, actionId }, userId);
-        await tx.auditLog.create({
-          data: {
-            tenantId: tenant.id,
-            agentId: agentKey,
-            userId,
-            eventType: "POLICY_UPDATED",
-            success: true,
-            metadata: {
-              source: "grid",
-              change: "cleared",
-              policy_id: result.cell.compiledPolicyIdentifier,
-              old_version: result.disabledPolicy?.version ?? null,
-              new_version: null,
-            },
-          },
-        });
-        return result;
-      }, CHAIN_TX_OPTIONS)
-      .catch((error: unknown) => {
-        if (isConcurrentPolicyWrite(error)) {
-          throw new HttpError(409, "conflict", "This cell was saved concurrently. Reload and try again.");
-        }
-        throw error;
-      });
+      .$transaction((tx) => clearCellInTx(tx, { tenantId: tenant.id, agentKey, actionId }, userId), CHAIN_TX_OPTIONS)
+      .catch(conflictOnConcurrentWrite);
 
-    res.json({
-      cleared: {
-        agent_key: cleared.cell.agentKey,
-        action_id: cleared.cell.actionId,
-        policy_id: cleared.cell.compiledPolicyIdentifier,
-        disabled_version: cleared.disabledPolicy?.version ?? null,
-      },
-    });
+    res.json({ cleared: clearedCellJson(cleared) });
   }),
 );
 
