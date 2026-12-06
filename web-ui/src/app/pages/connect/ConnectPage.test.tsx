@@ -1,9 +1,11 @@
-// The Add agent page (/connect) against a stubbed gateway: the copy button copies the exact /mcp URL
-// the gateway reports, the chooser switches the panel to each client's own steps, settings link and
+// The Connect an agent page (/connect) against a stubbed gateway: the copy button copies the exact
+// /mcp URL the gateway reports, a local or plain-http URL gets a warning that ChatGPT and Claude need
+// public HTTPS (with the README's tunnel steps), the chooser switches the panel to each client's own steps, settings link and
 // commands, ?client= deep links (also while the page is open) pick the client, and the requirements,
 // token setup and other help sit in "Requirements and connection help". Admins can add a token agent
 // there and go straight on to its token.
-// Negative cases: a failed load shows no address or commands to copy; only the chosen client's steps
+// Negative cases: a public HTTPS URL gets no warning, nor does Claude Code on a local one; a failed
+// load shows no address or commands to copy; only the chosen client's steps
 // show; a member gets no New token agent (and is told who can); a refused create shows the gateway's
 // reason and creates no token.
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -14,7 +16,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { OnboardingState } from '../../../services/dashboardApi';
 import { apiError, json, stubFetch } from '../../../test/fetchStub';
-import { CHATGPT_SETTINGS_URL, CLAUDE_SETTINGS_URL } from './clients';
+import { CHATGPT_SETTINGS_URL, CLAUDE_SETTINGS_URL, TUNNEL_DOCS_URL, publicHttpsProblem } from './clients';
 import ConnectPage from './ConnectPage';
 
 const MCP_URL = 'https://gatepoint.example.test/mcp';
@@ -64,6 +66,9 @@ function renderPage(
   return api;
 }
 
+const HTTPS_WARNING = 'ChatGPT and Claude need a public HTTPS address';
+const withUrl = (mcpUrl: string) => () => json(200, { ...onboarding, mcp_url: mcpUrl });
+
 const chooser = () => screen.getByRole('tablist', { name: 'Choose a client' });
 const choice = (name: string) => within(chooser()).getByRole('tab', { name });
 /** The client's panel, once the server address has loaded into it. */
@@ -79,11 +84,11 @@ const steps = (region: HTMLElement) =>
 const help = (region: HTMLElement) => region.querySelector('details') as HTMLDetailsElement;
 
 describe('ConnectPage', () => {
-  it('is the Add agent flow: the server address and the chosen client steps, with a way back to Agents', async () => {
+  it('is the Connect an agent flow: the server address and the chosen client steps, with a way back to Agents', async () => {
     const user = userEvent.setup();
     const api = renderPage();
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Add agent' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Connect an agent' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to agents' })).toHaveAttribute('href', '/agents');
 
     const copy = await screen.findByRole('button', { name: 'Copy the server address' });
@@ -96,6 +101,8 @@ describe('ConnectPage', () => {
       expect.arrayContaining(['/v1/dashboard/onboarding', '/v1/dashboard/rules']),
     );
     expect(api.calls.every((call) => call.method === 'GET')).toBe(true);
+    // A public HTTPS address needs no tunnel.
+    expect(screen.queryByText(HTTPS_WARNING)).not.toBeInTheDocument();
   });
 
   it('shows ChatGPT first, with its steps and a link to its plugin settings', async () => {
@@ -297,5 +304,74 @@ describe('New token agent', () => {
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Agent name must be at most 128 characters');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /Create a token/ })).not.toBeInTheDocument());
+  });
+});
+
+describe('Public HTTPS warning', () => {
+  const LOCAL = 'http://localhost:3000/mcp';
+
+  it('warns on a localhost address, links the tunnel steps, and still shows the address to copy', async () => {
+    const user = userEvent.setup();
+    renderPage('/connect', { respond: withUrl(LOCAL) });
+
+    const region = await panel('ChatGPT');
+    const warning = within(region).getByRole('note');
+    expect(warning).toHaveTextContent(HTTPS_WARNING);
+    expect(warning).toHaveTextContent('This address only works on this computer.');
+    const tunnel = within(warning).getByRole('link', { name: /Set up a tunnel/ });
+    expect(tunnel).toHaveAttribute('href', TUNNEL_DOCS_URL);
+    expect(tunnel).toHaveAttribute('target', '_blank');
+
+    await user.click(within(region).getByRole('button', { name: 'Copy the server address' }));
+    expect(await navigator.clipboard.readText()).toBe(LOCAL);
+
+    await user.click(choice('Claude'));
+    expect(within(await panel('Claude')).getByRole('note')).toHaveTextContent(HTTPS_WARNING);
+  });
+
+  it('warns on a plain-http public address', async () => {
+    renderPage('/connect?client=claude', { respond: withUrl('http://gatepoint.example.test/mcp') });
+
+    const warning = within(await panel('Claude')).getByRole('note');
+    expect(warning).toHaveTextContent('This address is plain http, not HTTPS.');
+  });
+
+  it('does not warn for Claude Code, which runs on this computer', async () => {
+    renderPage('/connect?client=claude-code', { respond: withUrl(LOCAL) });
+
+    const region = await panel('Claude Code');
+    expect(within(region).queryByText(HTTPS_WARNING)).not.toBeInTheDocument();
+    expect(within(region).getByText(`claude mcp add --transport http gatepoint ${LOCAL}`)).toBeInTheDocument();
+  });
+
+  it('does not warn for a public HTTPS address on any client', async () => {
+    const user = userEvent.setup();
+    renderPage('/connect', { respond: withUrl('https://abc-def.trycloudflare.com/mcp') });
+
+    for (const client of ['ChatGPT', 'Claude', 'Custom client']) {
+      await user.click(choice(client));
+      const region = await panel(client === 'Custom client' ? 'a custom client' : client);
+      expect(within(region).queryByText(HTTPS_WARNING)).not.toBeInTheDocument();
+    }
+  });
+});
+
+describe('publicHttpsProblem', () => {
+  it.each([
+    ['http://localhost:3000/mcp', 'local'],
+    ['https://localhost/mcp', 'local'],
+    ['http://127.0.0.1:3000/mcp', 'local'],
+    ['http://[::1]:3000/mcp', 'local'],
+    ['http://gatepoint.localhost/mcp', 'local'],
+    ['http://0.0.0.0:3000/mcp', 'local'],
+    ['not a url', 'local'],
+    ['http://gatepoint.example.test/mcp', 'http'],
+    ['https://gatepoint.example.test/mcp', null],
+    ['https://abc-def.trycloudflare.com/mcp', null],
+    // A public host that only starts like a loopback one.
+    ['https://localhost.example.test/mcp', null],
+    ['https://127.example.test/mcp', null],
+  ] as const)('%s -> %s', (url, expected) => {
+    expect(publicHttpsProblem(url)).toBe(expected);
   });
 });

@@ -10,6 +10,8 @@
 //   (Plugins > + > Add custom MCP server; Business, Enterprise and Edu on the web; Pro is limited to
 //   read-only servers).
 
+import { GITHUB_URL } from '../../../landing/links';
+
 export type ClientId = 'chatgpt' | 'claude' | 'claude-code';
 /** A client on the Add agent page: one of the guided ones, or any other MCP client. */
 export type ConnectChoice = ClientId | 'custom';
@@ -45,6 +47,27 @@ export interface ClientGuide {
 
 export const CHATGPT_SETTINGS_URL = 'https://chatgpt.com/plugins';
 export const CLAUDE_SETTINGS_URL = 'https://claude.ai/customize/connectors';
+/** The README section on putting a local stack behind a public HTTPS tunnel. */
+export const TUNNEL_DOCS_URL = `${GITHUB_URL}#connect-claude-or-chatgpt-through-a-tunnel`;
+
+const LOOPBACK_HOSTS = new Set(['localhost', '0.0.0.0', '[::1]', '[::]']);
+
+/**
+ * Why ChatGPT and Claude can't reach this /mcp URL, or null when they can. They connect from their
+ * own servers, so the URL must be public HTTPS: not this machine (localhost, *.localhost, 127.x, ::1)
+ * and not plain http. An unparseable URL counts as local. Claude Code on the same machine is fine.
+ */
+export function publicHttpsProblem(mcpUrl: string): 'local' | 'http' | null {
+  let url: URL;
+  try {
+    url = new URL(mcpUrl);
+  } catch {
+    return 'local';
+  }
+  const host = url.hostname.toLowerCase();
+  if (LOOPBACK_HOSTS.has(host) || host.endsWith('.localhost') || /^127(\.\d{1,3}){3}$/.test(host)) return 'local';
+  return url.protocol === 'https:' ? null : 'http';
+}
 
 /** The guided clients in the order the Add agent page lists them. */
 export const CONNECT_CHOICES: ReadonlyArray<{ id: ClientId; name: string }> = [
