@@ -12,6 +12,7 @@ import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { EXPIRED_STATE_GRACE_MS } from "../lib/stateSweep";
 import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
 import { FakeGitHub, type FakeGitHubUser } from "../test/fakeGitHub";
 
@@ -429,6 +430,36 @@ describe.skipIf(!databaseUrl)("GitHub connections (real database, fake GitHub)",
       expect(response.headers.location).toBe(errorRedirect("state_expired"));
       expect(fake.requestsTo("/login/oauth/access_token")).toHaveLength(exchangesBefore);
       await expectNoNewRows(before);
+    });
+
+    it("a just-expired state survives another user's start and still answers state_expired", async () => {
+      const started = await start(t.tokens.viewer);
+      await prisma.oAuthState.update({
+        where: { stateHash: createHash("sha256").update(started.state).digest("hex") },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      const abandoned = await prisma.oAuthState.create({
+        data: {
+          stateHash: randomBytes(32).toString("hex"),
+          tenantId: t.tenantId,
+          userId: t.userIds.viewer,
+          connectorId: "github",
+          codeVerifier: "abandoned",
+          expiresAt: new Date(Date.now() - EXPIRED_STATE_GRACE_MS - 1000),
+        },
+      });
+
+      // The worst interleaving of a concurrent connect start: its sweep runs before this callback.
+      await start(t.tokens.admin);
+      const response = await callback(
+        t.tokens.viewer,
+        { code: approve(started, newUser()), state: started.state },
+        started.cookie,
+      );
+
+      expect(response.headers.location).toBe(errorRedirect("state_expired"));
+      // The sweep still deletes rows expired for longer than the grace.
+      expect(await prisma.oAuthState.count({ where: { stateHash: abandoned.stateHash } })).toBe(0);
     });
 
     it("access_denied returns to the stored return path and stores nothing", async () => {
