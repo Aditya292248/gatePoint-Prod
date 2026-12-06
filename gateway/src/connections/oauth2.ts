@@ -32,6 +32,7 @@ import { getConfig, type Config } from "../config";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
+import { expiredStateSweepCutoff } from "../lib/stateSweep";
 import { currentConnectorRegistry } from "../pipeline/connectorRegistry";
 import { connectionKeysOf, providerOfConnectionKey } from "./keys";
 import { prisma } from "../prisma";
@@ -381,8 +382,9 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     const codeVerifier = randomBytes(48).toString("base64url");
     const now = Date.now();
 
-    // Abandoned flows leave rows behind; sweep the expired ones here rather than on a timer.
-    await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: new Date(now) } } });
+    // Abandoned flows leave rows behind; sweep the expired ones here rather than on a timer. Rows only
+    // go once past the grace (lib/stateSweep.ts), so a just-expired state still answers state_expired.
+    await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: expiredStateSweepCutoff(now) } } });
     await prisma.oAuthState.create({
       data: {
         stateHash: hashState(state),
