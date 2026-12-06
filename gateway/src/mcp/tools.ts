@@ -7,6 +7,7 @@ import { summarizeRequestPolicies, type RequestPolicySummary } from "@gatepoint/
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { ConnectionStatus } from "@prisma/client";
 
+import { connectionServesAction } from "../connections/match";
 import { connectorRegistry } from "../pipeline/connectors";
 import { loadAgentPolicies } from "../policies/load";
 import { prisma } from "../prisma";
@@ -79,11 +80,7 @@ export async function availableActionsFor(
       toolId: action.id,
     });
     if (policy.hardBlocked && !options.includeHardBlocked) return [];
-    const connected = connections.some(
-      (connection) =>
-        connection.connectorId === action.connectorId &&
-        action.scopes.every((scope) => connection.grantedScopes.includes(scope)),
-    );
+    const connected = connections.some((connection) => connectionServesAction(connection, action));
     return [{ action, policy, connected }];
   });
 }

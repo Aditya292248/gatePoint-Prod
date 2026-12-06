@@ -76,6 +76,15 @@ if (!config.vault.configured) {
 // environment would end in a stack trace instead of the message above.
 const { createApp } = await import("./app");
 
+// Provider credentials saved in the dashboard (providers/credentials.ts), read before the first
+// request; then every 60 s, so a save on another instance is picked up. If the database is not
+// reachable yet, providers the environment does not set read as not configured until the next read.
+const { loadProviderSettings, startProviderSettingsRefresh } = await import("./providers/credentials");
+await loadProviderSettings(prisma, logger).catch((err: unknown) =>
+  logger.error({ err }, "Reading provider settings failed; retrying in the background"),
+);
+const providerSettingsRefresh = startProviderSettingsRefresh(prisma, { log: logger });
+
 let shuttingDown = false;
 const app = createApp({ isShuttingDown: () => shuttingDown });
 
@@ -102,6 +111,7 @@ const shutdown = createShutdownHandler({
   disconnect: async () => {
     // First, while the database is still connected: a sweep in progress finishes its transaction.
     await sweeper?.stop();
+    providerSettingsRefresh.stop();
     await closeSharedApprovalWaker();
     await prisma.$disconnect();
   },

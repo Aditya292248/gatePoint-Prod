@@ -8,7 +8,9 @@
 // sends the person to the provider and back here with ?connected=<tool> or ?error=<code>&connector=
 // <tool>. A tool without a connect flow says connecting it here isn't available yet. Disconnect asks
 // first, because it revokes the access at the provider. When the gateway lacks what a provider needs,
-// admins get the setup steps and everyone else is told who can fix it.
+// instance admins (admins of the workspace that owns the server) get Gateway setup, one form per
+// provider generated from the gateway's setup specs (./GatewaySetup.tsx), and everyone else is told
+// who can fix it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Plus, RefreshCw, Settings, X } from 'lucide-react';
@@ -19,7 +21,7 @@ import { lastUsedText } from '../../data/relativeTime';
 import type { PermissionAction, Tool } from '../../data/types';
 import { useReloadableResource } from '../../data/useReloadableResource';
 import PageHead from '../../shell/PageHead';
-import { LoadError, Notice, Panel, Status, type StatusTone } from '../../ui/kit';
+import { LoadError, Notice, Panel, Status } from '../../ui/kit';
 import { card, cx, iconButton, textLink } from '../../ui/styles';
 import { disconnectConnection, fetchConnections, type Connection } from './api';
 import {
@@ -31,9 +33,10 @@ import {
   toolsToShow,
   unlistedTool,
   type Provider,
-  type Setup,
 } from './connectors';
+import GatewaySetup from './GatewaySetup';
 import { connectErrorMessage, connectionErrorMessage } from './messages';
+import { fetchProviderSettings } from './providerSettings';
 
 /** Where the provider sends the person back to. */
 const RETURN_PATH = '/connections';
@@ -48,11 +51,15 @@ function callbackFrom(params: URLSearchParams): Callback | null {
   return connected ? { kind: 'connected', tool: connected } : null;
 }
 
+const asError = (error: unknown) => (error instanceof Error ? error : new Error(String(error)));
+
 const load = async () => {
-  const [connections, rules] = await Promise.all([
+  const [connections, rules, providerSettings] = await Promise.all([
     fetchConnections(),
     // The tools, how each connects and its actions; the accounts still show if this fails.
-    fetchPermissions().catch((error: unknown) => (error instanceof Error ? error : new Error(String(error)))),
+    fetchPermissions().catch(asError),
+    // The provider setup forms; null unless this person is an instance admin.
+    fetchProviderSettings().catch(asError),
   ]);
   const supported = rules instanceof Error ? [] : rules.tools;
   return {
@@ -60,10 +67,11 @@ const load = async () => {
     isAdmin: rules instanceof Error ? false : rules.canEdit,
     tools: toolsToShow(
       supported,
-      connections.map((connection) => connection.connectorId),
+      connections.flatMap((connection) => connection.connectorIds),
     ),
     actions: rules instanceof Error ? null : rules.actions,
     toolsError: rules instanceof Error ? rules : null,
+    providerSettings,
   };
 };
 
@@ -89,7 +97,7 @@ const ConnectionRow: React.FC<{
         aria-hidden="true"
         className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-gp-line bg-gp-raised text-gp-fg-2 [&_svg]:h-[18px] [&_svg]:w-[18px]"
       >
-        {React.createElement(connectorIcon(tool.id))}
+        {React.createElement(connectorIcon(tool.icon))}
       </span>
       <div className="min-w-0 flex-1 basis-64">
         <h3 className="break-all text-base/snug font-semibold text-white">{connection.accountEmail}</h3>
@@ -198,114 +206,6 @@ const DisconnectDialog: React.FC<{
   );
 };
 
-/** The gateway settings Google sign-in needs, for admins. */
-const GoogleSetupSteps: React.FC = () => (
-  <>
-    <p className="font-semibold text-white">Set these on the gateway, then restart it:</p>
-    <ul className="mt-2 flex flex-col gap-1.5">
-      <li>
-        <code className="font-mono text-[13px] text-white">GOOGLE_CLIENT_ID</code> and{' '}
-        <code className="font-mono text-[13px] text-white">GOOGLE_CLIENT_SECRET</code>: a Google OAuth web client with
-        the connectors&apos; scopes and Gatepoint&apos;s redirect URIs.
-      </li>
-      <li>
-        <code className="font-mono text-[13px] text-white">VAULT_KEK_V1</code>: 32 random bytes, base64 (
-        <code className="font-mono text-[13px] text-white">openssl rand -base64 32</code>).
-      </li>
-    </ul>
-    <p className="mt-2">
-      With Docker Compose, put them in <code className="font-mono text-[13px] text-white">.env</code> with the{' '}
-      <code className="font-mono text-[13px] text-white">GATEPOINT_</code> prefix. The README and{' '}
-      <code className="font-mono text-[13px] text-white">docs/deploy.md</code> (step 5) walk through creating the Google
-      client.
-    </p>
-  </>
-);
-
-/** The gateway settings the GitHub App needs, for admins. */
-const GitHubSetupSteps: React.FC = () => (
-  <>
-    <p className="font-semibold text-white">Set these on the gateway, then restart it:</p>
-    <ul className="mt-2 flex flex-col gap-1.5">
-      <li>
-        <code className="font-mono text-[13px] text-white">GITHUB_APP_ID</code>,{' '}
-        <code className="font-mono text-[13px] text-white">GITHUB_APP_CLIENT_ID</code>,{' '}
-        <code className="font-mono text-[13px] text-white">GITHUB_APP_CLIENT_SECRET</code> and{' '}
-        <code className="font-mono text-[13px] text-white">GITHUB_APP_SLUG</code>: a GitHub App with Gatepoint&apos;s
-        callback URL and the repository permissions agents need.
-      </li>
-      <li>
-        <code className="font-mono text-[13px] text-white">VAULT_KEK_V1</code>: 32 random bytes, base64 (
-        <code className="font-mono text-[13px] text-white">openssl rand -base64 32</code>).
-      </li>
-    </ul>
-    <p className="mt-2">
-      With Docker Compose, put them in <code className="font-mono text-[13px] text-white">.env</code> with the{' '}
-      <code className="font-mono text-[13px] text-white">GATEPOINT_</code> prefix.{' '}
-      <code className="font-mono text-[13px] text-white">docs/setup/GITHUB_APP.md</code> walks through creating the app.
-    </p>
-  </>
-);
-
-const SETUP_STATUS: Record<Setup, { tone: StatusTone; label: string }> = {
-  ready: { tone: 'done', label: 'Configured' },
-  missing: { tone: 'block', label: 'Not configured' },
-  unknown: { tone: 'neutral', label: 'Unknown' },
-};
-
-/** One row per sign-in provider the tools use: Gmail, Calendar and Drive would share "google". */
-interface ProviderSetup {
-  key: string;
-  provider: Provider;
-  tools: Tool[];
-  setup: Setup;
-}
-
-/** The gateway's settings behind each provider's Connect account, and (for admins) how to add them. */
-const GatewaySetup = React.forwardRef<HTMLDetailsElement, { items: ProviderSetup[]; isAdmin: boolean }>(
-  ({ items, isAdmin }, ref) => (
-    <details ref={ref} className="group border-t border-gp-line pt-4">
-      <summary className="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm text-[15px]/normal font-semibold text-gp-link">
-        Gateway setup
-      </summary>
-      <div className={cx(card, 'mt-3')}>
-        {items.map(({ key, provider, tools, setup }) => {
-          const status = SETUP_STATUS[setup];
-          return (
-            <div key={key} className="border-t border-gp-line first:border-t-0">
-              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-4 max-md:px-4">
-                <div className="min-w-0 flex-1 basis-64">
-                  <h3 className="text-base/snug font-semibold text-white">{provider.requirement.title}</h3>
-                  <p className="mt-1 text-sm/normal text-gp-fg-2">
-                    {provider.requirement.description} Used by {tools.map((tool) => tool.name).join(', ')}.
-                  </p>
-                </div>
-                <Status tone={status.tone}>{status.label}</Status>
-              </div>
-              {setup !== 'ready' ? (
-                <div className="border-t border-gp-line px-5 py-4 text-sm/normal text-gp-fg-2 max-md:px-4">
-                  {isAdmin ? (
-                    key === 'google' ? (
-                      <GoogleSetupSteps />
-                    ) : key === 'github' ? (
-                      <GitHubSetupSteps />
-                    ) : (
-                      <p>See the README for the gateway settings {provider.name} sign-in needs.</p>
-                    )
-                  ) : (
-                    <p>Only a workspace admin or whoever runs this Gatepoint server can change these settings.</p>
-                  )}
-                </div>
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
-    </details>
-  ),
-);
-GatewaySetup.displayName = 'GatewaySetup';
-
 /** One tool's panel: its Connect button (when it has a connect flow that is set up) and its accounts. */
 const ToolPanel: React.FC<{
   tool: Tool;
@@ -358,7 +258,7 @@ const ToolPanel: React.FC<{
         </ul>
       ) : (
         <EmptyState
-          icon={connectorIcon(tool.id)}
+          icon={connectorIcon(tool.icon)}
           title="No accounts connected yet"
           description={
             !tool.connect
@@ -392,7 +292,7 @@ const ConnectionsPage: React.FC = () => {
   const data = resource.status === 'ready' ? resource.data : null;
   const toolById = (id: string | null) =>
     id ? (data?.tools.find((tool) => tool.id === id) ?? unlistedTool(id)) : null;
-  const disconnectingTool = disconnecting ? toolById(disconnecting.connectorId) : null;
+  const disconnectingTool = disconnecting ? toolById(disconnecting.connectorIds[0] ?? disconnecting.provider) : null;
 
   const onDisconnected = useCallback(
     (upstreamRevoked: boolean) => {
@@ -434,16 +334,22 @@ const ConnectionsPage: React.FC = () => {
     }
   }
 
-  // One setup row per provider, for the tools that connect through it.
-  const providerSetups: ProviderSetup[] = [];
+  // The tools that connect through each provider, and the providers no one can connect through yet.
+  const usedBy: Record<string, Tool[]> = {};
+  const missing: Array<{ key: string; provider: Provider; tools: Tool[] }> = [];
   for (const tool of data?.tools ?? []) {
     const provider = providerOf(tool);
     if (!provider || !tool.connect) continue;
-    const existing = providerSetups.find((item) => item.key === tool.connect!.provider);
+    const key = tool.connect.provider;
+    (usedBy[key] ??= []).push(tool);
+    if (setupOf(tool) !== 'missing') continue;
+    const existing = missing.find((item) => item.key === key);
     if (existing) existing.tools.push(tool);
-    else providerSetups.push({ key: tool.connect.provider, provider, tools: [tool], setup: setupOf(tool) });
+    else missing.push({ key, provider, tools: [tool] });
   }
-  const missing = providerSetups.filter((item) => item.setup === 'missing');
+  // Only an instance admin (an admin of the workspace that owns this server) gets the setup forms.
+  const providerSettings =
+    data?.providerSettings && !(data.providerSettings instanceof Error) ? data.providerSettings : null;
 
   let panels: React.ReactNode;
   if (resource.status === 'error') {
@@ -471,7 +377,7 @@ const ConnectionsPage: React.FC = () => {
           <ToolPanel
             key={tool.id}
             tool={tool}
-            connections={data.connections.filter((connection) => connection.connectorId === tool.id)}
+            connections={data.connections.filter((connection) => connection.connectorIds.includes(tool.id))}
             actions={data.actions}
             isAdmin={data.isAdmin}
             onDisconnect={setDisconnecting}
@@ -521,16 +427,16 @@ const ConnectionsPage: React.FC = () => {
                 icon={Settings}
                 title={`Connecting ${names} isn't set up on this Gatepoint yet.`}
                 action={
-                  data.isAdmin ? (
+                  providerSettings ? (
                     <Button variant="secondary" size="sm" onClick={showSetup}>
                       Show setup steps
                     </Button>
                   ) : undefined
                 }
               >
-                {data.isAdmin
+                {providerSettings
                   ? `The gateway needs ${provider.requirement.adminNeeds} before anyone can connect an account.`
-                  : `Ask a workspace admin, or whoever runs this Gatepoint server, to set up ${provider.requirement.memberNeeds}.`}
+                  : `Ask whoever runs this Gatepoint server to set up ${provider.requirement.memberNeeds}.`}
               </Notice>
             );
           })
@@ -547,8 +453,12 @@ const ConnectionsPage: React.FC = () => {
         </p>
       </div>
 
-      {providerSetups.length ? (
-        <GatewaySetup ref={setupRef} items={providerSetups} isAdmin={data?.isAdmin ?? false} />
+      {providerSettings ? (
+        <GatewaySetup ref={setupRef} settings={providerSettings} usedBy={usedBy} onSaved={() => void reload()} />
+      ) : data?.providerSettings instanceof Error ? (
+        <section className={card}>
+          <LoadError what="the gateway setup" error={data.providerSettings} onRetry={() => void reload()} />
+        </section>
       ) : null}
 
       <DisconnectDialog

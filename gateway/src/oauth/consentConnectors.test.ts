@@ -14,9 +14,10 @@ const ALL_GMAIL = [GMAIL_SCOPES.readonly, GMAIL_SCOPES.compose, GMAIL_SCOPES.sen
 const ALL_GITHUB = Object.values(GITHUB_PERMISSIONS);
 const day = (n: number) => new Date(Date.UTC(2026, 10, n));
 
+// A connection belongs to its connector's provider: Gmail's is a "google" connection.
 function row(connectorId: string, overrides: Partial<ConsentConnectionRow> = {}): ConsentConnectionRow {
   return {
-    connectorId,
+    connectorId: connectorId === "gmail" ? "google" : connectorId,
     status: ConnectionStatus.ACTIVE,
     externalEmail: connectorId === "gmail" ? "priya@acme.com" : "priya-acme",
     grantedScopes: connectorId === "gmail" ? ALL_GMAIL : ALL_GITHUB,

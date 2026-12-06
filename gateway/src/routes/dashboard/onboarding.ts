@@ -1,18 +1,19 @@
 // GET /v1/dashboard/onboarding: the signed-in user's first-run state, read-only. The web app's
 // Home checklist and Connect page read it: the /mcp URL people paste into ChatGPT or Claude,
-// whether the user has an ACTIVE Gmail connection, and whether an MCP client (OAuth consent or
-// a header token) has called /mcp with a live grant of theirs.
+// whether the user has an ACTIVE connection for each connector the gateway runs, and whether an MCP
+// client (OAuth consent or a header token) has called /mcp with a live grant of theirs.
 import express from "express";
 import { ConnectionStatus } from "@prisma/client";
 
 import { getConfig } from "../../config";
-import { GMAIL_CONNECTOR_ID } from "../../connections/google";
+import { connectionKeys, connectorsServedBy } from "../../connections/match";
 import { connectAvailable } from "../../connections/providers";
 import { HttpError } from "../../lib/errors";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 import { oauthUrlsFrom } from "../../oauth/urls";
+import { connectorRegistry } from "../../pipeline/connectors";
 import { prisma } from "../../prisma";
 
 const router = express.Router();
@@ -30,17 +31,17 @@ router.get(
     }
     const config = getConfig();
 
-    const [gmail, grant] = await Promise.all([
-      prisma.connection.findFirst({
+    const [connections, grant] = await Promise.all([
+      prisma.connection.findMany({
         where: {
           tenantId: tenant.id,
           userId: actor.userId,
-          connectorId: GMAIL_CONNECTOR_ID,
+          connectorId: { in: connectionKeys() },
           status: ConnectionStatus.ACTIVE,
         },
         // Newest first, as tool calls pick (pipeline/executeAction.ts selectConnection).
         orderBy: { createdAt: "desc" },
-        select: { externalEmail: true },
+        select: { connectorId: true, grantedScopes: true, externalEmail: true },
       }),
       prisma.agentUserGrant.findFirst({
         // lastUsedAt is set when a client calls /mcp with the grant (mcp/auth.ts). Consent creates the
@@ -53,12 +54,18 @@ router.get(
     res.json({
       // The same value as `resource` in /.well-known/oauth-protected-resource/mcp.
       mcp_url: oauthUrlsFrom(config).resource.href,
-      gmail: {
-        connected: Boolean(gmail),
-        email: gmail?.externalEmail ?? null,
-        // This gateway can run "Connect Gmail" (it has a Google OAuth client and a vault key).
-        can_connect: connectAvailable("google"),
-      },
+      // One entry per connector the gateway runs, in registry order.
+      connectors: connectorRegistry.manifests.map((manifest) => {
+        const connection = connections.find((row) => connectorsServedBy(row).includes(manifest.id));
+        return {
+          connector_id: manifest.id,
+          name: manifest.name,
+          connected: Boolean(connection),
+          email: connection?.externalEmail ?? null,
+          // This gateway can run the connector's "Connect" flow (its provider's client and a vault key).
+          can_connect: manifest.connect ? connectAvailable(manifest.connect.provider) : false,
+        };
+      }),
       client: { connected: Boolean(grant) },
     });
   }),

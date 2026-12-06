@@ -50,8 +50,12 @@ export interface UpstreamFailure {
 
 export interface ConnectorRegistration<TClient = unknown> {
   manifest: ConnectorManifest<TClient>;
-  /** The provider whose connection (Connection.connectorId = manifest.id) the client runs through. */
-  provider: ConnectProvider;
+  /**
+   * The provider whose connection the client runs through: Connection.connectorId is the provider
+   * id, and one connection serves every connector of its provider (whichever scopes it granted).
+   * Always manifest.connect.provider when the manifest has a connect flow.
+   */
+  provider: ConnectProvider | (string & NonNullable<unknown>);
   /** CONNECTOR_MODE=real: the upstream API, with a credential from the connection's vault entry. */
   realClient: ClientFactory<TClient>;
   /** CONNECTOR_MODE=fake: an in-process stand-in. Must not read a credential or leave the process. */
@@ -81,6 +85,10 @@ export interface ConnectorRegistry {
   findAction(actionId: string): AnyActionDefinition | undefined;
   /** The registration for this connector id ("gmail"), if there is one. */
   connector(connectorId: string): RegisteredConnector | undefined;
+  /** The provider whose connections serve this connector (Connection.connectorId), if registered. */
+  providerOf(connectorId: string): string | undefined;
+  /** Every registered connector of a provider, in registration order. */
+  connectorsOf(provider: string): readonly RegisteredConnector[];
 }
 
 /**
@@ -118,13 +126,29 @@ export function createConnectorRegistry(registrations: readonly RegisteredConnec
   }
 
   const connectors = Object.freeze([...registrations]);
-  return Object.freeze({
+  current = Object.freeze({
     connectors,
     manifests: Object.freeze(connectors.map((registration) => registration.manifest)),
     actions: Object.freeze([...byActionId.values()]),
     findAction: (actionId: string) => byActionId.get(actionId),
     connector: (connectorId: string) => byConnectorId.get(connectorId),
+    providerOf: (connectorId: string) => byConnectorId.get(connectorId)?.provider,
+    connectorsOf: (provider: string) => connectors.filter((registration) => registration.provider === provider),
   });
+  return current;
+}
+
+let current: ConnectorRegistry | undefined;
+
+/**
+ * The registry built last. The gateway builds one, at startup (pipeline/connectors), so this is the
+ * one it runs on; a test that builds its own registry in place of it gets that one. For modules the
+ * registry's adapters themselves import (the OAuth helper), which cannot import pipeline/connectors
+ * without a cycle. Throws before any registry is built.
+ */
+export function currentConnectorRegistry(): ConnectorRegistry {
+  if (!current) throw new Error("No connector registry has been built yet.");
+  return current;
 }
 
 /** The client factory for a connector: a test override, else the one for CONNECTOR_MODE. */

@@ -10,7 +10,7 @@ import { createHash, randomBytes } from "crypto";
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EXPIRED_STATE_GRACE_MS } from "../lib/stateSweep";
 import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
@@ -415,18 +415,19 @@ describe.skipIf(!databaseUrl)("GitHub connections (real database, fake GitHub)",
 
     it("refuses an expired state", async () => {
       const started = await start(t.tokens.viewer);
-      await prisma.oAuthState.update({
-        where: { stateHash: createHash("sha256").update(started.state).digest("hex") },
-        data: { expiresAt: new Date(Date.now() - 1000) },
-      });
       const before = await tenantRows();
       const exchangesBefore = fake.requestsTo("/login/oauth/access_token").length;
+      const code = approve(started, newUser());
 
-      const response = await callback(
-        t.tokens.viewer,
-        { code: approve(started, newUser()), state: started.state },
-        started.cookie,
-      );
+      // Move only this process's clock past the TTL: a row expired in the database could be swept
+      // by another test file's /start meanwhile, which would answer invalid_state instead.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + github.GITHUB_STATE_TTL_MS + 1000 });
+      let response: Awaited<ReturnType<typeof callback>>;
+      try {
+        response = await callback(t.tokens.viewer, { code, state: started.state }, started.cookie);
+      } finally {
+        vi.useRealTimers();
+      }
       expect(response.headers.location).toBe(errorRedirect("state_expired"));
       expect(fake.requestsTo("/login/oauth/access_token")).toHaveLength(exchangesBefore);
       await expectNoNewRows(before);

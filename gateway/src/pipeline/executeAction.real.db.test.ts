@@ -112,7 +112,7 @@ describe.skipIf(!databaseUrl)("executeAction with the real Gmail client (fake Go
       data: {
         tenantId: t.tenantId,
         userId: user.id,
-        connectorId: "gmail",
+        connectorId: "google",
         externalAccountId: `sub-${randomBytes(4).toString("hex")}`,
         externalEmail: "priya@acme.com",
         grantedScopes: SCOPES,

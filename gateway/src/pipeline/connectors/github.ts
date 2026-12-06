@@ -12,7 +12,7 @@ import {
   type GitHubClient,
 } from "@gatepoint/connectors";
 
-import { getConfig } from "../../config";
+import { providerConfig } from "../../providers/credentials";
 import { getGitHubAccessToken, GitHubConnectionError } from "../../connections/github";
 import { defineConnector, type ClientFactory, type ConnectionRef, type UpstreamFailure } from "../connectorRegistry";
 
@@ -53,7 +53,7 @@ export function realGitHubClientFactory(baseUrl?: string): GitHubClientFactory {
     let lastToken: string | undefined;
     let rejected: string | undefined;
     const rest = createGitHubClient({
-      baseUrl: baseUrl ?? getConfig().github?.apiUrl,
+      baseUrl: baseUrl ?? providerConfig("github")?.apiUrl,
       async getAccessToken() {
         const { accessToken } = await getGitHubAccessToken(ref, {
           log,

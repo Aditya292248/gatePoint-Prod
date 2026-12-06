@@ -1,6 +1,12 @@
 // Public API of @gatepoint/connectors. Connector manifests in code are the source of truth for the
 // actions the gateway exposes; nothing here touches the database, the token vault or HTTP routes.
+// A connector folder is one `export *` line below; listing its manifest in CONNECTORS (connectors.ts)
+// wires it into the gateway.
 export * from "./types.js";
+export * from "./scopes.js";
+export * from "./defaults.js";
+export * from "./wording.js";
+export * from "./connectors.js";
 export * from "./gmail/index.js";
 export * from "./github/index.js";
 export * from "./calendar/index.js";

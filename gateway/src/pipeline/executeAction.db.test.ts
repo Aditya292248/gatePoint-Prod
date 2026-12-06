@@ -55,7 +55,7 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
       data: {
         tenantId: t.tenantId,
         userId: userId(),
-        connectorId: "gmail",
+        connectorId: "google",
         externalAccountId: `sub-${randomBytes(4).toString("hex")}`,
         externalEmail: "priya@acme.com",
         grantedScopes: ALL_GMAIL_SCOPES,
@@ -465,7 +465,7 @@ describe.skipIf(!databaseUrl)("executeAction (real database, fake Gmail)", () =>
         data: {
           tenantId: t.tenantId,
           userId: user.id,
-          connectorId: "gmail",
+          connectorId: "google",
           externalAccountId: `sub-${randomBytes(4).toString("hex")}`,
           externalEmail: "gone@acme.com",
           grantedScopes: ALL_GMAIL_SCOPES,

@@ -11,6 +11,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../../test/db";
 
 const databaseUrl = useTestDatabase();
+
+// The onboarding entry for Gmail: one per connector the gateway runs.
+const gmailOf = (body: { connectors: { connector_id: string }[] }) =>
+  body.connectors.find((connector) => connector.connector_id === "gmail");
 process.env.PUBLIC_BASE_URL = "https://gatepoint.example.test";
 
 describe.skipIf(!databaseUrl)("GET /v1/dashboard/onboarding (real database)", () => {
@@ -51,7 +55,7 @@ describe.skipIf(!databaseUrl)("GET /v1/dashboard/onboarding (real database)", ()
     const response = await request(app).get("/v1/dashboard/onboarding").set(as(t.tokens.reviewer));
 
     expect(response.status).toBe(200);
-    expect(response.body.gmail).toMatchObject({ connected: true, email: t.connectionEmail });
+    expect(gmailOf(response.body)).toMatchObject({ connected: true, email: t.connectionEmail });
     expect(response.body.client).toEqual({ connected: false });
   });
 
@@ -61,7 +65,7 @@ describe.skipIf(!databaseUrl)("GET /v1/dashboard/onboarding (real database)", ()
     const response = await request(app).get("/v1/dashboard/onboarding").set(as(t.tokens.reviewer));
 
     expect(response.status).toBe(200);
-    expect(response.body.gmail).toMatchObject({ connected: true, email: t.connectionEmail });
+    expect(gmailOf(response.body)).toMatchObject({ connected: true, email: t.connectionEmail });
     expect(response.body.client).toEqual({ connected: true });
   });
 
@@ -70,7 +74,7 @@ describe.skipIf(!databaseUrl)("GET /v1/dashboard/onboarding (real database)", ()
     const response = await request(app).get("/v1/dashboard/onboarding").set(as(t.tokens.viewer));
 
     expect(response.status).toBe(200);
-    expect(response.body.gmail).toMatchObject({ connected: false, email: null });
+    expect(gmailOf(response.body)).toMatchObject({ connected: false, email: null });
     expect(response.body.client).toEqual({ connected: false });
     expect(JSON.stringify(response.body)).not.toContain(t.connectionEmail);
   });
@@ -82,7 +86,7 @@ describe.skipIf(!databaseUrl)("GET /v1/dashboard/onboarding (real database)", ()
     const response = await request(app).get("/v1/dashboard/onboarding").set(as(t.tokens.reviewer));
 
     expect(response.status).toBe(200);
-    expect(response.body.gmail).toMatchObject({ connected: false, email: null });
+    expect(gmailOf(response.body)).toMatchObject({ connected: false, email: null });
     expect(response.body.client).toEqual({ connected: false });
   });
 
