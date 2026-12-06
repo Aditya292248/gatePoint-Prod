@@ -121,9 +121,15 @@ describe("loadConfig", () => {
       const error = configError({ ...VALID_ENV, ...PRODUCTION });
 
       expect(error.issues).toEqual([
-        "VAULT_KEK_V1 is required in production: the credential vault encrypts stored credentials with it (generate one with: openssl rand -base64 32).",
+        "VAULT_KEK_V1 is required in production: the credential vault encrypts stored credentials with it. Mount a volume at /data (or set GATEPOINT_DATA_DIR to a directory) and the gateway generates one into secrets.json there on first start, or set it yourself. (Generate one with: openssl rand -base64 32.)",
       ]);
       expect(configError({ ...VALID_ENV, ...PRODUCTION, VAULT_KEK_V1: "" }).issues).toHaveLength(1);
+      // An operator's own keyring: the gateway generates nothing for it, so no /data hint.
+      expect(
+        configError({ ...VALID_ENV, ...PRODUCTION, VAULT_KEK_CURRENT_VERSION: "2", VAULT_KEK_V1: kek() }).issues,
+      ).toEqual([
+        "VAULT_KEK_V2 is required in production: the credential vault encrypts stored credentials with it. (Generate one with: openssl rand -base64 32.)",
+      ]);
     });
 
     it("starts without a KEK outside production, with the vault unconfigured", () => {

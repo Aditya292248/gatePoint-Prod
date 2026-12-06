@@ -18,6 +18,7 @@ import {
   type PermissionsData,
   type PreviewCall,
   type PreviewChange,
+  type RuleChange,
   type RulePreview,
   type ConditionField,
   type RuleCondition,
@@ -98,7 +99,7 @@ export async function fetchHomeStats(): Promise<HomeStats> {
   };
 }
 
-// ---------- Permissions: GET/PUT/DELETE /v1/dashboard/rules ----------
+// ---------- Permissions: GET/PATCH /v1/dashboard/rules ----------
 
 type WireEffect = 'ALLOW' | 'ASK' | 'BLOCK';
 
@@ -118,6 +119,8 @@ export interface RulesResponse {
     name: string;
     description?: string | null;
     verb_labels?: Partial<Record<VerbId, string>>;
+    /** The manifest's icon name ("mail"); older gateways leave it out. */
+    icon?: string;
     connect?: { provider: string; path: string; available: boolean } | null;
   }>;
   agents: Array<{ key: string; name: string; kind: 'SDK' | 'MCP_CLIENT' | null }>;
@@ -135,7 +138,19 @@ export interface RulesResponse {
       kind: ConditionField['kind'];
       label: string;
       false_label: string | null;
+      format?: 'repository' | null;
       operators: string[];
+    }>;
+    condition_presets?: Array<{
+      id: string;
+      label: string;
+      description: string;
+      field: string;
+      operator: string;
+      value: boolean | null;
+      effect: WireEffect;
+      entry_label: string | null;
+      sentences: Record<WireEffect, string>;
     }>;
   }>;
   cells: Array<{
@@ -170,7 +185,19 @@ export const VERBS: Verb[] = [
 
 const VERB_IDS = new Set<string>(VERBS.map((verb) => verb.id));
 
-const TOOL_ICONS: Record<string, IconName> = { gmail: 'mail', calendar: 'calendar', drive: 'hard-drive' };
+// The icons a connector manifest may name (CONNECTOR_ICONS in @gatepoint/connectors); anything else is a plug.
+const TOOL_ICONS: ReadonlySet<string> = new Set<IconName>([
+  'mail',
+  'calendar',
+  'hard-drive',
+  'github',
+  'file-text',
+  'table',
+  'list',
+  'plug',
+]);
+const toolIcon = (icon: string | undefined): IconName =>
+  icon !== undefined && TOOL_ICONS.has(icon) ? (icon as IconName) : 'plug';
 
 const AGENT_LOOK: Record<'SDK' | 'MCP_CLIENT', { sub: string; icon: IconName }> = {
   MCP_CLIENT: { sub: 'AI app connected through MCP', icon: 'message-circle' },
@@ -209,12 +236,32 @@ export function toPermissionsData(response: RulesResponse): PermissionsData {
       title: action.title,
       args: action.args,
       scopes: action.scopes ?? [],
+      riskTier: action.risk_tier,
+      defaultDecision: FROM_WIRE[action.default_effect] ?? 'block',
       conditionFields: action.condition_fields.map((field) => ({
         field: field.field,
         kind: field.kind,
         label: field.label,
         falseLabel: field.false_label,
         operators: field.operators,
+        format: field.format ?? null,
+        presets: (action.condition_presets ?? [])
+          .filter((preset) => preset.field === field.field)
+          .map((preset) => ({
+            id: preset.id,
+            label: preset.label,
+            description: preset.description,
+            field: preset.field,
+            operator: preset.operator,
+            value: preset.value,
+            decision: FROM_WIRE[preset.effect],
+            entryLabel: preset.entry_label,
+            sentences: {
+              allow: preset.sentences.ALLOW,
+              ask: preset.sentences.ASK,
+              block: preset.sentences.BLOCK,
+            },
+          })),
       })),
     }));
 
@@ -236,7 +283,7 @@ export function toPermissionsData(response: RulesResponse): PermissionsData {
     tools: response.connectors.map((connector) => ({
       id: connector.id,
       name: connector.name,
-      icon: TOOL_ICONS[connector.id] ?? 'activity',
+      icon: toolIcon(connector.icon),
       description: connector.description ?? null,
       verbLabels: connector.verb_labels ?? {},
       connect: connector.connect ?? null,
@@ -263,23 +310,28 @@ export async function fetchPermissions(): Promise<PermissionsData> {
 }
 
 /**
- * Saves one row's rules for the actions of a cell: one PUT /v1/dashboard/rules/:agentKey/:actionId
- * per action, one after another (each is its own transaction and decision log entry). Stops at the
- * first error; `onSaved` says which ones the gateway accepted, and the caller should reload the
- * grid to show what was saved.
+ * Saves several actions of one row at once: PATCH /v1/dashboard/rules/:agentKey. `agentId` is the
+ * scope, ALL_AGENTS ("*") for the workspace default or one agent's id, and every change goes to that
+ * row only. The gateway applies them in one transaction, so either all of them are saved or none
+ * is (a custom cell, an invalid condition or a concurrent save refuses the whole batch). A reset
+ * drops the agent's own rule so it follows the workspace default again.
  */
-export async function saveRules(
-  agentId: string,
-  updates: ActionRuleUpdate[],
-  onSaved?: (index: number) => void,
-): Promise<void> {
-  for (const [index, update] of updates.entries()) {
-    await gatewayRequest(rulePath(agentId, update.actionId), {
-      method: 'PUT',
-      body: JSON.stringify({ effect: TO_WIRE[update.decision], conditions: update.conditions.map(conditionToWire) }),
-    });
-    onSaved?.(index);
-  }
+export async function saveRuleChanges(agentId: string, changes: RuleChange[]): Promise<void> {
+  if (!changes.length) return;
+  await gatewayRequest(`/v1/dashboard/rules/${encodeURIComponent(agentId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      changes: changes.map((change) =>
+        'reset' in change
+          ? { action_id: change.actionId, reset: true }
+          : {
+              action_id: change.actionId,
+              effect: TO_WIRE[change.decision],
+              conditions: change.conditions.map(conditionToWire),
+            },
+      ),
+    }),
+  });
 }
 
 /** POST /v1/dashboard/rules/:agentKey/:actionId/preview, as the gateway sends it. */
@@ -353,21 +405,6 @@ export async function previewRules(
     calls,
     limits: [...new Set(answers.flatMap(({ wire }) => wire.limits))],
   };
-}
-
-/**
- * Drops an agent's own rules for these actions, so it follows All agents again: one
- * DELETE /v1/dashboard/rules/:agentKey/:actionId per action. Stops at the first error.
- */
-export async function clearRules(
-  agentId: string,
-  actionIds: string[],
-  onCleared?: (index: number) => void,
-): Promise<void> {
-  for (const [index, actionId] of actionIds.entries()) {
-    await gatewayRequest(rulePath(agentId, actionId), { method: 'DELETE' });
-    onCleared?.(index);
-  }
 }
 
 /**

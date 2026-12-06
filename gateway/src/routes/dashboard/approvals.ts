@@ -12,6 +12,7 @@ import {
   argsForReview,
   reviewReason,
   storedDerivedFacts,
+  storedTarget,
   summarizeAction,
   type ApprovalFlag,
 } from "../../approvals/summary";
@@ -164,6 +165,7 @@ function toItem(row: InboxRow, people: People, missingArgs: Map<string, unknown>
     reviewedArgs(row, missingArgs),
     storedDerivedFacts(call.evaluatedPayload),
     people.verifiedDomains,
+    storedTarget(call.evaluatedPayload),
   );
   return {
     id: row.id,
@@ -240,6 +242,8 @@ router.get(
         args: argsForReview(reviewedArgs(row, missingArgs)),
         args_hash: row.argsHash,
         derived: storedDerivedFacts(row.toolCall?.evaluatedPayload) ?? {},
+        // What the decision covered, with an omitted branch resolved ({ repo, branch }); null if none.
+        target: storedTarget(row.toolCall?.evaluatedPayload),
       },
     });
   }),

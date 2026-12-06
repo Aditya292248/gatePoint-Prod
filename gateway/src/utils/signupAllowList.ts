@@ -2,12 +2,12 @@
 //
 // A comma-separated list where each entry is an exact address ("priya@acme.com") or a whole
 // domain ("@acme.com"). Entries and the addresses checked against them are trimmed and
-// lowercased, and domains are compared in the IDNA/punycode form @gatepoint/policy uses for
-// recipient domains, so "@Bücher.de" and "x@xn--bcher-kva.de" match.
+// lowercased, and domains are compared in the IDNA/punycode form (utils/accountEmail.ts, the same
+// spelling accounts and sign-up invitations use), so "@Bücher.de" and "x@xn--bcher-kva.de" match.
 //
 // Unset or empty means no list: anyone may sign up. Pure: config.ts parses it at startup, and
 // portal/signupGate.ts enforces it.
-import { recipientDomains } from "@gatepoint/policy";
+import { splitAccountEmail as splitAddress } from "./accountEmail";
 
 export const SIGNUP_ALLOWED_EMAILS_VARIABLE = "SIGNUP_ALLOWED_EMAILS";
 
@@ -21,22 +21,6 @@ export interface SignupAllowList {
 // What may not appear in the part before "@": whitespace, list and address syntax, and "*",
 // which would read as a wildcard but would only ever match a literal "*".
 const BAD_LOCAL_PART = /[\s@,;<>()"[\]\\*]/;
-
-/** One domain to its normalized form, or null when it is not a clean domain name. */
-function normalizeDomain(domain: string): string | null {
-  if (domain === "" || domain.includes(",") || domain.includes(";")) return null;
-  const [normalized, ...rest] = recipientDomains([domain]);
-  return typeof normalized === "string" && rest.length === 0 ? normalized : null;
-}
-
-/** "local@domain" with the local part lowercased and the domain normalized, or null. */
-function splitAddress(value: string): { local: string; domain: string } | null {
-  const text = value.trim().toLowerCase();
-  const at = text.lastIndexOf("@");
-  if (at < 0) return null;
-  const domain = normalizeDomain(text.slice(at + 1));
-  return domain === null ? null : { local: text.slice(0, at), domain };
-}
 
 /**
  * Parses SIGNUP_ALLOWED_EMAILS. Returns null (no list, open sign-up) when unset or blank; pushes

@@ -384,7 +384,7 @@ describe.skipIf(!databaseUrl)("decision log entries written by the gateway (real
       data: {
         tenantId: t.tenantId,
         userId: t.userIds.admin,
-        connectorId: "gmail",
+        connectorId: "google",
         externalAccountId: `sub-${randomBytes(4).toString("hex")}`,
         externalEmail: "priya@acme.com",
         grantedScopes: [GMAIL_SCOPES.readonly, GMAIL_SCOPES.compose, GMAIL_SCOPES.send],
@@ -602,7 +602,7 @@ describe.skipIf(!databaseUrl)("decision log entries written by the gateway (real
         kind: "connection.revoked",
         payload: {
           connectionId: t.connectionId,
-          connectorId: "gmail",
+          connectorId: "google",
           ownerUserId: t.userIds.reviewer,
           revokedByUserId: t.userIds.reviewer,
         },

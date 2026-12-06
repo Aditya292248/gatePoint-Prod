@@ -4,7 +4,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthProvider } from '../context/AuthContext';
 import { json, stubFetch } from '../test/fetchStub';
@@ -231,5 +231,117 @@ describe('sign-up allow-list', () => {
 
     expect(await screen.findByText('This Gatepoint only accepts invited emails.')).toBeInTheDocument();
     expect(screen.queryByTestId('landed')).not.toBeInTheDocument();
+  });
+});
+
+// A gateway with SIGNUP_ALLOWED_EMAILS needs a sign-up invitation for password sign-up (audit #8).
+// The operator's link is /dashboard#signup_invite=<secret>: the secret stays out of request URLs.
+describe('sign-up invitation link', () => {
+  const SECRET = `gpsi_${'a'.repeat(43)}`;
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+    window.sessionStorage.clear();
+  });
+
+  const created = () =>
+    json(201, {
+      tenant_id: 't-1',
+      tenant_name: 'Acme Support',
+      user_id: 'u-1',
+      email: 'priya@acme.com',
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+
+  async function fillSignup({ typeEmail = true } = {}) {
+    await userEvent.type(screen.getByLabelText('Tenant name'), 'Acme Support');
+    if (typeEmail) await userEvent.type(screen.getByLabelText('Email'), 'priya@acme.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'correct-horse');
+    await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+  }
+
+  it('opens on sign-up and sends the invitation with the form', async () => {
+    window.history.replaceState(null, '', `/dashboard#signup_invite=${SECRET}`);
+    const { calls } = stubFetch({
+      'POST /v1/portal/signup': () =>
+        json(201, {
+          tenant_id: 't-1',
+          tenant_name: 'Acme Support',
+          user_id: 'u-1',
+          email: 'priya@acme.com',
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        }),
+      'GET /v1/dashboard/tenant': () => json(200, { tenant: { id: 't-1', name: 'Acme Support' } }),
+    });
+    renderLogin('/dashboard');
+
+    expect(screen.getByText(/You were invited/)).toBeInTheDocument();
+    // The secret leaves the address bar once read, and the form still sends it.
+    expect(window.location.hash).toBe('');
+    expect(window.location.pathname).toBe('/dashboard');
+    await fillSignup();
+
+    expect(await screen.findByTestId('landed')).toHaveTextContent('/home');
+    const signup = calls.find((call) => call.path === '/v1/portal/signup')!;
+    expect(signup.body).toMatchObject({ email: 'priya@acme.com', invitation: SECRET });
+    expect(calls.every((call) => !call.url.includes(SECRET))).toBe(true);
+  });
+
+  it('fills in and locks the invited address', async () => {
+    window.history.replaceState(null, '', `/dashboard#signup_invite=${SECRET}&email=priya%40acme.com`);
+    const { calls } = stubFetch({
+      'POST /v1/portal/signup': created,
+      'GET /v1/dashboard/tenant': () => json(200, { tenant: { id: 't-1', name: 'Acme Support' } }),
+    });
+    renderLogin('/dashboard');
+
+    const email = screen.getByLabelText('Email') as HTMLInputElement;
+    expect(email.value).toBe('priya@acme.com');
+    expect(email.readOnly).toBe(true);
+    await fillSignup({ typeEmail: false });
+
+    expect(await screen.findByTestId('landed')).toHaveTextContent('/home');
+    const signup = calls.find((call) => call.path === '/v1/portal/signup')!;
+    expect(signup.body).toMatchObject({ email: 'priya@acme.com', invitation: SECRET });
+  });
+
+  it('keeps the invitation when the page is reloaded after the link was read', async () => {
+    window.history.replaceState(null, '', `/dashboard#signup_invite=${SECRET}&email=priya%40acme.com`);
+    const { calls } = stubFetch({
+      'POST /v1/portal/signup': created,
+      'GET /v1/dashboard/tenant': () => json(200, { tenant: { id: 't-1', name: 'Acme Support' } }),
+    });
+    const first = renderLogin('/dashboard');
+    expect(window.location.hash).toBe('');
+    first.unmount();
+
+    // The reload: same tab, the link's fragment is gone from the address bar.
+    renderLogin('/dashboard');
+    expect(screen.getByText(/You were invited/)).toBeInTheDocument();
+    expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('priya@acme.com');
+    await fillSignup({ typeEmail: false });
+
+    expect(await screen.findByTestId('landed')).toHaveTextContent('/home');
+    expect(calls.find((call) => call.path === '/v1/portal/signup')!.body).toMatchObject({ invitation: SECRET });
+    // Used up: the next visit in this tab is an ordinary sign-in page.
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it('sends no invitation without a link, and shows the gateway refusal', async () => {
+    window.history.replaceState(null, '', '/dashboard');
+    const refusal =
+      'This Gatepoint only accepts invited emails. Open the invitation link you were sent, or continue with Google if this is a Gmail or Google Workspace address.';
+    const { calls } = stubFetch({
+      'POST /v1/portal/signup': () => json(403, { error: { code: 'invitation_required', message: refusal } }),
+    });
+    renderLogin('/dashboard');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create tenant' }));
+    expect(screen.queryByText(/You were invited/)).not.toBeInTheDocument();
+    await fillSignup();
+
+    expect(await screen.findByText(refusal)).toBeInTheDocument();
+    const body = calls.find((call) => call.path === '/v1/portal/signup')!.body as Record<string, unknown>;
+    expect(body.invitation).toBeUndefined();
   });
 });

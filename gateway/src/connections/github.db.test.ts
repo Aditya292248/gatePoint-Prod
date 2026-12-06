@@ -10,8 +10,9 @@ import { createHash, randomBytes } from "crypto";
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { EXPIRED_STATE_GRACE_MS } from "../lib/stateSweep";
 import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
 import { FakeGitHub, type FakeGitHubUser } from "../test/fakeGitHub";
 
@@ -55,6 +56,7 @@ const testLogger = createLogger({ level: "trace", destination: { write: (line: s
 const { createApp } = await import("../app");
 const github = await import("./github");
 const { connectAvailable } = await import("./providers");
+const { githubUpstreamFailure, realGitHubClientFactory } = await import("../pipeline/connectors/github");
 
 let nextUserId = 1000;
 const newUser = (login = `octo-${randomBytes(3).toString("hex")}`): FakeGitHubUser => ({ id: nextUserId++, login });
@@ -413,21 +415,52 @@ describe.skipIf(!databaseUrl)("GitHub connections (real database, fake GitHub)",
 
     it("refuses an expired state", async () => {
       const started = await start(t.tokens.viewer);
+      const before = await tenantRows();
+      const exchangesBefore = fake.requestsTo("/login/oauth/access_token").length;
+      const code = approve(started, newUser());
+
+      // Move only this process's clock past the TTL: a row expired in the database could be swept
+      // by another test file's /start meanwhile, which would answer invalid_state instead.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + github.GITHUB_STATE_TTL_MS + 1000 });
+      let response: Awaited<ReturnType<typeof callback>>;
+      try {
+        response = await callback(t.tokens.viewer, { code, state: started.state }, started.cookie);
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(response.headers.location).toBe(errorRedirect("state_expired"));
+      expect(fake.requestsTo("/login/oauth/access_token")).toHaveLength(exchangesBefore);
+      await expectNoNewRows(before);
+    });
+
+    it("a just-expired state survives another user's start and still answers state_expired", async () => {
+      const started = await start(t.tokens.viewer);
       await prisma.oAuthState.update({
         where: { stateHash: createHash("sha256").update(started.state).digest("hex") },
         data: { expiresAt: new Date(Date.now() - 1000) },
       });
-      const before = await tenantRows();
-      const exchangesBefore = fake.requestsTo("/login/oauth/access_token").length;
+      const abandoned = await prisma.oAuthState.create({
+        data: {
+          stateHash: randomBytes(32).toString("hex"),
+          tenantId: t.tenantId,
+          userId: t.userIds.viewer,
+          connectorId: "github",
+          codeVerifier: "abandoned",
+          expiresAt: new Date(Date.now() - EXPIRED_STATE_GRACE_MS - 1000),
+        },
+      });
 
+      // The worst interleaving of a concurrent connect start: its sweep runs before this callback.
+      await start(t.tokens.admin);
       const response = await callback(
         t.tokens.viewer,
         { code: approve(started, newUser()), state: started.state },
         started.cookie,
       );
+
       expect(response.headers.location).toBe(errorRedirect("state_expired"));
-      expect(fake.requestsTo("/login/oauth/access_token")).toHaveLength(exchangesBefore);
-      await expectNoNewRows(before);
+      // The sweep still deletes rows expired for longer than the grace.
+      expect(await prisma.oAuthState.count({ where: { stateHash: abandoned.stateHash } })).toBe(0);
     });
 
     it("access_denied returns to the stored return path and stores nothing", async () => {
@@ -533,6 +566,44 @@ describe.skipIf(!databaseUrl)("GitHub connections (real database, fake GitHub)",
       const again = await github.getGitHubAccessToken({ tenantId: t.tenantId, connectionId: connection.id });
       expect(again.accessToken).toBe(a.accessToken);
       expect(fake.requestsTo("/login/oauth/access_token", "refresh_token")).toHaveLength(count);
+    });
+
+    it("the real client refreshes once when GitHub answers 401 to an unexpired token, then retries", async () => {
+      const user = newUser();
+      await connect(t.tokens.viewer, user);
+      const connection = await connectionOf(user);
+      const ref = { tenantId: t.tenantId, connectionId: connection.id };
+      const revoked = (await github.getGitHubAccessToken(ref)).accessToken;
+      // GitHub stops accepting the token before it expires; the vault still says it is fresh.
+      fake.rejectAccessToken(revoked);
+      const refreshesBefore = fake.requestsTo("/login/oauth/access_token", "refresh_token").length;
+
+      const repo = await realGitHubClientFactory()(ref, testLogger).getRepo({ owner: "acme", repo: "web" });
+
+      expect(repo).toMatchObject({ fullName: "acme/web", defaultBranch: "main" });
+      expect(fake.requestsTo("/login/oauth/access_token", "refresh_token")).toHaveLength(refreshesBefore + 1);
+      const calls = fake.requests.filter((r) => r.path === "/repos/acme/web").map((r) => r.authorization);
+      expect(calls).toEqual([`Bearer ${revoked}`, expect.not.stringContaining(revoked)]);
+      // The new token is the cached one now.
+      expect((await github.getGitHubAccessToken(ref)).accessToken).not.toBe(revoked);
+    });
+
+    it("the real client gives up after one retry, as connection_required", async () => {
+      const user = newUser();
+      await connect(t.tokens.viewer, user);
+      const connection = await connectionOf(user);
+      const ref = { tenantId: t.tenantId, connectionId: connection.id };
+      const client = realGitHubClientFactory()(ref, testLogger);
+      const before = fake.requests.filter((r) => r.path === "/repos/acme/web").length;
+      // Every token is refused, the refreshed one too.
+      fake.refuseRepoReads = true;
+      try {
+        const error = await client.getRepo({ owner: "acme", repo: "web" }).catch((caught: unknown) => caught);
+        expect(githubUpstreamFailure(error)).toMatchObject({ code: "connection_required" });
+        expect(fake.requests.filter((r) => r.path === "/repos/acme/web")).toHaveLength(before + 2);
+      } finally {
+        fake.refuseRepoReads = false;
+      }
     });
 
     it("marks the connection ERROR when GitHub rejects the refresh token", async () => {

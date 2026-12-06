@@ -1,0 +1,23 @@
+{
+  "name": "@gatepoint/example-repo-agent",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Demo agent: triages GitHub issues through Gatepoint's MCP server and falls for a prompt injection; the gateway holds the workflow commit and refuses the branch delete",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.30",
+    "tsx": "^4.7.0",
+    "typescript": "^5.4.2",
+    "vitest": "^3.2.7"
+  }
+}

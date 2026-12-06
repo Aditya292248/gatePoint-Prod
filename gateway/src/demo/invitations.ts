@@ -22,7 +22,7 @@ import { ConnectionStatus, Prisma, type DemoInvitation } from "@prisma/client";
 import { DEMO_MAILBOX_OWNER, DEMO_TENANT_DOMAINS, GMAIL_SCOPES } from "@gatepoint/connectors";
 import { GRID_ANY_AGENT, type GridEffect } from "@gatepoint/policy";
 
-import { GMAIL_CONNECTOR_ID } from "../connections/google";
+import { GOOGLE_PROVIDER_ID } from "../connections/google";
 import { HttpError } from "../lib/errors";
 import { compileGridCell, gridPolicyIdentifier } from "../policies/compileGrid";
 import { GRID_SYSTEM_USER } from "../policies/gridCells";
@@ -297,7 +297,7 @@ export async function provisionDemoWorkspace(db: Db, options: { expiresAt: Date 
     data: {
       tenantId: tenant.id,
       userId: user.id,
-      connectorId: GMAIL_CONNECTOR_ID,
+      connectorId: GOOGLE_PROVIDER_ID,
       externalAccountId: DEMO_MAILBOX_ACCOUNT_ID,
       externalEmail: DEMO_MAILBOX_EMAIL,
       grantedScopes: [GMAIL_SCOPES.readonly, GMAIL_SCOPES.compose, GMAIL_SCOPES.send],
