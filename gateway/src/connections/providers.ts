@@ -1,10 +1,26 @@
-// Whether this gateway can run a provider's "Connect account" flow, for the dashboard to show or
-// hide the button per connector (GET /v1/dashboard/rules → connectors[].connect.available).
+// The connect providers this gateway knows: how each one's "Connect account" flow is set up, how a
+// tool call gets an access token for one of its connections, and how a connection is disconnected.
+// This is the only provider-specific table in the gateway; connectors name their provider in their
+// manifest (connect.provider), and everything else (tool lists, consent, the dashboard, the
+// pipeline) goes through here.
+//
+// A provider on the generic OAuth 2.0 helper (oauth2.ts) is one createOAuth2Provider definition plus
+// one entry below (oauth2Entry); its /v1/connections/<id>/start and /callback routes are registered
+// from this table (routes/connections/oauth2.ts).
 import type { ConnectProvider } from "@gatepoint/connectors";
+import type { Connection } from "@prisma/client";
 
 import { getConfig, type Config } from "../config";
+import type { Logger } from "../lib/logger";
+import type { ConnectionRef, UpstreamFailure } from "../pipeline/connectorRegistry";
+import { revokeGitHubConnection } from "./github";
+import { googleProvider } from "./google";
+import { providerOfConnectionKey } from "./keys";
+import { oauth2ConnectionFailure, type OAuth2Provider } from "./oauth2";
 
 export interface ConnectProviderEntry {
+  /** "Google": how the dashboard and messages name the account. */
+  name: string;
   /** The provider's client (OAuth client, app credentials) is configured on this gateway. */
   configured(config: Config): boolean;
   /**
@@ -12,6 +28,33 @@ export interface ConnectProviderEntry {
    * GitHub in CONNECTOR_MODE=fake stores a demo connection with no credential.
    */
   needsVault?(config: Config): boolean;
+  /**
+   * An access token for one tool call on one of its connections; forceRefresh after the upstream
+   * refused the last one. Required for a connector that runs on its manifest's client kit.
+   */
+  accessToken?(ref: ConnectionRef, options: { log: Logger; forceRefresh?: boolean }): Promise<string>;
+  /** What an error from accessToken means for the call; undefined when it is not one of its own. */
+  connectionFailure?(error: unknown): UpstreamFailure | undefined;
+  /** Disconnects one of its connections: REVOKED, upstream revoke (best effort), vault row deleted. */
+  revoke(
+    connection: Pick<Connection, "id" | "tenantId" | "connectorId" | "userId">,
+    log: Logger,
+    actor: { revokedByUserId: string | null },
+  ): Promise<{ upstreamRevoked: boolean }>;
+  /** The provider's flow, when it runs on the generic OAuth 2.0 helper. */
+  oauth2?: OAuth2Provider;
+}
+
+/** The entry for a provider on the generic OAuth 2.0 helper. */
+export function oauth2Entry(provider: OAuth2Provider): ConnectProviderEntry {
+  return {
+    name: provider.definition.name,
+    configured: (config) => provider.definition.client(config) !== null,
+    accessToken: async (ref, options) => (await provider.getAccessToken(ref, options)).accessToken,
+    connectionFailure: oauth2ConnectionFailure,
+    revoke: (connection, log, actor) => provider.revoke(connection, log, actor),
+    oauth2: provider,
+  };
 }
 
 /**
@@ -19,17 +62,36 @@ export interface ConnectProviderEntry {
  * ConnectProvider before its entry here is listed as unavailable rather than breaking the build.
  */
 export const CONNECT_PROVIDER_REGISTRY: Readonly<Partial<Record<ConnectProvider, ConnectProviderEntry>>> = {
-  google: { configured: (config) => Boolean(config.google) },
+  google: oauth2Entry(googleProvider),
   github: {
+    name: "GitHub",
     configured: (config) => Boolean(config.github),
     needsVault: (config) => config.github?.mode !== "fake",
+    // Its tool calls run on a hand-written adapter (pipeline/connectors/github.ts) with GitHub App tokens.
+    revoke: (connection, log, actor) => revokeGitHubConnection(connection, log, actor),
   },
 };
+
+/**
+ * The registry entry for a provider id, if this gateway has one. A legacy Connection.connectorId
+ * ("gmail") finds its provider's entry, so such a row can still be disconnected.
+ */
+export function providerEntry(provider: string): ConnectProviderEntry | undefined {
+  const id = providerOfConnectionKey(provider);
+  return Object.prototype.hasOwnProperty.call(CONNECT_PROVIDER_REGISTRY, id)
+    ? CONNECT_PROVIDER_REGISTRY[id as ConnectProvider]
+    : undefined;
+}
+
+/** Every provider on the generic OAuth 2.0 helper, for the connect routes. */
+export function oauth2Providers(): OAuth2Provider[] {
+  return Object.values(CONNECT_PROVIDER_REGISTRY).flatMap((entry) => (entry?.oauth2 ? [entry.oauth2] : []));
+}
 
 /** The provider's client is configured, and (when it stores one) the vault has a key for the sign-in. */
 export function connectAvailable(provider: ConnectProvider): boolean {
   const config = getConfig();
-  const entry = CONNECT_PROVIDER_REGISTRY[provider];
+  const entry = providerEntry(provider);
   if (!entry?.configured(config)) return false;
   return entry.needsVault?.(config) === false || config.vault.configured;
 }

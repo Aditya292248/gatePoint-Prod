@@ -27,7 +27,7 @@ import type {
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
 
@@ -112,7 +112,7 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       data: {
         tenantId: t.tenantId,
         userId: t.userIds.admin,
-        connectorId: "gmail",
+        connectorId: "google",
         externalAccountId: `sub-${randomBytes(4).toString("hex")}`,
         externalEmail: "priya@acme.com",
         grantedScopes: ALL_GMAIL_SCOPES,
@@ -896,7 +896,7 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
           data: {
             tenantId: third.tenantId,
             userId: third.userIds.admin,
-            connectorId: "gmail",
+            connectorId: "google",
             externalAccountId: `sub-active-${randomBytes(4).toString("hex")}`,
             externalEmail: "works@acme.com",
             grantedScopes: ALL_GMAIL_SCOPES,
@@ -907,7 +907,7 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
           data: {
             tenantId: third.tenantId,
             userId: third.userIds.admin,
-            connectorId: "gmail",
+            connectorId: "google",
             externalAccountId: `sub-error-${randomBytes(4).toString("hex")}`,
             externalEmail: "broken@acme.com",
             grantedScopes: ALL_GMAIL_SCOPES,
@@ -1128,11 +1128,14 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
 
     it("refuses an expired request (410)", async () => {
       const requestId = await pendingRequest();
-      await prisma.oAuthAuthorizationRequest.update({
-        where: { id: requestId },
-        data: { expiresAt: new Date(Date.now() - 1000) },
-      });
-      expect((await consentGet(requestId)).status).toBe(410);
+      // Move only this process's clock past the request's lifetime: a row expired in the database
+      // could be swept by another test's /authorize meanwhile, which would answer 404 instead.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 15 * 60 * 1000 + 1000 });
+      try {
+        expect((await consentGet(requestId)).status).toBe(410);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

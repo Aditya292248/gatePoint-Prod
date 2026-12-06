@@ -151,7 +151,7 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
   useEffect(() => {
     let active = true;
     fetchConnections().then(
-      (list) => active && setConnected(new Set(list.map((connection) => connection.connectorId))),
+      (list) => active && setConnected(new Set(list.flatMap((connection) => connection.connectorIds))),
       () => active && setConnected('error'),
     );
     return () => {

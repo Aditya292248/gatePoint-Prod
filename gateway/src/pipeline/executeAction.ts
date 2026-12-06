@@ -35,6 +35,8 @@
  */
 import { createHash } from "crypto";
 import {
+  grantsAction,
+  missingScopes,
   derivePolicyInputs,
   type ActionTarget,
   type AnyActionDefinition,
@@ -60,6 +62,8 @@ import { canonicalize } from "json-canonicalize";
 
 import { APPROVAL_CHANNEL } from "../approvals/listener";
 import { appendDecision, appendDecisionBestEffort, CHAIN_TX_OPTIONS } from "../audit/chain";
+import { connectionKeysOf } from "../connections/keys";
+import { connectionKeyOf } from "../connections/match";
 import { checkApprovalCap, TOO_MANY_PENDING_APPROVALS, type ApprovalCapBreach } from "./approvalCap";
 import { getConfig } from "../config";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
@@ -221,25 +225,30 @@ async function reject(
 }
 
 /**
- * The newest ACTIVE connection of the user for this connector that has every scope the action
- * needs. Users can untick scopes on Google's consent screen, so ACTIVE alone is not enough.
+ * The newest ACTIVE connection of the user, of the action's provider, that grants every scope the
+ * action needs (a broader scope covers a narrower one). Users can untick scopes on Google's consent
+ * screen, and one Google connection may have been granted Gmail but not Calendar, so ACTIVE alone is
+ * not enough.
  */
 async function selectConnection(input: ExecuteActionInput, action: AnyActionDefinition): Promise<Connection> {
-  const connections = await prisma.connection.findMany({
-    where: { tenantId: input.tenantId, userId: input.userId, connectorId: action.connectorId },
-    orderBy: { createdAt: "desc" },
-  });
+  const key = connectionKeyOf(action.connectorId);
+  const connections = key
+    ? await prisma.connection.findMany({
+        where: { tenantId: input.tenantId, userId: input.userId, connectorId: { in: connectionKeysOf(key) } },
+        orderBy: { createdAt: "desc" },
+      })
+    : [];
   const active = connections.filter((connection) => connection.status === ConnectionStatus.ACTIVE);
-  const usable = active.find((connection) => action.scopes.every((scope) => connection.grantedScopes.includes(scope)));
+  const usable = active.find((connection) => grantsAction(connection.grantedScopes, action));
   if (usable) return usable;
 
   if (active.length > 0) {
-    const missingScopes = action.scopes.filter((scope) => !active[0].grantedScopes.includes(scope));
+    const missing = missingScopes(active[0].grantedScopes, action.scopes);
     return reject(
       input,
       "connection_required",
       `Your ${action.connectorId} connection does not grant everything ${action.id} needs; reconnect it and allow all permissions.`,
-      { connectorId: action.connectorId, reason: "missing_scopes", missingScopes },
+      { connectorId: action.connectorId, reason: "missing_scopes", missingScopes: missing },
     );
   }
   const inactive = connections[0];

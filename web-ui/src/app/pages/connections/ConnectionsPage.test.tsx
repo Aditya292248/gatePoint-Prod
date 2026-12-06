@@ -21,7 +21,7 @@ import { apiError, json, stubFetch } from '../../../test/fetchStub';
 import { ToastProvider } from '../../../ui';
 import ConnectionsPage from './ConnectionsPage';
 
-const START_URL = 'http://gateway.test/v1/connections/google/start?return_to=%2Fconnections';
+const START_URL = 'http://gateway.test/v1/connections/google/start?connector=gmail&return_to=%2Fconnections';
 const GMAIL = 'https://www.googleapis.com/auth/gmail';
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -254,6 +254,27 @@ describe('ConnectionsPage', () => {
       ).not.toBeInTheDocument();
     });
 
+    it('lists one Google account under every tool it serves', async () => {
+      renderPage({
+        connections: [
+          wire({ id: 'c-google', connector_id: 'google', provider: 'google', connector_ids: ['gmail', 'calendar'] }),
+        ],
+        routes: withTools([
+          { id: 'gmail', name: 'Gmail' },
+          { id: 'calendar', name: 'Google Calendar' },
+        ]),
+      });
+
+      expect(await screen.findAllByRole('heading', { name: 'priya@acme.test' })).toHaveLength(2);
+      for (const name of ['Gmail', 'Google Calendar']) {
+        expect(
+          within(screen.getByRole('region', { name })).getByRole('heading', { name: 'priya@acme.test' }),
+        ).toBeInTheDocument();
+      }
+      // The provider is not a tool of its own.
+      expect(screen.queryByRole('region', { name: 'Google' })).not.toBeInTheDocument();
+    });
+
     it('words the callback for the connected tool, and connects a new tool through its own connect path', async () => {
       renderPage({
         path: '/connections?connected=calendar',
@@ -283,7 +304,7 @@ describe('ConnectionsPage', () => {
       const calendar = screen.getByRole('region', { name: 'Google Calendar' });
       expect(within(calendar).getByRole('link', { name: 'Connect account for Google Calendar' })).toHaveAttribute(
         'href',
-        'http://gateway.test/v1/connections/google-calendar/start?return_to=%2Fconnections',
+        'http://gateway.test/v1/connections/google-calendar/start?connector=calendar&return_to=%2Fconnections',
       );
       expect(within(calendar).getByText('Agents can read and add events.')).toBeInTheDocument();
       // One Google setup row serves both tools.
@@ -569,7 +590,7 @@ describe('GitHub', () => {
     const github = within(await screen.findByRole('region', { name: 'GitHub' }));
     expect(github.getByRole('link', { name: 'Connect account for GitHub' })).toHaveAttribute(
       'href',
-      'http://gateway.test/v1/connections/github/start?return_to=%2Fconnections',
+      'http://gateway.test/v1/connections/github/start?connector=github&return_to=%2Fconnections',
     );
     const account = within(await row('octo-priya'));
     expect(account.getByText('Connected')).toBeInTheDocument();

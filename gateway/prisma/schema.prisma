@@ -385,8 +385,10 @@ model Connection {
   tenant            Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   userId            String
   user              PortalUser       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  connectorId       String           // "gmail"
-  externalAccountId String           // Google's stable account id (the id_token "sub")
+  // The provider whose account this is ("google", "github"): one connection serves every connector
+  // of the provider whose scopes it was granted (Gmail and Calendar share one Google account).
+  connectorId       String
+  externalAccountId String           // The provider's stable account id (Google's id_token "sub")
   externalEmail     String
   grantedScopes     String[]
   status            ConnectionStatus @default(ACTIVE)

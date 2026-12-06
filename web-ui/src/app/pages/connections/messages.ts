@@ -68,6 +68,8 @@ const CONNECT_ERRORS: Record<string, (tool: string, provider: string) => string>
   invalid_id_token: (_tool, provider) => `Gatepoint couldn't confirm which ${provider} account this is. Try again.`,
   github_error: (_tool, provider) => `${provider} reported a problem. Try again in a minute.`,
   user_lookup_failed: (_tool, provider) => `Gatepoint couldn't confirm which ${provider} account this is. Try again.`,
+  account_lookup_failed: (_tool, provider) =>
+    `Gatepoint couldn't confirm which ${provider} account this is. Try again.`,
   app_not_installed: (tool) =>
     `The Gatepoint app wasn't installed on any GitHub account, so nothing was connected. Start again with Connect ${tool} and install it on the repositories agents may use.`,
   install_requested: () =>
@@ -77,11 +79,16 @@ const CONNECT_ERRORS: Record<string, (tool: string, provider: string) => string>
 /** "Gmail couldn't be connected. Try again." */
 export const connectErrorFallback = (tool: string) => `${tool} couldn't be connected. Try again.`;
 
+// Any provider's "<provider>_error" (its consent screen or callback reported a problem).
+const PROVIDER_ERROR = /^[a-z][a-z0-9]*_error$/;
+
 // The code comes from the address bar, so only own keys count ("constructor" is not a code).
 export const connectErrorMessage = (code: string, tool: string, provider: string): string =>
   Object.prototype.hasOwnProperty.call(CONNECT_ERRORS, code)
     ? CONNECT_ERRORS[code](tool, provider)
-    : connectErrorFallback(tool);
+    : PROVIDER_ERROR.test(code)
+      ? `${provider} reported a problem. Try again in a minute.`
+      : connectErrorFallback(tool);
 
 /** Why a connection in ERROR can't be used, from its last_error code. Codes are never shown as such. */
 export const connectionErrorMessage = (code: string | null, provider: string): string =>

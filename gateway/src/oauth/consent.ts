@@ -17,6 +17,7 @@ import {
   type Prisma,
 } from "@prisma/client";
 
+import { connectionKeys } from "../connections/match";
 import { connectAvailable } from "../connections/providers";
 import { HttpError } from "../lib/errors";
 import { availableActionsFor } from "../mcp/tools";
@@ -157,7 +158,7 @@ export async function describeAuthorizationRequest(request: PendingRequest, acto
       where: {
         tenantId: actor.tenantId,
         userId: actor.userId,
-        connectorId: { in: connectorRegistry.manifests.map((manifest) => manifest.id) },
+        connectorId: { in: connectionKeys() },
       },
       select: { connectorId: true, status: true, externalEmail: true, grantedScopes: true, createdAt: true },
     }),

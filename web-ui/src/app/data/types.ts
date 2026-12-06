@@ -6,7 +6,20 @@ export type VerbId = 'read' | 'create' | 'update' | 'send' | 'delete';
 
 /** Icon names the app knows how to draw; see ../ui/icons.ts. */
 export type IconName =
-  'mail' | 'calendar' | 'hard-drive' | 'message-circle' | 'terminal' | 'users' | 'hash' | 'activity' | 'inbox';
+  | 'mail'
+  | 'calendar'
+  | 'hard-drive'
+  | 'github'
+  | 'file-text'
+  | 'table'
+  | 'list'
+  | 'plug'
+  | 'message-circle'
+  | 'terminal'
+  | 'users'
+  | 'hash'
+  | 'activity'
+  | 'inbox';
 
 export interface Workspace {
   name: string;
@@ -75,7 +88,7 @@ export interface Tool {
 export interface ToolConnect {
   /** Who signs the person in, e.g. "google". */
   provider: string;
-  /** The gateway route that starts it; the page adds ?return_to=<path>. */
+  /** The gateway route that starts it; the page adds ?connector=<tool id>&return_to=<path>. */
   path: string;
   /** Whether this gateway is set up to run it (OAuth client and vault key). */
   available: boolean;
