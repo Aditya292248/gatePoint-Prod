@@ -8,6 +8,7 @@
 import { grantsAction, type AnyActionDefinition } from "@gatepoint/connectors";
 
 import { connectorRegistry } from "../pipeline/connectors";
+import { connectionKeysOf, providerOfConnectionKey } from "./keys";
 
 export interface ConnectionScopes {
   connectorId: string;
@@ -22,7 +23,7 @@ export function connectionKeyOf(connectorId: string): string | undefined {
 /** The connection is of the connector's provider (whatever it was granted). */
 export function connectionIsFor(connection: Pick<ConnectionScopes, "connectorId">, connectorId: string): boolean {
   const key = connectionKeyOf(connectorId);
-  return key !== undefined && connection.connectorId === key;
+  return key !== undefined && providerOfConnectionKey(connection.connectorId) === key;
 }
 
 /** The connection is of the action's provider and grants every scope the action needs. */
@@ -36,12 +37,12 @@ export function connectionServesAction(connection: ConnectionScopes, action: Any
  */
 export function connectorsServedBy(connection: ConnectionScopes): string[] {
   return connectorRegistry
-    .connectorsOf(connection.connectorId)
+    .connectorsOf(providerOfConnectionKey(connection.connectorId))
     .filter(({ manifest }) => manifest.actions.some((action) => grantsAction(connection.grantedScopes, action)))
     .map(({ manifest }) => manifest.id);
 }
 
 /** Every Connection.connectorId a registered connector is served by, for a database filter. */
 export function connectionKeys(): string[] {
-  return [...new Set(connectorRegistry.connectors.map((connector) => connector.provider))];
+  return [...new Set(connectorRegistry.connectors.flatMap((connector) => connectionKeysOf(connector.provider)))];
 }

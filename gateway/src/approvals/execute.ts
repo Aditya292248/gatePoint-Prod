@@ -23,6 +23,7 @@
  */
 import {
   factDriftExplained,
+  grantsAction,
   type ActionTarget,
   type AnyActionDefinition,
   type DerivedFacts,
@@ -260,11 +261,9 @@ async function prepare(
     where: { id: call.connectionId, tenantId: call.tenantId, userId: call.userId },
     select: { id: true, status: true, grantedScopes: true },
   });
-  if (
-    !connection ||
-    connection.status !== ConnectionStatus.ACTIVE ||
-    !action.scopes.every((scope) => connection.grantedScopes.includes(scope))
-  ) {
+  // The same scope test as selecting a connection: a broader granted scope (calendar.events,
+  // contents:write) covers the narrower one an action names (calendar.events.readonly, contents:read).
+  if (!connection || connection.status !== ConnectionStatus.ACTIVE || !grantsAction(connection.grantedScopes, action)) {
     return fail(
       "connection_required",
       `The ${action.connectorId} connection this call was approved for is no longer usable.`,

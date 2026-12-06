@@ -5,6 +5,7 @@ import express from "express";
 import { ConnectionStatus, MembershipRole } from "@prisma/client";
 
 import { connectorsServedBy } from "../../connections/match";
+import { providerOfConnectionKey } from "../../connections/keys";
 import { providerEntry } from "../../connections/providers";
 import { HttpError } from "../../lib/errors";
 import { asyncHandler } from "../../lib/asyncHandler";
@@ -33,7 +34,7 @@ router.get(
         id: connection.id,
         // The provider ("google"); kept as connector_id for older web apps.
         connector_id: connection.connectorId,
-        provider: connection.connectorId,
+        provider: providerOfConnectionKey(connection.connectorId),
         // The registered connectors whose actions this connection grants, e.g. ["gmail", "calendar"].
         connector_ids: connectorsServedBy(connection),
         user_id: connection.userId,

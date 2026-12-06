@@ -14,6 +14,8 @@ import {
 } from "@gatepoint/connectors";
 import { ConnectionStatus } from "@prisma/client";
 
+import { providerOfConnectionKey } from "../connections/keys";
+
 /**
  * - connected: an ACTIVE connection covers every action.
  * - partial: an ACTIVE connection covers some actions; the rest need more scopes (reconnect).
@@ -86,7 +88,7 @@ export function describeConnectorAccounts(
 
   const connectors = manifests.map((manifest): ConsentConnector => {
     const own = rows
-      .filter((row) => row.connectorId === connectionKey(manifest))
+      .filter((row) => providerOfConnectionKey(row.connectorId) === connectionKey(manifest))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     const active = own.filter((row) => row.status === ConnectionStatus.ACTIVE);
     if (active.length) hasActive.add(manifest.id);

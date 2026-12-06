@@ -46,6 +46,7 @@ import { providerConfig } from "../providers/credentials";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
+import { expiredStateSweepCutoff } from "../lib/stateSweep";
 import { prisma } from "../prisma";
 import type { AuditLogContext } from "../services/auditLog";
 import { normalizeAccountEmail } from "../utils/accountEmail";
@@ -156,8 +157,9 @@ export async function startGoogleSignIn(input: { returnPath?: string }): Promise
   const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
   const now = Date.now();
 
-  // Abandoned attempts leave rows behind; sweep the expired ones here rather than on a timer.
-  await prisma.portalLoginState.deleteMany({ where: { expiresAt: { lt: new Date(now) } } });
+  // Abandoned attempts leave rows behind; sweep them here rather than on a timer. Only rows past the
+  // grace go (lib/stateSweep.ts), so a just-expired state still answers state_expired.
+  await prisma.portalLoginState.deleteMany({ where: { expiresAt: { lt: expiredStateSweepCutoff(now) } } });
   await prisma.portalLoginState.create({
     data: {
       stateHash: hashState(state),

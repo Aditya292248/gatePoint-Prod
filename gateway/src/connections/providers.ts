@@ -17,6 +17,7 @@ import type { Logger } from "../lib/logger";
 import type { ConnectionRef, UpstreamFailure } from "../pipeline/connectorRegistry";
 import { revokeGitHubConnection } from "./github";
 import { googleProvider } from "./google";
+import { providerOfConnectionKey } from "./keys";
 import { oauth2ConnectionFailure, type OAuth2Provider } from "./oauth2";
 
 export interface ConnectProviderEntry {
@@ -83,10 +84,14 @@ export const CONNECT_PROVIDER_REGISTRY: Readonly<Partial<Record<ConnectProvider,
   },
 };
 
-/** The registry entry for a provider id, if this gateway has one. */
+/**
+ * The registry entry for a provider id, if this gateway has one. A legacy Connection.connectorId
+ * ("gmail") finds its provider's entry, so such a row can still be disconnected.
+ */
 export function providerEntry(provider: string): ConnectProviderEntry | undefined {
-  return Object.prototype.hasOwnProperty.call(CONNECT_PROVIDER_REGISTRY, provider)
-    ? CONNECT_PROVIDER_REGISTRY[provider as ConnectProvider]
+  const id = providerOfConnectionKey(provider);
+  return Object.prototype.hasOwnProperty.call(CONNECT_PROVIDER_REGISTRY, id)
+    ? CONNECT_PROVIDER_REGISTRY[id as ConnectProvider]
     : undefined;
 }
 
