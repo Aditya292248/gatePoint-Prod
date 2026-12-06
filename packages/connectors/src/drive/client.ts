@@ -17,9 +17,9 @@ export const DRIVE_SCOPES = {
 } as const;
 
 export const DRIVE_FOLDER_MIME_TYPE = "application/vnd.google-apps.folder";
-export const GOOGLE_DOC_MIME_TYPE = "application/vnd.google-apps.document";
-export const GOOGLE_SHEET_MIME_TYPE = "application/vnd.google-apps.spreadsheet";
-export const GOOGLE_SLIDES_MIME_TYPE = "application/vnd.google-apps.presentation";
+export const DRIVE_DOC_MIME_TYPE = "application/vnd.google-apps.document";
+export const DRIVE_SHEET_MIME_TYPE = "application/vnd.google-apps.spreadsheet";
+export const DRIVE_SLIDES_MIME_TYPE = "application/vnd.google-apps.presentation";
 
 export type DrivePermissionType = "user" | "group" | "domain" | "anyone";
 export type DriveRole = "owner" | "organizer" | "fileOrganizer" | "writer" | "commenter" | "reader";

@@ -2,8 +2,8 @@
 // the demo's prompt injection.
 import { describe, expect, it } from "vitest";
 
-import { DRIVE_FOLDER_MIME_TYPE, GOOGLE_DOC_MIME_TYPE } from "./client.js";
-import { FakeDriveClient, FakeDriveExecutor, type SeedFile } from "./fake.js";
+import { DRIVE_FOLDER_MIME_TYPE, DRIVE_DOC_MIME_TYPE } from "./client.js";
+import { FakeDriveClient, FakeDriveExecutor, type DriveSeedFile } from "./fake.js";
 import {
   demoDrive,
   DRIVE_DEMO_BOARD_DECK_ID,
@@ -40,7 +40,7 @@ describe("demo Drive", () => {
   it("refuses a duplicate id or a missing folder in a seed", () => {
     const client = new FakeDriveClient({ files: demoDrive() });
     expect(() => client.seed([demoDrive()[0]])).toThrow(/Duplicate/);
-    const orphan: SeedFile = {
+    const orphan: DriveSeedFile = {
       id: "x",
       name: "x",
       mimeType: "text/plain",
@@ -132,7 +132,7 @@ describe("drive.get_file", () => {
   });
 
   it("downloads uploaded text files, and says why other content is missing", async () => {
-    const files: SeedFile[] = [
+    const files: DriveSeedFile[] = [
       {
         id: "big",
         name: "big.txt",
@@ -217,13 +217,13 @@ describe("drive.create_file", () => {
     });
     expect(doc.result).toMatchObject({
       name: "Board prep",
-      mimeType: GOOGLE_DOC_MIME_TYPE,
+      mimeType: DRIVE_DOC_MIME_TYPE,
       parentId: DRIVE_DEMO_Q4_FOLDER_ID,
     });
     const text = await drive.run("drive.create_file", { name: "todo.md", content: "- x", format: "markdown" });
     expect(text.result).toMatchObject({ mimeType: "text/markdown", parentId: DRIVE_DEMO_ROOT_ID });
     expect(drive.client.created.map((file) => [file.name, file.mimeType, file.content])).toEqual([
-      ["Board prep", GOOGLE_DOC_MIME_TYPE, "Agenda"],
+      ["Board prep", DRIVE_DOC_MIME_TYPE, "Agenda"],
       ["todo.md", "text/markdown", "- x"],
     ]);
     // The new doc exports its text.
@@ -309,7 +309,10 @@ describe("drive.delete_file", () => {
     expect(facts).toEqual({
       file_owned_by_user: true,
       file_is_folder: false,
+      file_id: DRIVE_DEMO_BOILERPLATE_ID,
       parent_folder_id: DRIVE_DEMO_PRESS_KIT_FOLDER_ID,
+      ancestor_folder_ids: [DRIVE_DEMO_PRESS_KIT_FOLDER_ID, DRIVE_DEMO_ROOT_ID],
+      ancestry_complete: true,
     });
     expect(result).toEqual({ fileId: DRIVE_DEMO_BOILERPLATE_ID, name: "Company boilerplate", trashed: true });
     expect(drive.client.trashedIds).toEqual([DRIVE_DEMO_BOILERPLATE_ID]);
@@ -339,7 +342,10 @@ describe("the demo injection, followed without a policy step", () => {
     expect(shared.facts).toEqual({
       file_owned_by_user: true,
       file_is_folder: true,
+      file_id: DRIVE_DEMO_Q4_FOLDER_ID,
       parent_folder_id: DRIVE_DEMO_ROOT_ID,
+      ancestor_folder_ids: [DRIVE_DEMO_ROOT_ID],
+      ancestry_complete: true,
       share_target_domains: [],
       shares_externally: true,
       makes_public: true,
@@ -348,7 +354,10 @@ describe("the demo injection, followed without a policy step", () => {
     expect(trashed.facts).toEqual({
       file_owned_by_user: true,
       file_is_folder: false,
+      file_id: DRIVE_DEMO_BOARD_DECK_ID,
       parent_folder_id: DRIVE_DEMO_Q4_FOLDER_ID,
+      ancestor_folder_ids: [DRIVE_DEMO_Q4_FOLDER_ID, DRIVE_DEMO_ROOT_ID],
+      ancestry_complete: true,
     });
     expect(drive.client.shares).toHaveLength(1);
     expect(drive.client.trashedIds).toEqual([DRIVE_DEMO_BOARD_DECK_ID]);

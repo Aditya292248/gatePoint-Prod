@@ -9,9 +9,9 @@ import { runAction, type ActionContext, type DerivedFacts } from "../types.js";
 import {
   DRIVE_FOLDER_MIME_TYPE,
   DriveApiError,
-  GOOGLE_DOC_MIME_TYPE,
-  GOOGLE_SHEET_MIME_TYPE,
-  GOOGLE_SLIDES_MIME_TYPE,
+  DRIVE_DOC_MIME_TYPE,
+  DRIVE_SHEET_MIME_TYPE,
+  DRIVE_SLIDES_MIME_TYPE,
   type DriveClient,
   type DriveFile,
   type DrivePermission,
@@ -23,14 +23,14 @@ import {
 import { driveConnector } from "./manifest.js";
 import { DRIVE_DEMO_OWNER, DRIVE_DEMO_ROOT_ID, DRIVE_DEMO_TENANT_DOMAINS, demoDrive } from "./seed.js";
 
-export interface SeedPermission {
+export interface DriveSeedPermission {
   type: DrivePermissionType;
   role: Exclude<DriveRole, "owner">;
   emailAddress?: string;
   domain?: string;
 }
 
-export interface SeedFile {
+export interface DriveSeedFile {
   id: string;
   name: string;
   mimeType: string;
@@ -41,20 +41,20 @@ export interface SeedFile {
   // UTF-8 text: what a Google Docs editors file exports to, or an uploaded file's bytes.
   content?: string;
   // Who else it is shared with, besides what it inherits from its folders.
-  permissions?: SeedPermission[];
+  permissions?: DriveSeedPermission[];
   modifiedTime: string;
   trashed?: boolean;
 }
 
 // A share the fake received, for assertions.
-export interface FakeShare {
+export interface FakeDriveShare {
   fileId: string;
   permission: DrivePermissionInput;
   // True when Drive would have emailed the person.
   notified: boolean;
 }
 
-export interface FakeCreatedFile {
+export interface FakeDriveCreatedFile {
   id: string;
   name: string;
   parentId: string;
@@ -85,9 +85,9 @@ const ROLE_RANK: Record<DriveRole, number> = {
   owner: 6,
 };
 const EXPORTS: Record<string, readonly string[]> = {
-  [GOOGLE_DOC_MIME_TYPE]: ["text/plain"],
-  [GOOGLE_SHEET_MIME_TYPE]: ["text/csv"],
-  [GOOGLE_SLIDES_MIME_TYPE]: ["text/plain"],
+  [DRIVE_DOC_MIME_TYPE]: ["text/plain"],
+  [DRIVE_SHEET_MIME_TYPE]: ["text/csv"],
+  [DRIVE_SLIDES_MIME_TYPE]: ["text/plain"],
 };
 
 // Permission ids the way Drive keeps them: one id per grantee, the same on every file.
@@ -114,19 +114,19 @@ export class FakeDriveClient implements DriveClient {
   readonly user: string;
   readonly rootId: string;
   private readonly files = new Map<string, FakeFile>();
-  private readonly shareLog: FakeShare[] = [];
-  private readonly createdLog: FakeCreatedFile[] = [];
+  private readonly shareLog: FakeDriveShare[] = [];
+  private readonly createdLog: FakeDriveCreatedFile[] = [];
   private readonly trashedLog: string[] = [];
   private nextId = 1;
 
   // `rootId` is the user's My Drive folder ("root" resolves to it); seed it like any folder, with no parent.
-  constructor(options: { files?: SeedFile[]; user?: string; rootId?: string } = {}) {
+  constructor(options: { files?: DriveSeedFile[]; user?: string; rootId?: string } = {}) {
     this.user = (options.user ?? DRIVE_DEMO_OWNER).toLowerCase();
     this.rootId = options.rootId ?? DRIVE_DEMO_ROOT_ID;
     if (options.files) this.seed(options.files);
   }
 
-  seed(files: readonly SeedFile[]): void {
+  seed(files: readonly DriveSeedFile[]): void {
     for (const seed of files) {
       if (this.files.has(seed.id)) throw new Error(`Duplicate seed file: ${seed.id}`);
       this.files.set(seed.id, {
@@ -158,11 +158,11 @@ export class FakeDriveClient implements DriveClient {
 
   // ---- Inspection, for tests and the demo ----
 
-  get shares(): readonly FakeShare[] {
+  get shares(): readonly FakeDriveShare[] {
     return this.shareLog.map((share) => ({ ...share, permission: { ...share.permission } }));
   }
 
-  get created(): readonly FakeCreatedFile[] {
+  get created(): readonly FakeDriveCreatedFile[] {
     return [...this.createdLog];
   }
 
@@ -406,7 +406,7 @@ export class FakeDriveExecutor {
   constructor(
     options: {
       client?: FakeDriveClient;
-      files?: SeedFile[];
+      files?: DriveSeedFile[];
       user?: string;
       tenantVerifiedDomains?: readonly string[];
     } = {},

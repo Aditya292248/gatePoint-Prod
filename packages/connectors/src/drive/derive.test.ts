@@ -3,7 +3,15 @@
 import { describe, expect, it } from "vitest";
 
 import { deriveFacts, findAction, type DerivedFacts } from "../types.js";
-import { FakeDriveExecutor } from "./fake.js";
+import { DRIVE_MAX_ANCESTOR_DEPTH } from "./actions.js";
+import {
+  DRIVE_FOLDER_MIME_TYPE,
+  DRIVE_DOC_MIME_TYPE,
+  DriveApiError,
+  type DriveClient,
+  type DriveFile,
+} from "./client.js";
+import { FakeDriveExecutor, type DriveSeedFile } from "./fake.js";
 import { driveConnector } from "./manifest.js";
 import {
   demoDrive,
@@ -12,6 +20,7 @@ import {
   DRIVE_DEMO_HANDBOOK_ID,
   DRIVE_DEMO_INJECTION_FILE_ID,
   DRIVE_DEMO_NOTES_ID,
+  DRIVE_DEMO_OWNER,
   DRIVE_DEMO_PARTNER_ROADMAP_ID,
   DRIVE_DEMO_PRESS_KIT_FOLDER_ID,
   DRIVE_DEMO_Q4_FOLDER_ID,
@@ -19,7 +28,7 @@ import {
   DRIVE_DEMO_VENDOR_ADDRESS,
   DRIVE_DEMO_VENDORS_FOLDER_ID,
 } from "./seed.js";
-import { isExternalPermission, isPublicPermission, normalizeDomain, verifiedTest } from "./sharing.js";
+import { isExternalDrivePermission, isPublicDrivePermission, normalizeDomain, verifiedTest } from "./sharing.js";
 
 function action(id: string) {
   const found = findAction(driveConnector, id);
@@ -56,12 +65,18 @@ describe("file facts come from Drive", () => {
     expect(await facts("drive.delete_file", { fileId: DRIVE_DEMO_Q4_FOLDER_ID })).toEqual({
       file_owned_by_user: true,
       file_is_folder: true,
+      file_id: DRIVE_DEMO_Q4_FOLDER_ID,
       parent_folder_id: DRIVE_DEMO_ROOT_ID,
+      ancestor_folder_ids: [DRIVE_DEMO_ROOT_ID],
+      ancestry_complete: true,
     });
     expect(await facts("drive.get_file", { fileId: DRIVE_DEMO_BOARD_DECK_ID })).toEqual({
       file_owned_by_user: true,
       file_is_folder: false,
+      file_id: DRIVE_DEMO_BOARD_DECK_ID,
       parent_folder_id: DRIVE_DEMO_Q4_FOLDER_ID,
+      ancestor_folder_ids: [DRIVE_DEMO_Q4_FOLDER_ID, DRIVE_DEMO_ROOT_ID],
+      ancestry_complete: true,
     });
     // In a folder the user cannot see: Drive shows no parent.
     expect(await facts("drive.get_file", { fileId: DRIVE_DEMO_HANDBOOK_ID })).toMatchObject({ parent_folder_id: "" });
@@ -75,6 +90,8 @@ describe("file facts come from Drive", () => {
     expect(await facts("drive.delete_file", args, cfo)).toMatchObject({
       file_owned_by_user: false,
       parent_folder_id: DRIVE_DEMO_Q4_FOLDER_ID,
+      ancestor_folder_ids: [DRIVE_DEMO_Q4_FOLDER_ID],
+      ancestry_complete: false,
     });
     expect((await facts("drive.delete_file", { fileId: DRIVE_DEMO_NOTES_ID })).parent_folder_id).toBe(
       DRIVE_DEMO_ROOT_ID,
@@ -92,7 +109,10 @@ describe("drive.share_file sharing facts", () => {
     expect(await share(DRIVE_DEMO_Q4_FOLDER_ID, { type: "user", emailAddress: "Dana <Dana@ACME.com>" })).toEqual({
       file_owned_by_user: true,
       file_is_folder: true,
+      file_id: DRIVE_DEMO_Q4_FOLDER_ID,
       parent_folder_id: DRIVE_DEMO_ROOT_ID,
+      ancestor_folder_ids: [DRIVE_DEMO_ROOT_ID],
+      ancestry_complete: true,
       share_target_domains: ["acme.com"],
       shares_externally: false,
       makes_public: false,
@@ -189,6 +209,8 @@ describe("drive.create_file audience facts come from the folder", () => {
   it("My Drive: the real root id, only the owner", async () => {
     expect(await facts("drive.create_file", { name: "a", content: "" })).toEqual({
       parent_folder_id: DRIVE_DEMO_ROOT_ID,
+      ancestor_folder_ids: [DRIVE_DEMO_ROOT_ID],
+      ancestry_complete: true,
       share_target_domains: ["acme.com"],
       shares_externally: false,
       makes_public: false,
@@ -198,6 +220,8 @@ describe("drive.create_file audience facts come from the folder", () => {
   it("an internal folder lists its domains", async () => {
     expect(await facts("drive.create_file", { name: "a", content: "", folderId: DRIVE_DEMO_Q4_FOLDER_ID })).toEqual({
       parent_folder_id: DRIVE_DEMO_Q4_FOLDER_ID,
+      ancestor_folder_ids: [DRIVE_DEMO_Q4_FOLDER_ID, DRIVE_DEMO_ROOT_ID],
+      ancestry_complete: true,
       share_target_domains: ["acme.com"],
       shares_externally: false,
       makes_public: false,
@@ -222,6 +246,8 @@ describe("drive.create_file audience facts come from the folder", () => {
     const args = { name: "Q4 numbers", content: "Revenue: $4.2M", folderId: DRIVE_DEMO_PRESS_KIT_FOLDER_ID };
     expect(await facts("drive.create_file", args, drive)).toMatchObject({
       parent_folder_id: DRIVE_DEMO_PRESS_KIT_FOLDER_ID,
+      ancestor_folder_ids: [DRIVE_DEMO_PRESS_KIT_FOLDER_ID, DRIVE_DEMO_ROOT_ID],
+      ancestry_complete: true,
       shares_externally: true,
       makes_public: true,
     });
@@ -236,6 +262,165 @@ describe("drive.create_file audience facts come from the folder", () => {
     await expect(
       facts("drive.create_file", { name: "a", content: "", folderId: DRIVE_DEMO_BOARD_DECK_ID }),
     ).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe("ancestry: every folder above the file, not just its parent", () => {
+  const BOARD_PACKS = "1BoardPacksFolder";
+  const PACK = "1DecemberBoardPack";
+  const folder = (id: string, name: string, parentId: string, owner = DRIVE_DEMO_OWNER): DriveSeedFile => ({
+    id,
+    name,
+    mimeType: DRIVE_FOLDER_MIME_TYPE,
+    parentId,
+    owner,
+    modifiedTime: "2026-11-01T00:00:00.000Z",
+  });
+  // Q4 financials / Board packs / December board pack.
+  const nested = () =>
+    new FakeDriveExecutor({
+      files: [
+        ...demoDrive(),
+        folder(BOARD_PACKS, "Board packs", DRIVE_DEMO_Q4_FOLDER_ID),
+        {
+          id: PACK,
+          name: "December board pack",
+          mimeType: DRIVE_DOC_MIME_TYPE,
+          parentId: BOARD_PACKS,
+          owner: DRIVE_DEMO_OWNER,
+          content: "Draft",
+          modifiedTime: "2026-11-02T00:00:00.000Z",
+        },
+      ],
+    });
+
+  // Negative case (review of #99): a rule on "Q4 financials" keyed on parent_folder_id misses a file two
+  // levels down. ancestor_folder_ids lists Q4 financials for it, so "never share or trash anything in
+  // Q4 financials" can be written as ancestor_folder_ids contains <Q4 id>.
+  it("NEGATIVE: a file two levels under Q4 financials has it in ancestor_folder_ids, though its parent is another folder", async () => {
+    const drive = nested();
+    for (const id of ["drive.share_file", "drive.delete_file", "drive.get_file"]) {
+      const args = id === "drive.share_file" ? { fileId: PACK, type: "anyone" } : { fileId: PACK };
+      expect(await facts(id, args, drive), id).toMatchObject({
+        parent_folder_id: BOARD_PACKS,
+        ancestor_folder_ids: [BOARD_PACKS, DRIVE_DEMO_Q4_FOLDER_ID, DRIVE_DEMO_ROOT_ID],
+        ancestry_complete: true,
+      });
+    }
+    // Q4 financials itself is not its own ancestor; file_id names it, so a rule can cover both.
+    expect(await facts("drive.share_file", { fileId: DRIVE_DEMO_Q4_FOLDER_ID, type: "anyone" }, drive)).toMatchObject({
+      file_id: DRIVE_DEMO_Q4_FOLDER_ID,
+      ancestor_folder_ids: [DRIVE_DEMO_ROOT_ID],
+    });
+    // "root" is resolved to the real id.
+    expect((await facts("drive.get_file", { fileId: "root" }, drive)).file_id).toBe(DRIVE_DEMO_ROOT_ID);
+    // A new file in the subfolder is under Q4 financials too.
+    expect(await facts("drive.create_file", { name: "a", content: "b", folderId: BOARD_PACKS }, drive)).toMatchObject({
+      parent_folder_id: BOARD_PACKS,
+      ancestor_folder_ids: [BOARD_PACKS, DRIVE_DEMO_Q4_FOLDER_ID, DRIVE_DEMO_ROOT_ID],
+      ancestry_complete: true,
+    });
+  });
+
+  it("a parent the user cannot see leaves the ancestry incomplete, never 'outside every folder'", async () => {
+    // Sam's private folder holds a doc shared with Priya alone; Drive hides the folder from her.
+    const drive = new FakeDriveExecutor({
+      files: [
+        ...demoDrive(),
+        // In Sam's own My Drive, not Priya's.
+        { ...folder("1SamPrivate", "Sam private", DRIVE_DEMO_ROOT_ID, "sam@acme.com"), parentId: undefined },
+        {
+          id: "1SamDoc",
+          name: "Sam doc",
+          mimeType: DRIVE_DOC_MIME_TYPE,
+          parentId: "1SamPrivate",
+          owner: "sam@acme.com",
+          permissions: [{ type: "user", role: "writer", emailAddress: DRIVE_DEMO_OWNER }],
+          modifiedTime: "2026-11-01T00:00:00.000Z",
+        },
+      ],
+    });
+    expect(await facts("drive.delete_file", { fileId: "1SamDoc" }, drive)).toMatchObject({
+      parent_folder_id: "",
+      ancestor_folder_ids: [],
+      ancestry_complete: false,
+    });
+    expect(await facts("drive.get_file", { fileId: DRIVE_DEMO_HANDBOOK_ID })).toMatchObject({
+      ancestor_folder_ids: [],
+      ancestry_complete: false,
+    });
+  });
+
+  it(`stops after ${DRIVE_MAX_ANCESTOR_DEPTH} folders and says the ancestry is incomplete`, async () => {
+    const chain = Array.from({ length: 25 }, (_, i) =>
+      folder(`1Deep${i}`, `Deep ${i}`, i === 0 ? DRIVE_DEMO_ROOT_ID : `1Deep${i - 1}`),
+    );
+    const drive = new FakeDriveExecutor({ files: [...demoDrive(), ...chain] });
+    const deepest = await facts("drive.delete_file", { fileId: "1Deep24" }, drive);
+    expect(deepest.ancestor_folder_ids).toEqual(
+      Array.from({ length: DRIVE_MAX_ANCESTOR_DEPTH }, (_, i) => `1Deep${23 - i}`),
+    );
+    expect(deepest.ancestry_complete).toBe(false);
+    // Exactly the cap, the root included, is complete.
+    const shallow = await facts("drive.delete_file", { fileId: "1Deep19" }, drive);
+    expect(shallow.ancestor_folder_ids).toHaveLength(DRIVE_MAX_ANCESTOR_DEPTH);
+    expect(shallow.ancestry_complete).toBe(true);
+  });
+
+  // A client that serves fixed files, for what the fake cannot produce: a parent Drive names but refuses
+  // to return, a cycle, a shared drive's root, an upstream failure mid-walk.
+  function stubClient(files: Record<string, Partial<DriveFile>>, failures: Record<string, DriveApiError> = {}) {
+    const getFile = async (fileId: string): Promise<DriveFile> => {
+      if (failures[fileId]) throw failures[fileId];
+      const file = files[fileId];
+      if (!file) throw new DriveApiError(404, `File not found: ${fileId}.`);
+      return {
+        id: fileId,
+        name: fileId,
+        mimeType: DRIVE_FOLDER_MIME_TYPE,
+        parents: [],
+        ownedByMe: true,
+        owners: [],
+        trashed: false,
+        webViewLink: "",
+        modifiedTime: "",
+        ...file,
+      };
+    };
+    return { getFile, listPermissions: async () => [] } as unknown as DriveClient;
+  }
+  const lookupFacts = (client: DriveClient, fileId = "file") =>
+    deriveFacts(action("drive.delete_file"), { fileId }, { client, tenantVerifiedDomains: ["acme.com"] });
+
+  it("a parent Drive names but will not return stops the walk, incomplete", async () => {
+    const client = stubClient(
+      { file: { mimeType: "text/plain", parents: ["finance"] }, root: { id: "myRoot" } },
+      { finance: new DriveApiError(403, "The user does not have sufficient permissions for this file.") },
+    );
+    expect(await lookupFacts(client)).toMatchObject({ ancestor_folder_ids: ["finance"], ancestry_complete: false });
+  });
+
+  it("a cycle is incomplete, and a shared drive's root is complete", async () => {
+    const cycle = stubClient({ file: { parents: ["a"] }, a: { parents: ["b"] }, b: { parents: ["a"] } });
+    expect(await lookupFacts(cycle)).toMatchObject({ ancestor_folder_ids: ["a", "b"], ancestry_complete: false });
+    const sharedDrive = stubClient({
+      file: { parents: ["team"], driveId: "0Team" },
+      team: { parents: ["0Team"], driveId: "0Team" },
+      "0Team": { driveId: "0Team" },
+    });
+    expect(await lookupFacts(sharedDrive)).toMatchObject({
+      file_owned_by_user: true,
+      ancestor_folder_ids: ["team", "0Team"],
+      ancestry_complete: true,
+    });
+  });
+
+  it("an upstream failure mid-walk fails the lookup instead of cutting the ancestry short", async () => {
+    const client = stubClient(
+      { file: { parents: ["finance"] } },
+      { finance: new DriveApiError(429, "Google Drive rate limit: slow down", "rate_limited") },
+    );
+    await expect(lookupFacts(client)).rejects.toMatchObject({ status: 429 });
   });
 });
 
@@ -287,10 +472,10 @@ describe("sharing helpers", () => {
   });
 
   it("an upstream grantee that does not parse counts as outside, and a bad domain as public", () => {
-    expect(isExternalPermission({ type: "user", emailAddress: "" }, isVerified)).toBe(true);
-    expect(isExternalPermission({ type: "group", emailAddress: "not an address" }, isVerified)).toBe(true);
-    expect(isPublicPermission({ type: "domain", domain: "bad domain" }, isVerified)).toBe(true);
-    expect(isPublicPermission({ type: "user", emailAddress: "x@evil.example" }, isVerified)).toBe(false);
-    expect(isExternalPermission({ type: "domain", domain: "bücher.de" }, isVerified)).toBe(false);
+    expect(isExternalDrivePermission({ type: "user", emailAddress: "" }, isVerified)).toBe(true);
+    expect(isExternalDrivePermission({ type: "group", emailAddress: "not an address" }, isVerified)).toBe(true);
+    expect(isPublicDrivePermission({ type: "domain", domain: "bad domain" }, isVerified)).toBe(true);
+    expect(isPublicDrivePermission({ type: "user", emailAddress: "x@evil.example" }, isVerified)).toBe(false);
+    expect(isExternalDrivePermission({ type: "domain", domain: "bücher.de" }, isVerified)).toBe(false);
   });
 });

@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { deriveFacts } from "../types.js";
-import { shareFile } from "./actions.js";
+import { driveShareFile } from "./actions.js";
 import { createDriveClient, DriveApiError, DriveRestClient, driveSearchQuery } from "./client.js";
 
 interface Recorded {
@@ -263,8 +263,8 @@ describe("requests", () => {
         ? json(res, 200, { permissions: [{ id: "anyoneWithLink", type: "anyone", role: "reader" }] })
         : json(res, 200, FILE);
     const facts = await deriveFacts(
-      shareFile,
-      shareFile.args.parse({ fileId: "1abc", type: "user", emailAddress: "dana@acme.com" }),
+      driveShareFile,
+      driveShareFile.args.parse({ fileId: "1abc", type: "user", emailAddress: "dana@acme.com" }),
       { client: createDriveClient({ baseUrl, getAccessToken: () => "t" }), tenantVerifiedDomains: ["acme.com"] },
     );
     expect(facts).toMatchObject({ shares_externally: false, makes_public: true, file_owned_by_user: true });

@@ -125,8 +125,17 @@ describe("drive condition fields", () => {
       const facts = await deriveFacts(definition, definition.args.parse(SAMPLE_ARGS[id]), drive.context());
       expect(Object.keys(facts).sort()).toEqual(Object.keys(definition.facts).sort());
       for (const [name, fact] of Object.entries(definition.facts)) {
-        const expected = { boolean: "boolean", number: "number", text: "string", domains: "object" }[fact.kind];
-        expect(typeof facts[name], `${id} derived.${name}`).toBe(expected);
+        // As the conformance suite checks it: a text fact may be a string or a list of strings.
+        const value = facts[name];
+        const type =
+          Array.isArray(value) && value.every((entry) => typeof entry === "string") ? "string[]" : typeof value;
+        const allowed = {
+          boolean: ["boolean"],
+          number: ["number"],
+          text: ["string", "string[]"],
+          domains: ["string[]"],
+        };
+        expect(allowed[fact.kind], `${id} derived.${name} is ${type}`).toContain(type);
         if (fact.kind === "boolean") expect(fact.falseLabel, `${id} ${name}`).toBeTruthy();
       }
       expect(() => conditionFields(definition)).not.toThrow();
@@ -137,7 +146,10 @@ describe("drive condition fields", () => {
     expect(conditionFields(action("drive.share_file")).map((f) => [f.field, f.kind])).toEqual([
       ["derived.file_owned_by_user", "boolean"],
       ["derived.file_is_folder", "boolean"],
+      ["derived.file_id", "text"],
       ["derived.parent_folder_id", "text"],
+      ["derived.ancestor_folder_ids", "text"],
+      ["derived.ancestry_complete", "boolean"],
       ["derived.share_target_domains", "domains"],
       ["derived.shares_externally", "boolean"],
       ["derived.makes_public", "boolean"],
