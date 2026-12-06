@@ -262,13 +262,9 @@ describe("docker-compose.prod.yml and deploy/Caddyfile", () => {
     ]) {
       assert.match(gateway, line);
     }
-    // The dev placeholders must not survive: these have no default, so compose refuses to start without them.
-    for (const name of [
-      "GATEPOINT_ROOT_ADMIN_TOKEN",
-      "GATEPOINT_VAULT_KEK_V1",
-      "GATEPOINT_POSTGRES_PASSWORD",
-      "GATEPOINT_DOMAIN",
-    ]) {
+    // These have no default, so compose refuses to start without them. (The gateway's own secrets come
+    // from the gateway-data volume unless .env sets them: see the test below.)
+    for (const name of ["GATEPOINT_POSTGRES_PASSWORD", "GATEPOINT_DOMAIN"]) {
       assert.match(prod, new RegExp(`\\$\\{${name}:\\?`), `${name} must be required`);
     }
     for (const name of ["postgres", "gateway", "web", "caddy", "cloudflared"]) {
@@ -287,6 +283,18 @@ describe("docker-compose.prod.yml and deploy/Caddyfile", () => {
     const caddyfile = read("deploy/Caddyfile");
     assert.match(caddyfile, /^\{\$GATEPOINT_DOMAIN\} \{$/m);
     assert.match(caddyfile, /reverse_proxy web:80 \{\s+flush_interval -1\s+\}/);
+  });
+
+  it("has no public default for the gateway's own secrets, which it keeps in the gateway-data volume", () => {
+    const base = read("docker-compose.yml");
+    // Empty unless .env sets them; the gateway then uses (or generates) the ones in /data/secrets.json.
+    assert.match(base, /^ {6}ROOT_ADMIN_TOKEN: \$\{GATEPOINT_ROOT_ADMIN_TOKEN:-\}$/m);
+    assert.match(base, /^ {6}VAULT_KEK_V1: \$\{GATEPOINT_VAULT_KEK_V1:-\}$/m);
+    assert.doesNotMatch(prod, /^ {6}(ROOT_ADMIN_TOKEN|VAULT_KEK_V\d+|GW_CA_ED25519_PRIVATE_B64):/m);
+    assert.match(base, /^ {6}- gateway-data:\/data$/m);
+    assert.match(base, /^volumes:\n {2}postgres-data:\n {2}gateway-data:$/m);
+    // A new named volume takes the owner of the image's /data, so the gateway's user can write to it.
+    assert.match(read("gateway/Dockerfile"), /^RUN mkdir -p \/data && chown node:node \/data/m);
   });
 
   it("the base file's TRUST_PROXY covers the compose network Caddy is on", () => {

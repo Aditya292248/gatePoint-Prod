@@ -4,6 +4,7 @@
  * Everything about routes and middleware lives in app.ts.
  */
 import { ConfigError, getConfig, type Config } from "./config";
+import { BootstrapSecretsError, bootstrapSecretsReport, describeBootstrapSecrets } from "./lib/bootstrapSecrets";
 import { logger } from "./lib/logger";
 import { createShutdownHandler } from "./lib/shutdown";
 import { prisma } from "./prisma";
@@ -23,7 +24,7 @@ function loadConfigOrExit(): Config {
   try {
     return getConfig();
   } catch (error) {
-    if (error instanceof ConfigError) {
+    if (error instanceof ConfigError || error instanceof BootstrapSecretsError) {
       // Plain text on stderr rather than a log line: the message lists one problem
       // per line, and JSON logging would fold the list into one escaped string.
       process.stderr.write(`${error.message}\n`);
@@ -34,6 +35,11 @@ function loadConfigOrExit(): Config {
 }
 
 const config = loadConfigOrExit();
+
+// Which secrets came from (or were generated into) the data directory: names and the file, never values.
+for (const { level, msg } of describeBootstrapSecrets(bootstrapSecretsReport())) {
+  logger[level](msg);
+}
 
 // Production refuses to start without a KEK (config.ts); elsewhere, say so once.
 if (!config.vault.configured) {

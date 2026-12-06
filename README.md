@@ -114,9 +114,17 @@ To run Postgres, the gateway and the web UI together instead:
 docker compose up --build
 ```
 
-The gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. The web UI's nginx also proxies the gateway on its own origin (`/v1`, `/mcp` and the OAuth endpoints), and the web bundle calls the API there (`VITE_API_URL=/`), so one origin serves everything; that is what the [tunnel](#connect-claude-or-chatgpt-through-a-tunnel) exposes. Open `http://localhost:5173/dashboard` and sign up to create your first tenant. Root admin calls use the `ROOT_ADMIN_TOKEN` set in `docker-compose.yml`. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, set `GATEPOINT_OPENAI_API_KEY` in your shell before `docker compose up`.
+The gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. The web UI's nginx also proxies the gateway on its own origin (`/v1`, `/mcp` and the OAuth endpoints), and the web bundle calls the API there (`VITE_API_URL=/`), so one origin serves everything; that is what the [tunnel](#connect-claude-or-chatgpt-through-a-tunnel) exposes. Open `http://localhost:5173/dashboard` and sign up to create your first tenant. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, set `GATEPOINT_OPENAI_API_KEY` in your shell before `docker compose up`.
 
-All credentials in `docker-compose.yml` are dev-only placeholders. Change them if the stack is reachable by anyone else, and never use them in production. On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
+No `.env` is needed for secrets. On its first start the gateway generates its root admin token (`ROOT_ADMIN_TOKEN`), the credential vault key (`VAULT_KEK_V1`) and the CA key that signs audit checkpoints (`GW_CA_ED25519_PRIVATE_B64`), writes them to `/data/secrets.json` (mode 600) in the `gateway-data` volume, and reads them back on every later start. Its log names the file, never a value. Root admin calls use the token from that file:
+
+```bash
+docker compose exec gateway node -p "require('/data/secrets.json').secrets.ROOT_ADMIN_TOKEN"
+```
+
+A value you set yourself (`GATEPOINT_ROOT_ADMIN_TOKEN`, `GATEPOINT_VAULT_KEK_V1` in your shell or `.env`) wins over the file. **Back up `secrets.json`**: the vault key in it decrypts every stored Google, GitHub and Slack token, so losing it (for example with `docker compose down -v`) means every user reconnects. Copy it out with `docker compose cp gateway:/data/secrets.json ./gatepoint-secrets.json` and keep the copy private. If the file exists but can't be read or parsed, the gateway refuses to start rather than generate a new key; restore it from your copy. The Postgres password in `docker-compose.yml` is a dev-only placeholder (Postgres is not published); never use it in production.
+
+On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
 
 ### Sign in with Google
 
@@ -230,11 +238,7 @@ A new workspace starts with a default rule per risk tier for every agent: readin
 
 `docker-compose.yml` has an optional [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) under the `tunnel` profile: a random `https://<name>.trycloudflare.com` URL, no Cloudflare account needed, in front of the web UI's origin (which proxies the gateway). That one URL serves `/mcp`, the OAuth endpoints and the consent screen.
 
-The tunnel makes your stack reachable by anyone who has the URL, and the default secrets in `docker-compose.yml` are public. Set your own first, in the shell you run compose from (the web proxy also refuses the `X-Root-Admin-Token` header, so the root token only works on `localhost:3000`):
-
-```bash
-export GATEPOINT_ROOT_ADMIN_TOKEN=$(openssl rand -hex 32)
-```
+The tunnel makes your stack reachable by anyone who has the URL. The gateway's secrets are its own, generated on first start (see [Run with Docker](#run-with-docker)), so there are no public defaults to change; the web proxy also refuses the `X-Root-Admin-Token` header, so the root token only works on `localhost:3000`. Do [limit who can sign up](#limit-who-can-sign-up) first.
 
 1. Start the stack with the tunnel:
 
@@ -305,6 +309,7 @@ Each gateway instance also runs an approval sweeper (`gateway/src/approvals/swee
 
 - **Root admin token** (`ROOT_ADMIN_TOKEN`): server-side admin credential, used to create tenants. Never ship it to agents or browsers.
 - **Credential vault**: OAuth refresh tokens the gateway holds for a tenant are stored encrypted (AES-256-GCM with a per-record key, wrapped by `VAULT_KEK_V1`) and bound to their tenant and owner, so a row copied elsewhere does not decrypt. Keep the key out of the database and its backups; losing it makes stored credentials unreadable.
+- **Generated secrets**: when the environment leaves `ROOT_ADMIN_TOKEN`, the vault key (no `VAULT_KEK_*` set) or `GW_CA_ED25519_PRIVATE_B64` unset and a data directory is mounted (`GATEPOINT_DATA_DIR`, default `/data`, used only when it is a mount point), the gateway generates the missing ones into `<data dir>/secrets.json`, mode 600, and reuses them afterwards (`gateway/src/lib/bootstrapSecrets.ts`). The environment always wins over the file; a file that can't be read or parsed stops the gateway instead of being regenerated.
 - **User connections**: when a user connects Gmail, only the refresh token is kept, in the vault, under the `Connection` row it belongs to. Access tokens are fetched from Google when the gateway needs one, cached in memory for at most 50 minutes, and never stored or logged. The OAuth flow uses PKCE and a one-time `state` bound to the signed-in user, valid for 10 minutes.
 - **Google sign-in**: nothing from Google is stored but the account's `sub` (`PortalUser.googleSub`); the access token from the sign-in exchange is dropped unread. The attempt's `state` is stored hashed, works once, expires after 10 minutes and must match a cookie set on the browser that started it.
 - **Agent grants** (`gp_agt_...`): the MCP bearer token for one agent acting for one user. Shown once, stored as a sha256 hash, compared in constant time, revocable from the dashboard. It stops working when it is revoked, its agent is deleted or its user leaves the tenant.

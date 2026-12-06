@@ -1,5 +1,6 @@
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
+import { applyBootstrapSecretsOnce } from "./lib/bootstrapSecrets";
 import { parseEd25519SigningKey, type Ed25519SigningKey } from "./lib/ed25519";
 import { parseCorsOrigins, parsePositiveInt, parseTrustProxy } from "./utils/httpConfig";
 import { parseAllowedIps } from "./utils/rootScope";
@@ -1036,12 +1037,15 @@ let cached: Config | undefined;
 
 /**
  * The process-wide config: loads gateway/.env into process.env (without overriding
- * variables that are already set), validates once, and returns the same object
- * on every later call. Throws ConfigError when the environment is invalid.
+ * variables that are already set), fills the bootstrap secrets that are still unset from
+ * the data directory (lib/bootstrapSecrets.ts), validates once, and returns the same object
+ * on every later call. Throws ConfigError when the environment is invalid, and
+ * BootstrapSecretsError when the secrets file can't be used.
  */
 export function getConfig(): Config {
   if (!cached) {
     loadDotenv();
+    applyBootstrapSecretsOnce();
     cached = loadConfig(process.env);
   }
   return cached;
