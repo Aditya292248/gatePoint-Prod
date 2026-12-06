@@ -5,7 +5,8 @@
 // Slack to the dashboard. Negative cases: PUT for the env-set GitHub is 409 set_by_environment and
 // stores nothing; an ADMIN of another workspace and a VIEWER of the owner workspace get 403; a PAT is
 // refused; a cookie PUT without the CSRF header is refused; invalid values store nothing; GET and the
-// audit entry never hold a secret.
+// audit entry never hold a secret; a tenant the root admin creates (no users) never becomes the
+// instance owner, so the first sign-up after it does.
 import { randomBytes } from "crypto";
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
@@ -248,5 +249,36 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
       });
     expect(outcome).toEqual([true, false]);
     expect((await prisma.tenant.findUniqueOrThrow({ where: { id: owner.tenantId } })).isInstanceOwner).toBe(true);
+  });
+
+  it("never makes a root-created tenant the owner: the first sign-up after it is (negative case)", async () => {
+    const { insertRootTenant } = await import("../tenants");
+    const { insertPortalAccount } = await import("../../portal/accounts");
+    const rollback = new Error("rollback");
+    const suffix = randomBytes(4).toString("hex");
+    const owners: Record<string, boolean> = {};
+    // In a transaction that is rolled back, so the shared test database keeps its owner.
+    await prisma
+      .$transaction(async (tx) => {
+        await tx.tenant.updateMany({ where: { isInstanceOwner: true }, data: { isInstanceOwner: false } });
+        // What POST /v1/tenants writes: a tenant with no users.
+        await insertRootTenant(tx, `root-made-${suffix}`, `root-made-${suffix}`);
+        const { tenant } = await insertPortalAccount(tx, {
+          tenantName: `signed-up-${suffix}`,
+          email: `first-signup-${suffix}@example.test`,
+          passwordHash: null,
+          displayName: null,
+        });
+        for (const id of [`root-made-${suffix}`, tenant.id]) {
+          owners[id === tenant.id ? "signup" : "root"] = (
+            await tx.tenant.findUniqueOrThrow({ where: { id }, select: { isInstanceOwner: true } })
+          ).isInstanceOwner;
+        }
+        throw rollback;
+      })
+      .catch((error: unknown) => {
+        if (error !== rollback) throw error;
+      });
+    expect(owners).toEqual({ root: false, signup: true });
   });
 });

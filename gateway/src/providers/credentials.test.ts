@@ -4,7 +4,9 @@
 // The environment here sets Google only, so Google shows the environment winning over saved values,
 // GitHub the dashboard, and Slack neither. Rows come from a stand-in for the providerSetting table.
 // Negative cases: a blob sealed for one provider does not open as another's (tampered AAD), a
-// modified ciphertext does not open, unknown and missing fields and a non-numeric App ID are refused.
+// modified ciphertext does not open, unknown and missing fields and a non-numeric App ID are refused,
+// a row that stops decrypting does not turn its provider off, and a refresh that read the table
+// before a save does not put the old values back.
 import { randomBytes } from "crypto";
 import type { ProviderSetting } from "@prisma/client";
 import { afterEach, describe, expect, it } from "vitest";
@@ -104,6 +106,40 @@ describe("providerCredentials: env wins, otherwise the dashboard, otherwise noth
     await credentials.loadProviderSettings(tableWith([row("github", GITHUB_VALUES)]), quiet);
     await credentials.loadProviderSettings(tableWith([]), quiet);
     expect(credentials.providerConfig("github")).toBeNull();
+  });
+
+  it("keeps the last values, and logs an error, when a provider's row stops decrypting (negative case)", async () => {
+    await credentials.loadProviderSettings(tableWith([row("github", GITHUB_VALUES)]), quiet);
+    const before = credentials.providerConfig("github");
+    const broken = row("github", { ...GITHUB_VALUES, clientId: "Iv1.unreadable" });
+    broken.ciphertext[0] ^= 1;
+    const logged: string[] = [];
+    const log = createLogger({ level: "error", destination: { write: (line: string) => logged.push(line) } });
+
+    await credentials.loadProviderSettings(tableWith([broken]), log);
+
+    expect(credentials.credentialSource("github")).toBe("dashboard");
+    expect(credentials.providerCredentials("github")).toEqual(GITHUB_VALUES);
+    expect(credentials.providerConfig("github")).toBe(before);
+    expect(logged).toHaveLength(1);
+    expect(JSON.parse(logged[0])).toMatchObject({ level: 50, provider: "github" });
+    expect(logged[0]).toMatch(/still using the last values read/);
+    // A row deleted since still drops the provider.
+    await credentials.loadProviderSettings(tableWith([]), quiet);
+    expect(credentials.credentialSource("github")).toBe("none");
+  });
+
+  it("does not let a refresh that read the table before a save put the old values back (negative case)", async () => {
+    let finishRefresh: (rows: ProviderSetting[]) => void = () => undefined;
+    const slowRefresh = credentials.loadProviderSettings(
+      { providerSetting: { findMany: () => new Promise((resolve) => (finishRefresh = resolve)) } as never },
+      quiet,
+    );
+    // The save's own load starts later and finishes first.
+    await credentials.loadProviderSettings(tableWith([row("github", GITHUB_VALUES)]), quiet);
+    finishRefresh([]);
+    await slowRefresh;
+    expect(credentials.providerCredentials("github")).toEqual(GITHUB_VALUES);
   });
 
   it("leaves out a row that does not decrypt, instead of failing (negative case)", async () => {

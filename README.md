@@ -137,7 +137,9 @@ Without a Google client, `GOOGLE_SIGNIN_FAKE=true` makes **Continue with Google*
 
 The OAuth apps behind **Connect account** and Slack approvals (a Google OAuth client, a GitHub App, a Slack app) are set in the web UI by default: **Connections → Gateway setup** shows one form per provider, the exact callback URLs to register with it (from `PUBLIC_BASE_URL`, with copy buttons) and a link to where you create the app. Saving applies at once, with no restart. The values are stored encrypted with the credential vault's key, so `VAULT_KEK_V1` must be set; secrets are never shown again (a saved one reads "•••• set", with **Replace**).
 
-Only **instance admins** see Gateway setup: the ADMINs of the first workspace created on the server. Create your own account first, before you expose the server (for example through a tunnel), and use [`SIGNUP_ALLOWED_EMAILS`](#limit-who-can-sign-up) to keep strangers from creating workspaces.
+Only **instance admins** see Gateway setup: the ADMINs of the first workspace signed up on the server (tenants the root admin creates through `POST /v1/tenants` have no users and don't count).
+
+> **Before you expose a fresh server publicly** (a tunnel, a public host), set [`SIGNUP_ALLOWED_EMAILS`](#limit-who-can-sign-up) and sign up yourself first. With open sign-up, whoever creates the first account becomes the instance admin and can point Google, GitHub and Slack at OAuth apps they control.
 
 The environment variables (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `GITHUB_APP_*`, `SLACK_*`) still work, and they win: a provider the environment sets shows as **Set by environment (read-only)**, and the dashboard refuses to save over it (`409 set_by_environment`). Unset them to manage that provider in the dashboard instead. The API behind the form is `GET /v1/admin/providers`, `PUT /v1/admin/providers/:id` with `{ "values": { ... } }` and `DELETE /v1/admin/providers/:id`; saving and removing write an audit entry that names the provider, never a value.
 

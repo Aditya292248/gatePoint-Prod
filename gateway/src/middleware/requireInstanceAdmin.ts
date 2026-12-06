@@ -1,6 +1,6 @@
 // Instance-admin guard for /v1/admin/*: runs after requireTenantRole("ADMIN", ...) and lets the
 // request through only when its tenant is the instance owner (Tenant.isInstanceOwner: the first
-// workspace created on this server). There is no separate role to grant: an ADMIN of that workspace
+// workspace signed up on this server, providers/instanceOwner.ts). There is no separate role to grant: an ADMIN of that workspace
 // is an instance admin; an ADMIN of any other workspace gets 403 not_instance_admin.
 import type { NextFunction, Request, Response } from "express";
 

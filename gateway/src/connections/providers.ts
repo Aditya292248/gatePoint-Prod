@@ -47,8 +47,10 @@ export interface ConnectProviderEntry {
   /**
    * What an admin fills in to configure the provider from the dashboard (providers/setup.ts): its
    * fields and their environment variables, callback URLs and where to create the app. A provider
-   * with a setup block gets the dashboard form, GET/PUT /v1/admin/providers and env-or-dashboard
-   * credentials (providers/credentials.ts) with no code of its own. Also list it in PROVIDER_SETUPS.
+   * with a setup block gets the dashboard form and GET/PUT /v1/admin/providers with no UI or route
+   * code. Also list it in PROVIDER_SETUPS, and read its config through providerConfig(): turning
+   * the values into a typed config is still per provider (ENV_CONFIG in providers/credentials.ts and
+   * providerConfigFromCredentials in config.ts).
    */
   setup?: ProviderSetupSpec;
 }

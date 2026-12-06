@@ -59,7 +59,9 @@ You don't need to generate a private key: Gatepoint only uses user tokens.
 
 ## 3. Give them to the gateway
 
-In the web UI, open **Connections → Gateway setup** (you need to be an admin of the first workspace created on this server), fill in the four values under **GitHub** and click **Save GitHub**. It applies at once: no restart. The client secret is stored encrypted with the credential vault's key, so `VAULT_KEK_V1` must be set on the gateway; once saved it shows as "•••• set", and **Replace** changes it. The same panel lists the callback URL to give the app in step 1, with a copy button.
+> **Before you expose a fresh server publicly**, set `SIGNUP_ALLOWED_EMAILS` (see the README's "Limit who can sign up") and sign up yourself first. With open sign-up, whoever creates the first account becomes the instance admin and can replace these values with a GitHub App they control.
+
+In the web UI, open **Connections → Gateway setup** (you need to be an admin of the first workspace signed up on this server), fill in the four values under **GitHub** and click **Save GitHub**. It applies at once: no restart. The client secret is stored encrypted with the credential vault's key, so `VAULT_KEK_V1` must be set on the gateway; once saved it shows as "•••• set", and **Replace** changes it. The same panel lists the callback URL to give the app in step 1, with a copy button.
 
 Or set them in the environment instead. Environment variables win over the dashboard: while they are set, Gateway setup shows GitHub as **Set by environment (read-only)**. With Docker Compose, add these to the repository's `.env` in your own editor:
 

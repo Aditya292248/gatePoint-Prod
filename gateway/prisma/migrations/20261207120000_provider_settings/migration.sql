@@ -1,12 +1,20 @@
 -- Provider credentials set in the dashboard (providers/credentials.ts), and who may set them: the
 -- ADMINs of the instance-owner workspace.
 
--- The first workspace created on the server owns the instance. Existing servers: the oldest
--- workspace that is not a hosted-demo one (those have an access end).
+-- The first workspace created on the server with an ADMIN owns the instance. Existing servers: the
+-- oldest workspace that has an ADMIN and is not a hosted-demo one (those have an access end). A
+-- tenant the root admin created without users is skipped; with none that qualifies, the next
+-- sign-up claims it (providers/instanceOwner.ts).
 ALTER TABLE "Tenant" ADD COLUMN "isInstanceOwner" BOOLEAN NOT NULL DEFAULT false;
 UPDATE "Tenant" SET "isInstanceOwner" = true
 WHERE "id" = (
-  SELECT "id" FROM "Tenant" WHERE "accessEndsAt" IS NULL ORDER BY "createdAt" ASC, "id" ASC LIMIT 1
+  SELECT t."id" FROM "Tenant" t
+  WHERE t."accessEndsAt" IS NULL
+    AND EXISTS (
+      SELECT 1 FROM "TenantMembership" m WHERE m."tenantId" = t."id" AND m."role" = 'ADMIN'
+    )
+  ORDER BY t."createdAt" ASC, t."id" ASC
+  LIMIT 1
 );
 
 -- One encrypted JSON blob per provider.

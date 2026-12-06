@@ -49,6 +49,9 @@ interface CachedProvider {
 }
 
 let cache: ReadonlyMap<string, CachedProvider> = new Map();
+/** Loads started so far, and the newest one whose result is in the cache (see loadProviderSettings). */
+let loadsStarted = 0;
+let loadApplied = 0;
 
 /** The values the environment supplies for a provider, or null when it supplies none. */
 function fromEnvironment(id: string, spec: ProviderSetupSpec): ProviderValues | null {
@@ -194,22 +197,43 @@ export function openProviderValues(id: string, record: SealedRecord): ProviderVa
 }
 
 /**
- * Reads every ProviderSetting row into the cache, replacing it. A row that cannot be decrypted (no
- * vault key, a key that was removed, tampering) is logged and left out, so its provider reads as not
- * configured rather than failing every request. Throws only when the database cannot be read.
+ * Reads every ProviderSetting row into the cache, replacing it. Throws only when the database cannot
+ * be read.
+ *
+ * - A row that cannot be decrypted (a vault key that was removed, a vault problem, tampering) keeps
+ *   the provider's last values, logged as an error each time, so one bad read does not turn a working
+ *   provider off. With no last values (a fresh process) the provider reads as not configured rather
+ *   than failing every request.
+ * - A row deleted since the last read drops its provider.
+ * - Loads can overlap (the 60 s refresh and a save). A load's result is used only if no load started
+ *   after it has already been used, so a refresh that read the table before a save cannot put the old
+ *   values back.
  */
 export async function loadProviderSettings(db: ProviderSettingsDb, log: Logger = defaultLogger): Promise<void> {
+  const load = ++loadsStarted;
   const rows = await db.providerSetting.findMany();
+  if (load < loadApplied) return;
   const next = new Map<string, CachedProvider>();
   for (const row of rows) {
     if (!providerSetup(row.provider)) continue;
+    let values: ProviderValues;
     try {
-      const entry = cacheEntry(row.provider, openProviderValues(row.provider, row), log);
-      if (entry) next.set(row.provider, entry);
+      values = openProviderValues(row.provider, row);
     } catch (err) {
-      log.error({ err, provider: row.provider }, "Saved provider settings could not be decrypted; ignoring them");
+      const previous = cache.get(row.provider);
+      if (previous) next.set(row.provider, previous);
+      log.error(
+        { err, provider: row.provider, kekVersion: row.kekVersion },
+        previous
+          ? "Saved provider settings could not be decrypted; still using the last values read. Check VAULT_KEK_V* on every replica."
+          : "Saved provider settings could not be decrypted; the provider is not configured. Check VAULT_KEK_V* on every replica.",
+      );
+      continue;
     }
+    const entry = cacheEntry(row.provider, values, log);
+    if (entry) next.set(row.provider, entry);
   }
+  loadApplied = load;
   cache = next;
 }
 
@@ -268,4 +292,5 @@ export function configurableProviders(): Array<{ id: string; spec: ProviderSetup
 /** Tests only: empties the cache. */
 export function resetProviderSettingsCache(): void {
   cache = new Map();
+  loadApplied = loadsStarted;
 }

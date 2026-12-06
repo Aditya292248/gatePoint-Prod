@@ -121,7 +121,8 @@ export async function insertPortalAccount(
     select: { id: true, name: true },
   });
 
-  // The first workspace on the server owns the instance; a hosted-demo one (with an access end) never does.
+  // The first workspace created with an ADMIN owns the instance; a hosted-demo one (with an access
+  // end) never does, nor a root-created tenant (no users, routes/tenants.ts).
   if (!workspace.accessEndsAt) await claimInstanceOwnerIfFirst(tx, tenant.id);
 
   const user = await tx.portalUser.create({
