@@ -223,7 +223,8 @@ describe("applyBootstrapSecrets", () => {
   });
 
   it.skipIf(!POSIX)("warns when other users can read the file", () => {
-    writeFileSync(file, JSON.stringify({ version: 1, secrets: {} }), { mode: 0o644 });
+    // A complete file, so nothing is generated (a rewrite would leave it at 0600).
+    applyBootstrapSecrets({ ...BASE_ENV }, mounted());
     chmodSync(file, 0o644);
     expect(applyBootstrapSecrets({ ...BASE_ENV }, mounted()).warnings).toEqual([
       `${file} is readable by other users (mode 644): run chmod 600 on it.`,
