@@ -1,6 +1,6 @@
 // The Connections page against a stubbed gateway. Every tool, its connect flow and its actions come
 // from GET /v1/dashboard/rules (the connector manifests), the accounts from GET /v1/dashboard/connections:
-// one panel per tool listing its accounts (account, what agents can do, status, last used, owner);
+// one panel per tool that is set up or has accounts, listing them, and the other tools named in one line (account, what agents can do, status, last used, owner);
 // Connect account and Reconnect go to the connector's connect path with return_to=/connections; each
 // error code from the callback shows its own message; Disconnect asks first, says it revokes at the
 // provider, then calls DELETE /v1/dashboard/connections/:id. When the gateway can't run a provider's
@@ -276,8 +276,9 @@ describe('ConnectionsPage', () => {
         ),
     });
 
-    it('shows one panel per tool the gateway supports, in its order', async () => {
+    it('shows one panel per tool that can be connected or has accounts, in the gateway order', async () => {
       renderPage({
+        connections: [wire(), wire({ id: 'c-cal', connector_id: 'calendar', external_email: 'team@acme.test' })],
         routes: withTools([
           { id: 'gmail', name: 'Gmail' },
           { id: 'calendar', name: 'Google Calendar' },
@@ -298,11 +299,11 @@ describe('ConnectionsPage', () => {
       });
 
       await row('priya@acme.test');
-      const calendar = screen.getByRole('region', { name: 'Google Calendar' });
-      expect(
-        within(calendar).getByText(/Connecting Google Calendar from this page isn't available yet/),
-      ).toBeInTheDocument();
-      expect(within(calendar).queryByRole('link', { name: /Connect account/ })).not.toBeInTheDocument();
+      // No panel: it is named in the one line of tools that can't be connected here yet.
+      expect(screen.queryByRole('region', { name: 'Google Calendar' })).not.toBeInTheDocument();
+      const list = screen.getByRole('list', { name: 'Not connectable from this page yet' });
+      expect(within(list).getByText('Google Calendar')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Connect account for Google Calendar/ })).not.toBeInTheDocument();
       // Gmail keeps its own Connect account and its accounts.
       const gmail = screen.getByRole('region', { name: 'Gmail' });
       expect(within(gmail).getByRole('link', { name: 'Connect account for Gmail' })).toBeInTheDocument();
@@ -487,9 +488,9 @@ describe('Missing gateway configuration', () => {
   it('tells a member who can fix it, with no admin setup action and no Connect account', async () => {
     renderPage({ connections: [], canConnect: false, admin: false });
 
-    expect(await screen.findByText(/isn't set up on this Gatepoint yet/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'No tools set up yet' })).toBeInTheDocument();
     expect(screen.getByText(/Ask whoever runs this Gatepoint server/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Show setup steps' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Gateway setup/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: CONNECT })).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent('GOOGLE_CLIENT_ID');
     expect(screen.queryByText('Gateway setup')).not.toBeInTheDocument();
@@ -499,7 +500,7 @@ describe('Missing gateway configuration', () => {
     renderPage({ connections: [], canConnect: false, admin: true, providers: null });
 
     expect(await screen.findByText(/Ask whoever runs this Gatepoint server/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Show setup steps' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Gateway setup/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Gateway setup')).not.toBeInTheDocument();
   });
 
@@ -524,10 +525,10 @@ describe('Missing gateway configuration', () => {
       },
     });
 
-    await screen.findByText(/isn't set up on this Gatepoint yet/);
+    await screen.findByRole('heading', { name: 'No tools set up yet' });
     const setup = screen.getByText('Gateway setup').closest('details') as HTMLDetailsElement;
     expect(setup.open).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Show setup steps' }));
+    await user.click(screen.getByRole('button', { name: 'Open Gateway setup' }));
     expect(setup.open).toBe(true);
     expect(within(setup).getByText('Gateway setup')).toHaveFocus();
 
@@ -627,6 +628,88 @@ describe('Missing gateway configuration', () => {
     expect(await screen.findByText('The credential vault has no key')).toBeInTheDocument();
     expect(screen.getByText('Gateway setup').closest('details')).toHaveTextContent('VAULT_KEK_V1');
     expect(screen.getByRole('button', { name: 'Save Google' })).toBeDisabled();
+  });
+
+  describe('only tools that are set up, or have accounts, get a panel', () => {
+    const CONNECTORS = (gmail: boolean, github: boolean) => [
+      GMAIL_CONNECTOR(gmail),
+      {
+        id: 'github',
+        name: 'GitHub',
+        description: null,
+        verb_labels: {},
+        connect: { provider: 'github', path: '/v1/connections/github/start', available: github },
+      },
+      {
+        id: 'notion',
+        name: 'Notion',
+        description: null,
+        verb_labels: {},
+        connect: { provider: 'notion', path: '/v1/connections/notion/start', available: false },
+      },
+    ];
+    const withConnectors = (gmail: boolean, github: boolean, admin = false) => ({
+      'GET /v1/dashboard/rules': () => json(200, rules({ admin, connectors: CONNECTORS(gmail, github) })),
+    });
+
+    it('shows one empty state and no tool panels when nothing is set up (negative case)', async () => {
+      const user = userEvent.setup();
+      renderPage({
+        connections: [],
+        admin: true,
+        providers: [providerWire('google', 'none'), providerWire('github', 'none')],
+        routes: withConnectors(false, false, true),
+      });
+
+      expect(await screen.findByRole('heading', { name: 'No tools set up yet' })).toBeInTheDocument();
+      expect(screen.getAllByRole('heading', { name: 'No tools set up yet' })).toHaveLength(1);
+      for (const name of ['Gmail', 'GitHub', 'Notion']) {
+        expect(screen.queryByRole('region', { name })).not.toBeInTheDocument();
+      }
+      expect(screen.queryByText('No accounts connected yet')).not.toBeInTheDocument();
+      expect(screen.queryByText(/isn't set up on this Gatepoint yet/)).not.toBeInTheDocument();
+      const list = screen.getByRole('list', { name: 'Available to set up' });
+      expect(
+        within(list)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['Gmail', 'GitHub', 'Notion']);
+
+      const setup = screen.getByText('Gateway setup').closest('details') as HTMLDetailsElement;
+      await user.click(screen.getByRole('button', { name: 'Open Gateway setup' }));
+      expect(setup.open).toBe(true);
+    });
+
+    it('shows only the panel of the one tool that is set up', async () => {
+      renderPage({ connections: [], routes: withConnectors(false, true) });
+
+      const github = await screen.findByRole('region', { name: 'GitHub' });
+      expect(within(github).getByRole('link', { name: 'Connect account for GitHub' })).toBeInTheDocument();
+      expect(within(github).getByText('No accounts connected yet')).toBeInTheDocument();
+      expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['GitHub']);
+      expect(screen.queryByRole('heading', { name: 'No tools set up yet' })).not.toBeInTheDocument();
+      const list = screen.getByRole('list', { name: 'Also available to set up' });
+      expect(
+        within(list)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['Gmail', 'Notion']);
+      // A member is told who can set the rest up, with no setup action.
+      expect(screen.getByText('Ask whoever runs this Gatepoint server to set them up.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Gateway setup/ })).not.toBeInTheDocument();
+    });
+
+    it('still shows the panel of a tool that is not set up but has an account', async () => {
+      renderPage({ connections: [wire()], routes: withConnectors(false, false) });
+
+      const gmail = within(await screen.findByRole('region', { name: 'Gmail' }));
+      expect(gmail.getByText('priya@acme.test')).toBeInTheDocument();
+      expect(gmail.queryByRole('link', { name: CONNECT })).not.toBeInTheDocument();
+      // Why no one can connect another: its provider isn't set up any more.
+      expect(screen.getByText("Connecting Gmail isn't set up on this Gatepoint yet.")).toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'GitHub' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'No tools set up yet' })).not.toBeInTheDocument();
+    });
   });
 
   it('still lists the accounts when the tools cannot be read, and says so (negative case)', async () => {
@@ -830,9 +913,11 @@ describe('GitHub', () => {
       providers: [providerWire('google', 'env', { clientId: 'env-client' }), providerWire('github', 'none')],
     });
 
-    expect(await screen.findByText("Connecting GitHub isn't set up on this Gatepoint yet.")).toBeInTheDocument();
+    const list = await screen.findByRole('list', { name: 'Also available to set up' });
+    expect(within(list).getByText('GitHub')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'GitHub' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Connect account for GitHub' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Show setup steps' }));
+    await user.click(screen.getByRole('button', { name: 'Set up in Gateway setup' }));
     const github = within(screen.getByRole('region', { name: 'GitHub setup' }));
     expect(github.getByRole('heading', { name: 'GitHub' }).parentElement).toHaveTextContent('Used by GitHub.');
     for (const label of [/App ID/, /Client ID/, /Client secret/, /App slug/]) {

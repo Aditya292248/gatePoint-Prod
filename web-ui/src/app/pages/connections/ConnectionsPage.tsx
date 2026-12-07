@@ -1,5 +1,7 @@
-// /connections: the tool accounts agents can use. One panel per tool the gateway supports, in its
-// order, each with the accounts connected to it. Everything per tool comes from the gateway (GET
+// /connections: the tool accounts agents can use. One panel per tool that accounts can be connected
+// to (its provider is set up) or that already has accounts, in the gateway's order, each with its
+// accounts; the other tools are named in one line, and with no panel at all the page shows one empty
+// state. Everything per tool comes from the gateway (GET
 // /v1/dashboard/rules: the connector manifests' names, descriptions, connect flows and action scopes;
 // GET /v1/dashboard/connections: the accounts), so a new connector appears here with no change to
 // this page. See ./connectors.ts.
@@ -13,7 +15,7 @@
 // who can fix it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Plus, RefreshCw, Settings, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Plug, Plus, RefreshCw, Settings, X } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { Button, Dialog, DialogClose, EmptyState, Skeleton, useToast } from '../../../ui';
 import { fetchPermissions } from '../../data/api';
@@ -74,6 +76,9 @@ const load = async () => {
     providerSettings,
   };
 };
+
+/** Whether people can connect an account for this tool here: it has a connect flow and the gateway has its provider set up. */
+const canConnectOf = (tool: Tool) => !!tool.connect && setupOf(tool) === 'ready';
 
 const sameEmail = (a: string | undefined, b: string) => !!a && a.toLowerCase() === b.toLowerCase();
 
@@ -215,9 +220,8 @@ const ToolPanel: React.FC<{
   onDisconnect: (connection: Connection) => void;
 }> = ({ tool, connections, actions, isAdmin, onDisconnect }) => {
   const { user } = useAuth();
-  const setup = setupOf(tool);
   const href = connectUrl(tool, RETURN_PATH);
-  const canConnect = !!href && setup !== 'missing';
+  const canConnect = canConnectOf(tool);
   // A Google sign-in stores no email in the browser, so ownership is unknown there:
   // offer the buttons and let the gateway refuse anyone who is not the owner or an admin.
   const identityKnown = !!user?.email;
@@ -257,21 +261,37 @@ const ToolPanel: React.FC<{
           })}
         </ul>
       ) : (
+        // Only a tool that is set up gets a panel with no accounts (see hasPanel).
         <EmptyState
           icon={connectorIcon(tool.icon)}
           title="No accounts connected yet"
           description={
-            !tool.connect
-              ? `Connecting ${tool.name} from this page isn't available yet. Its actions are already listed in Permissions.`
-              : canConnect
-                ? (tool.description ?? `Connect a ${tool.name} account so your agents can use it, within your rules.`)
-                : `Accounts can be connected once ${tool.name} is set up on this Gatepoint.`
+            tool.description ?? `Connect a ${tool.name} account so your agents can use it, within your rules.`
           }
         />
       )}
     </Panel>
   );
 };
+
+/** Tools without a panel, named in one line as chips. */
+const ToolList: React.FC<{ label: string; tools: Tool[]; action?: React.ReactNode }> = ({ label, tools, action }) => (
+  <div className="flex flex-wrap items-center gap-2 text-[13px]/normal text-gp-fg-2">
+    <span>{label}</span>
+    <ul aria-label={label.replace(/:$/, '')} className="contents">
+      {tools.map((tool) => (
+        <li
+          key={tool.id}
+          className="inline-flex items-center gap-1.5 rounded-md border border-gp-line bg-gp-raised px-2 py-0.5 text-gp-fg-2 [&_svg]:h-3.5 [&_svg]:w-3.5"
+        >
+          {React.createElement(connectorIcon(tool.icon), { 'aria-hidden': true })}
+          {tool.name}
+        </li>
+      ))}
+    </ul>
+    {action ? <span>{action}</span> : null}
+  </div>
+);
 
 const ConnectionsPage: React.FC = () => {
   const { toast } = useToast();
@@ -334,7 +354,18 @@ const ConnectionsPage: React.FC = () => {
     }
   }
 
-  // The tools that connect through each provider, and the providers no one can connect through yet.
+  const connectionsOf = (tool: Tool) =>
+    data?.connections.filter((connection) => connection.connectorIds.includes(tool.id)) ?? [];
+  // A tool gets a panel when accounts can be connected to it, or when some already are (say its
+  // provider's app was removed after). The rest are named in one line, so a gateway with many
+  // connectors and none set up shows one empty state, not a box per connector.
+  const hasPanel = (tool: Tool) => canConnectOf(tool) || connectionsOf(tool).length > 0;
+  const panelTools = data?.tools.filter(hasPanel) ?? [];
+  const notSetUp = data?.tools.filter((tool) => !hasPanel(tool) && tool.connect) ?? [];
+  const notAvailable = data?.tools.filter((tool) => !hasPanel(tool) && !tool.connect) ?? [];
+
+  // The tools that connect through each provider, and the providers of shown tools no one can connect
+  // through any more (the rest are in the not-set-up line).
   const usedBy: Record<string, Tool[]> = {};
   const missing: Array<{ key: string; provider: Provider; tools: Tool[] }> = [];
   for (const tool of data?.tools ?? []) {
@@ -342,7 +373,7 @@ const ConnectionsPage: React.FC = () => {
     if (!provider || !tool.connect) continue;
     const key = tool.connect.provider;
     (usedBy[key] ??= []).push(tool);
-    if (setupOf(tool) !== 'missing') continue;
+    if (setupOf(tool) !== 'missing' || !hasPanel(tool)) continue;
     const existing = missing.find((item) => item.key === key);
     if (existing) existing.tools.push(tool);
     else missing.push({ key, provider, tools: [tool] });
@@ -373,16 +404,59 @@ const ConnectionsPage: React.FC = () => {
             <LoadError what="the tools this Gatepoint supports" error={data.toolsError} onRetry={() => void reload()} />
           </section>
         ) : null}
-        {data.tools.map((tool) => (
+        {panelTools.map((tool) => (
           <ToolPanel
             key={tool.id}
             tool={tool}
-            connections={data.connections.filter((connection) => connection.connectorIds.includes(tool.id))}
+            connections={connectionsOf(tool)}
             actions={data.actions}
             isAdmin={data.isAdmin}
             onDisconnect={setDisconnecting}
           />
         ))}
+        {!panelTools.length && !data.toolsError ? (
+          <section className={card} aria-label="No tools set up yet">
+            <EmptyState
+              icon={Plug}
+              title="No tools set up yet"
+              description={
+                providerSettings
+                  ? 'Set up a tool in Gateway setup, then people can connect their accounts for agents to use.'
+                  : 'Ask whoever runs this Gatepoint server to set up the tools, then you can connect your accounts here.'
+              }
+              action={
+                providerSettings ? (
+                  <Button variant="primary" size="sm" onClick={showSetup}>
+                    <Settings aria-hidden="true" />
+                    Open Gateway setup
+                  </Button>
+                ) : undefined
+              }
+            />
+          </section>
+        ) : null}
+        {notSetUp.length ? (
+          <ToolList
+            label={panelTools.length ? 'Also available to set up:' : 'Available to set up:'}
+            tools={notSetUp}
+            action={
+              providerSettings ? (
+                <button type="button" onClick={showSetup} className={textLink}>
+                  Set up in Gateway setup
+                </button>
+              ) : panelTools.length ? (
+                'Ask whoever runs this Gatepoint server to set them up.'
+              ) : undefined
+            }
+          />
+        ) : null}
+        {notAvailable.length ? (
+          <ToolList
+            label="Not connectable from this page yet:"
+            tools={notAvailable}
+            action="Their actions are already listed in Permissions."
+          />
+        ) : null}
       </>
     );
   }
