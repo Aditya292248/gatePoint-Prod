@@ -7,6 +7,10 @@
 // - Secrets never come back from the gateway. A saved one shows as "•••• set" with a Replace button;
 //   left alone, saving keeps it.
 // - Saving applies at once (Connect account uses the new values on the next request).
+// - These are an OAuth app's credentials, not a sign-in: browsers and password managers must not fill the
+//   user's saved Gatepoint login into them (Chrome put the workspace name in GitHub's App ID and the account
+//   password in its Client secret). Secrets ask for a new password, which Chrome never fills with a saved one;
+//   every field and the form carry the opt-outs 1Password, LastPass and Dashlane read.
 import React, { useState } from 'react';
 import { ExternalLink, KeyRound } from 'lucide-react';
 import { Button, useToast } from '../../../ui';
@@ -109,7 +113,13 @@ const ProviderForm: React.FC<{
   };
 
   return (
-    <form onSubmit={submit} aria-label={`${provider.name} credentials`} className="flex flex-col gap-3">
+    <form
+      onSubmit={submit}
+      aria-label={`${provider.name} credentials`}
+      autoComplete="off"
+      data-form-type="other"
+      className="flex flex-col gap-3"
+    >
       {provider.fields.map((field) => {
         const id = `provider-${provider.id}-${field.key}`;
         return (
@@ -121,8 +131,12 @@ const ProviderForm: React.FC<{
               <input
                 id={id}
                 className={cx(fieldControl, 'font-mono text-[14px]')}
+                name={id}
                 type={field.secret ? 'password' : 'text'}
-                autoComplete="off"
+                autoComplete={field.secret ? 'new-password' : 'off'}
+                data-1p-ignore=""
+                data-lpignore="true"
+                data-form-type="other"
                 spellCheck={false}
                 value={values[field.key]}
                 onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
