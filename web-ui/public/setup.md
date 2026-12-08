@@ -230,7 +230,7 @@ claude mcp remove gatepoint
 claude mcp add --transport http gatepoint http://localhost:3000/mcp
 ```
 
-In Claude Code, the human runs `/mcp`, picks **gatepoint** and **Authenticate**. The browser opens Gatepoint's consent screen, where they (HUMAN-ONLY) sign in with **Continue with Google**, click **Connect Gmail**, approve Google's screen, and click **Allow**. Verify as in step 7.
+In Claude Code, the human runs `/mcp`, picks **gatepoint** and **Authenticate**. The browser opens Gatepoint's consent screen, where they (HUMAN-ONLY) sign in with **Continue with Google**, click **Connect Gmail**, approve Google's screen, and click **Allow**. (Connect Gmail is optional there: **Allow** works without it, but the agent then lists no tools until the human connects an account in **Connections**.) Verify as in step 7.
 
 Signing in with Google creates a new workspace, which starts with a default rule per risk tier: reading is allowed and drafting or forwarding asks first, so the tools are listed right away. To change a rule, the human opens **Permissions** in the web UI while signed in as an admin; you can't do it with the root token.
 
