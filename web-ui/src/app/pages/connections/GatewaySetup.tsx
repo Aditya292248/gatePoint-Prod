@@ -11,7 +11,7 @@
 //   user's saved Gatepoint login into them (Chrome put the workspace name in GitHub's App ID and the account
 //   password in its Client secret). Secrets ask for a new password, which Chrome never fills with a saved one;
 //   every field and the form carry the opt-outs 1Password, LastPass and Dashlane read.
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { ExternalLink, KeyRound } from 'lucide-react';
 import { Button, useToast } from '../../../ui';
 import type { Tool } from '../../data/types';
@@ -68,6 +68,8 @@ const ProviderForm: React.FC<{
   onSaved: () => void;
 }> = ({ provider, vaultConfigured, onSaved }) => {
   const { toast } = useToast();
+  // The same provider's form can be on the page twice (Gateway setup and a tool's setup dialog).
+  const formId = useId();
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       provider.fields.map((field) => [field.key, field.secret ? '' : (provider.values[field.key] ?? '')]),
@@ -121,7 +123,7 @@ const ProviderForm: React.FC<{
       className="flex flex-col gap-3"
     >
       {provider.fields.map((field) => {
-        const id = `provider-${provider.id}-${field.key}`;
+        const id = `${formId}-${provider.id}-${field.key}`;
         return (
           <div key={field.key} className="flex flex-col gap-1.5">
             <label htmlFor={id} className="font-medium text-white">
@@ -191,6 +193,78 @@ const ProviderForm: React.FC<{
   );
 };
 
+/** One provider's setup: its status, where to create the app, the callback URLs, and its form. */
+export const ProviderSetup: React.FC<{
+  provider: ProviderSettings;
+  vaultConfigured: boolean;
+  /** The tools that connect through this provider. */
+  tools: Tool[];
+  onSaved: () => void;
+  /** Leave out the name and status row, for a dialog whose title already names the provider. */
+  bare?: boolean;
+}> = ({ provider, vaultConfigured, tools, onSaved, bare = false }) => {
+  const status = statusOf(provider);
+  return (
+    <section
+      aria-label={`${provider.name} setup`}
+      className={bare ? undefined : 'border-t border-gp-line first:border-t-0'}
+    >
+      {bare ? null : (
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-4 max-md:px-4">
+          <div className="min-w-0 flex-1 basis-64">
+            <h3 className="text-base/snug font-semibold text-white">{provider.name}</h3>
+            <p className="mt-1 text-sm/normal text-gp-fg-2">
+              {provider.purpose}
+              {tools.length ? ` Used by ${tools.map((tool) => tool.name).join(', ')}.` : ''}
+            </p>
+          </div>
+          <Status tone={status.tone}>{status.label}</Status>
+        </div>
+      )}
+      <div
+        className={cx(
+          'flex flex-col gap-4 text-sm/normal text-gp-fg-2',
+          bare ? undefined : 'border-t border-gp-line px-5 py-4 max-md:px-4',
+        )}
+      >
+        {bare && !vaultConfigured ? <VaultNotice /> : null}
+        <div className="flex flex-col gap-2">
+          <p>
+            Create the app at{' '}
+            <a href={provider.docsUrl} target="_blank" rel="noreferrer" className={textLink}>
+              {provider.docsUrl.replace(/^https:\/\//, '')}
+              <ExternalLink className="ml-1 inline h-3.5 w-3.5" aria-hidden="true" />
+            </a>{' '}
+            with {provider.callbackUrls.length > 1 ? 'these callback URLs' : 'this callback URL'}:
+          </p>
+          {provider.callbackUrls.map((url) => (
+            <CopyField key={url} value={url} label={`Copy the ${provider.name} callback URL ${url}`} />
+          ))}
+        </div>
+        {provider.source === 'env' ? (
+          <EnvironmentValues provider={provider} />
+        ) : (
+          <ProviderForm
+            // A fresh form after each save, so it shows what the gateway now holds.
+            key={`${provider.source}:${JSON.stringify(provider.values)}:${JSON.stringify(provider.secretsSet)}`}
+            provider={provider}
+            vaultConfigured={vaultConfigured}
+            onSaved={onSaved}
+          />
+        )}
+      </div>
+    </section>
+  );
+};
+
+const VaultNotice: React.FC<{ className?: string }> = ({ className }) => (
+  <Notice icon={KeyRound} tone="warning" title="The credential vault has no key" className={className}>
+    Set <code className={mono}>VAULT_KEK_V1</code> on the gateway (32 random bytes, base64:{' '}
+    <code className={mono}>openssl rand -base64 32</code>) and restart it. It encrypts the credentials saved here and
+    the accounts people connect.
+  </Notice>
+);
+
 /** The gateway settings behind each provider, generated from the gateway's setup specs. */
 const GatewaySetup = React.forwardRef<
   HTMLDetailsElement,
@@ -200,62 +274,17 @@ const GatewaySetup = React.forwardRef<
     <summary className="inline-flex min-h-[44px] cursor-pointer items-center rounded-sm text-[15px]/normal font-semibold text-gp-link">
       Gateway setup
     </summary>
-    {!settings.vaultConfigured ? (
-      <Notice icon={KeyRound} tone="warning" title="The credential vault has no key" className="mt-3">
-        Set <code className={mono}>VAULT_KEK_V1</code> on the gateway (32 random bytes, base64:{' '}
-        <code className={mono}>openssl rand -base64 32</code>) and restart it. It encrypts the credentials saved here
-        and the accounts people connect.
-      </Notice>
-    ) : null}
+    {!settings.vaultConfigured ? <VaultNotice className="mt-3" /> : null}
     <div className={cx(card, 'mt-3')}>
-      {settings.providers.map((provider) => {
-        const status = statusOf(provider);
-        const tools = usedBy[provider.id] ?? [];
-        return (
-          <section
-            key={provider.id}
-            aria-label={`${provider.name} setup`}
-            className="border-t border-gp-line first:border-t-0"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-4 max-md:px-4">
-              <div className="min-w-0 flex-1 basis-64">
-                <h3 className="text-base/snug font-semibold text-white">{provider.name}</h3>
-                <p className="mt-1 text-sm/normal text-gp-fg-2">
-                  {provider.purpose}
-                  {tools.length ? ` Used by ${tools.map((tool) => tool.name).join(', ')}.` : ''}
-                </p>
-              </div>
-              <Status tone={status.tone}>{status.label}</Status>
-            </div>
-            <div className="flex flex-col gap-4 border-t border-gp-line px-5 py-4 text-sm/normal text-gp-fg-2 max-md:px-4">
-              <div className="flex flex-col gap-2">
-                <p>
-                  Create the app at{' '}
-                  <a href={provider.docsUrl} target="_blank" rel="noreferrer" className={textLink}>
-                    {provider.docsUrl.replace(/^https:\/\//, '')}
-                    <ExternalLink className="ml-1 inline h-3.5 w-3.5" aria-hidden="true" />
-                  </a>{' '}
-                  with {provider.callbackUrls.length > 1 ? 'these callback URLs' : 'this callback URL'}:
-                </p>
-                {provider.callbackUrls.map((url) => (
-                  <CopyField key={url} value={url} label={`Copy the ${provider.name} callback URL ${url}`} />
-                ))}
-              </div>
-              {provider.source === 'env' ? (
-                <EnvironmentValues provider={provider} />
-              ) : (
-                <ProviderForm
-                  // A fresh form after each save, so it shows what the gateway now holds.
-                  key={`${provider.source}:${JSON.stringify(provider.values)}:${JSON.stringify(provider.secretsSet)}`}
-                  provider={provider}
-                  vaultConfigured={settings.vaultConfigured}
-                  onSaved={onSaved}
-                />
-              )}
-            </div>
-          </section>
-        );
-      })}
+      {settings.providers.map((provider) => (
+        <ProviderSetup
+          key={provider.id}
+          provider={provider}
+          vaultConfigured={settings.vaultConfigured}
+          tools={usedBy[provider.id] ?? []}
+          onSaved={onSaved}
+        />
+      ))}
     </div>
   </details>
 ));
