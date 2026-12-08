@@ -1,6 +1,6 @@
 // The logo of a tool or AI client, keyed by its id (the connector id from the gateway, or the
 // client id from ../pages/connect/clients.ts). The marks are local SVGs in src/assets/logos (from
-// simple-icons, CC0; see the README there), drawn on a white tile so each brand keeps its own colors on
+// simple-icons, CC0, and OpenAI's brand page; see the README there), drawn on a white tile so each brand keeps its own colors on
 // the dark dashboard. They only identify the integration. An id with no logo here (a new connector,
 // or a brand simple-icons does not carry) falls back to its manifest's line icon, so a new connector
 // still gets a mark with no change to this file; add its SVG and a line below to give it its logo.
@@ -17,6 +17,7 @@ import hubspot from '../../assets/logos/hubspot.svg';
 import jira from '../../assets/logos/jira.svg';
 import linear from '../../assets/logos/linear.svg';
 import notion from '../../assets/logos/notion.svg';
+import openai from '../../assets/logos/openai.svg';
 import sheets from '../../assets/logos/sheets.svg';
 import { cx } from './styles';
 
@@ -33,6 +34,9 @@ const LOGOS: Record<string, string> = {
   hubspot,
   claude,
   'claude-code': claudeCode,
+  // OpenAI's own mark (from openai.com/brand) for its clients; see the README in assets/logos.
+  chatgpt: openai,
+  codex: openai,
 };
 
 /** The logo file for an id, or undefined when there is none. */
