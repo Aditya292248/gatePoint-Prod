@@ -228,6 +228,10 @@ const abilities = (rowQueries: ReturnType<typeof within>, email: string) =>
     )
     .map((item: HTMLElement) => item.textContent);
 
+/** The value (dd) of one term (dt) in an open tool row. */
+const definition = (rowQueries: ReturnType<typeof within>, term: string) =>
+  rowQueries.getByText(term, { selector: 'dt' }).nextElementSibling as HTMLElement;
+
 const row = async (email: string) =>
   (await screen.findByRole('heading', { name: email, level: 3 })).closest('li') as HTMLElement;
 
@@ -268,17 +272,17 @@ describe('ConnectionsPage', () => {
     renderPage();
 
     const mine = within(await row('priya@acme.test'));
-    expect(mine.getByText('Connected')).toBeInTheDocument();
+    expect(mine.getByText('In use')).toBeInTheDocument();
     expect(abilities(mine, 'priya@acme.test')).toEqual(['Search email', 'Read an email', 'Forward an email']);
     expect(mine.getByText(/Connected by me@acme\.test \(you\)/)).toBeInTheDocument();
-    expect(mine.getByText(/Last used 2 h ago/)).toBeInTheDocument();
+    expect(mine.getByText('Last used 2 h ago')).toBeInTheDocument();
     // The sign-in scopes only identify the account: they are not listed as permissions.
     expect(mine.queryByText(/openid/i)).not.toBeInTheDocument();
 
     const theirs = within(await row('sam.shared@acme.test'));
     expect(theirs.getByText(/Connected by sam@acme\.test/)).toBeInTheDocument();
     expect(theirs.queryByText(/\(you\)/)).not.toBeInTheDocument();
-    expect(theirs.getByText(/Last used never/)).toBeInTheDocument();
+    expect(theirs.getByText('Not used yet')).toBeInTheDocument();
     // Read-only: no draft and no forward (which also needs the send scope).
     expect(abilities(theirs, 'sam.shared@acme.test')).toEqual(['Search email', 'Read an email']);
   });
@@ -547,8 +551,8 @@ describe('ConnectionsPage', () => {
     renderPage({ connections: [wire({ status: 'ERROR', last_error: 'invalid_grant' })] });
 
     const mine = within(await row('priya@acme.test'));
-    expect(mine.getByText('Error')).toBeInTheDocument();
-    expect(mine.queryByText('Connected')).not.toBeInTheDocument();
+    expect(mine.getByText('Needs attention')).toBeInTheDocument();
+    expect(mine.queryByText('In use')).not.toBeInTheDocument();
     expect(mine.getByRole('note')).toHaveTextContent('sign-in for this account expired or was revoked');
     expect(mine.getByRole('note')).toHaveTextContent('Reconnect to fix it.');
     expect(mine.getByRole('note')).not.toHaveTextContent('invalid_grant');
@@ -565,7 +569,7 @@ describe('ConnectionsPage', () => {
     });
 
     const mine = within(await row('mine@acme.test'));
-    expect(mine.getByText('Error')).toBeInTheDocument();
+    expect(mine.getByText('Needs attention')).toBeInTheDocument();
     expect(mine.getByRole('link', { name: 'Reconnect mine@acme.test' })).toHaveAttribute('href', START_URL);
 
     expect(within(await row('theirs@acme.test')).queryByRole('link', { name: /Reconnect/ })).not.toBeInTheDocument();
@@ -975,7 +979,8 @@ describe('Disconnect', () => {
   it('lets the account menu open past the accounts panel instead of being cut off', async () => {
     renderPage();
     await row('priya@acme.test');
-    expect(screen.getByRole('list', { name: 'Connected Gmail accounts' }).closest('section')).toHaveClass(
+    // The card around the rows, the one that would clip, lets the menu out.
+    expect(screen.getByRole('list', { name: 'Connected Gmail accounts' }).parentElement).toHaveClass(
       '!overflow-visible',
     );
   });
@@ -1087,14 +1092,24 @@ describe("A tool's tools list", () => {
     expect(read.getByRole('heading', { name: 'Read · All on' })).toBeInTheDocument();
     expect(read.getByRole('checkbox', { name: 'Search email: on' })).toBeChecked();
     expect(read.getByRole('combobox', { name: 'Rule for Search email' })).toHaveValue('allow');
-    expect(read.getAllByText('Read-only')).toHaveLength(2);
     const send = within(screen.getByRole('region', { name: 'Send / Share tools' }));
     expect(send.getByRole('heading', { name: 'Send / Share · All off' })).toBeInTheDocument();
     expect(send.getByRole('checkbox', { name: 'Forward an email: off' })).not.toBeChecked();
     expect(screen.getByRole('heading', { name: /Tools \(3 of 4 on\)/ })).toBeInTheDocument();
 
+    // One line per tool: the description and the risk wait in the open row.
+    expect(send.queryByText('Forward an email (what it does).')).not.toBeInTheDocument();
     await user.click(send.getByRole('button', { name: 'Show details for Forward an email' }));
-    expect(send.getByText('messageId')).toBeInTheDocument();
+    expect(send.getByRole('button', { name: 'Hide details for Forward an email' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    const details = within(document.getElementById('tool-gmail.forward-details') as HTMLElement);
+    expect(definition(details, 'Description')).toHaveTextContent('Forward an email (what it does).');
+    expect(definition(details, 'Tool ID')).toHaveTextContent('gmail.forward');
+    expect(definition(details, 'Type')).toHaveTextContent('Send / Share · Writes');
+    expect(definition(details, 'Inputs')).toHaveTextContent('messageId, to');
+    expect(definition(details, 'Current rule')).toHaveTextContent('Block for all agents · starts as Ask for approval');
     expect(send.getByRole('link', { name: 'Customize per agent or add a condition' })).toHaveAttribute(
       'href',
       '/permissions?tool=gmail&verb=send',
@@ -1163,6 +1178,8 @@ describe("A tool's tools list", () => {
     });
 
     const forward = await toolRow('Forward an email');
+    expect(forward.getByText('1 agent has its own rule')).toBeInTheDocument();
+    await user.click(forward.getByRole('button', { name: 'Show details for Forward an email' }));
     expect(forward.getByText(/Own rule, not changed here: Claude · Priya \(Allow\)/)).toBeInTheDocument();
     expect(
       screen.getByText(/Workspace defaults\. Unticked tools are blocked and hidden for every agent without/),
@@ -1224,6 +1241,7 @@ describe("A tool's tools list", () => {
     const read = await toolRow('Read an email');
     expect(read.getByRole('checkbox')).toBeDisabled();
     expect(read.queryByRole('combobox')).not.toBeInTheDocument();
+    await user.click(read.getByRole('button', { name: 'Show details for Read an email' }));
     expect(read.getByText('A hand-written policy decides this tool. Change it in Permissions.')).toBeInTheDocument();
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Change all Read tools' }), 'off');
@@ -1247,13 +1265,73 @@ describe("A tool's tools list", () => {
     expect(gw.patches()).toEqual([]);
   });
 
-  it('finds a tool by name or description', async () => {
+  it('lists the tools of a verb alphabetically', async () => {
+    gateway();
+    const read = within(await screen.findByRole('region', { name: 'Read tools' }));
+    expect(read.getAllByRole('checkbox').map((box) => box.getAttribute('aria-label'))).toEqual([
+      'Read an email: on',
+      'Search email: on',
+    ]);
+  });
+
+  it('opens a row from anywhere on its line, but not from its tick or its rule, which still save', async () => {
+    const user = userEvent.setup();
+
+    const gw = gateway();
+    const search = await toolRow('Search email');
+    await user.selectOptions(search.getByRole('combobox', { name: 'Rule for Search email' }), 'ask');
+    await waitFor(() => expect(gw.patches()).toHaveLength(1));
+    expect(gw.patches()[0]).toEqual([expect.objectContaining({ action_id: 'gmail.search_messages', effect: 'ASK' })]);
+    await user.click(search.getByRole('checkbox', { name: 'Search email: on' }));
+    await waitFor(() => expect(gw.patches()).toHaveLength(2));
+    expect(gw.patches()[1]).toEqual([expect.objectContaining({ action_id: 'gmail.search_messages', effect: 'BLOCK' })]);
+    expect(search.getByRole('button', { name: /details for Search email/ })).toHaveAttribute('aria-expanded', 'false');
+    await user.click(search.getByText('Search email'));
+    expect(search.getByRole('button', { name: 'Hide details for Search email' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await user.click(search.getByText('Search email'));
+    expect(search.getByRole('button', { name: 'Show details for Search email' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  it("copies a tool's id from its open row", async () => {
+    const user = userEvent.setup();
+    gateway();
+
+    const forward = await toolRow('Forward an email');
+    await user.click(forward.getByRole('button', { name: 'Show details for Forward an email' }));
+    await user.click(forward.getByRole('button', { name: 'Copy gmail.forward' }));
+    expect(await navigator.clipboard.readText()).toBe('gmail.forward');
+    expect(forward.getByRole('button', { name: 'Copied gmail.forward' })).toBeInTheDocument();
+  });
+
+  it('shows a member the open row too, with no way to change the rule from it (negative case)', async () => {
+    const user = userEvent.setup();
+    gateway({ admin: false });
+
+    const forward = await toolRow('Forward an email');
+    await user.click(forward.getByRole('button', { name: 'Show details for Forward an email' }));
+    expect(forward.getByText('gmail.forward')).toBeInTheDocument();
+    expect(forward.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(forward.getByRole('checkbox')).toBeDisabled();
+  });
+
+  it('finds a tool by name, description or id', async () => {
     const user = userEvent.setup();
     gateway();
 
     await user.type(await screen.findByRole('searchbox', { name: 'Search Gmail tools' }), 'forward');
     expect(screen.getAllByRole('checkbox').map((box) => box.getAttribute('aria-label'))).toEqual([
       'Forward an email: on',
+    ]);
+    await user.clear(screen.getByRole('searchbox', { name: 'Search Gmail tools' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search Gmail tools' }), 'gmail.create');
+    expect(screen.getAllByRole('checkbox').map((box) => box.getAttribute('aria-label'))).toEqual([
+      'Create a draft: on',
     ]);
     await user.clear(screen.getByRole('searchbox', { name: 'Search Gmail tools' }));
     await user.type(screen.getByRole('searchbox', { name: 'Search Gmail tools' }), 'nothing like this');
@@ -1289,7 +1367,7 @@ describe('GitHub', () => {
     );
     expect(screen.queryByText('priya@acme.test')).not.toBeInTheDocument();
     const account = within(await row('octo-priya'));
-    expect(account.getByText('Connected')).toBeInTheDocument();
+    expect(account.getByText('In use')).toBeInTheDocument();
     expect(abilities(account, 'octo-priya')).toEqual(['Read code', 'Change code and branches', 'Read issues']);
   });
 

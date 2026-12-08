@@ -16,7 +16,18 @@
 // can fix it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, ChevronLeft, Plug, Plus, RefreshCw, Search, Settings, X } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronLeft,
+  Plug,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Users,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { Button, Dialog, DialogClose, EmptyState, Skeleton, useToast } from '../../../ui';
 import { fetchPermissions } from '../../data/api';
@@ -26,7 +37,7 @@ import { useReloadableResource } from '../../data/useReloadableResource';
 import PageHead from '../../shell/PageHead';
 import BrandMark from '../../ui/BrandMark';
 import RowMenu from '../../ui/RowMenu';
-import { LoadError, Notice, Panel, Status, Tabs } from '../../ui/kit';
+import { LoadError, Notice, Status, Tabs } from '../../ui/kit';
 import { card, cx, fieldControl, iconButton, textLink } from '../../ui/styles';
 import { disconnectConnection, fetchConnections, type Connection } from './api';
 import {
@@ -107,44 +118,48 @@ const ConnectionRow: React.FC<{
   const provider = providerOf(tool);
   const reconnectHref = connectUrl(tool, returnPathOf(tool));
   return (
-    <li className="flex flex-wrap items-start gap-x-4 gap-y-3 border-t border-gp-line px-5 py-4 first:border-t-0 max-md:px-4">
-      <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} />
-      <div className="min-w-0 flex-1 basis-64">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <h3 className="break-all text-base/snug font-semibold text-gp-fg-1">{connection.accountEmail}</h3>
-          <Status tone={broken ? 'block' : 'done'}>{broken ? 'Error' : 'Connected'}</Status>
+    <li className="flex items-start gap-3 border-t border-gp-line px-4 py-3 first:border-t-0">
+      <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} size="sm" className="mt-0.5" />
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+          <h3 className="min-w-0 break-all text-sm/6 font-medium text-gp-fg-1">{connection.accountEmail}</h3>
+          <Status tone={broken ? 'block' : 'done'} className="!text-[12px]">
+            {broken ? 'Needs attention' : 'In use'}
+          </Status>
         </div>
-        <p className="mt-0.5 text-[13px]/normal text-gp-fg-3">
+        <p className="text-[12px]/5 text-gp-fg-3">
           Connected by {connection.ownerEmail}
-          {isOwner ? ' (you)' : ''} · Last used {lastUsedText(connection.lastUsedAt).toLowerCase()}
+          {isOwner ? ' (you)' : ''}
         </p>
-        {can.length ? (
-          <ul
-            aria-label={`What agents can do with ${connection.accountEmail}`}
-            className="mt-2.5 flex flex-wrap gap-1.5"
-          >
-            {can.map((ability) => (
-              <li
-                key={ability}
-                className="rounded-md border border-gp-line bg-gp-fg-1/[0.04] px-2 py-0.5 text-[12px]/normal text-gp-fg-2"
-              >
-                {ability}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-2 text-sm/normal text-gp-fg-2">
-            Agents can do nothing yet. No {tool.name} permissions were granted.
-          </p>
-        )}
         {broken ? (
-          <p role="note" className="mt-1.5 text-sm/normal text-gp-block">
+          <p role="note" className="mt-0.5 text-[13px]/5 text-gp-block">
             {connectionErrorMessage(connection.lastError, provider?.name ?? 'The provider')}
             {canReconnect ? ' Reconnect to fix it.' : ' Only the person who connected it can reconnect.'}
           </p>
-        ) : null}
+        ) : can.length ? (
+          <div className="mt-0.5 line-clamp-2 text-[12px]/5 text-gp-fg-2">
+            <span className="mr-1.5 text-gp-fg-3">Can</span>
+            <ul aria-label={`What agents can do with ${connection.accountEmail}`} className="inline">
+              {can.map((ability, index) => (
+                <li
+                  key={ability}
+                  className={cx('inline', index > 0 && "before:mx-1.5 before:text-gp-fg-3 before:content-['·']")}
+                >
+                  {ability}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="mt-0.5 text-[12px]/5 text-gp-fg-2">
+            Agents can do nothing yet. No {tool.name} permissions were granted.
+          </p>
+        )}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="whitespace-nowrap text-[12px]/normal text-gp-fg-3">
+          {connection.lastUsedAt ? `Last used ${lastUsedText(connection.lastUsedAt)}` : 'Not used yet'}
+        </span>
         {broken && canReconnect && canConnect && reconnectHref ? (
           <Button asChild variant="primary" size="sm">
             <a href={reconnectHref} aria-label={`Reconnect ${connection.accountEmail}`}>
@@ -459,44 +474,65 @@ const AccountsPanel: React.FC<{
   connections: Connection[];
   actions: PermissionAction[] | null;
   isAdmin: boolean;
+  /** Where "Connect" goes for another account; null when no one can connect one here now. */
+  connectHref: string | null;
   onDisconnect: (connection: Connection) => void;
-}> = ({ tool, connections, actions, isAdmin, onDisconnect }) => {
+}> = ({ tool, connections, actions, isAdmin, connectHref, onDisconnect }) => {
   const { user } = useAuth();
   const canConnect = canConnectOf(tool);
   // A Google sign-in stores no email in the browser, so ownership is unknown there:
   // offer the buttons and let the gateway refuse anyone who is not the owner or an admin.
   const identityKnown = !!user?.email;
+  const headingId = `tool-${tool.id}-title`;
   return (
-    <Panel
-      title={`Connected accounts (${connections.length})`}
-      headingId={`tool-${tool.id}-title`}
-      // The ⋯ menu opens below its row; on the last row it must not be cut off.
-      className="!overflow-visible"
-    >
-      <ul aria-label={`Connected ${tool.name} accounts`}>
-        {connections.map((connection) => {
-          const isOwner = identityKnown && sameEmail(user?.email, connection.ownerEmail);
-          const mayManage = isOwner || !identityKnown;
-          return (
-            <ConnectionRow
-              key={connection.id}
-              connection={connection}
-              tool={tool}
-              actions={actions}
-              isOwner={isOwner}
-              canDisconnect={mayManage || isAdmin}
-              canReconnect={mayManage}
-              canConnect={canConnect}
-              onDisconnect={onDisconnect}
-            />
-          );
-        })}
-      </ul>
-    </Panel>
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h2 id={headingId} className="text-base/tight font-semibold text-gp-fg-1">
+        Connected accounts
+      </h2>
+      {/* The ⋯ menu opens below its row; on the last row it must not be cut off. */}
+      <div className={cx(card, '!overflow-visible')}>
+        <div className="flex min-h-10 items-center justify-between gap-3 border-b border-gp-line px-4 py-1.5">
+          <p className="inline-flex items-center gap-2 text-[13px]/normal text-gp-fg-2">
+            <Users aria-hidden="true" className="h-3.5 w-3.5 text-gp-fg-3" />
+            {connections.length} {connections.length === 1 ? 'account' : 'accounts'}
+          </p>
+          {connectHref ? (
+            <Button asChild variant="ghost" size="sm">
+              <a href={connectHref} aria-label={`Connect another account for ${tool.name}`}>
+                <Plus aria-hidden="true" />
+                Connect
+              </a>
+            </Button>
+          ) : null}
+        </div>
+        <ul aria-label={`Connected ${tool.name} accounts`}>
+          {connections.map((connection) => {
+            const isOwner = identityKnown && sameEmail(user?.email, connection.ownerEmail);
+            const mayManage = isOwner || !identityKnown;
+            return (
+              <ConnectionRow
+                key={connection.id}
+                connection={connection}
+                tool={tool}
+                actions={actions}
+                isOwner={isOwner}
+                canDisconnect={mayManage || isAdmin}
+                canReconnect={mayManage}
+                canConnect={canConnect}
+                onDisconnect={onDisconnect}
+              />
+            );
+          })}
+        </ul>
+      </div>
+    </section>
   );
 };
 
-/** A tool's page: what it is, Connect account, its accounts and its actions with their defaults. */
+/**
+ * A tool's page, one narrow column: what it is, its accounts (with Connect for another), and its
+ * tools with their rules.
+ */
 const ToolDetail: React.FC<{
   tool: Tool;
   connections: Connection[];
@@ -518,40 +554,37 @@ const ToolDetail: React.FC<{
       <div className="flex flex-col gap-4">
         <Link
           to="/connections"
-          className={cx(textLink, 'inline-flex w-fit items-center gap-1 !text-gp-fg-2 hover:!text-gp-fg-1')}
+          className={cx(
+            textLink,
+            'inline-flex w-fit items-center gap-1 !text-[13px] !text-gp-fg-2 hover:!text-gp-fg-1',
+          )}
         >
           <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           All tools
         </Link>
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-          <div className="flex min-w-0 flex-1 basis-80 items-start gap-4">
-            <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} size="lg" />
-            <div className="min-w-0">
-              <h1 className="text-[28px]/tight font-semibold tracking-[-0.01em] text-gp-fg-1 max-md:text-[26px]/tight">
-                {tool.name}
-              </h1>
-              <p className="mt-1.5 max-w-2xl text-[15px]/normal text-gp-fg-2">
-                {tool.description ?? `Connect a ${tool.name} account so your agents can use it, within your rules.`}
-              </p>
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <div className="flex min-w-0 flex-1 basis-72 items-center gap-3.5">
+            <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} />
+            <h1 className="text-2xl/tight font-semibold tracking-[-0.01em] text-gp-fg-1">{tool.name}</h1>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {(state === 'ready' || (state === 'connected' && canConnectOf(tool))) && href ? (
-              <Button asChild variant={state === 'connected' ? 'secondary' : 'primary'}>
-                <a href={href}>
-                  <Plus aria-hidden="true" />
-                  {state === 'connected' ? 'Connect another account' : 'Connect account'}
-                  <span className="sr-only"> for {tool.name}</span>
-                </a>
-              </Button>
-            ) : state === 'setup' && onSetUp ? (
-              <Button variant="primary" onClick={() => onSetUp(tool)}>
-                <Settings aria-hidden="true" />
-                Set up {tool.name}
-              </Button>
-            ) : null}
-          </div>
+          {state === 'ready' && href ? (
+            <Button asChild variant="primary" size="sm">
+              <a href={href}>
+                <Plus aria-hidden="true" />
+                Connect account
+                <span className="sr-only"> for {tool.name}</span>
+              </a>
+            </Button>
+          ) : state === 'setup' && onSetUp ? (
+            <Button variant="primary" size="sm" onClick={() => onSetUp(tool)}>
+              <Settings aria-hidden="true" />
+              Set up {tool.name}
+            </Button>
+          ) : null}
         </div>
+        <p className="text-sm/normal text-gp-fg-2">
+          {tool.description ?? `Connect a ${tool.name} account so your agents can use it, within your rules.`}
+        </p>
         {state === 'setup' && !onSetUp ? (
           <p role="note" className="text-sm/normal text-gp-fg-2">
             {provider
@@ -571,6 +604,7 @@ const ToolDetail: React.FC<{
           connections={connections}
           actions={actions}
           isAdmin={isAdmin}
+          connectHref={state === 'connected' && canConnectOf(tool) ? href : null}
           onDisconnect={onDisconnect}
         />
       ) : null}
@@ -758,7 +792,7 @@ const ConnectionsPage: React.FC = () => {
     );
   }
 
-  return (
+  const page = (
     <>
       {toolId ? null : (
         <PageHead title="Tools" lede="Connect the accounts your agents can use. Every call follows your rules." />
@@ -853,6 +887,8 @@ const ConnectionsPage: React.FC = () => {
       />
     </>
   );
+  // A tool's page is one narrow column, like a document; the catalog keeps the full width.
+  return toolId ? <div className="mx-auto flex w-full max-w-[640px] flex-col gap-8">{page}</div> : page;
 };
 
 export default ConnectionsPage;
