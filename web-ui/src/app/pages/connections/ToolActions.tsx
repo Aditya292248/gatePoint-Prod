@@ -11,10 +11,16 @@
 // set by hand (a rule that differs from its tier default, or has conditions). Per-agent rules and
 // conditions stay in Permissions, linked from each row.
 //
+// Layout: a heading with the search at its right, then one bordered panel that scrolls on its own.
+// Each verb is a light section label (with its "Change all…"), and each tool is one line: tick,
+// name, rule, chevron. The line opens in place into a definition list: description, tool id (with
+// copy), verb and risk, inputs and the current rule. Colors are the theme tokens only (gp-fg-1 and
+// friends), so the page follows the light theme too.
+//
 // Only workspace admins (canEdit) can change anything; everyone else sees the same list read-only.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, Search } from 'lucide-react';
+import { Check, ChevronDown, Copy, Lock, Search } from 'lucide-react';
 import { Button, Dialog, DialogClose, useToast } from '../../../ui';
 import { VERBS, saveRuleChanges } from '../../data/api';
 import {
@@ -29,8 +35,8 @@ import {
   type VerbId,
 } from '../../data/types';
 import { DECISION_META } from '../../ui/decisions';
-import { Panel, Select } from '../../ui/kit';
-import { cx, fieldControl, textLink, toneText } from '../../ui/styles';
+import { Select } from '../../ui/kit';
+import { card, cx, fieldControl, textLink, toneText } from '../../ui/styles';
 import { ruleOf } from '../permissions/rules';
 import { isCustomized, isOn, onDecision } from './toolRules';
 
@@ -85,6 +91,194 @@ interface PendingBulk {
   /** Of those, the ones someone set by hand. */
   customized: PermissionAction[];
 }
+
+/** Copies a tool's id, and says so for a moment. */
+const CopyId: React.FC<{ value: string }> = ({ value }) => {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    clearTimeout(timer.current);
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      timer.current = setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => void copy()}
+      aria-label={copied ? `Copied ${value}` : `Copy ${value}`}
+      title={copied ? 'Copied' : 'Copy'}
+      className="grid h-6 w-6 shrink-0 place-items-center rounded text-gp-fg-3 transition-colors hover:bg-gp-fg-1/[0.06] hover:text-gp-fg-1"
+    >
+      {copied ? (
+        <Check aria-hidden="true" className="h-3.5 w-3.5 text-gp-allow" />
+      ) : (
+        <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+      )}
+    </button>
+  );
+};
+
+/** One term and its value in an open row's definition list. */
+const DefinitionRow: React.FC<{ term: string; children: React.ReactNode }> = ({ term, children }) => (
+  <>
+    <dt className="text-[12px]/5 text-gp-fg-3">{term}</dt>
+    <dd className="min-w-0 text-[13px]/5 text-gp-fg-2">{children}</dd>
+  </>
+);
+
+/**
+ * One tool: a single line (tick, name, its rule, chevron) that opens in place into what it is: its
+ * description, id, verb and risk, inputs and current rule, with the link to per-agent rules.
+ */
+const ToolRow: React.FC<{
+  tool: Tool;
+  action: PermissionAction;
+  cell: Cell;
+  verbLabel: string;
+  ownRules: Array<{ agent: PermissionAgent; decision: Decision }>;
+  expanded: boolean;
+  canEdit: boolean;
+  busy: boolean;
+  onToggle: () => void;
+  onTick: (on: boolean) => void;
+  onDecision: (decision: Decision) => void;
+}> = ({ tool, action, cell, verbLabel, ownRules, expanded, canEdit, busy, onToggle, onTick, onDecision }) => {
+  const on = isOn(cell);
+  const detailsId = `tool-${action.id}-details`;
+  // A custom JSON rule or a hand-written policy: shown, never changed here.
+  const policyLocked = isLocked(cell);
+  const editable = canEdit && !policyLocked;
+  const risk = RISK_LABEL[action.riskTier] ?? action.riskTier;
+  return (
+    <li className="border-b border-gp-line last:border-b-0">
+      {/* The whole line opens the row, like its chevron; the tick and the rule keep their own clicks. */}
+      <div
+        className={cx(
+          'flex min-h-11 cursor-pointer items-center gap-3 px-4 py-1.5 transition-colors duration-gp-fast hover:bg-gp-fg-1/[0.03]',
+          expanded && 'bg-gp-fg-1/[0.03]',
+        )}
+        onClick={(event) => {
+          if (!(event.target as HTMLElement).closest('input, select, button, a, label')) onToggle();
+        }}
+      >
+        <input
+          type="checkbox"
+          className="h-4 w-4 shrink-0 cursor-pointer accent-gp-primary disabled:cursor-not-allowed"
+          checked={on}
+          disabled={!editable || busy}
+          onChange={(event) => onTick(event.target.checked)}
+          aria-label={`${action.title}: ${on ? 'on' : 'off'}`}
+        />
+        <p className="flex min-w-0 flex-1 items-baseline gap-2">
+          <span className={cx('truncate text-sm/snug', on ? 'text-gp-fg-1' : 'text-gp-fg-3')}>{action.title}</span>
+          {ownRules.length ? (
+            <span className="shrink-0 text-[12px]/normal text-gp-ask">
+              {ownRules.length === 1 ? '1 agent has its own rule' : `${ownRules.length} agents have their own rule`}
+            </span>
+          ) : null}
+        </p>
+        {editable ? (
+          <Select
+            aria-label={`Rule for ${action.title}`}
+            wrapperClassName="w-[9.5rem] shrink-0"
+            // The field style sets the default text color; the rule's own color wins here.
+            className={cx('!h-8 !text-[13px] font-medium max-md:!min-h-0', SELECT_TONE[cell.decision])}
+            value={cell.decision}
+            disabled={busy}
+            onChange={(event) => onDecision(event.target.value as Decision)}
+          >
+            {(['allow', 'ask', 'block'] as Decision[]).map((decision) => (
+              <option key={decision} value={decision}>
+                {DECISION_META[decision].label}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <span
+            className={cx(
+              'inline-flex w-[9.5rem] shrink-0 items-center justify-end gap-1.5 text-[13px]/normal font-medium',
+              toneText[cell.decision],
+            )}
+          >
+            {policyLocked ? <Lock aria-hidden="true" className="h-3.5 w-3.5 text-gp-fg-3" /> : null}
+            {DECISION_META[cell.decision].label}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          aria-controls={detailsId}
+          aria-label={`${expanded ? 'Hide' : 'Show'} details for ${action.title}`}
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-gp-fg-3 transition-colors hover:bg-gp-fg-1/[0.06] hover:text-gp-fg-1"
+        >
+          <ChevronDown aria-hidden="true" className={cx('h-4 w-4 transition-transform', expanded && 'rotate-180')} />
+        </button>
+      </div>
+      {expanded ? (
+        <div id={detailsId} className="bg-gp-fg-1/[0.03] px-4 pb-4 pl-11 pt-1">
+          <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 max-md:grid-cols-1 max-md:gap-y-1">
+            <DefinitionRow term="Description">{action.description ?? 'No description.'}</DefinitionRow>
+            <DefinitionRow term="Tool ID">
+              <span className="flex items-center gap-1.5">
+                <code className="break-all font-mono text-[12px]/5 text-gp-fg-1">{action.id}</code>
+                <CopyId value={action.id} />
+              </span>
+            </DefinitionRow>
+            <DefinitionRow term="Type">
+              {verbLabel} · {risk}
+            </DefinitionRow>
+            <DefinitionRow term="Inputs">
+              {action.args.length
+                ? action.args.map((arg, index) => (
+                    <React.Fragment key={arg}>
+                      {index ? ', ' : ''}
+                      <code className="font-mono text-[12px] text-gp-fg-1">{arg}</code>
+                    </React.Fragment>
+                  ))
+                : 'None'}
+            </DefinitionRow>
+            <DefinitionRow term="Current rule">
+              <span className={cx('font-medium', toneText[cell.decision])}>{DECISION_META[cell.decision].label}</span>
+              {cell.conditions.length
+                ? ` with ${cell.conditions.length} ${cell.conditions.length === 1 ? 'condition' : 'conditions'}`
+                : ''}{' '}
+              for all agents · starts as {DECISION_META[action.defaultDecision].label}
+              {ownRules.length ? (
+                <span className="mt-0.5 block text-gp-ask">
+                  Own rule, not changed here:{' '}
+                  {ownRules.map(({ agent, decision }) => `${agent.name} (${DECISION_META[decision].label})`).join(', ')}
+                </span>
+              ) : null}
+              {cell.overriddenBy ? (
+                <span className="mt-0.5 block text-gp-ask">
+                  A hand-written policy decides this tool. Change it in Permissions.
+                </span>
+              ) : null}
+              {cell.custom ? (
+                <span className="mt-0.5 block">
+                  Part of this rule is a custom JSON policy, so it can only be changed in Permissions.
+                </span>
+              ) : null}
+            </DefinitionRow>
+          </dl>
+          <Link
+            to={`/permissions?${new URLSearchParams({ tool: tool.id, verb: action.verb }).toString()}`}
+            className={cx(textLink, 'mt-3 inline-block !text-[13px]')}
+          >
+            Customize per agent or add a condition
+          </Link>
+        </div>
+      ) : null}
+    </li>
+  );
+};
 
 const ToolActions: React.FC<{
   tool: Tool;
@@ -194,11 +388,16 @@ const ToolActions: React.FC<{
     (action) =>
       !needle ||
       action.title.toLowerCase().includes(needle) ||
+      action.id.toLowerCase().includes(needle) ||
       (action.description ?? '').toLowerCase().includes(needle),
   );
-  const groups = VERBS.map((verb) => ({ verb, rows: shown.filter((action) => action.verb === verb.id) })).filter(
-    (group) => group.rows.length,
-  );
+  // Alphabetical inside each verb, so a long list reads like an index.
+  const groups = VERBS.map((verb) => ({
+    verb,
+    rows: shown
+      .filter((action) => action.verb === verb.id)
+      .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })),
+  })).filter((group) => group.rows.length);
   const onCount = own.filter((action) => isOn(cellOf(action))).length;
   const toggleOpen = (id: string) =>
     setOpen((current) => {
@@ -207,26 +406,18 @@ const ToolActions: React.FC<{
       else next.add(id);
       return next;
     });
+  const headingId = `tool-${tool.id}-actions`;
 
   return (
-    <Panel
-      title={
-        <span>
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 id={headingId} className="text-base/tight font-semibold text-gp-fg-1">
           Tools{' '}
           <span className="font-normal text-gp-fg-2">
             ({onCount} of {own.length} on)
           </span>
-        </span>
-      }
-      headingId={`tool-${tool.id}-actions`}
-      actions={
-        <Link to="/permissions" className={textLink}>
-          Advanced rules
-        </Link>
-      }
-    >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-gp-line px-5 py-3 max-md:px-4">
-        <label className="relative min-w-0 flex-1 basis-60">
+        </h2>
+        <label className="relative w-60 max-md:w-full">
           <span className="sr-only">Search {tool.name} tools</span>
           <Search
             aria-hidden="true"
@@ -236,183 +427,84 @@ const ToolActions: React.FC<{
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search tools"
-            className={cx(fieldControl, '!h-9 pl-9')}
+            placeholder="Search tools…"
+            className={cx(fieldControl, '!h-9 w-full pl-9 !text-sm')}
           />
         </label>
-        <p className="text-[13px]/normal text-gp-fg-2">
+      </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[13px]/normal text-gp-fg-2">
+        <p>
           {canEdit
             ? 'Workspace defaults. Unticked tools are blocked and hidden for every agent without a rule of its own.'
             : 'Only workspace admins can change these.'}
         </p>
+        <Link to="/permissions" className={cx(textLink, '!text-[13px]')}>
+          Advanced rules
+        </Link>
       </div>
 
       {/* Scroll-contained, so a connector with dozens of tools doesn't push the page away. */}
-      <div className="max-h-[70vh] overflow-y-auto [scrollbar-color:rgb(var(--gp-fg-1)/0.18)_transparent] [scrollbar-width:thin]">
-        {groups.length ? (
-          groups.map(({ verb, rows }) => {
-            const all = own.filter((action) => action.verb === verb.id);
-            const on = all.filter((action) => isOn(cellOf(action))).length;
-            return (
-              <section key={verb.id} aria-label={`${verb.label} tools`}>
-                <div className="sticky top-0 z-[1] flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-gp-line bg-gp-raised px-5 py-2 max-md:px-4">
-                  <h3 className="text-[13px]/normal font-semibold text-gp-fg-1">
-                    {verb.label} <span className="font-normal text-gp-fg-2">· {groupStatus(on, all.length)}</span>
-                  </h3>
-                  {canEdit ? (
-                    <Select
-                      aria-label={`Change all ${verb.label} tools`}
-                      wrapperClassName="w-52"
-                      className="!h-8 text-[13px]"
-                      value=""
-                      disabled={busy}
-                      onChange={(event) => {
-                        if (event.target.value) startBulk(verb.id, event.target.value as Bulk);
-                      }}
-                    >
-                      <option value="">Change all…</option>
-                      {(Object.keys(BULK_LABEL) as Bulk[]).map((bulk) => (
-                        <option key={bulk} value={bulk}>
-                          {BULK_LABEL[bulk]}
-                        </option>
-                      ))}
-                    </Select>
-                  ) : null}
-                </div>
-                <ul aria-label={`${verb.label} tools`}>
-                  {rows.map((action) => {
-                    const cell = cellOf(action);
-                    const on = isOn(cell);
-                    const expanded = open.has(action.id);
-                    const detailsId = `tool-${action.id}-details`;
-                    const locked = !canEdit || isLocked(cell) || busy;
-                    const ownRules = ownRulesOf(action);
-                    return (
-                      <li key={action.id} className="border-b border-gp-line last:border-b-0">
-                        <div className="flex items-center gap-3 px-5 py-3 max-md:flex-wrap max-md:px-4">
-                          <input
-                            type="checkbox"
-                            className="h-4 w-4 shrink-0 cursor-pointer accent-gp-primary disabled:cursor-not-allowed"
-                            checked={on}
-                            disabled={locked}
-                            onChange={(event) => tick(action, event.target.checked)}
-                            aria-label={`${action.title}: ${on ? 'on' : 'off'}`}
-                          />
-                          <div className="min-w-0 flex-1 basis-48">
-                            <p className={cx('text-sm/snug font-medium', on ? 'text-gp-fg-1' : 'text-gp-fg-2')}>
-                              {action.title}
-                            </p>
-                            {action.description ? (
-                              <p className={cx('mt-0.5 text-[13px]/normal text-gp-fg-2', !expanded && 'line-clamp-1')}>
-                                {action.description}
-                              </p>
-                            ) : null}
-                            {ownRules.length ? (
-                              <p className="mt-0.5 text-[13px]/normal text-gp-ask">
-                                Own rule, not changed here:{' '}
-                                {ownRules
-                                  .map(({ agent, decision }) => `${agent.name} (${DECISION_META[decision].label})`)
-                                  .join(', ')}
-                              </p>
-                            ) : null}
-                            {cell.overriddenBy ? (
-                              <p className="mt-0.5 text-[13px]/normal text-gp-ask">
-                                A hand-written policy decides this tool. Change it in Permissions.
-                              </p>
-                            ) : null}
-                          </div>
-                          <span className="shrink-0 rounded border border-gp-line px-1.5 py-px text-[12px]/normal text-gp-fg-2 max-md:order-last">
-                            {RISK_LABEL[action.riskTier] ?? action.riskTier}
-                          </span>
-                          {canEdit && !isLocked(cell) ? (
-                            <Select
-                              aria-label={`Rule for ${action.title}`}
-                              wrapperClassName="w-44 shrink-0"
-                              // The field style sets white text; the rule's own color wins here.
-                              className={cx('!h-8 text-[13px] font-medium', SELECT_TONE[cell.decision])}
-                              value={cell.decision}
-                              disabled={busy}
-                              onChange={(event) => setDecision(action, event.target.value as Decision)}
-                            >
-                              {(['allow', 'ask', 'block'] as Decision[]).map((decision) => (
-                                <option key={decision} value={decision}>
-                                  {DECISION_META[decision].label}
-                                </option>
-                              ))}
-                            </Select>
-                          ) : (
-                            <span
-                              className={cx(
-                                'w-44 shrink-0 text-right text-[13px]/normal font-medium',
-                                toneText[cell.decision],
-                              )}
-                            >
-                              {DECISION_META[cell.decision].label}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => toggleOpen(action.id)}
-                            aria-expanded={expanded}
-                            aria-controls={detailsId}
-                            aria-label={`${expanded ? 'Hide' : 'Show'} details for ${action.title}`}
-                            className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-gp-fg-2 transition-colors hover:bg-gp-fg-1/[0.06] hover:text-gp-fg-1"
-                          >
-                            <ChevronDown
-                              aria-hidden="true"
-                              className={cx('h-4 w-4 transition-transform', expanded && 'rotate-180')}
-                            />
-                          </button>
-                        </div>
-                        {expanded ? (
-                          <div
-                            id={detailsId}
-                            className="flex flex-col gap-2 px-5 pb-4 pl-12 text-[13px]/normal text-gp-fg-2 max-md:px-4"
-                          >
-                            <p>
-                              <span className="text-gp-fg-1">Inputs:</span>{' '}
-                              {action.args.length
-                                ? action.args.map((arg, index) => (
-                                    <React.Fragment key={arg}>
-                                      {index ? ', ' : ''}
-                                      <code className="font-mono text-[12px] text-gp-fg-1">{arg}</code>
-                                    </React.Fragment>
-                                  ))
-                                : 'none'}
-                            </p>
-                            <p>
-                              <span className="text-gp-fg-1">Starts as:</span>{' '}
-                              {DECISION_META[action.defaultDecision].label} (
-                              {RISK_LABEL[action.riskTier] ?? action.riskTier})
-                              {cell.conditions.length
-                                ? ` · ${cell.conditions.length} ${cell.conditions.length === 1 ? 'condition' : 'conditions'}`
-                                : ''}
-                            </p>
-                            {cell.custom ? (
-                              <p>
-                                Part of this rule is a custom JSON policy, so it can only be changed in Permissions.
-                              </p>
-                            ) : null}
-                            <Link
-                              to={`/permissions?${new URLSearchParams({ tool: tool.id, verb: action.verb }).toString()}`}
-                              className={cx(textLink, 'w-fit')}
-                            >
-                              Customize per agent or add a condition
-                            </Link>
-                          </div>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            );
-          })
-        ) : (
-          <p className="px-5 py-5 text-sm/normal text-gp-fg-2 max-md:px-4">
-            {own.length ? 'No tools match your search.' : `Gatepoint lists no tools for ${tool.name}.`}
-          </p>
-        )}
+      <div className={cx(card, 'overflow-hidden')}>
+        <div className="max-h-[min(560px,70vh)] overflow-y-auto [scrollbar-color:rgb(var(--gp-fg-1)/0.18)_transparent] [scrollbar-width:thin]">
+          {groups.length ? (
+            groups.map(({ verb, rows }) => {
+              const all = own.filter((action) => action.verb === verb.id);
+              const on = all.filter((action) => isOn(cellOf(action))).length;
+              return (
+                <section key={verb.id} aria-label={`${verb.label} tools`}>
+                  {/* A light section label, not a header bar: the rows are the content. */}
+                  <div className="sticky top-0 z-[1] flex min-h-9 items-center justify-between gap-3 border-b border-gp-line bg-gp-card px-4 py-1">
+                    <h3 className="text-[12px]/normal font-medium text-gp-fg-3">
+                      <span className="text-gp-fg-2">{verb.label}</span> · {groupStatus(on, all.length)}
+                    </h3>
+                    {canEdit ? (
+                      <Select
+                        aria-label={`Change all ${verb.label} tools`}
+                        title={`Change every ${verb.label} tool at once`}
+                        wrapperClassName="w-36 shrink-0"
+                        className="!h-7 !border-transparent !bg-transparent !pl-2 !text-[12px] !text-gp-fg-2 hover:!border-gp-line max-md:!min-h-0"
+                        value=""
+                        disabled={busy}
+                        onChange={(event) => {
+                          if (event.target.value) startBulk(verb.id, event.target.value as Bulk);
+                        }}
+                      >
+                        <option value="">Change all…</option>
+                        {(Object.keys(BULK_LABEL) as Bulk[]).map((bulk) => (
+                          <option key={bulk} value={bulk}>
+                            {BULK_LABEL[bulk]}
+                          </option>
+                        ))}
+                      </Select>
+                    ) : null}
+                  </div>
+                  <ul aria-label={`${verb.label} tools`}>
+                    {rows.map((action) => (
+                      <ToolRow
+                        key={action.id}
+                        tool={tool}
+                        action={action}
+                        cell={cellOf(action)}
+                        verbLabel={verb.label}
+                        ownRules={ownRulesOf(action)}
+                        expanded={open.has(action.id)}
+                        canEdit={canEdit}
+                        busy={busy}
+                        onToggle={() => toggleOpen(action.id)}
+                        onTick={(next) => tick(action, next)}
+                        onDecision={(decision) => setDecision(action, decision)}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              );
+            })
+          ) : (
+            <p className="px-4 py-5 text-sm/normal text-gp-fg-2">
+              {own.length ? 'No tools match your search.' : `Gatepoint lists no tools for ${tool.name}.`}
+            </p>
+          )}
+        </div>
       </div>
 
       <Dialog
@@ -511,7 +603,7 @@ const ToolActions: React.FC<{
           </p>
         ) : null}
       </Dialog>
-    </Panel>
+    </section>
   );
 };
 
