@@ -275,9 +275,20 @@ const ToolPanel: React.FC<{
 };
 
 /** Tools without a panel, named in one line as chips. */
-const ToolList: React.FC<{ label: string; tools: Tool[]; action?: React.ReactNode }> = ({ label, tools, action }) => (
-  <div className="flex flex-wrap items-center gap-2 text-[13px]/normal text-gp-fg-2">
-    <span>{label}</span>
+const ToolList: React.FC<{
+  label: string;
+  tools: Tool[];
+  action?: React.ReactNode;
+  /** Centred under an empty state, with the label on its own line. */
+  centered?: boolean;
+}> = ({ label, tools, action, centered }) => (
+  <div
+    className={cx(
+      'flex flex-wrap items-center gap-2 text-[13px]/normal text-gp-fg-2',
+      centered && 'max-w-3xl justify-center',
+    )}
+  >
+    <span className={centered ? 'basis-full text-center' : undefined}>{label}</span>
     <ul aria-label={label.replace(/:$/, '')} className="contents">
       {tools.map((tool) => (
         <li
@@ -415,8 +426,11 @@ const ConnectionsPage: React.FC = () => {
           />
         ))}
         {!panelTools.length && !data.toolsError ? (
-          <section className={card} aria-label="No tools set up yet">
+          // No card of its own: with nothing else on the page it sits straight on the page, and the
+          // tools that could be set up are listed under it.
+          <section aria-label="No tools set up yet" className="flex flex-col items-center gap-5 pb-6 pt-4">
             <EmptyState
+              className="py-0"
               icon={Plug}
               title="No tools set up yet"
               description={
@@ -433,20 +447,21 @@ const ConnectionsPage: React.FC = () => {
                 ) : undefined
               }
             />
+            {notSetUp.length ? <ToolList label="Available to set up:" tools={notSetUp} centered /> : null}
           </section>
         ) : null}
-        {notSetUp.length ? (
+        {notSetUp.length && panelTools.length ? (
           <ToolList
-            label={panelTools.length ? 'Also available to set up:' : 'Available to set up:'}
+            label="Also available to set up:"
             tools={notSetUp}
             action={
               providerSettings ? (
                 <button type="button" onClick={showSetup} className={textLink}>
                   Set up in Gateway setup
                 </button>
-              ) : panelTools.length ? (
+              ) : (
                 'Ask whoever runs this Gatepoint server to set them up.'
-              ) : undefined
+              )
             }
           />
         ) : null}
