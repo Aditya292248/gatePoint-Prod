@@ -4,9 +4,11 @@
 // resolver (./credentials.ts) are all generated from these blocks, so a new provider adds one block
 // here (and points its ConnectProviderEntry.setup at it) with no settings UI or route of its own.
 //
-// Plain data with no imports on purpose: the provider modules (connections/google.ts and friends)
-// read their credentials through credentials.ts, which reads these specs, so they cannot live in the
-// registry module without an import cycle.
+// Plain data on purpose: the provider modules (connections/google.ts and friends) read their
+// credentials through credentials.ts, which reads these specs, so they cannot live in the registry
+// module without an import cycle. The only import is ./verify, the live checks, which imports nothing
+// at run time.
+import { verifyGitHubApp, verifyGoogleClient } from "./verify";
 
 /** One credential an admin enters, e.g. the OAuth client id. */
 export interface ProviderSetupField {
@@ -18,6 +20,33 @@ export interface ProviderSetupField {
   env: string;
   /** Never sent back by the API once saved (shown as "set"). */
   secret?: boolean;
+  /**
+   * The shape every real value has, checked before anything is stored or sent to the provider
+   * (checkProviderValues). Only for shapes the provider guarantees, so no real value is refused.
+   */
+  pattern?: RegExp;
+  /** Why a value that does not match `pattern` is wrong: "Google client IDs end in .apps.googleusercontent.com." */
+  patternHint?: string;
+}
+
+/** What a provider's live check found. */
+export type ProviderVerifyResult =
+  | { ok: true }
+  /** The provider refused the values: wrong client id, wrong secret, an App ID of another app. */
+  | { ok: false; reason: "rejected"; fields: readonly string[]; message: string }
+  /** The provider answered, but not in a way that says whether the values are right (a 5xx, a rate limit). */
+  | { ok: false; reason: "unverifiable"; message: string };
+
+export interface ProviderVerifyContext {
+  /** fetch with the check's timeout. Throws when the provider cannot be reached in time. */
+  fetch(url: string, init?: RequestInit): Promise<Response>;
+  /**
+   * The string settings of the provider's config built from the values (tokenUrl, apiUrl, webUrl,
+   * redirectUri...), so a check calls the endpoints the gateway will use, including the ones the
+   * environment points at a stand-in (GOOGLE_TOKEN_URL, GITHUB_API_URL). Empty for a provider
+   * config.ts does not parse.
+   */
+  settings: Readonly<Record<string, string>>;
 }
 
 /** A provider's dashboard setup. Every field is required. */
@@ -33,17 +62,31 @@ export interface ProviderSetupSpec {
   docsUrl: string;
   /** A one-click flow that creates the app and saves its credentials (the GitHub App manifest flow). */
   createApp?: "github";
+  /**
+   * A live check that the provider accepts the values, run before they are stored. Must not change
+   * anything at the provider (e.g. a token request with a code that cannot exist) and must decide on
+   * documented answers only: anything else is "unverifiable", never "rejected". A provider with no
+   * cheap side-effect-free check leaves it out and relies on `pattern`.
+   */
+  verify?(values: Readonly<Record<string, string>>, ctx: ProviderVerifyContext): Promise<ProviderVerifyResult>;
 }
 
 export const GOOGLE_SETUP: ProviderSetupSpec = {
   name: "Google",
   purpose: "An OAuth client for connecting Google accounts (Gmail, Calendar) and Sign in with Google.",
   fields: [
-    { key: "clientId", label: "Client ID", env: "GOOGLE_CLIENT_ID" },
+    {
+      key: "clientId",
+      label: "Client ID",
+      env: "GOOGLE_CLIENT_ID",
+      pattern: /\.apps\.googleusercontent\.com$/,
+      patternHint: "Google client IDs end in .apps.googleusercontent.com.",
+    },
     { key: "clientSecret", label: "Client secret", env: "GOOGLE_CLIENT_SECRET", secret: true },
   ],
   callbackPaths: ["/v1/connections/google/callback", "/v1/portal/google/callback"],
   docsUrl: "https://console.cloud.google.com/apis/credentials",
+  verify: verifyGoogleClient,
 };
 
 export const GITHUB_SETUP: ProviderSetupSpec = {
@@ -58,18 +101,29 @@ export const GITHUB_SETUP: ProviderSetupSpec = {
   callbackPaths: ["/v1/connections/github/callback"],
   docsUrl: "https://github.com/settings/apps/new",
   createApp: "github",
+  verify: verifyGitHubApp,
 };
 
 export const SLACK_SETUP: ProviderSetupSpec = {
   name: "Slack",
   purpose: "A Slack app that posts approval requests to a channel, where reviewers approve or deny them.",
   fields: [
-    { key: "clientId", label: "Client ID", env: "SLACK_CLIENT_ID" },
+    {
+      key: "clientId",
+      label: "Client ID",
+      env: "SLACK_CLIENT_ID",
+      pattern: /^\d+\.\d+$/,
+      patternHint: "Slack client IDs are two numbers joined by a dot, like 1234567890.1234567890.",
+    },
     { key: "clientSecret", label: "Client secret", env: "SLACK_CLIENT_SECRET", secret: true },
     { key: "signingSecret", label: "Signing secret", env: "SLACK_SIGNING_SECRET", secret: true },
   ],
   callbackPaths: ["/v1/dashboard/slack/callback"],
   docsUrl: "https://api.slack.com/apps",
+  // No live check: oauth.v2.access looks at the code before the client, so a request with a made-up
+  // code answers invalid_code whatever the client id and secret are (tried December 2026), and the
+  // signing secret is only ever used to check Slack's own requests. The first "Add to Slack" install
+  // is the check.
 };
 
 /**

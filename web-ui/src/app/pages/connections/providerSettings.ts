@@ -22,6 +22,8 @@ export interface ProviderSettings {
   callbackUrls: string[];
   docsUrl: string;
   createApp: string | null;
+  /** Saving asks the provider to accept the values first ("Checking with GitHub…"). */
+  verifies: boolean;
   configured: boolean;
   source: CredentialSource;
   /** Non-secret fields by key (null when unset); secret fields as whether they are set. */
@@ -42,6 +44,7 @@ interface WireProvider {
   callback_urls: string[];
   docs_url: string;
   create_app: string | null;
+  verifies?: boolean;
   status: { configured: boolean; source: CredentialSource };
   values: Record<string, string | null | { set: boolean }>;
 }
@@ -62,6 +65,7 @@ function fromWire(provider: WireProvider): ProviderSettings {
     callbackUrls: provider.callback_urls,
     docsUrl: provider.docs_url,
     createApp: provider.create_app,
+    verifies: provider.verifies === true,
     configured: provider.status.configured,
     source: provider.status.source,
     values,
@@ -83,13 +87,24 @@ export async function fetchProviderSettings(): Promise<ProviderSettingsList | nu
   }
 }
 
-/** Saves a provider's values. A secret left empty keeps the saved one. */
+/**
+ * Saves a provider's values. A secret left empty keeps the saved one. The gateway asks the provider
+ * first: 422 provider_rejected (with the refused fields, see rejectedFields) or 502
+ * provider_unreachable, and nothing is saved.
+ */
 export async function saveProviderSettings(id: string, values: Record<string, string>): Promise<ProviderSettings> {
   const body = await gatewayRequest<{ provider: WireProvider }>(`/v1/admin/providers/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: JSON.stringify({ values }),
   });
   return fromWire(body.provider);
+}
+
+/** The fields a provider refused, from a save's 422 provider_rejected; empty for any other error. */
+export function rejectedFields(error: unknown): string[] {
+  if (!(error instanceof GatewayError) || error.code !== 'provider_rejected') return [];
+  const fields = (error.details as { fields?: unknown } | undefined)?.fields;
+  return Array.isArray(fields) ? fields.filter((field): field is string => typeof field === 'string') : [];
 }
 
 /** Removes the values saved in the dashboard (the environment's, if any, are untouched). */

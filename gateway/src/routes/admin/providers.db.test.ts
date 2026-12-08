@@ -4,10 +4,14 @@
 // The environment sets the GitHub App (so GitHub shows "set by environment") and leaves Google and
 // Slack to the dashboard. Negative cases: PUT for the env-set GitHub is 409 set_by_environment and
 // stores nothing; an ADMIN of another workspace and a VIEWER of the owner workspace get 403; a PAT is
-// refused; a cookie PUT without the CSRF header is refused; invalid values store nothing; GET and the
-// audit entry never hold a secret; a tenant the root admin creates (no users) never becomes the
+// refused; a cookie PUT without the CSRF header is refused; invalid values store nothing; values
+// Google rejects are 422 provider_rejected and an unreachable Google is 502 provider_unreachable,
+// both storing nothing (a local server stands in for Google's token endpoint, GOOGLE_TOKEN_URL);
+// GET and the audit entry never hold a secret; a tenant the root admin creates (no users) never becomes the
 // instance owner, so the first sign-up after it does.
 import { randomBytes } from "crypto";
+import { createServer, type Server } from "http";
+import type { AddressInfo } from "net";
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
@@ -38,6 +42,26 @@ const credentials = await import("../../providers/credentials");
 const GOOGLE_SECRET = `dash-google-secret-${randomBytes(6).toString("hex")}`;
 const FIRST_CLIENT = "first-client.apps.googleusercontent.com";
 const SECOND_CLIENT = "second-client.apps.googleusercontent.com";
+const KNOWN_CLIENTS = new Set([FIRST_CLIENT, SECOND_CLIENT]);
+
+/** Google's token endpoint, answering as Google does a code that cannot exist. */
+const tokenRequests: URLSearchParams[] = [];
+let googleUrl = "";
+const google: Server = createServer((req, res) => {
+  let raw = "";
+  req.on("data", (chunk: Buffer) => (raw += chunk.toString("utf8")));
+  req.on("end", () => {
+    const body = new URLSearchParams(raw);
+    tokenRequests.push(body);
+    const [status, answer] = !KNOWN_CLIENTS.has(body.get("client_id") ?? "")
+      ? [401, { error: "invalid_client", error_description: "The OAuth client was not found." }]
+      : body.get("client_secret") !== GOOGLE_SECRET
+        ? [401, { error: "invalid_client", error_description: "The provided client secret is invalid." }]
+        : [400, { error: "invalid_grant", error_description: "Malformed auth code." }];
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(answer));
+  });
+});
 
 describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
   let app: Express;
@@ -48,6 +72,9 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
   const as = (token: string) => ({ "X-Root-Admin-Token": token });
 
   beforeAll(async () => {
+    await new Promise<void>((resolve) => google.listen(0, "127.0.0.1", resolve));
+    googleUrl = `http://127.0.0.1:${(google.address() as AddressInfo).port}/token`;
+    process.env.GOOGLE_TOKEN_URL = googleUrl;
     app = createApp({ logger: createLogger({ level: "silent" }) });
     ({ prisma } = await import("../../prisma"));
     owner = await seedTenant(prisma, "provowner");
@@ -58,6 +85,8 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
   }, 60_000);
 
   afterAll(async () => {
+    google.closeAllConnections();
+    google.close();
     if (prisma) {
       await prisma.providerSetting.deleteMany({ where: { provider: { in: ["google", "github", "slack"] } } });
       await prisma.auditLog.deleteMany({
@@ -157,6 +186,54 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
         .code,
     ).toBe("unknown_field");
     expect((await put(owner.tokens.admin, "nope", { a: "b" })).status).toBe(404);
+    // Not the shape of any Google client id: refused before Google is asked.
+    const misshapen = await put(owner.tokens.admin, "google", { clientId: "asdf1234", clientSecret: "qwer5678" });
+    expect(misshapen.status).toBe(400);
+    expect(misshapen.body.error).toMatchObject({
+      code: "invalid_value",
+      message: "Client ID doesn't look right. Google client IDs end in .apps.googleusercontent.com.",
+    });
+    expect(tokenRequests).toHaveLength(0);
+    expect(await prisma.providerSetting.count({ where: { provider: "google" } })).toBe(0);
+  });
+
+  it("refuses values Google rejects with 422 provider_rejected and stores nothing (negative case)", async () => {
+    const unknown = await put(owner.tokens.admin, "google", {
+      clientId: "random123.apps.googleusercontent.com",
+      clientSecret: GOOGLE_SECRET,
+    });
+    expect(unknown.status, JSON.stringify(unknown.body)).toBe(422);
+    expect(unknown.body.error).toEqual({
+      code: "provider_rejected",
+      message: "Google has no OAuth client with this client ID.",
+      details: { fields: ["clientId"] },
+    });
+
+    const wrongSecret = await put(owner.tokens.admin, "google", { clientId: FIRST_CLIENT, clientSecret: "asdf1234" });
+    expect(wrongSecret.status).toBe(422);
+    expect(wrongSecret.body.error).toMatchObject({
+      message: "Google rejected this client secret.",
+      details: { fields: ["clientSecret"] },
+    });
+    expect(JSON.stringify(wrongSecret.body)).not.toContain("asdf1234");
+
+    expect(tokenRequests).toHaveLength(2);
+    expect(await prisma.providerSetting.count({ where: { provider: "google" } })).toBe(0);
+    expect(credentials.credentialSource("google")).toBe("none");
+  });
+
+  it("answers 502 provider_unreachable when Google cannot be reached, and stores nothing (negative case)", async () => {
+    process.env.GOOGLE_TOKEN_URL = "http://127.0.0.1:1/token";
+    try {
+      const response = await put(owner.tokens.admin, "google", { clientId: FIRST_CLIENT, clientSecret: GOOGLE_SECRET });
+      expect(response.status, JSON.stringify(response.body)).toBe(502);
+      expect(response.body.error).toMatchObject({
+        code: "provider_unreachable",
+        message: "Couldn't reach Google to check these credentials, so they were not saved. Try again in a minute.",
+      });
+    } finally {
+      process.env.GOOGLE_TOKEN_URL = googleUrl;
+    }
     expect(await prisma.providerSetting.count({ where: { provider: "google" } })).toBe(0);
   });
 
@@ -166,7 +243,11 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
 
     const saved = await put(owner.tokens.admin, "google", { clientId: FIRST_CLIENT, clientSecret: GOOGLE_SECRET });
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    // Google was asked first, with the client and a code that cannot exist.
+    expect(tokenRequests.at(-1)?.get("client_id")).toBe(FIRST_CLIENT);
+    expect(tokenRequests.at(-1)?.get("grant_type")).toBe("authorization_code");
     expect(saved.body.provider).toMatchObject({
+      verifies: true,
       status: { configured: true, source: "dashboard" },
       values: { clientId: FIRST_CLIENT, clientSecret: { set: true } },
     });
@@ -208,12 +289,35 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
     });
     expect(rows).toHaveLength(2);
     for (const row of rows) {
-      expect(row).toMatchObject({ success: true, metadata: { provider: "google" } });
+      expect(row).toMatchObject({ success: true, metadata: { provider: "google", verification: "checked" } });
       const text = JSON.stringify(row);
       expect(text).not.toContain(GOOGLE_SECRET);
       expect(text).not.toContain(FIRST_CLIENT);
       expect(text).not.toContain(SECOND_CLIENT);
     }
+  });
+
+  it("saves without the live check when asked to, and audits that it was skipped", async () => {
+    process.env.GOOGLE_TOKEN_URL = "http://127.0.0.1:1/token";
+    try {
+      const response = await request(app)
+        .put("/v1/admin/providers/google")
+        .set(as(owner.tokens.admin))
+        .send({ values: { clientId: FIRST_CLIENT }, skip_verification: true });
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+    } finally {
+      process.env.GOOGLE_TOKEN_URL = googleUrl;
+    }
+    expect(credentials.providerConfig("google")?.clientId).toBe(FIRST_CLIENT);
+    const skipped = await prisma.auditLog.count({
+      where: {
+        tenantId: "system",
+        userId: owner.userIds.admin,
+        eventType: "provider_settings.updated",
+        metadata: { path: ["verification"], equals: "skipped" },
+      },
+    });
+    expect(skipped).toBe(1);
   });
 
   it("clears the dashboard's values with DELETE, and Connect account stops at once", async () => {

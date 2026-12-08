@@ -147,11 +147,64 @@ export function checkProviderValues(id: string, input: unknown, saved: ProviderV
       message: `${spec.name} needs ${missing.map((field) => field.label).join(", ")}.`,
     };
   }
+  const misshapen = spec.fields.find((field) => field.pattern && !field.pattern.test(values[field.key]));
+  if (misshapen) {
+    return {
+      ok: false,
+      code: "invalid_value",
+      message: `${misshapen.label} doesn't look right. ${misshapen.patternHint ?? ""}`.trim(),
+    };
+  }
   if (isCredentialProvider(id)) {
     const { issues } = providerConfigFromCredentials(id, asEnvironment(spec, values), getConfig());
     if (issues.length) return { ok: false, code: "invalid_value", message: describeIssues(spec, issues) };
   }
   return { ok: true, values: Object.freeze(values) };
+}
+
+/** How long a live check waits for the provider before reporting it unreachable. */
+export const PROVIDER_VERIFY_TIMEOUT_MS = 5_000;
+
+export type ProviderVerifyOutcome =
+  /** Checked and accepted, or the provider has no live check (`checked: false`). */
+  | { ok: true; checked: boolean }
+  | { ok: false; code: "provider_rejected"; fields: readonly string[]; message: string }
+  | { ok: false; code: "provider_unreachable"; message: string };
+
+/**
+ * Asks the provider whether it accepts checked values (its spec's verify), against the endpoints the
+ * gateway will use with them. A provider that cannot be reached within timeoutMs, or that answers in
+ * a way that settles nothing, is provider_unreachable: never reported as wrong credentials.
+ */
+export async function verifyProviderValues(
+  id: string,
+  values: ProviderValues,
+  { timeoutMs = PROVIDER_VERIFY_TIMEOUT_MS, log = defaultLogger }: { timeoutMs?: number; log?: Logger } = {},
+): Promise<ProviderVerifyOutcome> {
+  const spec = providerSetup(id);
+  if (!spec) throw new Error(`Unknown provider "${id}".`);
+  if (!spec.verify) return { ok: true, checked: false };
+  const config = isCredentialProvider(id)
+    ? (providerConfigFromCredentials(id, asEnvironment(spec, values), getConfig()).config as object | null)
+    : null;
+  const settings = Object.fromEntries(
+    Object.entries(config ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+  );
+  const unreachable = `Couldn't reach ${spec.name} to check these credentials, so they were not saved. Try again in a minute.`;
+  try {
+    const result = await spec.verify(values, {
+      fetch: (url, init) => fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) }),
+      settings,
+    });
+    if (result.ok) return { ok: true, checked: true };
+    if (result.reason === "rejected") {
+      return { ok: false, code: "provider_rejected", fields: result.fields, message: result.message };
+    }
+    return { ok: false, code: "provider_unreachable", message: `${result.message} Nothing was saved.` };
+  } catch (err) {
+    log.warn({ err, provider: id }, "Could not reach the provider to check its credentials");
+    return { ok: false, code: "provider_unreachable", message: unreachable };
+  }
 }
 
 /** config.ts names environment variables in its messages; the form names fields. */

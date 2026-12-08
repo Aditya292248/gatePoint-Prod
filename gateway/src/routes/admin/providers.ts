@@ -6,7 +6,13 @@
 // - GET lists every provider: its spec, whether it is configured and by what (env, dashboard or
 //   none), its values with every secret replaced by { set }, and the callback URLs to register.
 // - PUT /:id saves values. Refused with 409 set_by_environment while the environment supplies the
-//   provider (the environment always wins, so a saved value would silently do nothing).
+//   provider (the environment always wins, so a saved value would silently do nothing). Before
+//   anything is stored the values are checked offline (checkProviderValues: every field set, the
+//   shapes the provider guarantees) and then with the provider itself (its spec's verify): 422
+//   provider_rejected, with the refused fields in error.details.fields, when the provider turns them
+//   down; 502 provider_unreachable when it cannot be reached or its answer settles nothing. Nothing
+//   is saved either way. { "skip_verification": true } saves without the live check (e.g. a gateway
+//   that cannot reach the provider yet); the audit entry records that it was skipped.
 // - DELETE /:id clears the dashboard's values.
 //
 // Instance admins only (an ADMIN session in the instance-owner workspace); cookie requests need the
@@ -31,6 +37,7 @@ import {
   providerConfig,
   providerCredentials,
   saveProviderSettings,
+  verifyProviderValues,
 } from "../../providers/credentials";
 import { providerSetup, type ProviderSetupSpec } from "../../providers/setup";
 import { AUDIT_EVENTS, extractAuditContext, logAuditEvent } from "../../services/auditLog";
@@ -43,7 +50,7 @@ const instanceAdmin = [
   requireInstanceAdmin,
 ] as const;
 
-const putSchema = z.object({ values: z.record(z.unknown()) }).strict();
+const putSchema = z.object({ values: z.record(z.unknown()), skip_verification: z.boolean().optional() }).strict();
 
 /** A field's value as the API shows it: the value, or for a secret only whether it is set. */
 type FieldValue = string | null | { set: boolean };
@@ -66,6 +73,8 @@ export function providerJson(id: string, spec: ProviderSetupSpec) {
     callback_urls: spec.callbackPaths.map((path) => `${publicBaseUrl}${path}`),
     docs_url: spec.docsUrl,
     create_app: spec.createApp ?? null,
+    /** Saving asks the provider to accept the values first. */
+    verifies: spec.verify !== undefined,
     status: { configured: values !== null, source },
     values: Object.fromEntries(
       spec.fields.map((field): [string, FieldValue] => {
@@ -131,16 +140,32 @@ router.put(
     }
     const body = putSchema.safeParse(req.body);
     if (!body.success) {
-      throw new HttpError(400, "invalid_body", 'The body must be { "values": { <field>: <value> } }.');
+      throw new HttpError(
+        400,
+        "invalid_body",
+        'The body must be { "values": { <field>: <value> } }, optionally with "skip_verification": true.',
+      );
     }
     const check = checkProviderValues(id, body.data.values, dashboardValues(id));
     if (!check.ok) throw new HttpError(400, check.code, check.message);
+
+    let verification: "checked" | "skipped" | "none" = "skipped";
+    if (body.data.skip_verification !== true) {
+      const verified = await verifyProviderValues(id, check.values, { log: req.log });
+      if (!verified.ok) {
+        if (verified.code === "provider_rejected") {
+          throw new HttpError(422, verified.code, verified.message, { fields: verified.fields });
+        }
+        throw new HttpError(502, verified.code, verified.message);
+      }
+      verification = verified.checked ? "checked" : "none";
+    }
 
     const userId = userIdOf(req);
     await saveProviderSettings(prisma, id, check.values, userId, req.log);
     await logAuditEvent(
       AUDIT_EVENTS.PROVIDER_SETTINGS_UPDATED,
-      { tenantId: "system", userId, success: true, metadata: { provider: id } },
+      { tenantId: "system", userId, success: true, metadata: { provider: id, verification } },
       extractAuditContext(req),
     );
     res.set("Cache-Control", "no-store");

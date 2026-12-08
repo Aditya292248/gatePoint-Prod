@@ -20,6 +20,7 @@ import { Notice, Status, type StatusTone } from '../../ui/kit';
 import { card, cx, fieldControl, textLink } from '../../ui/styles';
 import {
   clearProviderSettings,
+  rejectedFields,
   saveProviderSettings,
   type ProviderSettings,
   type ProviderSettingsList,
@@ -78,6 +79,9 @@ const ProviderForm: React.FC<{
   const [replacing, setReplacing] = useState<Set<string>>(() => new Set());
   const [busy, setBusy] = useState<'save' | 'clear' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The fields the provider refused on the last save, marked invalid and pointed at the message.
+  const [refused, setRefused] = useState<string[]>([]);
+  const errorId = `provider-${provider.id}-error`;
 
   const editable = (key: string) => !provider.secretsSet[key] || replacing.has(key);
 
@@ -85,6 +89,7 @@ const ProviderForm: React.FC<{
     event.preventDefault();
     setBusy('save');
     setError(null);
+    setRefused([]);
     try {
       // A saved secret left alone is not sent, and the gateway keeps it.
       const body = Object.fromEntries(
@@ -95,6 +100,7 @@ const ProviderForm: React.FC<{
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save. Try again.');
+      setRefused(rejectedFields(e));
     } finally {
       setBusy(null);
     }
@@ -142,6 +148,8 @@ const ProviderForm: React.FC<{
                 spellCheck={false}
                 value={values[field.key]}
                 onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
+                aria-invalid={refused.includes(field.key) || undefined}
+                aria-describedby={refused.includes(field.key) ? errorId : undefined}
               />
             ) : (
               <div className="flex items-center gap-3">
@@ -162,7 +170,7 @@ const ProviderForm: React.FC<{
         );
       })}
       {error ? (
-        <p role="alert" className="text-gp-block">
+        <p id={errorId} role="alert" className="text-gp-block">
           {error}
         </p>
       ) : null}
@@ -174,7 +182,8 @@ const ProviderForm: React.FC<{
           loading={busy === 'save'}
           disabled={!vaultConfigured || busy !== null}
         >
-          Save {provider.name}
+          {/* The gateway asks the provider before it stores anything, which can take a few seconds. */}
+          {busy === 'save' && provider.verifies ? `Checking with ${provider.name}…` : `Save ${provider.name}`}
         </Button>
         {provider.source === 'dashboard' ? (
           <Button
