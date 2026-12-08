@@ -31,7 +31,15 @@ const GITHUB_ACTIONS = [
   "github.commit_file",
   "github.delete_branch",
 ];
-const ACTIONS = [...GMAIL_ACTIONS, ...GITHUB_ACTIONS];
+const SLACK_ACTIONS = [
+  "slack.list_channels",
+  "slack.read_history",
+  "slack.search_messages",
+  "slack.post_message",
+  "slack.reply_in_thread",
+  "slack.add_reaction",
+];
+const ACTIONS = [...GMAIL_ACTIONS, ...GITHUB_ACTIONS, ...SLACK_ACTIONS];
 
 interface CellBody {
   agent_key: string;
@@ -97,6 +105,13 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "github.create_pull_request": ["*", "ASK"],
         "github.commit_file": ["*", "ASK"],
         "github.delete_branch": ["*", "BLOCK"],
+        // Slack: reads run, posts, replies and reactions ask first.
+        "slack.list_channels": ["*", "ALLOW"],
+        "slack.read_history": ["*", "ALLOW"],
+        "slack.search_messages": ["*", "ALLOW"],
+        "slack.post_message": ["*", "ASK"],
+        "slack.reply_in_thread": ["*", "ASK"],
+        "slack.add_reaction": ["*", "ASK"],
       });
       expect((await gridPolicies(a.tenantId)).map((p) => [p.policyIdentifier, p.version, p.isEnabled])).toEqual(
         [...ACTIONS].sort().map((action) => [`grid:*:${action}`, 1, true]),
@@ -159,6 +174,14 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
           icon: "github",
           connect: { provider: "github", path: "/v1/connections/github/start", available: expect.any(Boolean) },
         },
+        {
+          id: "slack",
+          name: "Slack",
+          description: expect.stringContaining("post messages"),
+          verb_labels: { read: "Read messages", send: "Post messages", create: "Add reactions" },
+          icon: "plug",
+          connect: { provider: "slack", path: "/v1/connections/slack/start", available: expect.any(Boolean) },
+        },
       ]);
       expect(response.body.actions.find((action: { id: string }) => action.id === "gmail.forward").scopes).toEqual([
         GMAIL_SCOPES.send,
@@ -181,6 +204,12 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "github.create_pull_request": "create",
         "github.commit_file": "send",
         "github.delete_branch": "delete",
+        "slack.list_channels": "read",
+        "slack.read_history": "read",
+        "slack.search_messages": "read",
+        "slack.post_message": "send",
+        "slack.reply_in_thread": "send",
+        "slack.add_reaction": "create",
       });
       // A VIEWER sees the grid but cannot change it.
       expect(response.body.can_edit).toBe(false);
