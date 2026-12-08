@@ -91,7 +91,8 @@ export async function verifyGoogleClient(
  *    app has the client id.
  * 2. GET https://api.github.com/apps/<slug>, which needs no authentication for a public app, and
  *    compare its id and client_id with the App ID and client ID. A private app answers 404 without
- *    authentication, so a 404 (or a rate limit) leaves the slug unchecked rather than refused.
+ *    authentication, so a 404, a rate limit or no answer at all leaves the slug unchecked rather
+ *    than refused.
  */
 export async function verifyGitHubApp(
   values: Readonly<Record<string, string>>,
@@ -114,10 +115,14 @@ export async function verifyGitHubApp(
     return unverifiable("GitHub", token.status, error);
   }
 
-  const app = await ctx.fetch(`${apiUrl}/apps/${encodeURIComponent(slug)}`, {
-    headers: { Accept: "application/vnd.github+json", "User-Agent": "gatepoint" },
-  });
-  if (!app.ok) return OK;
+  // Best effort: the client and secret are already proven, so a slow or unreachable API host leaves
+  // the slug unchecked rather than blocking the save.
+  const app = await ctx
+    .fetch(`${apiUrl}/apps/${encodeURIComponent(slug)}`, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "gatepoint" },
+    })
+    .catch(() => null);
+  if (!app?.ok) return OK;
   const body = (await app.json().catch(() => null)) as { id?: unknown; client_id?: unknown } | null;
   if (body?.client_id !== undefined && String(body.client_id) !== clientId) {
     return rejected(["slug"], `The app "${slug}" has a different client ID: check the App slug.`);

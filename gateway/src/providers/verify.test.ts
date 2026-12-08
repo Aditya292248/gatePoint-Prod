@@ -192,6 +192,15 @@ describe("GitHub", () => {
     delete handlers["GET /api/apps/my-gatepoint"];
     expect(await verify("github", GITHUB)).toEqual({ ok: true, checked: true });
   });
+
+  it("leaves the slug unchecked when the API host can't be reached, once the client is proven", async () => {
+    process.env.GITHUB_API_URL = "http://127.0.0.1:1/api";
+    try {
+      expect(await verify("github", GITHUB)).toEqual({ ok: true, checked: true });
+    } finally {
+      process.env.GITHUB_API_URL = `${base}/api`;
+    }
+  });
 });
 
 describe("a provider that cannot be reached", () => {

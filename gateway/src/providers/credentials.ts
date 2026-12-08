@@ -110,7 +110,12 @@ export type ProviderValuesCheck =
  * pasting the secret again. Every field must end up set; unknown fields are refused; and the result
  * must pass the same checks config.ts applies to the environment (e.g. a numeric GitHub App ID).
  */
-export function checkProviderValues(id: string, input: unknown, saved: ProviderValues | null): ProviderValuesCheck {
+export function checkProviderValues(
+  id: string,
+  input: unknown,
+  saved: ProviderValues | null,
+  { patterns = true }: { patterns?: boolean } = {},
+): ProviderValuesCheck {
   const spec = providerSetup(id);
   if (!spec) return { ok: false, code: "invalid_body", message: `Unknown provider "${id}".` };
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
@@ -147,7 +152,11 @@ export function checkProviderValues(id: string, input: unknown, saved: ProviderV
       message: `${spec.name} needs ${missing.map((field) => field.label).join(", ")}.`,
     };
   }
-  const misshapen = spec.fields.find((field) => field.pattern && !field.pattern.test(values[field.key]));
+  // Shapes check what an admin enters, not rows saved before they existed (cacheEntry passes false), so
+  // an upgrade never turns off a provider that works.
+  const misshapen = patterns
+    ? spec.fields.find((field) => field.pattern && !field.pattern.test(values[field.key]))
+    : undefined;
   if (misshapen) {
     return {
       ok: false,
@@ -218,7 +227,7 @@ function describeIssues(spec: ProviderSetupSpec, issues: string[]): string {
 function cacheEntry(id: string, values: ProviderValues, log: Logger): CachedProvider | null {
   const spec = providerSetup(id);
   if (!spec) return null;
-  const check = checkProviderValues(id, values, null);
+  const check = checkProviderValues(id, values, null, { patterns: false });
   if (!check.ok) {
     log.error({ provider: id, code: check.code }, "Saved provider settings no longer pass their checks; ignoring them");
     return null;
