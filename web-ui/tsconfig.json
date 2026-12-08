@@ -28,6 +28,7 @@
     "src/pages/demo",
     "src/pages/AuthPage.tsx",
     "src/pages/DashboardPage.tsx",
+    "src/theme",
     "src/pages/LandingPage.tsx",
     "src/pages/LandingPage.test.tsx",
     "src/services",

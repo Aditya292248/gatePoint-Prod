@@ -92,7 +92,7 @@ export const Modal: React.FC<ModalProps & { variant: 'dialog' | 'drawer' }> = ({
               <motion.div
                 {...panelMotion}
                 className={cx(
-                  'fixed z-[61] flex flex-col border-white/[0.12] bg-gp-card text-white shadow-gp-pop focus:outline-none',
+                  'fixed z-[61] flex flex-col border-gp-fg-1/[0.12] bg-gp-card text-gp-fg-1 shadow-gp-pop focus:outline-none',
                   drawer
                     ? 'bottom-0 right-0 top-0 w-[min(520px,100vw)] border-l'
                     : 'inset-x-4 top-[10vh] mx-auto max-h-[80vh] max-w-lg rounded-lg border',
@@ -101,7 +101,7 @@ export const Modal: React.FC<ModalProps & { variant: 'dialog' | 'drawer' }> = ({
               >
                 <div className="flex items-start justify-between gap-4 border-b border-gp-line px-6 py-4 max-md:px-4">
                   <div className="min-w-0">
-                    <RadixDialog.Title className="text-xl/tight font-semibold text-white">{title}</RadixDialog.Title>
+                    <RadixDialog.Title className="text-xl/tight font-semibold text-gp-fg-1">{title}</RadixDialog.Title>
                     {description ? (
                       <RadixDialog.Description className="mt-1 text-[15px]/normal text-gp-fg-2">
                         {description}

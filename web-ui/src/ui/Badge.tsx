@@ -8,7 +8,7 @@ export type BadgeTone = Decision | 'info' | 'neutral';
 const TONE: Record<BadgeTone, string> = {
   ...DECISION_TONE,
   info: 'border-gp-link/30 bg-gp-link/10 text-gp-link',
-  neutral: 'border-white/10 bg-white/[0.05] text-gp-fg-2',
+  neutral: 'border-gp-fg-1/10 bg-gp-fg-1/[0.05] text-gp-fg-2',
 };
 
 const DOT: Record<BadgeTone, string> = { ...DECISION_DOT, info: 'bg-gp-link', neutral: 'bg-gp-fg-3' };

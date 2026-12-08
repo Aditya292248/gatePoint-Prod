@@ -72,7 +72,7 @@ const AgentTable: React.FC<{ agents: AgentRow[]; query: string; onManage: (agent
                   <span className={cx(cellTitle, 'break-all')}>{agent.name}</span>
                   <span className={cellSub}>Added {dateText(agent.createdAt)}</span>
                 </th>
-                <td className={cx(td, 'text-white')}>{clientTypeLabel(agent.type)}</td>
+                <td className={cx(td, 'text-gp-fg-1')}>{clientTypeLabel(agent.type)}</td>
                 <td className={td}>
                   <Status tone={status.tone}>{status.label}</Status>
                 </td>

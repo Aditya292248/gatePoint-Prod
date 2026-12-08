@@ -26,7 +26,7 @@ type CallRecord =
 const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <div className="grid grid-cols-[9rem_1fr] items-baseline gap-x-4 border-t border-gp-line py-3 first:border-t-0 max-md:grid-cols-1 max-md:gap-y-1">
     <dt className="text-sm/normal text-gp-fg-2">{label}</dt>
-    <dd className="min-w-0 text-[15px]/normal text-white">{children}</dd>
+    <dd className="min-w-0 text-[15px]/normal text-gp-fg-1">{children}</dd>
   </div>
 );
 
@@ -43,7 +43,7 @@ const Hash: React.FC<{ value: string }> = ({ value }) => (
 /** One recorded event: its line, kind, exact time and seq; the chain fields and payload on demand. */
 const EventItem: React.FC<{ entry: AuditEntry; broken: boolean }> = ({ entry, broken }) => (
   <li className="border-t border-gp-line py-3.5 first:border-t-0">
-    <p className="break-words text-[15px]/normal text-white">{entry.line}</p>
+    <p className="break-words text-[15px]/normal text-gp-fg-1">{entry.line}</p>
     <p className="mt-1 text-[13px]/normal text-gp-fg-2">
       {eventLabel(entry.kind)} · <Time iso={entry.at} /> · <span className="tabular-nums">Entry #{entry.seq}</span>
     </p>
@@ -92,7 +92,7 @@ const Events: React.FC<{ entries: AuditEntry[]; brokenSeq: string | null; title?
   title = 'Recorded events',
 }) => (
   <section aria-labelledby="inspect-events" className="mt-6">
-    <h3 id="inspect-events" className="text-base/snug font-semibold text-white">
+    <h3 id="inspect-events" className="text-base/snug font-semibold text-gp-fg-1">
       {title}
     </h3>
     <p className="mt-1 text-sm/normal text-gp-fg-2">Oldest first, in your local time.</p>

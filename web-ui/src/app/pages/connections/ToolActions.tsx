@@ -248,7 +248,7 @@ const ToolActions: React.FC<{
       </div>
 
       {/* Scroll-contained, so a connector with dozens of tools doesn't push the page away. */}
-      <div className="max-h-[70vh] overflow-y-auto [scrollbar-color:rgb(255_255_255/0.18)_transparent] [scrollbar-width:thin]">
+      <div className="max-h-[70vh] overflow-y-auto [scrollbar-color:rgb(var(--gp-fg-1)/0.18)_transparent] [scrollbar-width:thin]">
         {groups.length ? (
           groups.map(({ verb, rows }) => {
             const all = own.filter((action) => action.verb === verb.id);
@@ -256,7 +256,7 @@ const ToolActions: React.FC<{
             return (
               <section key={verb.id} aria-label={`${verb.label} tools`}>
                 <div className="sticky top-0 z-[1] flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-gp-line bg-gp-raised px-5 py-2 max-md:px-4">
-                  <h3 className="text-[13px]/normal font-semibold text-white">
+                  <h3 className="text-[13px]/normal font-semibold text-gp-fg-1">
                     {verb.label} <span className="font-normal text-gp-fg-2">· {groupStatus(on, all.length)}</span>
                   </h3>
                   {canEdit ? (
@@ -292,14 +292,14 @@ const ToolActions: React.FC<{
                         <div className="flex items-center gap-3 px-5 py-3 max-md:flex-wrap max-md:px-4">
                           <input
                             type="checkbox"
-                            className="h-4 w-4 shrink-0 cursor-pointer accent-[#3b82f6] disabled:cursor-not-allowed"
+                            className="h-4 w-4 shrink-0 cursor-pointer accent-gp-primary disabled:cursor-not-allowed"
                             checked={on}
                             disabled={locked}
                             onChange={(event) => tick(action, event.target.checked)}
                             aria-label={`${action.title}: ${on ? 'on' : 'off'}`}
                           />
                           <div className="min-w-0 flex-1 basis-48">
-                            <p className={cx('text-sm/snug font-medium', on ? 'text-white' : 'text-gp-fg-2')}>
+                            <p className={cx('text-sm/snug font-medium', on ? 'text-gp-fg-1' : 'text-gp-fg-2')}>
                               {action.title}
                             </p>
                             {action.description ? (
@@ -356,7 +356,7 @@ const ToolActions: React.FC<{
                             aria-expanded={expanded}
                             aria-controls={detailsId}
                             aria-label={`${expanded ? 'Hide' : 'Show'} details for ${action.title}`}
-                            className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-gp-fg-2 transition-colors hover:bg-white/[0.06] hover:text-white"
+                            className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-gp-fg-2 transition-colors hover:bg-gp-fg-1/[0.06] hover:text-gp-fg-1"
                           >
                             <ChevronDown
                               aria-hidden="true"
@@ -370,18 +370,18 @@ const ToolActions: React.FC<{
                             className="flex flex-col gap-2 px-5 pb-4 pl-12 text-[13px]/normal text-gp-fg-2 max-md:px-4"
                           >
                             <p>
-                              <span className="text-white">Inputs:</span>{' '}
+                              <span className="text-gp-fg-1">Inputs:</span>{' '}
                               {action.args.length
                                 ? action.args.map((arg, index) => (
                                     <React.Fragment key={arg}>
                                       {index ? ', ' : ''}
-                                      <code className="font-mono text-[12px] text-white">{arg}</code>
+                                      <code className="font-mono text-[12px] text-gp-fg-1">{arg}</code>
                                     </React.Fragment>
                                   ))
                                 : 'none'}
                             </p>
                             <p>
-                              <span className="text-white">Starts as:</span>{' '}
+                              <span className="text-gp-fg-1">Starts as:</span>{' '}
                               {DECISION_META[action.defaultDecision].label} (
                               {RISK_LABEL[action.riskTier] ?? action.riskTier})
                               {cell.conditions.length
@@ -467,7 +467,7 @@ const ToolActions: React.FC<{
             <ul aria-label="Tools you set by hand" className="mt-2 flex flex-col gap-1">
               {pending.customized.map((action) => (
                 <li key={action.id}>
-                  <span className="text-white">{action.title}</span>: {DECISION_META[cellOf(action).decision].label}
+                  <span className="text-gp-fg-1">{action.title}</span>: {DECISION_META[cellOf(action).decision].label}
                   {cellOf(action).conditions.length ? ', with conditions' : ''}
                 </li>
               ))}

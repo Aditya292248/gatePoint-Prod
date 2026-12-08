@@ -66,7 +66,7 @@ const AuditTools: React.FC<{
     description="Check that the decision log behind Activity has not been changed."
   >
     <section aria-labelledby="audit-integrity" className="flex flex-col gap-3">
-      <h3 id="audit-integrity" className="text-base/snug font-semibold text-white">
+      <h3 id="audit-integrity" className="text-base/snug font-semibold text-gp-fg-1">
         Log integrity
       </h3>
       <p className="text-sm/normal text-gp-fg-2">
@@ -83,7 +83,7 @@ const AuditTools: React.FC<{
     </section>
 
     <section aria-labelledby="audit-checkpoints" className="mt-6 flex flex-col gap-3 border-t border-gp-line pt-6">
-      <h3 id="audit-checkpoints" className="text-base/snug font-semibold text-white">
+      <h3 id="audit-checkpoints" className="text-base/snug font-semibold text-gp-fg-1">
         Checkpoints
       </h3>
       <CheckpointControls />

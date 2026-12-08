@@ -98,13 +98,13 @@ const AppShell: React.FC = () => {
     <PendingApprovalsContext.Provider value={pending}>
       <KitToastProvider>
         <ToastProvider>
-          <div className="gp-app min-h-screen overflow-x-clip bg-gp-background text-white">
+          <div className="gp-app min-h-screen overflow-x-clip bg-gp-background text-gp-fg-1">
             <GridLayer />
             {data ? (
               <div className="relative z-[1] min-h-screen">
                 <a
                   href="#main"
-                  className="sr-only z-50 rounded-md bg-gp-primary px-4 py-2 font-semibold text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+                  className="sr-only z-50 rounded-md bg-gp-primary px-4 py-2 font-semibold text-gp-on-primary focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
                 >
                   Skip to content
                 </a>
@@ -136,7 +136,7 @@ const AppShell: React.FC = () => {
               </div>
             ) : tenant.status === 'error' ? (
               <div role="alert" className="relative z-[1] mx-auto max-w-lg px-6 pt-24 text-center">
-                <p className="text-lg/normal font-semibold text-white">Workspace unavailable</p>
+                <p className="text-lg/normal font-semibold text-gp-fg-1">Workspace unavailable</p>
                 <p className="mt-2 text-[15px]/normal text-gp-fg-2">
                   Could not load your workspace: {tenant.error.message}
                 </p>

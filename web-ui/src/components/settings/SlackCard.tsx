@@ -24,7 +24,7 @@ const messageOf = (err: unknown, fallback: string) => (err instanceof Error && e
 const Fact: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <div>
     <dt className="text-[13px]/normal text-gp-fg-2">{label}</dt>
-    <dd className="text-[15px]/normal text-white">{children}</dd>
+    <dd className="text-[15px]/normal text-gp-fg-1">{children}</dd>
   </div>
 );
 
@@ -150,7 +150,7 @@ const SlackCard: React.FC = () => {
 
         {status.can_manage && channels ? (
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="slack-channel" className="text-[15px]/normal font-semibold text-white">
+            <label htmlFor="slack-channel" className="text-[15px]/normal font-semibold text-gp-fg-1">
               Channel for approval cards, later
             </label>
             <div className="flex flex-wrap items-center gap-2">
@@ -201,7 +201,7 @@ const SlackCard: React.FC = () => {
     >
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-64">
-          <h3 id="slack-heading" className="text-base/snug font-semibold text-white">
+          <h3 id="slack-heading" className="text-base/snug font-semibold text-gp-fg-1">
             Slack approval delivery
             {status?.mode === 'fake' ? (
               <span className="ml-2 text-sm font-normal text-gp-fg-2">(demo Slack workspace)</span>

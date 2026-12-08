@@ -13,7 +13,7 @@ const PageHead: React.FC<{
   <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
     <div className="min-w-0 flex-1 basis-72">
       {eyebrow ? <p className="mb-1 text-sm/normal text-gp-fg-2">{eyebrow}</p> : null}
-      <h1 className="text-[28px]/tight font-semibold tracking-[-0.01em] text-white max-md:text-[26px]/tight">
+      <h1 className="text-[28px]/tight font-semibold tracking-[-0.01em] text-gp-fg-1 max-md:text-[26px]/tight">
         {title}
       </h1>
       {lede ? <p className="mt-1.5 max-w-2xl text-[15px]/normal text-gp-fg-2">{lede}</p> : null}

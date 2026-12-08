@@ -99,6 +99,103 @@ describe('status tokens', () => {
   });
 });
 
+describe('light theme tokens', () => {
+  /** The declarations of the first rule whose selector starts with `selector`. */
+  const block = (selector: string) => {
+    const at = tokensCss.indexOf(selector);
+    if (at < 0) throw new Error(`no rule for ${selector}`);
+    const open = tokensCss.indexOf('{', at);
+    return tokensCss.slice(open + 1, tokensCss.indexOf('}', open));
+  };
+  const explicit = block(":root[data-theme='light'],");
+  const system = block(":root:not([data-theme='dark']),");
+  const light = (name: string): Rgb => {
+    const match = new RegExp(`--${name}:\\s*(\\d+) (\\d+) (\\d+);`).exec(explicit);
+    if (!match) throw new Error(`light token --${name} not found`);
+    return [Number(match[1]), Number(match[2]), Number(match[3])];
+  };
+  const declarations = (css: string) =>
+    css
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split(';')
+      .map((part) => part.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+
+  const surfaces = ['gp-background', 'gp-surface', 'gp-card', 'gp-well', 'gp-raised', 'gp-field'];
+
+  it('the System copy (prefers-color-scheme: light) matches the explicit data-theme="light" copy', () => {
+    expect(tokensCss).toMatch(/@media \(prefers-color-scheme: light\)\s*\{\s*:root:not\(\[data-theme='dark'\]\)/);
+    expect(declarations(system)).toEqual(declarations(explicit));
+  });
+
+  it('defines a light value for every color the dark theme defines', () => {
+    const colorNames = (css: string) =>
+      [...css.matchAll(/--(gp-[a-z0-9-]+):\s*\d+ \d+ \d+;/g)].map((match) => match[1]).sort();
+    const dark = new Set([...colorNames(block(':root,')), ...colorNames(block('.gp-app {'))]);
+    const lightNames = new Set(colorNames(explicit));
+    for (const name of dark) expect(lightNames, `--${name}`).toContain(name);
+  });
+
+  it('never reaches inside .gp-theme-dark (the landing page and docs stay dark)', () => {
+    const selectors = tokensCss.match(/[^{}]*data-theme='(light|dark)'[^{}]*\{/g) ?? [];
+    for (const selector of selectors.filter((s) => s.includes('.gp-app'))) {
+      expect(selector).toContain(':not(.gp-theme-dark, .gp-theme-dark *)');
+    }
+  });
+
+  it('text, links, primary and highlight are AA on every light surface', () => {
+    for (const name of ['gp-fg-1', 'gp-fg-2', 'gp-fg-3', 'gp-link', 'gp-primary', 'gp-highlight']) {
+      for (const surface of surfaces) {
+        expect(contrast(light(name), light(surface)), `${name} on ${surface}`).toBeGreaterThanOrEqual(AA);
+      }
+    }
+    // Tailwind's gray-300..500 are the light theme's secondary text (the scale is mirrored).
+    for (const shade of [300, 400, 500]) {
+      for (const surface of surfaces) {
+        expect(contrast(light(`gp-gray-${shade}`), light(surface))).toBeGreaterThanOrEqual(AA);
+      }
+    }
+  });
+
+  it('white text on the primary blue, its hover and the status solids is AA', () => {
+    expect(light('gp-on-primary')).toEqual(WHITE);
+    for (const name of ['gp-primary', 'gp-primary-hover', 'gp-allow-solid', 'gp-ask-solid', 'gp-block-solid']) {
+      expect(contrast(WHITE, light(name)), name).toBeGreaterThanOrEqual(AA);
+    }
+  });
+
+  for (const status of ['allow', 'ask', 'block']) {
+    it(`${status} text is AA on light surfaces, its tinted pill and its notice`, () => {
+      const fg = light(`gp-${status}-fg`);
+      for (const surface of surfaces) expect(contrast(fg, light(surface))).toBeGreaterThanOrEqual(AA);
+      expect(contrast(fg, over(light(`gp-${status}-tint`), 0.12, light('gp-card')))).toBeGreaterThanOrEqual(AA);
+      expect(contrast(fg, over(light(`gp-${status}-tint`), 0.12, light('gp-raised')))).toBeGreaterThanOrEqual(AA);
+      // Warning and error notices (there is no allow notice).
+      if (status !== 'allow') {
+        expect(contrast(fg, light(`gp-${status}-surface`))).toBeGreaterThanOrEqual(AA);
+        expect(contrast(light('gp-fg-1'), light(`gp-${status}-surface`))).toBeGreaterThanOrEqual(AA);
+      }
+    });
+  }
+
+  it('the selected nav item (primary at 18% over the sidebar) keeps primary text AA', () => {
+    expect(contrast(light('gp-fg-1'), over(light('gp-primary'), 0.18, light('gp-surface')))).toBeGreaterThanOrEqual(AA);
+  });
+
+  it('the focus ring is visible on every light surface (3:1, non-text)', () => {
+    for (const surface of surfaces) expect(contrast(light('gp-focus'), light(surface))).toBeGreaterThanOrEqual(3);
+  });
+
+  it('the dark theme is still the default, unchanged', () => {
+    expect(token('gp-background')).toEqual([7, 7, 7]);
+    expect(token('gp-primary')).toEqual([58, 140, 255]);
+    expect(token('gp-highlight')).toEqual([108, 229, 232]);
+    expect(token('gp-fg-1')).toEqual(WHITE);
+    expect(token('gp-gray-400')).toEqual([156, 163, 175]);
+    expect(tokensCss).toMatch(/^:root,\s*\.gp-theme-dark \{/m);
+  });
+});
+
 describe('motion presets', () => {
   const names: MotionPresetName[] = ['fade', 'pop', 'slideRight', 'slideUp'];
 

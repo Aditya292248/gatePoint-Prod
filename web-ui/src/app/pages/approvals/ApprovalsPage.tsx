@@ -104,10 +104,10 @@ const ListItem: React.FC<{ item: ApprovalItem; selected: boolean; view: View; no
         aria-current={selected ? 'page' : undefined}
         className={cx(
           'block border-b border-l-[3px] border-b-gp-line px-4 py-3.5 transition-colors',
-          selected ? 'border-l-gp-link bg-gp-primary/[0.14]' : 'border-l-transparent hover:bg-white/[0.03]',
+          selected ? 'border-l-gp-link bg-gp-primary/[0.14]' : 'border-l-transparent hover:bg-gp-fg-1/[0.03]',
         )}
       >
-        <span className="line-clamp-3 break-words text-[15px]/snug font-semibold text-white">{item.summary}</span>
+        <span className="line-clamp-3 break-words text-[15px]/snug font-semibold text-gp-fg-1">{item.summary}</span>
         <span className="mt-1.5 block text-[13px]/normal text-gp-fg-2">
           {item.agentName} · {timeAgo(item.createdAt, now)}
         </span>
@@ -236,7 +236,7 @@ const ApprovalsPage: React.FC = () => {
           className={cx('min-w-0 border-gp-line md:border-r', approvalId && 'max-md:hidden')}
         >
           <div className="flex items-center justify-between border-b border-gp-line px-4 py-3">
-            <h2 className="text-lg/tight font-semibold text-white">
+            <h2 className="text-lg/tight font-semibold text-gp-fg-1">
               {view === 'pending' ? 'Needs a decision' : 'Decisions'}
             </h2>
             {inbox ? <Count n={view === 'pending' ? waitingCount : inbox.decided.length} /> : null}

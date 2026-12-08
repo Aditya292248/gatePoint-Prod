@@ -33,12 +33,12 @@ function statusOf(provider: ProviderSettings): { tone: StatusTone; label: string
     : { tone: 'done', label: 'Configured' };
 }
 
-const mono = 'font-mono text-[13px] text-white';
+const mono = 'font-mono text-[13px] text-gp-fg-1';
 
 /** The provider's values as the environment sets them: read only. */
 const EnvironmentValues: React.FC<{ provider: ProviderSettings }> = ({ provider }) => (
   <div>
-    <p className="font-semibold text-white">Set by environment (read-only)</p>
+    <p className="font-semibold text-gp-fg-1">Set by environment (read-only)</p>
     <p className="mt-1">
       This server&apos;s environment sets {provider.name}, and it overrides the dashboard. Change the values there and
       restart, or unset them to manage {provider.name} here.
@@ -49,7 +49,7 @@ const EnvironmentValues: React.FC<{ provider: ProviderSettings }> = ({ provider 
           <dt>
             {field.label} <code className={mono}>{field.env}</code>
           </dt>
-          <dd className="min-w-0 break-all text-white">
+          <dd className="min-w-0 break-all text-gp-fg-1">
             {field.secret
               ? provider.secretsSet[field.key]
                 ? '•••• set'
@@ -132,7 +132,7 @@ const ProviderForm: React.FC<{
         const id = `${formId}-${provider.id}-${field.key}`;
         return (
           <div key={field.key} className="flex flex-col gap-1.5">
-            <label htmlFor={id} className="font-medium text-white">
+            <label htmlFor={id} className="font-medium text-gp-fg-1">
               {field.label} <code className="font-mono text-[12px] text-gp-fg-3">{field.env}</code>
             </label>
             {editable(field.key) ? (
@@ -153,7 +153,7 @@ const ProviderForm: React.FC<{
               />
             ) : (
               <div className="flex items-center gap-3">
-                <span id={id} className="text-white">
+                <span id={id} className="text-gp-fg-1">
                   •••• set
                 </span>
                 <Button
@@ -221,7 +221,7 @@ export const ProviderSetup: React.FC<{
       {bare ? null : (
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-4 max-md:px-4">
           <div className="min-w-0 flex-1 basis-64">
-            <h3 className="text-base/snug font-semibold text-white">{provider.name}</h3>
+            <h3 className="text-base/snug font-semibold text-gp-fg-1">{provider.name}</h3>
             <p className="mt-1 text-sm/normal text-gp-fg-2">
               {provider.purpose}
               {tools.length ? ` Used by ${tools.map((tool) => tool.name).join(', ')}.` : ''}

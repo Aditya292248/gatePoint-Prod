@@ -81,7 +81,7 @@ const PROBLEM_FOR_STATE: Partial<Record<InvitationStatus['state'], Problem>> = {
 const Spinner = () => <Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />;
 
 const Frame: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="relative min-h-screen bg-gp-background text-white">
+  <div className="relative min-h-screen bg-gp-background text-gp-fg-1">
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gp-grid bg-[length:120px_120px]" />
     <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-xl flex-col px-4 py-8 sm:py-14">
       <div className="mb-8">

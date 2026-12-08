@@ -15,7 +15,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: rgb(var(--gp-background));
-  color: #ffffff;
+  color: rgb(var(--gp-fg-1));
 }
 
 pre,
@@ -27,7 +27,7 @@ samp {
 
 ::selection {
   background: rgb(var(--gp-primary) / 0.35);
-  color: #ffffff;
+  color: rgb(var(--gp-fg-1));
 }
 
 /* Fix for gradient text clipping */
@@ -61,10 +61,10 @@ samp {
 
 @keyframes gp-cell-flash {
   from {
-    box-shadow: 0 0 0 4px rgba(113, 155, 255, 0.4);
+    box-shadow: 0 0 0 4px rgb(var(--gp-link) / 0.4);
   }
   to {
-    box-shadow: 0 0 0 0 rgba(113, 155, 255, 0);
+    box-shadow: 0 0 0 0 rgb(var(--gp-link) / 0);
   }
 }
 

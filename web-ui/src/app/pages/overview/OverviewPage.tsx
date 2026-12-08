@@ -67,7 +67,7 @@ const ClientGroup: React.FC<(typeof CLIENT_GROUPS)[number] & InGrid> = ({ title,
           className="flex items-center gap-3 border-t border-gp-line px-5 py-3 first:border-t-0 max-md:px-4"
         >
           <BrandMark id={client.id} fallback={client.fallback} size="sm" />
-          <span className="min-w-0 flex-1 text-[15px]/snug font-medium text-white">{client.name}</span>
+          <span className="min-w-0 flex-1 text-[15px]/snug font-medium text-gp-fg-1">{client.name}</span>
           <Link to={client.to} className={button('default', 'sm')} aria-label={`Set up ${client.name}`}>
             Set up
             <ArrowUpRight aria-hidden="true" />
@@ -152,7 +152,7 @@ const ToolsCard: React.FC<{ connections: Resource<Connection[]>; tools: Resource
                 <li key={id}>
                   <Link
                     to={`/connections/${encodeURIComponent(id)}`}
-                    className="inline-flex items-center gap-2 rounded-md border border-gp-line bg-gp-raised py-1 pl-1 pr-3 text-sm/normal text-white transition-colors hover:border-gp-line-strong"
+                    className="inline-flex items-center gap-2 rounded-md border border-gp-line bg-gp-raised py-1 pl-1 pr-3 text-sm/normal text-gp-fg-1 transition-colors hover:border-gp-line-strong"
                   >
                     <BrandMark id={id} fallback={connectorIcon(tool.icon)} size="sm" className="!h-7 !w-7" />
                     {tool.name}
@@ -191,7 +191,7 @@ const NoToolsNotice: React.FC<{ onboarding: Resource<OnboardingState>; connectio
     >
       <Info aria-hidden="true" className="h-4 w-4 shrink-0 text-gp-primary" />
       <span className="min-w-0 flex-1">
-        <span className="font-medium text-white">{name}</span> is connected but has no tools yet.
+        <span className="font-medium text-gp-fg-1">{name}</span> is connected but has no tools yet.
       </span>
       <Link to="/connections" className={button('default', 'sm')}>
         Connect an account
@@ -210,7 +210,7 @@ const OverviewPage: React.FC = () => {
   return (
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-10 max-md:gap-6">
       <header className="flex flex-col items-center gap-4 pt-6 text-center max-md:pt-2">
-        <h1 className="max-w-3xl text-balance text-[38px]/[1.12] font-semibold tracking-[-0.02em] text-white max-md:text-[28px]/tight">
+        <h1 className="max-w-3xl text-balance text-[38px]/[1.12] font-semibold tracking-[-0.02em] text-gp-fg-1 max-md:text-[28px]/tight">
           Let your AI agents use your tools, within your rules.
         </h1>
         <p className="max-w-[56ch] text-balance text-[15px]/normal text-gp-fg-2">

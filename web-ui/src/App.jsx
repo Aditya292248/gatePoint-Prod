@@ -28,7 +28,7 @@ function Moved({ to }) {
 
 export function AppRoutes() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-black" aria-busy="true" />}>
+    <Suspense fallback={<div className="min-h-screen bg-gp-background" aria-busy="true" />}>
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/docs" element={<DocsPage />} />

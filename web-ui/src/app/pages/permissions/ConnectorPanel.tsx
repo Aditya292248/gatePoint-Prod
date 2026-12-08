@@ -70,7 +70,9 @@ const ConditionChip: React.FC<{
     <li
       className={cx(
         'flex max-w-full items-center gap-1 rounded border py-0.5 pl-2.5 text-sm/normal',
-        inherited ? 'border-dashed border-white/[0.16] text-gp-fg-2' : 'border-white/[0.14] bg-gp-raised text-white',
+        inherited
+          ? 'border-dashed border-gp-fg-1/[0.16] text-gp-fg-2'
+          : 'border-gp-fg-1/[0.14] bg-gp-raised text-gp-fg-1',
         onRemove || onCopy ? 'pr-0.5' : 'pr-2.5',
       )}
     >
@@ -313,7 +315,7 @@ const ConnectorPanel: React.FC<{
         description={
           <span data-testid="panel-scope">
             Editing:{' '}
-            <span className="font-semibold text-white">
+            <span className="font-semibold text-gp-fg-1">
               {isDefault ? 'Workspace default (every agent without its own setting)' : `${scope} only`}
             </span>
           </span>
@@ -323,7 +325,7 @@ const ConnectorPanel: React.FC<{
       >
         <div ref={body} className="flex flex-col gap-6">
           <p
-            className="rounded-md border border-gp-line bg-gp-well px-4 py-3 text-[15px]/normal text-white"
+            className="rounded-md border border-gp-line bg-gp-well px-4 py-3 text-[15px]/normal text-gp-fg-1"
             aria-live="polite"
           >
             {summary}
@@ -338,7 +340,7 @@ const ConnectorPanel: React.FC<{
 
           {verbs.map((verb) => (
             <section key={verb.id} data-verb-section={verb.id} aria-labelledby={`verb-${verb.id}-heading`}>
-              <h3 id={`verb-${verb.id}-heading`} className="text-base/snug font-semibold text-white">
+              <h3 id={`verb-${verb.id}-heading`} className="text-base/snug font-semibold text-gp-fg-1">
                 {verb.label}
                 {actionLabel(tool, verb.id, verb.label) !== verb.label ? (
                   <span className="font-normal text-gp-fg-2"> · {actionLabel(tool, verb.id, verb.label)}</span>
@@ -363,7 +365,7 @@ const ConnectorPanel: React.FC<{
                           <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 has-[:disabled]:cursor-default">
                             <input
                               type="checkbox"
-                              className="h-[18px] w-[18px] shrink-0 cursor-pointer accent-[#4263EB] disabled:cursor-not-allowed"
+                              className="h-[18px] w-[18px] shrink-0 cursor-pointer accent-gp-primary disabled:cursor-not-allowed"
                               checked={ticked}
                               disabled={readOnly}
                               aria-label={label}
@@ -372,7 +374,7 @@ const ConnectorPanel: React.FC<{
                               }
                             />
                             <span className="min-w-0">
-                              <span className="block text-[15px]/snug font-semibold text-white">{action.title}</span>
+                              <span className="block text-[15px]/snug font-semibold text-gp-fg-1">{action.title}</span>
                               <span className={cx('block', secondary)}>
                                 {rule.custom
                                   ? 'Custom JSON policy'
@@ -412,7 +414,10 @@ const ConnectorPanel: React.FC<{
 
                         {rule.custom ? (
                           <div
-                            className={cx(note, 'ml-[30px] flex-col border-gp-ask-tint/30 bg-[#1a1609] text-white')}
+                            className={cx(
+                              note,
+                              'ml-[30px] flex-col border-gp-ask-tint/30 bg-gp-ask-surface text-gp-fg-1',
+                            )}
                             role="note"
                           >
                             <span>
@@ -611,7 +616,7 @@ const ConnectorPanel: React.FC<{
                 <label className={cx('flex items-start gap-3', ready ? 'cursor-pointer' : 'cursor-default')}>
                   <input
                     type="checkbox"
-                    className="mt-0.5 h-[18px] w-[18px] shrink-0 accent-[#4263EB] disabled:cursor-not-allowed"
+                    className="mt-0.5 h-[18px] w-[18px] shrink-0 accent-gp-primary disabled:cursor-not-allowed"
                     checked={ready && picked}
                     disabled={!ready}
                     aria-label={`Copy to ${target.action.title}`}
@@ -629,7 +634,7 @@ const ConnectorPanel: React.FC<{
                     }
                   />
                   <span className="min-w-0">
-                    <span className={cx('block text-[15px]/snug', ready ? 'text-white' : 'text-gp-fg-2')}>
+                    <span className={cx('block text-[15px]/snug', ready ? 'text-gp-fg-1' : 'text-gp-fg-2')}>
                       {target.action.title}
                     </span>
                     <span className={cx('block', secondary)}>

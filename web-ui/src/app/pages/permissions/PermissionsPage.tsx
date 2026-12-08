@@ -56,7 +56,7 @@ const toastMessage = (error: unknown) =>
 
 /** How rules work: the checkboxes, Ask first, the workspace default, conditions and the keyboard. */
 const RuleHelp: React.FC<{ canEdit: boolean }> = ({ canEdit }) => {
-  const heading = 'text-base/snug font-semibold text-white';
+  const heading = 'text-base/snug font-semibold text-gp-fg-1';
   return (
     <Dialog
       trigger={
@@ -419,7 +419,7 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
         </Notice>
 
         <p
-          className="rounded-md border border-gp-line bg-gp-card px-5 py-4 text-[15px]/normal text-white max-md:px-4"
+          className="rounded-md border border-gp-line bg-gp-card px-5 py-4 text-[15px]/normal text-gp-fg-1 max-md:px-4"
           data-testid="agent-summary"
         >
           {agentSummary(data, data.rules, scopeId)}
@@ -440,10 +440,10 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
-          <label className="flex items-center gap-2 text-sm/normal text-white">
+          <label className="flex items-center gap-2 text-sm/normal text-gp-fg-1">
             <input
               type="checkbox"
-              className="h-4 w-4 accent-[#4263EB]"
+              className="h-4 w-4 accent-gp-primary"
               checked={onlyConnected}
               disabled={connected === 'error'}
               onChange={(e) => setOnlyConnected(e.target.checked)}
@@ -451,10 +451,10 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
             Only connected
             {connected === 'error' ? <span className="text-gp-fg-2">(couldn&apos;t load connections)</span> : null}
           </label>
-          <label className="flex items-center gap-2 text-sm/normal text-white">
+          <label className="flex items-center gap-2 text-sm/normal text-gp-fg-1">
             <input
               type="checkbox"
-              className="h-4 w-4 accent-[#4263EB]"
+              className="h-4 w-4 accent-gp-primary"
               checked={onlyChanged}
               onChange={(e) => setOnlyChanged(e.target.checked)}
             />
@@ -574,7 +574,7 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
       >
         {pending && pending.plan.affected.length ? (
           <section className="mb-4" aria-labelledby="confirm-affected-heading">
-            <h3 id="confirm-affected-heading" className="text-sm/normal font-semibold text-white">
+            <h3 id="confirm-affected-heading" className="text-sm/normal font-semibold text-gp-fg-1">
               Changes {pending.plan.affected.length} {pending.plan.affected.length === 1 ? 'action' : 'actions'} for{' '}
               {scopeName(data, pending.agentId)}
             </h3>

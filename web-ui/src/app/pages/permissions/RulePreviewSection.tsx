@@ -74,7 +74,7 @@ const RulePreviewSection: React.FC<{
       aria-labelledby="rule-preview-heading"
       className="flex flex-col gap-3 rounded-md border border-gp-line p-4"
     >
-      <h3 id="rule-preview-heading" className="flex items-center gap-2 text-base/snug font-semibold text-white">
+      <h3 id="rule-preview-heading" className="flex items-center gap-2 text-base/snug font-semibold text-gp-fg-1">
         <FlaskConical className="h-4 w-4 text-gp-fg-2" aria-hidden="true" />
         Preview against recent calls
       </h3>
@@ -107,21 +107,21 @@ const RulePreviewSection: React.FC<{
         {result ? (
           <div className={cx('flex flex-col gap-3', loading && 'opacity-60')} data-testid="preview-result">
             {result.evaluated === 0 ? (
-              <p className="text-sm/normal text-white">No recent calls to check yet.</p>
+              <p className="text-sm/normal text-gp-fg-1">No recent calls to check yet.</p>
             ) : changed === 0 ? (
-              <p className="text-sm/normal text-white">
+              <p className="text-sm/normal text-gp-fg-1">
                 With this change, none of the last {result.evaluated} {callsWord(result.evaluated)} would have been
                 decided differently.
               </p>
             ) : (
               <>
-                <p className="text-sm/normal font-semibold text-white">
+                <p className="text-sm/normal font-semibold text-gp-fg-1">
                   With this change, {changed} of the last {result.evaluated} {callsWord(result.evaluated)} would have
                   been decided differently.
                 </p>
                 <ul className="flex flex-col gap-1" aria-label="What would change">
                   {result.changes.map((change) => (
-                    <li key={`${change.actionId}:${change.from}:${change.to}`} className="text-sm/normal text-white">
+                    <li key={`${change.actionId}:${change.from}:${change.to}`} className="text-sm/normal text-gp-fg-1">
                       {describePreviewChange(change, titleOf(change.actionId))}.
                     </li>
                   ))}
@@ -132,7 +132,7 @@ const RulePreviewSection: React.FC<{
                       key={call.id}
                       className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-md border border-gp-line bg-gp-well px-3 py-2"
                     >
-                      <span className="min-w-0 text-sm/normal text-white">
+                      <span className="min-w-0 text-sm/normal text-gp-fg-1">
                         {call.summary}
                         <span className="block text-[13px]/normal text-gp-fg-2">
                           {call.agentName} · {when(call.at)}
@@ -161,7 +161,7 @@ const RulePreviewSection: React.FC<{
             ) : null}
             {result.limits.length ? (
               <details className="text-[13px]/normal text-gp-fg-2">
-                <summary className="w-fit cursor-pointer rounded hover:text-white">
+                <summary className="w-fit cursor-pointer rounded hover:text-gp-fg-1">
                   What this preview can&apos;t tell you
                 </summary>
                 <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-4">

@@ -42,7 +42,7 @@ const TONE_ICON: Record<Tone, LucideIcon> = { allow: Check, ask: Hand, block: Ba
 const TONE_LABEL: Record<Tone, string> = { allow: 'Allowed', ask: 'Asks you first', block: 'Blocked' };
 
 const focusRing =
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6ce5e8]';
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gp-focus';
 
 type Phase =
   | { kind: 'loading' }
@@ -81,14 +81,14 @@ const ClientLogo: React.FC<{ name: string; logoUri: string | null }> = ({ name, 
         alt=""
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
-        className="h-14 w-14 shrink-0 rounded-2xl border border-gp-muted/60 bg-[#070707] object-contain p-1.5"
+        className="h-14 w-14 shrink-0 rounded-2xl border border-gp-muted/60 bg-gp-well object-contain p-1.5"
       />
     );
   }
   return (
     <span
       aria-hidden="true"
-      className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl border border-gp-muted/60 bg-[#070707] text-xl font-semibold text-gp-primary"
+      className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl border border-gp-muted/60 bg-gp-well text-xl font-semibold text-gp-primary"
     >
       {name.trim().charAt(0).toUpperCase() || '?'}
     </span>
@@ -103,7 +103,7 @@ const Notice: React.FC<{ tone: 'info' | 'warn' | 'ok' | 'error'; icon: LucideIco
   <div
     className={cx(
       'flex gap-3 rounded-xl border px-4 py-3 text-sm/relaxed',
-      tone === 'info' && 'border-gp-muted/60 bg-[#070707] text-gray-300',
+      tone === 'info' && 'border-gp-muted/60 bg-gp-well text-gray-300',
       tone === 'warn' && toneClasses.ask,
       tone === 'ok' && toneClasses.allow,
       tone === 'error' && toneClasses.block,
@@ -115,7 +115,7 @@ const Notice: React.FC<{ tone: 'info' | 'warn' | 'ok' | 'error'; icon: LucideIco
 );
 
 const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="relative min-h-screen bg-gp-background text-white">
+  <div className="relative min-h-screen bg-gp-background text-gp-fg-1">
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gp-grid bg-[length:120px_120px]" />
     <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-xl flex-col px-4 py-8 sm:py-14">
       <div className="mb-6 flex justify-center sm:mb-8">
@@ -144,13 +144,13 @@ const ConnectorRow: React.FC<{
   // A missing or unavailable flow: say so rather than show a button that can't work.
   const cannotConnect = copy.action !== null && !connector.connect?.available;
   return (
-    <li className="flex flex-wrap items-center gap-3 rounded-xl border border-gp-muted/60 bg-[#070707] px-4 py-3">
+    <li className="flex flex-wrap items-center gap-3 rounded-xl border border-gp-muted/60 bg-gp-well px-4 py-3">
       {React.createElement(connectorIcon(connector.icon), {
         'aria-hidden': true,
         className: 'h-4 w-4 shrink-0 text-gp-primary',
       })}
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-white">{connector.name}</p>
+        <p className="text-sm font-semibold text-gp-fg-1">{connector.name}</p>
         <p
           className={cx(
             'text-xs/relaxed',
@@ -326,7 +326,7 @@ const ConsentView: React.FC = () => {
     return (
       <Shell>
         <section className={cx(card, 'p-6 sm:p-8')} aria-labelledby="consent-demo-title">
-          <h1 id="consent-demo-title" className="text-2xl font-bold text-white">
+          <h1 id="consent-demo-title" className="text-2xl font-bold text-gp-fg-1">
             Finish in your demo browser
           </h1>
           <p className="mt-2 text-sm/relaxed text-gray-300">
@@ -335,14 +335,14 @@ const ConsentView: React.FC = () => {
           </p>
           <ul className="mt-4 space-y-3 text-sm/relaxed text-gray-300">
             <li>
-              <span className="font-semibold text-white">Easiest:</span> open your invitation link in this browser and
+              <span className="font-semibold text-gp-fg-1">Easiest:</span> open your invitation link in this browser and
               connect again from the guide there. If you already used the link in another browser, ask the presenter for
               a new invitation.
             </li>
             <li>
-              <span className="font-semibold text-white">Or</span> copy this page's address into the browser where your
-              demo is open and press Allow there. Your AI app finishes connecting in that browser, so you may need to be
-              signed in to it there too.
+              <span className="font-semibold text-gp-fg-1">Or</span> copy this page's address into the browser where
+              your demo is open and press Allow there. Your AI app finishes connecting in that browser, so you may need
+              to be signed in to it there too.
             </li>
           </ul>
           <CopyField value={window.location.href} label="Copy this page's address" className="mt-5" />
@@ -355,7 +355,7 @@ const ConsentView: React.FC = () => {
     return (
       <Shell>
         <section className={cx(card, 'p-6 sm:p-8')} aria-labelledby="consent-sign-in-title">
-          <h1 id="consent-sign-in-title" className="text-2xl font-bold text-white">
+          <h1 id="consent-sign-in-title" className="text-2xl font-bold text-gp-fg-1">
             Sign in to continue
           </h1>
           <p className="mt-2 text-sm/relaxed text-gray-300">
@@ -390,7 +390,7 @@ const ConsentView: React.FC = () => {
             id="consent-error-title"
             ref={errorHeading}
             tabIndex={-1}
-            className="text-2xl font-bold text-white focus:outline-none"
+            className="text-2xl font-bold text-gp-fg-1 focus:outline-none"
           >
             {copy.title}
           </h1>
@@ -425,7 +425,7 @@ const ConsentView: React.FC = () => {
         <div className="flex items-start gap-4 border-b border-gp-muted/60 p-6 sm:p-8">
           <ClientLogo name={client.name} logoUri={client.logo_uri} />
           <div className="min-w-0">
-            <h1 id="consent-title" className="break-words text-2xl font-bold leading-tight text-white sm:text-3xl">
+            <h1 id="consent-title" className="break-words text-2xl font-bold leading-tight text-gp-fg-1 sm:text-3xl">
               {client.name} wants to use Gatepoint
             </h1>
             <p className="mt-2 text-sm/relaxed text-gray-400">
@@ -448,8 +448,8 @@ const ConsentView: React.FC = () => {
           ) : null}
 
           {connectors.length ? (
-            <div className="rounded-xl border border-gp-muted/60 bg-[#070707] p-5">
-              <h2 className="text-base font-semibold text-white">Your accounts</h2>
+            <div className="rounded-xl border border-gp-muted/60 bg-gp-well p-5">
+              <h2 className="text-base font-semibold text-gp-fg-1">Your accounts</h2>
               <p className="mt-1.5 text-sm/relaxed text-gray-300">
                 {client.name} uses these through Gatepoint. Gatepoint keeps the credentials; {client.name} never sees
                 them.
@@ -507,7 +507,7 @@ const ConsentView: React.FC = () => {
                         return (
                           <li
                             key={line.key}
-                            className="flex items-start gap-3 rounded-xl border border-gp-muted/60 bg-[#070707] px-4 py-3"
+                            className="flex items-start gap-3 rounded-xl border border-gp-muted/60 bg-gp-well px-4 py-3"
                           >
                             <span
                               className={cx(
@@ -519,7 +519,7 @@ const ConsentView: React.FC = () => {
                               <span className="sr-only">{TONE_LABEL[line.tone]}:</span>
                             </span>
                             <span className="min-w-0 flex-1">
-                              <span className="block text-sm/relaxed text-white">{line.text}</span>
+                              <span className="block text-sm/relaxed text-gp-fg-1">{line.text}</span>
                               {line.detail ? (
                                 <span className="block text-xs/relaxed text-gray-400">{line.detail}</span>
                               ) : null}
@@ -567,7 +567,7 @@ const ConsentView: React.FC = () => {
                   ? `This app's details are published by ${client.client_id_host}.`
                   : `The name "${client.name}" comes from the app itself; Gatepoint has not checked it.`}{' '}
                 After you choose, you go back to{' '}
-                <span className="font-semibold text-white">{client.redirect_host}</span>.
+                <span className="font-semibold text-gp-fg-1">{client.redirect_host}</span>.
               </p>
               <p className="mt-1 text-gray-400">
                 {agent.exists
@@ -593,7 +593,7 @@ const ConsentView: React.FC = () => {
             className={cx(
               button('primary'),
               focusRing,
-              'h-11 disabled:cursor-not-allowed disabled:bg-[#2e2e2e] disabled:text-white/60 sm:h-[38px]',
+              'h-11 disabled:cursor-not-allowed disabled:bg-gp-disabled disabled:text-gp-fg-1/60 sm:h-[38px]',
             )}
             onClick={() => void decide('approve')}
             disabled={busy}

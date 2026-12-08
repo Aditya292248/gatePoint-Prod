@@ -16,7 +16,7 @@ const ClientSteps: React.FC<{ steps: readonly ClientStep[] }> = ({ steps }) => (
           {i + 1}
         </span>
         <div className="min-w-0">
-          <h3 className="text-base/snug font-semibold text-white">{step.title}</h3>
+          <h3 className="text-base/snug font-semibold text-gp-fg-1">{step.title}</h3>
           <p className="mt-1 max-w-[60ch] text-sm/normal text-gp-fg-2">{step.body}</p>
           {step.commands?.map((command) => (
             <CopyField key={command.value} value={command.value} label={command.label} className="mt-3" />
