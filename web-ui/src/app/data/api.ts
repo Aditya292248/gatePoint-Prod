@@ -129,6 +129,8 @@ export interface RulesResponse {
     connector_id: string;
     verb: string;
     title: string;
+    /** What it does, from the manifest; older gateways leave it out. */
+    description?: string;
     risk_tier: string;
     default_effect: WireEffect;
     args: string[];
@@ -236,6 +238,7 @@ export function toPermissionsData(response: RulesResponse): PermissionsData {
       title: action.title,
       args: action.args,
       scopes: action.scopes ?? [],
+      description: action.description ?? null,
       riskTier: action.risk_tier,
       defaultDecision: FROM_WIRE[action.default_effect] ?? 'block',
       conditionFields: action.condition_fields.map((field) => ({

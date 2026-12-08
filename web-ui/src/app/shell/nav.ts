@@ -13,7 +13,7 @@ export const MAIN_NAV: NavItem[] = [
   { to: '/agents', label: 'Agents', icon: Bot },
   // The /mcp URL and each client's steps: the page people need first, and come back to for the URL.
   { to: '/connect', label: 'Connect an agent', icon: Cable },
-  { to: '/connections', label: 'Connections', icon: Plug },
+  { to: '/connections', label: 'Tools', icon: Plug },
   { to: '/permissions', label: 'Permissions', icon: ShieldCheck },
   { to: '/approvals', label: 'Approvals', icon: Inbox, showsPending: true },
   { to: '/activity', label: 'Activity', icon: Activity },

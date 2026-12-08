@@ -115,6 +115,8 @@ export interface PermissionAction {
   verb: VerbId;
   /** e.g. "Forward an email" */
   title: string;
+  /** What it does, from the connector's manifest; null from an older gateway. */
+  description: string | null;
   /** Top-level argument names. */
   args: string[];
   /** The upstream OAuth scopes it needs. */

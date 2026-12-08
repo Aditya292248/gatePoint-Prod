@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Info, Lock, Search, ShieldCheck, Users } from 'lucide-react';
 import { Dialog, DialogClose, EmptyState, Skeleton } from '../../../ui';
 import { fetchPermissions, removePolicies, saveRuleChanges } from '../../data/api';
@@ -135,6 +135,9 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
   const [onlyChanged, setOnlyChanged] = useState(false);
   const [panel, setPanel] = useState<{ toolId: string; verb: VerbId | null; n: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  // A link to /permissions?tool=<id>&verb=<verb> (from a tool's page) opens that cell once the rules load.
+  const [params] = useSearchParams();
+  const [linkHandled, setLinkHandled] = useState(false);
   const [pending, setPending] = useState<PendingPlan | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   // Connected connector ids; null while loading, 'error' when the list could not be read.
@@ -280,6 +283,15 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
     setPanel((current) => ({ toolId, verb, n: (current?.n ?? 0) + 1 }));
     setPanelOpen(true);
   };
+
+  if (!linkHandled) {
+    setLinkHandled(true);
+    const linkedTool = params.get('tool');
+    const linkedVerb = params.get('verb');
+    if (linkedTool && data.tools.some((tool) => tool.id === linkedTool)) {
+      openPanel(linkedTool, data.verbs.find((verb) => verb.id === linkedVerb)?.id ?? null);
+    }
+  }
 
   const toggle = (cell: VerbCell) => {
     if (!data.canEdit) return refuse();

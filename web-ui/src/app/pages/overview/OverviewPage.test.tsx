@@ -1,205 +1,145 @@
-// Overview against a stubbed gateway: the last-24-hours summary, a notice when approvals wait, the two
-// request views (Recent from the decision log, Needs approval from the approvals inbox) with policy
-// decision and execution shown apart, the agent filter, and each row opening the full request. Negative
-// cases: no approval notice when nothing waits; a filter that matches nothing says so and offers to
-// show all agents; a failed load says so with a retry instead of an empty list.
-import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+// Overview against a stubbed gateway: one fixed page whatever is set up. The headline and its one
+// button (Connect an agent), the AI clients grouped by maker with a Set up link each, the server
+// address and the Claude Code command to copy, and the tools with an account connected.
+// Negative cases: the page looks the same for a fresh workspace and a set-up one (no headline,
+// steps or cards that come and go); a tool nobody connected is not on it; approvals and activity
+// are not on it, even while requests wait.
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
-import { DRAFT, FORWARD, pendingResponse } from '../../../test/approvalsFixture';
-import { auditEntry } from '../../../test/auditFixture';
+import { FORWARD, pendingResponse } from '../../../test/approvalsFixture';
 import { apiError, json, stubFetch } from '../../../test/fetchStub';
 import { rulesResponse } from '../../../test/rulesFixture';
-import { PendingApprovalsContext } from '../../shell/pendingApprovals';
 import OverviewPage from './OverviewPage';
-
-const setCount = vi.fn();
 
 const renderPage = () =>
   render(
     <MemoryRouter>
-      <PendingApprovalsContext.Provider value={{ count: null, setCount, refresh: () => undefined }}>
-        <OverviewPage />
-      </PendingApprovalsContext.Provider>
+      <OverviewPage />
     </MemoryRouter>,
   );
 
-const INBOX = { id: 'agent-1', name: 'Inbox agent' };
-const READER = { id: 'agent-2', name: 'Reader' };
+const GMAIL_ACCOUNT = {
+  id: 'conn-1',
+  connector_id: 'gmail',
+  user_id: 'user-1',
+  user_email: 'priya@acme.com',
+  external_email: 'priya@acme.com',
+  granted_scopes: [],
+  status: 'ACTIVE',
+  last_error: null,
+  created_at: '2026-11-01T00:00:00Z',
+  last_used_at: null,
+};
 
-/** Newest first: a read by Reader that was allowed but failed when it ran, and a blocked forward by Inbox agent. */
-const AUDIT = [
-  auditEntry(6, 'call.executed', 'Gmail read failed (upstream_error)', 'block', {
-    toolCallId: 'call-read',
-    agent: READER,
-  }),
-  auditEntry(5, 'policy.decided', 'Gmail read is set to Allow for all agents', 'allow', {
-    toolCallId: 'call-read',
-    agent: READER,
-  }),
-  auditEntry(4, 'call.requested', 'Reader asked to read an email', 'neutral', {
-    toolCallId: 'call-read',
-    agent: READER,
-  }),
-  auditEntry(2, 'policy.decided', 'Forward is set to Block for Inbox agent', 'block', {
-    toolCallId: 'call-blocked',
-    agent: INBOX,
-  }),
-  auditEntry(1, 'call.requested', 'Inbox agent asked to forward an email to x@evil.test', 'neutral', {
-    toolCallId: 'call-blocked',
-    agent: INBOX,
-  }),
-];
-
-const routes = (pending = pendingResponse([FORWARD, DRAFT])) => ({
-  'GET /v1/dashboard/home': () =>
-    json(200, {
-      last24h: { allowed: 5, asked: 2, blocked: 1 },
-      agent_count: 2,
-      agents: [
-        { id: INBOX.id, name: INBOX.name, last_active_at: new Date().toISOString(), requests_24h: 4 },
-        { id: READER.id, name: READER.name, last_active_at: null, requests_24h: 0 },
-      ],
-    }),
-  'GET /v1/dashboard/approvals': () => json(200, pending),
-  'GET /v1/dashboard/audit': () => json(200, { entries: AUDIT, nextCursor: null }),
-  'GET /v1/dashboard/agents': () =>
-    json(200, { agents: [INBOX, READER].map((agent) => ({ ...agent, createdAt: '2026-11-01T00:00:00Z' })) }),
+/** The gateway as a workspace sees it: which tool accounts are connected, whether an AI client is. */
+const routes = ({ connections = [GMAIL_ACCOUNT] as unknown[], client = true } = {}) => ({
+  'GET /v1/dashboard/approvals': () => json(200, pendingResponse([FORWARD])),
   'GET /v1/dashboard/onboarding': () =>
     json(200, {
-      mcp_url: 'http://gateway.test/mcp',
-      gmail: { connected: true, email: 'priya@acme.com', can_connect: true },
-      client: { connected: true },
+      mcp_url: 'https://gatepoint.test/mcp',
+      gmail: { connected: connections.length > 0, email: null, can_connect: true },
+      client: { connected: client },
     }),
-  'GET /v1/dashboard/connections': () =>
-    json(200, {
-      connections: [
-        {
-          id: 'conn-1',
-          connector_id: 'gmail',
-          user_id: 'user-1',
-          user_email: 'priya@acme.com',
-          external_email: 'priya@acme.com',
-          granted_scopes: [],
-          status: 'ACTIVE',
-          last_error: null,
-          created_at: '2026-11-01T00:00:00Z',
-          last_used_at: null,
-        },
-      ],
-    }),
+  'GET /v1/dashboard/connections': () => json(200, { connections }),
+  // Gmail and GitHub are both supported; only Gmail has an account.
   'GET /v1/dashboard/rules': () => json(200, rulesResponse()),
 });
 
+/** What the page shows that does not depend on data: the headings and Set up links, in order. */
+const layout = () => [
+  ...screen.getAllByRole('heading').map((heading) => heading.textContent),
+  ...screen.getAllByRole('link', { name: /^Set up / }).map((link) => link.getAttribute('aria-label')),
+];
+
 beforeEach(() => {
   document.cookie = 'gp_csrf=csrf-token; path=/';
-  setCount.mockClear();
 });
 
-const requestsTable = () => screen.findByRole('table');
-const rowOf = (text: string) =>
-  within(screen.getByRole('table'))
-    .getAllByRole('row')
-    .find((row) => row.textContent?.includes(text))!;
-
 describe('OverviewPage', () => {
-  it('summarizes the day, says how many approvals wait, and links Add agent to the connect flow', async () => {
+  it('shows one headline and Connect an agent, and the AI clients grouped by maker', async () => {
     stubFetch(routes());
     renderPage();
 
-    const summary = await screen.findByLabelText('Last 24 hours');
-    expect(summary).toHaveTextContent('8 requests');
-    // The waiting count comes from the approvals inbox, which can answer after the day's numbers.
-    await waitFor(() => expect(summary).toHaveTextContent('2 awaiting approval'));
-    expect(summary).toHaveTextContent('1 blocked');
-    expect(screen.getByText('2 requests need your approval')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Review requests' })).toHaveAttribute('href', '/approvals');
-    expect(screen.getByRole('link', { name: 'Add agent' })).toHaveAttribute('href', '/connect');
-    expect(setCount).toHaveBeenLastCalledWith(2);
+    expect(
+      screen.getByRole('heading', { name: 'Let your AI agents use your tools, within your rules.', level: 1 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Connect an agent' })).toHaveAttribute('href', '/connect');
+
+    const claude = within(screen.getByRole('region', { name: 'Claude' }));
+    expect(claude.getByRole('link', { name: 'Set up Claude' })).toHaveAttribute('href', '/connect?client=claude');
+    expect(claude.getByRole('link', { name: 'Set up Claude Code' })).toHaveAttribute(
+      'href',
+      '/connect?client=claude-code',
+    );
+    const openai = within(screen.getByRole('region', { name: 'ChatGPT and Codex' }));
+    expect(openai.getByRole('link', { name: 'Set up ChatGPT' })).toHaveAttribute('href', '/connect?client=chatgpt');
+    expect(openai.getByRole('link', { name: 'Set up Codex' })).toHaveAttribute('href', '/connect?client=custom');
+    expect(
+      within(screen.getByRole('region', { name: 'Any other MCP client' })).getByRole('link', {
+        name: 'Set up Cursor, VS Code and others',
+      }),
+    ).toHaveAttribute('href', '/connect?client=custom');
   });
 
-  it('shows the policy decision and the execution apart, and each row opens the full request', async () => {
-    stubFetch(routes());
-    renderPage();
-    await requestsTable();
-
-    const read = rowOf('Reader asked to read an email');
-    expect(within(read).getAllByText('Allowed')).toHaveLength(2);
-    expect(within(read).getAllByText('Failed')).toHaveLength(2);
-    expect(within(read).getByRole('link', { name: /^Inspect/ })).toHaveAttribute('href', '/activity?request=call-read');
-
-    const blocked = rowOf('Inbox agent asked to forward');
-    expect(within(blocked).getAllByText('Blocked')).toHaveLength(2);
-    expect(within(blocked).getAllByText('Did not run')).toHaveLength(2);
-  });
-
-  it('lists the requests that need approval in their own view, each opening its approval', async () => {
-    stubFetch(routes());
-    renderPage();
-    await requestsTable();
-
-    await userEvent.click(screen.getByRole('tab', { name: /Needs approval/ }));
-    const row = rowOf(FORWARD.summary);
-    expect(within(row).getAllByText('Approval required')).toHaveLength(2);
-    expect(within(row).getAllByText('Awaiting approval')).toHaveLength(2);
-    expect(within(row).getByRole('link', { name: /^Review/ })).toHaveAttribute('href', `/approvals/${FORWARD.id}`);
-    expect(screen.getByRole('link', { name: 'Open approvals' })).toHaveAttribute('href', '/approvals');
-  });
-
-  it('filters by agent, and says so when the agent has nothing in this view', async () => {
-    stubFetch(routes());
-    renderPage();
-    await requestsTable();
-
-    const filter = screen.getByRole('combobox', { name: 'Filter requests by agent' });
-    await screen.findByRole('option', { name: 'Reader' });
-    await userEvent.selectOptions(filter, READER.id);
-    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2);
-    expect(screen.queryByText(/Inbox agent asked to forward/)).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('tab', { name: /Needs approval/ }));
-    expect(screen.getByText('No requests match this view')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Show all agents' }));
-    expect(rowOf(FORWARD.summary)).toBeTruthy();
-  });
-
-  it('shows the connected agents, the Gmail account and the workspace defaults to the side', async () => {
+  it('offers the server address and the Claude Code command to copy', async () => {
     stubFetch(routes());
     renderPage();
 
-    const side = await screen.findByRole('complementary', { name: 'Workspace' });
-    expect(await within(side).findByText('Inbox agent')).toBeInTheDocument();
-    expect(within(side).getByText('No requests yet')).toBeInTheDocument();
-    expect(await within(side).findByText('priya@acme.com')).toBeInTheDocument();
-    expect(within(side).getByText('Connected')).toBeInTheDocument();
-    expect(await within(side).findByText('Read email')).toBeInTheDocument();
+    expect(await screen.findByText('https://gatepoint.test/mcp')).toBeInTheDocument();
+    expect(
+      screen.getByText('claude mcp add --transport http gatepoint https://gatepoint.test/mcp'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy the server address' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy the Claude Code command' })).toBeInTheDocument();
   });
 
-  it('shows no approval notice when nothing is waiting', async () => {
-    stubFetch(routes(pendingResponse([])));
+  it('lists the connected tool, opening its page, and nothing for a tool nobody connected (negative case)', async () => {
+    stubFetch(routes());
     renderPage();
 
-    await requestsTable();
-    expect(screen.queryByText(/need your approval/)).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('tab', { name: /Needs approval/ }));
-    expect(screen.getByText('Nothing needs approval')).toBeInTheDocument();
+    const tools = within(await screen.findByRole('list', { name: 'Connected tools' }));
+    expect(tools.getByRole('link', { name: /Gmail/ })).toHaveAttribute('href', '/connections/gmail');
+    expect(tools.getAllByRole('listitem')).toHaveLength(1);
+    // GitHub is supported but has no account: it is not on the home page.
+    expect(document.body).not.toHaveTextContent('GitHub');
+    expect(screen.getByRole('link', { name: 'Browse tools' })).toHaveAttribute('href', '/connections');
   });
 
-  it('says it could not load the requests, with a retry, instead of an empty list', async () => {
-    const { routes: live } = stubFetch({
+  it('looks the same for a fresh workspace as for a set-up one (negative case)', async () => {
+    stubFetch(routes({ connections: [], client: false }));
+    const fresh = renderPage();
+    expect(await screen.findByText(/No tools connected yet/)).toBeInTheDocument();
+    const before = layout();
+    fresh.unmount();
+
+    stubFetch(routes());
+    renderPage();
+    await screen.findByRole('list', { name: 'Connected tools' });
+    expect(layout()).toEqual(before);
+    // No setup steps or next-step headline that change with what is done.
+    expect(screen.queryByRole('list', { name: 'Setup' })).not.toBeInTheDocument();
+  });
+
+  it('keeps approvals and activity off the home page, even while a request waits (negative case)', async () => {
+    stubFetch(routes());
+    renderPage();
+
+    await screen.findByRole('list', { name: 'Connected tools' });
+    expect(screen.queryByText(FORWARD.summary)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Waiting for you|Recent activity/)).not.toBeInTheDocument();
+  });
+
+  it('says so when the tools or the server address cannot be loaded', async () => {
+    stubFetch({
       ...routes(),
-      'GET /v1/dashboard/audit': () => apiError(500, 'internal', 'Gateway unavailable'),
+      'GET /v1/dashboard/connections': () => apiError(500, 'internal', 'Gateway unavailable'),
+      'GET /v1/dashboard/onboarding': () => apiError(500, 'internal', 'Gateway unavailable'),
     });
     renderPage();
 
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent("Couldn't load requests: Gateway unavailable");
-    expect(screen.queryByRole('heading', { name: 'No requests yet' })).not.toBeInTheDocument();
-
-    Object.assign(live, { 'GET /v1/dashboard/audit': () => json(200, { entries: AUDIT, nextCursor: null }) });
-    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
-    expect(await requestsTable()).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't load your tools.")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't load the server address.")).toBeInTheDocument();
   });
 });
