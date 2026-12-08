@@ -689,6 +689,20 @@ describe('Missing gateway configuration', () => {
       expect(setup.open).toBe(true);
     });
 
+    it('opens Gateway setup for a tool whose provider has no setup form here, not a dead click', async () => {
+      const user = userEvent.setup();
+      renderPage({
+        connections: [],
+        admin: true,
+        providers: [providerWire('google', 'none'), providerWire('github', 'none')],
+        routes: withConnectors(false, false, true),
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Set up Notion' }));
+      expect((screen.getByText('Gateway setup').closest('details') as HTMLDetailsElement).open).toBe(true);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
     it('shows only the panel of the one tool that is set up', async () => {
       renderPage({ connections: [], routes: withConnectors(false, true) });
 

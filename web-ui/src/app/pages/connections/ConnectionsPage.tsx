@@ -78,7 +78,7 @@ const load = async () => {
 };
 
 /** Whether people can connect an account for this tool here: it has a connect flow and the gateway has its provider set up. */
-const canConnectOf = (tool: Tool) => !!tool.connect && setupOf(tool) === 'ready';
+const canConnectOf = (tool: Tool) => setupOf(tool) === 'ready';
 
 const sameEmail = (a: string | undefined, b: string) => !!a && a.toLowerCase() === b.toLowerCase();
 
@@ -100,15 +100,9 @@ const ConnectionRow: React.FC<{
     <li className="flex flex-wrap items-start gap-x-4 gap-y-3 border-t border-gp-line px-5 py-4 first:border-t-0 max-md:px-4">
       <span
         aria-hidden="true"
-        className="relative grid h-10 w-10 shrink-0 place-items-center rounded-md border border-gp-line bg-gp-raised text-gp-fg-2 [&_svg]:h-[18px] [&_svg]:w-[18px]"
+        className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-gp-line bg-gp-raised text-gp-fg-2 [&_svg]:h-[18px] [&_svg]:w-[18px]"
       >
         {React.createElement(connectorIcon(tool.icon))}
-        <span
-          className={cx(
-            'absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-gp-card',
-            broken ? 'bg-gp-block' : 'bg-gp-allow',
-          )}
-        />
       </span>
       <div className="min-w-0 flex-1 basis-64">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -370,12 +364,11 @@ const SetupDialog: React.FC<{
   onSaved: () => void;
   onClose: () => void;
 }> = ({ tool, settings, usedBy, onSaved, onClose }) => {
-  const [savedFor, setSavedFor] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const providerId = tool?.connect?.provider ?? null;
   const provider = providerId ? settings.providers.find((item) => item.id === providerId) : undefined;
   const tools = providerId ? (usedBy[providerId] ?? []) : [];
   const others = tools.filter((item) => item.id !== tool?.id);
-  const saved = !!tool && savedFor === tool.id;
   const href = tool ? connectUrl(tool, RETURN_PATH) : null;
   return (
     <Dialog
@@ -384,7 +377,7 @@ const SetupDialog: React.FC<{
       open={!!tool && !!provider}
       onOpenChange={(open) => {
         if (!open) {
-          setSavedFor(null);
+          setSaved(false);
           onClose();
         }
       }}
@@ -421,7 +414,7 @@ const SetupDialog: React.FC<{
           tools={tools}
           bare
           onSaved={() => {
-            setSavedFor(tool?.id ?? null);
+            setSaved(true);
             onSaved();
           }}
         />
@@ -524,6 +517,9 @@ const ConnectionsPage: React.FC = () => {
   // Only an instance admin (an admin of the workspace that owns this server) gets the setup forms.
   const providerSettings =
     data?.providerSettings && !(data.providerSettings instanceof Error) ? data.providerSettings : null;
+  // A tool whose provider has no setup form here opens Gateway setup, so the click is never dead.
+  const pickTool = (tool: Tool) =>
+    providerSettings?.providers.some((item) => item.id === tool.connect?.provider) ? setSettingUp(tool) : showSetup();
 
   let panels: React.ReactNode;
   if (resource.status === 'error') {
@@ -584,7 +580,7 @@ const ConnectionsPage: React.FC = () => {
                 label="Available to set up:"
                 tools={notSetUp}
                 centered
-                onPick={providerSettings ? setSettingUp : undefined}
+                onPick={providerSettings ? pickTool : undefined}
               />
             ) : null}
           </section>
@@ -593,7 +589,7 @@ const ConnectionsPage: React.FC = () => {
           <ToolList
             label="Also available to set up:"
             tools={notSetUp}
-            onPick={providerSettings ? setSettingUp : undefined}
+            onPick={providerSettings ? pickTool : undefined}
             action={providerSettings ? undefined : 'Ask whoever runs this Gatepoint server to set them up.'}
           />
         ) : null}
