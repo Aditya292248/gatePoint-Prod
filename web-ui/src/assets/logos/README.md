@@ -1,0 +1,8 @@
+# Integration logos
+
+Brand marks for the tools and AI clients Gatepoint connects to, drawn by `src/app/ui/BrandMark.tsx`.
+
+- Source: [simple-icons](https://github.com/simple-icons/simple-icons) 16.40.0. The SVG data is CC0 1.0. Each file is the simple-icons path with the brand color simple-icons gives as its fill.
+- The marks stay the trademarks of their owners. Gatepoint uses them only to identify the integration, not to suggest endorsement. Check the brand's own guidelines (GitHub, Atlassian, HubSpot and others publish theirs) before using a mark anywhere else.
+- simple-icons doesn't carry Slack, Microsoft Outlook or OpenAI/ChatGPT, because those owners asked for removal. Those tools show their line icon instead. Add an official SVG here only with the owner's permission or under their published terms.
+- File names are the connector ids (`gmail`, `calendar`, ...) or the client ids (`claude`, `claude-code`). To add one, drop in the SVG and add a line to the map in `BrandMark.tsx`.

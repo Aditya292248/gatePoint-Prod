@@ -72,7 +72,7 @@ describe('AppShell navigation', () => {
       within(pages)
         .getAllByRole('link')
         .map((link) => link.textContent?.replace(/\d+$/, '')),
-    ).toEqual(['Overview', 'Agents', 'Connect an agent', 'Connections', 'Permissions', 'Approvals', 'Activity']);
+    ).toEqual(['Overview', 'Agents', 'Connect an agent', 'Tools', 'Permissions', 'Approvals', 'Activity']);
     const current = within(pages).getByRole('link', { current: 'page' });
     expect(current).toHaveTextContent('Connect an agent');
     expect(current).toHaveAttribute('href', '/connect');

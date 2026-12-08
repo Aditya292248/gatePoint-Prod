@@ -46,6 +46,7 @@ export function AppRoutes() {
           <Route path="/connect" element={<ConnectPage />} />
           <Route path="/demo/setup" element={<DemoSetupPage />} />
           <Route path="/connections" element={<ConnectionsPage />} />
+          <Route path="/connections/:toolId" element={<ConnectionsPage />} />
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/permissions" element={<PermissionsPage />} />
           <Route path="/approvals" element={<ApprovalsPage />} />
