@@ -253,12 +253,12 @@ describe('ConnectionsPage', () => {
     expect(screen.getByRole('link', { name: CONNECT })).toHaveAttribute('href', START_URL);
   });
 
-  it('says rules for each tool live in Permissions', async () => {
+  it('has no note pointing to Permissions under the tools', async () => {
     renderPage();
 
     await row('priya@acme.test');
-    expect(screen.getByText(/Rules for each tool's actions are managed in/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Permissions' })).toHaveAttribute('href', '/permissions');
+    expect(screen.queryByText(/Rules for each tool's actions are managed in/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Permissions' })).not.toBeInTheDocument();
   });
 
   describe('tools come from the gateway, not from the page', () => {

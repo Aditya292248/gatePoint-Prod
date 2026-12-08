@@ -14,7 +14,7 @@
 // provider generated from the gateway's setup specs (./GatewaySetup.tsx), and everyone else is told
 // who can fix it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Plug, Plus, RefreshCw, Settings, X } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { Button, Dialog, DialogClose, EmptyState, Skeleton, useToast } from '../../../ui';
@@ -531,16 +531,7 @@ const ConnectionsPage: React.FC = () => {
           })
         : null}
 
-      <div className="flex flex-col gap-4">
-        {panels}
-        <p className="text-[13px]/normal text-gp-fg-2">
-          Rules for each tool&apos;s actions are managed in{' '}
-          <Link to="/permissions" className={textLink}>
-            Permissions
-          </Link>
-          .
-        </p>
-      </div>
+      <div className="flex flex-col gap-4">{panels}</div>
 
       {providerSettings ? (
         <GatewaySetup ref={setupRef} settings={providerSettings} usedBy={usedBy} onSaved={() => void reload()} />
