@@ -84,6 +84,7 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
     expect(response.body.providers.map((provider: { id: string }) => provider.id)).toEqual([
       "google",
       "github",
+      "dropbox",
       "slack",
     ]);
 
