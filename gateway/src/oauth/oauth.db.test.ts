@@ -1094,6 +1094,40 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       }
     });
 
+    it("a user with no accounts: approving still issues the grant, and tools/list is empty", async () => {
+      const noAccounts = await seedTenant(prisma, "oauth-no-accounts");
+      try {
+        const { seedGridDefaults } = await import("../policies/gridCells");
+        await prisma.$transaction((tx) => seedGridDefaults(tx, noAccounts.tenantId));
+
+        const details = await consentGet(await pendingRequest(), noAccounts.tokens.admin);
+        expect(details.status).toBe(200);
+        const connectors = details.body.connectors as Array<{ usable: boolean }>;
+        expect(connectors.length).toBeGreaterThan(0);
+        expect(connectors.some((connector) => connector.usable)).toBe(false);
+
+        // Connecting the client does not wait for an account: the code, grant and agent are issued.
+        const noAccountsClientId = await registerPublicClient();
+        const { verifier, challenge } = pkce();
+        const code = await approvedCode({
+          clientId: noAccountsClientId,
+          challenge,
+          sessionToken: noAccounts.tokens.admin,
+        });
+        const grant = await prisma.agentUserGrant.findFirst({
+          where: { tenantId: noAccounts.tenantId, oauthClientId: noAccountsClientId, revokedAt: null },
+        });
+        expect(grant).not.toBeNull();
+        const tokens = await exchange(noAccountsClientId, code, verifier);
+        expect(tokens.status).toBe(200);
+
+        // The client connects and sees no tools until the user connects an account.
+        expect(await mcpTools(tokens.body.access_token)).toEqual([]);
+      } finally {
+        await cleanupTenants(prisma, [noAccounts.tenantId]);
+      }
+    });
+
     it("hides a request opened by someone else: another tenant or another user (404)", async () => {
       const requestId = await pendingRequest();
       expect((await consentGet(requestId)).status).toBe(200);

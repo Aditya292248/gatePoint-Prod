@@ -252,7 +252,7 @@ MCP clients that speak OAuth need nothing but the `/mcp` URL. The gateway is als
 
 1. Signs in if they are not signed in yet: **Continue with Google** (a new Google account gets its own workspace), or email and password. Either way the browser comes back to the consent screen afterwards.
 2. Sees which app is asking, in which workspace, where they go back to afterwards (with a warning when that is only a local app), and what it could do with each tool under the workspace's current rules ("Can search email", "Will ask you before it can forward an email", "Can't create a draft").
-3. Sees each connector the gateway runs (Gmail, GitHub, ...) with their account for it, and which tools need a connection or more access. **Connect** or **Reconnect** opens the provider's sign-in, which returns to the same page. **Allow** stays disabled until at least one account is usable; the others stay optional.
+3. Sees each connector the gateway runs (Gmail, GitHub, ...) with their account for it, and which tools need a connection or more access. **Connect** or **Reconnect** opens the provider's sign-in, which returns to the same page. Connecting is optional: **Allow** works with no account, and the app then connects with no tools until the user connects one, here or later in **Connections** (Overview says so while it lasts).
 4. Clicks **Allow** (or **Deny**); the browser goes back to the app, which exchanges the code for tokens and lists the tools.
 
 For Claude Code against a local gateway, no tunnel is needed:

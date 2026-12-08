@@ -221,7 +221,7 @@ export async function describeAuthorizationRequest(request: PendingRequest, acto
       availability: accounts.availabilityOf(action, policy.hardBlocked),
     })),
     // One entry per registered connector: its state, account and Connect / Reconnect flow. The
-    // screen lets the user allow the client once any of them is usable.
+    // screen offers them as optional shortcuts: Allow never waits for an account.
     connectors: accounts.connectors,
   };
 }

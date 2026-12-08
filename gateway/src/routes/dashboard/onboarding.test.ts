@@ -66,7 +66,8 @@ describe.skipIf(!databaseUrl)("GET /v1/dashboard/onboarding (real database)", ()
 
     expect(response.status).toBe(200);
     expect(gmailOf(response.body)).toMatchObject({ connected: true, email: t.connectionEmail });
-    expect(response.body.client).toEqual({ connected: true });
+    // A header-token grant has no OAuth client: the agent's name stands in.
+    expect(response.body.client).toEqual({ connected: true, name: t.agentName });
   });
 
   it("leaves both steps open for a user without their own connection or grant", async () => {

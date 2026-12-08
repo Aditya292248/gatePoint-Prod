@@ -174,10 +174,11 @@ export function errorCopy(kind: ErrorKind, clientName?: string): ErrorCopy {
 }
 
 /**
- * The app can be allowed once any connector has an account it can use. A gateway that runs no
- * connector at all (or does not report them) has nothing to connect first.
+ * Whether any connector has an account the app can use. It never gates Allow: with none, the app
+ * connects without tools. A gateway that runs no connector at all (or does not report them) counts
+ * as having nothing to connect, so the screen shows no "connect an account" note.
  */
-export function canAllow(details: Pick<ConsentDetails, 'connectors'>): boolean {
+export function hasUsableAccount(details: Pick<ConsentDetails, 'connectors'>): boolean {
   const connectors = details.connectors ?? [];
   return connectors.length === 0 || connectors.some((connector) => connector.usable);
 }

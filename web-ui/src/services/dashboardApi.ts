@@ -64,8 +64,13 @@ export type OnboardingState = {
   /** The gateway's /mcp URL, as in its OAuth protected-resource metadata. */
   mcp_url: string;
   gmail: { connected: boolean; email: string | null; can_connect: boolean };
-  /** An MCP client (ChatGPT, Claude, Claude Code) has used a grant of this user's. */
-  client: { connected: boolean };
+  /** One entry per connector the gateway runs: whether this user has an ACTIVE account for it. */
+  connectors?: Array<{ connector_id: string; name: string; connected: boolean }>;
+  /**
+   * An MCP client (ChatGPT, Claude, Claude Code) has used a grant of this user's. `name` is the most
+   * recently used one's ("Claude"); older gateways leave it out.
+   */
+  client: { connected: boolean; name?: string };
 };
 
 export const dashboardApi = {
