@@ -13,7 +13,7 @@ import claudeCode from '../../assets/logos/claude-code.svg';
 import drive from '../../assets/logos/drive.svg';
 import dropbox from '../../assets/logos/dropbox.svg';
 import github from '../../assets/logos/github.svg';
-import gmail from '../../assets/logos/gmail.svg';
+import gmail from '../../assets/logos/gmail.png';
 import hubspot from '../../assets/logos/hubspot.svg';
 import jira from '../../assets/logos/jira.svg';
 import linear from '../../assets/logos/linear.svg';
@@ -80,7 +80,7 @@ const BrandMark: React.FC<{
       )}
     >
       {src ? (
-        <img src={src} alt="" className={appIcon ? 'h-full w-full' : s.mark} draggable={false} />
+        <img src={src} alt="" className={appIcon ? 'h-full w-full' : cx(s.mark, 'object-contain')} draggable={false} />
       ) : (
         React.createElement(fallback)
       )}
