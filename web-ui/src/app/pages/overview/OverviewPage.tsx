@@ -49,8 +49,15 @@ const CLIENT_GROUPS: Array<{
   },
 ];
 
-const ClientGroup: React.FC<(typeof CLIENT_GROUPS)[number]> = ({ title, clients }) => (
-  <Panel title={title} headingId={`overview-${title.replace(/\W+/g, '-').toLowerCase()}`}>
+/** Lets a card take its place in the home grid. */
+type InGrid = { className?: string };
+
+const ClientGroup: React.FC<(typeof CLIENT_GROUPS)[number] & InGrid> = ({ title, clients, className }) => (
+  <Panel
+    title={title}
+    headingId={`overview-${title.replace(/\W+/g, '-').toLowerCase()}`}
+    className={cx('h-full', className)}
+  >
     <ul>
       {clients.map((client) => (
         <li
@@ -70,8 +77,8 @@ const ClientGroup: React.FC<(typeof CLIENT_GROUPS)[number]> = ({ title, clients 
 );
 
 /** The /mcp address to copy. */
-const ServerCard: React.FC<{ mcpUrl: string | null; failed: boolean }> = ({ mcpUrl, failed }) => (
-  <Panel title="MCP server" headingId="overview-server">
+const ServerCard: React.FC<{ mcpUrl: string | null; failed: boolean } & InGrid> = ({ mcpUrl, failed, className }) => (
+  <Panel title="MCP server" headingId="overview-server" className={cx('h-full', className)}>
     <div className="flex flex-col gap-2 p-5 max-md:p-4">
       <p className="text-[13px]/normal text-gp-fg-2">Paste this address into any MCP client.</p>
       {mcpUrl ? (
@@ -86,8 +93,8 @@ const ServerCard: React.FC<{ mcpUrl: string | null; failed: boolean }> = ({ mcpU
 );
 
 /** The one-line Claude Code command to copy. */
-const CommandCard: React.FC<{ mcpUrl: string | null }> = ({ mcpUrl }) => (
-  <Panel title="From your terminal" headingId="overview-terminal">
+const CommandCard: React.FC<{ mcpUrl: string | null } & InGrid> = ({ mcpUrl, className }) => (
+  <Panel title="From your terminal" headingId="overview-terminal" className={cx('h-full', className)}>
     <div className="flex flex-col gap-2 p-5 max-md:p-4">
       <p className="text-[13px]/normal text-gp-fg-2">Add Gatepoint to Claude Code in the project you work in.</p>
       {mcpUrl ? (
@@ -100,9 +107,10 @@ const CommandCard: React.FC<{ mcpUrl: string | null }> = ({ mcpUrl }) => (
 );
 
 /** The tools with an account connected, as logos; the catalog has the rest. */
-const ToolsCard: React.FC<{ connections: Resource<Connection[]>; tools: Resource<Tool[]> }> = ({
+const ToolsCard: React.FC<{ connections: Resource<Connection[]>; tools: Resource<Tool[]> } & InGrid> = ({
   connections,
   tools,
+  className,
 }) => {
   const ids =
     connections.status === 'ready'
@@ -114,6 +122,7 @@ const ToolsCard: React.FC<{ connections: Resource<Connection[]>; tools: Resource
     <Panel
       title="Your tools"
       headingId="overview-tools"
+      className={cx('h-full', className)}
       actions={
         <Link to="/connections" className={textLink}>
           Browse tools
@@ -165,10 +174,10 @@ const OverviewPage: React.FC = () => {
   return (
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-10 max-md:gap-6">
       <header className="flex flex-col items-center gap-4 pt-6 text-center max-md:pt-2">
-        <h1 className="max-w-3xl text-[38px]/[1.12] font-semibold tracking-[-0.02em] text-white max-md:text-[28px]/tight">
+        <h1 className="max-w-3xl text-balance text-[38px]/[1.12] font-semibold tracking-[-0.02em] text-white max-md:text-[28px]/tight">
           Let your AI agents use your tools, within your rules.
         </h1>
-        <p className="max-w-[56ch] text-[15px]/normal text-gp-fg-2">
+        <p className="max-w-[56ch] text-balance text-[15px]/normal text-gp-fg-2">
           Add Gatepoint to Claude, ChatGPT or any MCP client. Every call goes through the rules you set.
         </p>
         <Link to="/connect" className={cx(button('primary'), 'mt-1')}>
@@ -177,17 +186,16 @@ const OverviewPage: React.FC = () => {
         </Link>
       </header>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-6">
-          {CLIENT_GROUPS.map((group) => (
-            <ClientGroup key={group.title} {...group} />
-          ))}
-        </div>
-        <div className="flex min-w-0 flex-col gap-6">
-          <ServerCard mcpUrl={mcpUrl} failed={onboarding.status === 'error'} />
-          <CommandCard mcpUrl={mcpUrl} />
-          <ToolsCard connections={connections} tools={tools} />
-        </div>
+      {/* Cards pair up in rows (left: a client group; right: the server, the command, the tools), and
+          each row's two cards share one height, so their edges line up. On a phone the client groups
+          come first. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <ClientGroup {...CLIENT_GROUPS[0]} className="max-lg:order-1" />
+        <ServerCard mcpUrl={mcpUrl} failed={onboarding.status === 'error'} className="max-lg:order-4" />
+        <ClientGroup {...CLIENT_GROUPS[1]} className="max-lg:order-2" />
+        <CommandCard mcpUrl={mcpUrl} className="max-lg:order-5" />
+        <ClientGroup {...CLIENT_GROUPS[2]} className="max-lg:order-3" />
+        <ToolsCard connections={connections} tools={tools} className="max-lg:order-6" />
       </div>
     </div>
   );
