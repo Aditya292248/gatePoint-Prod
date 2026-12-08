@@ -111,7 +111,7 @@ const ConnectionRow: React.FC<{
       <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} />
       <div className="min-w-0 flex-1 basis-64">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <h3 className="break-all text-base/snug font-semibold text-white">{connection.accountEmail}</h3>
+          <h3 className="break-all text-base/snug font-semibold text-gp-fg-1">{connection.accountEmail}</h3>
           <Status tone={broken ? 'block' : 'done'}>{broken ? 'Error' : 'Connected'}</Status>
         </div>
         <p className="mt-0.5 text-[13px]/normal text-gp-fg-3">
@@ -126,7 +126,7 @@ const ConnectionRow: React.FC<{
             {can.map((ability) => (
               <li
                 key={ability}
-                className="rounded-md border border-gp-line bg-white/[0.04] px-2 py-0.5 text-[12px]/normal text-gp-fg-2"
+                className="rounded-md border border-gp-line bg-gp-fg-1/[0.04] px-2 py-0.5 text-[12px]/normal text-gp-fg-2"
               >
                 {ability}
               </li>
@@ -343,7 +343,7 @@ const ToolTile: React.FC<{
     >
       <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} />
       <div className="min-w-0 flex-1">
-        <h3 className="truncate text-[15px]/snug font-semibold text-white">
+        <h3 className="truncate text-[15px]/snug font-semibold text-gp-fg-1">
           {/* The whole tile opens the tool's page; the buttons sit above that link. */}
           <Link
             to={toolPath(tool)}
@@ -518,7 +518,7 @@ const ToolDetail: React.FC<{
       <div className="flex flex-col gap-4">
         <Link
           to="/connections"
-          className={cx(textLink, 'inline-flex w-fit items-center gap-1 !text-gp-fg-2 hover:!text-white')}
+          className={cx(textLink, 'inline-flex w-fit items-center gap-1 !text-gp-fg-2 hover:!text-gp-fg-1')}
         >
           <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           All tools
@@ -527,7 +527,7 @@ const ToolDetail: React.FC<{
           <div className="flex min-w-0 flex-1 basis-80 items-start gap-4">
             <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} size="lg" />
             <div className="min-w-0">
-              <h1 className="text-[28px]/tight font-semibold tracking-[-0.01em] text-white max-md:text-[26px]/tight">
+              <h1 className="text-[28px]/tight font-semibold tracking-[-0.01em] text-gp-fg-1 max-md:text-[26px]/tight">
                 {tool.name}
               </h1>
               <p className="mt-1.5 max-w-2xl text-[15px]/normal text-gp-fg-2">

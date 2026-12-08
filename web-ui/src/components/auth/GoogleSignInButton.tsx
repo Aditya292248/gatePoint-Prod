@@ -68,7 +68,7 @@ const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({ returnTo, class
       disabled={leaving}
       className={
         className ??
-        'inline-flex w-full items-center justify-center gap-3 rounded-xl border border-gp-muted/60 bg-white px-4 py-3 font-semibold text-[#1f1f1f] transition-all hover:-translate-y-0.5 hover:bg-gray-100 disabled:translate-y-0 disabled:cursor-wait disabled:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6ce5e8]'
+        'inline-flex w-full items-center justify-center gap-3 rounded-xl border border-gp-muted/60 bg-white px-4 py-3 font-semibold text-[#1f1f1f] transition-all hover:-translate-y-0.5 hover:bg-[#f3f4f6] disabled:translate-y-0 disabled:cursor-wait disabled:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6ce5e8]'
       }
     >
       <GoogleMark />

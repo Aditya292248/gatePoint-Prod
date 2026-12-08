@@ -69,7 +69,11 @@ export function SegmentedToggle<T extends string>({
               'disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:h-3.5 [&_svg]:w-3.5',
               focusRing,
               size === 'md' ? 'h-[38px] px-4 text-sm/normal' : 'h-[30px] px-3 text-xs/normal',
-              selected ? (option.tone ? DECISION_TEXT[option.tone] : 'text-white') : 'text-gray-400 hover:text-white',
+              selected
+                ? option.tone
+                  ? DECISION_TEXT[option.tone]
+                  : 'text-gp-fg-1'
+                : 'text-gray-400 hover:text-gp-fg-1',
             )}
           >
             {selected ? (

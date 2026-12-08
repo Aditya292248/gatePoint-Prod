@@ -168,10 +168,10 @@ const RequestSearch: React.FC<{ open: boolean; onOpenChange: (open: boolean) => 
                   onClick={() => openRequest(request)}
                   className={cx(
                     'cursor-pointer rounded-md border px-3 py-2.5',
-                    selected ? 'border-gp-link/60 bg-gp-primary/[0.12]' : 'border-transparent bg-white/[0.03]',
+                    selected ? 'border-gp-link/60 bg-gp-primary/[0.12]' : 'border-transparent bg-gp-fg-1/[0.03]',
                   )}
                 >
-                  <span className="block break-words text-[15px]/snug font-semibold text-white">{request.title}</span>
+                  <span className="block break-words text-[15px]/snug font-semibold text-gp-fg-1">{request.title}</span>
                   <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]/normal text-gp-fg-2">
                     {request.agentName ? <span>{request.agentName}</span> : null}
                     <span>{timeAgo(request.at, now)}</span>

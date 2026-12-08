@@ -32,7 +32,7 @@ const CopyField: React.FC<{
     <div className={cx('min-w-0', className)}>
       <div className="flex min-w-0 items-center gap-3 rounded-md border border-gp-line bg-gp-well py-1.5 pl-3.5 pr-1.5">
         {/* A thin, dark scrollbar for long commands: the native one is bright on Windows. */}
-        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1 font-mono text-[13px]/normal text-white [scrollbar-color:rgb(255_255_255/0.18)_transparent] [scrollbar-width:thin]">
+        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1 font-mono text-[13px]/normal text-gp-fg-1 [scrollbar-color:rgb(var(--gp-fg-1)/0.18)_transparent] [scrollbar-width:thin]">
           {value}
         </code>
         <Button variant={primary ? 'primary' : 'secondary'} size="sm" onClick={copy} aria-label={label}>

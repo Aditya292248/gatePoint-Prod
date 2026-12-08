@@ -46,7 +46,7 @@ export const ConditionLine: React.FC<{
         looser ? 'border-gp-ask-tint/40' : 'border-gp-line',
       )}
     >
-      <span className={cx('text-sm/normal', known ? 'text-white' : 'font-mono text-[13px]/normal text-gp-fg-2')}>
+      <span className={cx('text-sm/normal', known ? 'text-gp-fg-1' : 'font-mono text-[13px]/normal text-gp-fg-2')}>
         {text}
         {looser ? (
           <span className="mt-0.5 block font-sans text-[13px]/normal text-gp-ask">Looser than this rule</span>
@@ -289,7 +289,7 @@ export const ConditionRowEditor: React.FC<{
           {row.entries.map((entry, i) => (
             <li
               key={entryKeys[i]}
-              className="flex max-w-full items-center gap-1 rounded border border-white/[0.14] bg-gp-raised py-0.5 pl-2 pr-0.5 text-sm/normal text-white"
+              className="flex max-w-full items-center gap-1 rounded border border-gp-fg-1/[0.14] bg-gp-raised py-0.5 pl-2 pr-0.5 text-sm/normal text-gp-fg-1"
             >
               <span className="min-w-0 whitespace-pre-wrap break-words">
                 {entry}
@@ -311,7 +311,7 @@ export const ConditionRowEditor: React.FC<{
           ))}
         </ul>
       ) : null}
-      <p className="text-sm/normal text-white">{sentence}</p>
+      <p className="text-sm/normal text-gp-fg-1">{sentence}</p>
       {error ? (
         <p id={errorId} className="text-[13px]/normal text-gp-block">
           {error}
@@ -337,7 +337,7 @@ export const RemoveAction: React.FC<{
 }> = ({ label, consequence, confirming, onAsk, onCancel, onConfirm }) =>
   confirming ? (
     <span className="flex flex-col gap-2 pl-7">
-      <span className="text-sm/normal text-white">{consequence} The change is recorded in the decision log.</span>
+      <span className="text-sm/normal text-gp-fg-1">{consequence} The change is recorded in the decision log.</span>
       <span className="flex flex-wrap gap-2">
         <button type="button" className={button('danger', 'sm')} onClick={onConfirm}>
           Yes, {label.charAt(0).toLowerCase() + label.slice(1)}

@@ -28,12 +28,12 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     {Icon ? (
       <span
         aria-hidden="true"
-        className="mb-1 grid h-10 w-10 place-items-center rounded-md bg-white/[0.06] text-gp-fg-2 [&_svg]:h-5 [&_svg]:w-5"
+        className="mb-1 grid h-10 w-10 place-items-center rounded-md bg-gp-fg-1/[0.06] text-gp-fg-2 [&_svg]:h-5 [&_svg]:w-5"
       >
         <Icon />
       </span>
     ) : null}
-    <Heading className="text-base/6 font-semibold text-white">{title}</Heading>
+    <Heading className="text-base/6 font-semibold text-gp-fg-1">{title}</Heading>
     {description ? <p className="max-w-md text-[15px]/6 text-gp-fg-2">{description}</p> : null}
     {action ? <div className="mt-3 flex flex-wrap justify-center gap-2">{action}</div> : null}
   </div>

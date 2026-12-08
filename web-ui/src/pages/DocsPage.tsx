@@ -339,7 +339,7 @@ const DocsPage = () => {
   const content = docsContent[activeSection];
 
   return (
-    <div className="min-h-screen bg-gp-background text-white">
+    <div className="gp-theme-dark min-h-screen bg-gp-background text-white">
       <SiteNav />
       <div className="mx-auto flex max-w-7xl gap-10 px-6 py-12">
         <aside className="hidden w-72 shrink-0 lg:flex">

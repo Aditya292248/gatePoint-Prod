@@ -163,7 +163,7 @@ const CheckpointControls: React.FC = () => {
       </div>
 
       <div className="flex flex-col gap-2">
-        <label htmlFor="checkpoint-text" className="text-[15px]/normal font-semibold text-white">
+        <label htmlFor="checkpoint-text" className="text-[15px]/normal font-semibold text-gp-fg-1">
           Checkpoint file
         </label>
         <textarea
@@ -217,7 +217,7 @@ const CheckpointControls: React.FC = () => {
         <div role="alert">
           {failure && result && !result.ok ? (
             <div
-              className="rounded-md border border-gp-block-tint/35 bg-[#1c0f12] px-4 py-3"
+              className="rounded-md border border-gp-block-tint/35 bg-gp-block-surface px-4 py-3"
               data-testid="checkpoint-failed"
             >
               <Status tone="block" className="whitespace-normal">

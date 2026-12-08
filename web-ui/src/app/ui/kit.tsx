@@ -50,7 +50,7 @@ export const Count: React.FC<{ n: number; tone?: 'wait' | 'neutral'; label?: str
     aria-label={label}
     className={cx(
       'inline-grid min-w-[22px] place-items-center rounded px-1.5 text-[13px]/5 font-semibold tabular-nums',
-      tone === 'wait' ? 'bg-gp-ask-tint/[0.16] text-gp-ask' : 'bg-white/[0.08] text-gp-fg-2',
+      tone === 'wait' ? 'bg-gp-ask-tint/[0.16] text-gp-ask' : 'bg-gp-fg-1/[0.08] text-gp-fg-2',
       className,
     )}
   >
@@ -101,7 +101,7 @@ export const PanelRow: React.FC<{
     )}
   >
     <div className="min-w-0 flex-1 basis-64">
-      <h3 className="text-base/snug font-semibold text-white">{title}</h3>
+      <h3 className="text-base/snug font-semibold text-gp-fg-1">{title}</h3>
       {description ? <div className="mt-1 text-sm/normal text-gp-fg-2">{description}</div> : null}
     </div>
     {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
@@ -171,7 +171,7 @@ export function Tabs<T extends string>({
             onClick={() => onChange(item.id)}
             className={cx(
               'inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap border-b-2 px-0.5 text-[15px]/normal font-semibold transition-colors',
-              selected ? 'border-gp-link text-white' : 'border-transparent text-gp-fg-2 hover:text-white',
+              selected ? 'border-gp-link text-gp-fg-1' : 'border-transparent text-gp-fg-2 hover:text-gp-fg-1',
             )}
           >
             {item.label}
@@ -199,9 +199,9 @@ export const Notice: React.FC<{
     role={role}
     className={cx(
       'flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border px-5 py-4 max-md:px-4',
-      tone === 'info' && 'border-gp-link/30 bg-[#10172a]',
-      tone === 'warning' && 'border-gp-ask-tint/30 bg-[#1a1609]',
-      tone === 'error' && 'border-gp-block-tint/35 bg-[#1c0f12]',
+      tone === 'info' && 'border-gp-link/30 bg-gp-info-surface',
+      tone === 'warning' && 'border-gp-ask-tint/30 bg-gp-ask-surface',
+      tone === 'error' && 'border-gp-block-tint/35 bg-gp-block-surface',
       className,
     )}
   >
@@ -217,7 +217,7 @@ export const Notice: React.FC<{
       <Icon />
     </span>
     <div className="min-w-0 flex-1 basis-56">
-      <p className="text-base/snug font-semibold text-white">{title}</p>
+      <p className="text-base/snug font-semibold text-gp-fg-1">{title}</p>
       {children ? <div className="mt-0.5 text-sm/normal text-gp-fg-2">{children}</div> : null}
     </div>
     {action ? <div className="flex shrink-0 flex-wrap gap-2 max-md:w-full max-md:pl-[52px]">{action}</div> : null}

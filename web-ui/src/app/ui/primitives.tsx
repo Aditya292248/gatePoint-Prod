@@ -17,7 +17,7 @@ export const Switch: React.FC<{
     onClick={() => onChange(!checked)}
     className={cx(
       'relative h-[22px] w-10 shrink-0 cursor-pointer rounded-full border p-0 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50',
-      checked ? 'border-transparent bg-gp-primary' : 'border-white/20 bg-gp-raised',
+      checked ? 'border-transparent bg-gp-primary' : 'border-gp-fg-1/20 bg-gp-raised',
     )}
   >
     <span

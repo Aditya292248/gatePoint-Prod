@@ -41,8 +41,8 @@ const RowMenu: React.FC<{ label: string; items: RowMenuItem[] }> = ({ label, ite
   if (!items.length) return null;
   const itemClass = (item: RowMenuItem) =>
     cx(
-      'flex min-h-[38px] w-full items-center rounded px-3 text-left text-sm/normal transition hover:bg-white/[0.07]',
-      item.tone === 'danger' ? 'text-gp-block' : 'text-gray-100 hover:text-white',
+      'flex min-h-[38px] w-full items-center rounded px-3 text-left text-sm/normal transition hover:bg-gp-fg-1/[0.07]',
+      item.tone === 'danger' ? 'text-gp-block' : 'text-gray-100 hover:text-gp-fg-1',
     );
   return (
     <div ref={wrap} className="relative">
@@ -62,7 +62,7 @@ const RowMenu: React.FC<{ label: string; items: RowMenuItem[] }> = ({ label, ite
           role="menu"
           aria-label={label}
           className={cx(
-            'absolute right-0 top-10 z-10 w-48 overflow-hidden rounded-md border border-white/[0.12] bg-gp-raised p-1',
+            'absolute right-0 top-10 z-10 w-48 overflow-hidden rounded-md border border-gp-fg-1/[0.12] bg-gp-raised p-1',
             popShadow,
           )}
         >

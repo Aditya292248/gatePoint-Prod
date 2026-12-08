@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LogOut, MoreHorizontal, X } from 'lucide-react';
 import logo from '../../assets/gatepoint-logo.png';
 import { useAuth } from '../../context/AuthContext';
+import { ThemeMenuItems } from '../../theme/ThemeToggle';
 import type { ShellData } from '../data/types';
 import { Count } from '../ui/kit';
 import { cx, iconButton, popShadow } from '../ui/styles';
@@ -22,7 +23,7 @@ const NavEntry: React.FC<{ item: NavItem; count?: number; onNavigate: () => void
       aria-current={active ? 'page' : undefined}
       className={cx(
         'group flex min-h-[40px] items-center gap-3 rounded-md px-3 text-[15px]/normal font-medium transition-colors duration-150 max-lg:min-h-[44px]',
-        active ? 'bg-gp-primary/[0.18] text-white' : 'text-gp-fg-2 hover:bg-white/[0.05] hover:text-white',
+        active ? 'bg-gp-primary/[0.18] text-gp-fg-1' : 'text-gp-fg-2 hover:bg-gp-fg-1/[0.05] hover:text-gp-fg-1',
       )}
     >
       <Icon
@@ -37,6 +38,9 @@ const NavEntry: React.FC<{ item: NavItem; count?: number; onNavigate: () => void
     </Link>
   );
 };
+
+const MENU_ITEM =
+  'flex min-h-[40px] w-full items-center gap-2.5 rounded px-3 text-left text-[15px]/normal text-gray-100 transition hover:bg-gp-fg-1/[0.07] hover:text-gp-fg-1 disabled:cursor-wait disabled:opacity-60';
 
 const AccountMenu: React.FC = () => {
   const [open, setOpen] = useState(false);
@@ -71,7 +75,7 @@ const AccountMenu: React.FC = () => {
 
   useEffect(() => {
     if (!open) return undefined;
-    wrap.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    wrap.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
     const onDown = (event: MouseEvent) => {
       if (!wrap.current?.contains(event.target as Node)) close();
     };
@@ -107,7 +111,7 @@ const AccountMenu: React.FC = () => {
           role="menu"
           aria-label="Account"
           className={cx(
-            'absolute bottom-12 right-0 w-52 overflow-hidden rounded-md border border-white/[0.12] bg-gp-raised p-1',
+            'absolute bottom-12 right-0 w-52 overflow-hidden rounded-md border border-gp-fg-1/[0.12] bg-gp-raised p-1',
             popShadow,
           )}
         >
@@ -116,11 +120,13 @@ const AccountMenu: React.FC = () => {
               Could not sign out. You are still signed in.
             </p>
           ) : null}
+          <ThemeMenuItems itemClassName={MENU_ITEM} />
+          <div role="separator" className="my-1 h-px bg-gp-line" />
           <button
             type="button"
             role="menuitem"
             disabled={signingOut}
-            className="flex min-h-[40px] w-full items-center gap-2.5 rounded px-3 text-left text-[15px]/normal text-gray-100 transition hover:bg-white/[0.07] hover:text-white disabled:cursor-wait disabled:opacity-60"
+            className={MENU_ITEM}
             onClick={() => void handleSignOut()}
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
@@ -184,7 +190,7 @@ const AppSidebar: React.FC<{
         <Link
           to="/overview"
           onClick={() => onClose()}
-          className="flex items-center gap-2.5 rounded-md text-[21px]/none font-semibold tracking-[-0.01em] text-white"
+          className="flex items-center gap-2.5 rounded-md text-[21px]/none font-semibold tracking-[-0.01em] text-gp-fg-1"
           aria-label="Gatepoint overview"
         >
           <img src={logo} alt="" className="h-7 w-7 object-contain" />
@@ -201,7 +207,7 @@ const AppSidebar: React.FC<{
       </div>
 
       <div role="group" aria-label="Workspace" className="mx-5 mb-3 mt-1 min-w-0">
-        <p className="truncate text-sm/normal font-semibold text-white">{shell.workspace.name}</p>
+        <p className="truncate text-sm/normal font-semibold text-gp-fg-1">{shell.workspace.name}</p>
       </div>
 
       <nav aria-label="Workspace pages" className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2">
@@ -224,12 +230,12 @@ const AppSidebar: React.FC<{
       <div className="flex items-center gap-3 border-t border-gp-line px-4 py-3">
         <span
           aria-hidden="true"
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gp-primary/25 text-sm/normal font-semibold text-white"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gp-primary/25 text-sm/normal font-semibold text-gp-fg-1"
         >
           {shell.user.initial}
         </span>
         <span className="min-w-0 text-sm/tight">
-          <span className="block truncate font-semibold text-white">{shell.user.name}</span>
+          <span className="block truncate font-semibold text-gp-fg-1">{shell.user.name}</span>
           <span className="block text-[13px]/tight text-gp-fg-2">{shell.user.role}</span>
         </span>
         <AccountMenu />

@@ -1,6 +1,7 @@
 // The public landing page: the risk, how Gatepoint answers it, what connects, why to trust it,
 // and where to go next. It wears the signed-in app's tokens (.gp-app: black canvas, quiet grid,
-// #4263EB / #719BFF, Source Sans 3) and its own motion (src/landing).
+// #4263EB / #719BFF, Source Sans 3) and its own motion (src/landing). It is dark-only marketing:
+// .gp-theme-dark keeps it dark whichever theme the dashboard is set to.
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 
@@ -24,7 +25,7 @@ export default function LandingPage() {
   }, [hash]);
 
   return (
-    <div className="gp-app min-h-screen overflow-x-clip bg-black text-white">
+    <div className="gp-app gp-theme-dark min-h-screen overflow-x-clip bg-black text-white">
       <SiteNav />
       <main>
         <Hero />

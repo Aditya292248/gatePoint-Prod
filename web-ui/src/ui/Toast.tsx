@@ -73,7 +73,7 @@ export const ToastProvider: React.FC<ToastProviderProps> = ({ children, duration
               >
                 <Icon aria-hidden="true" className={cx('mt-0.5 h-5 w-5 shrink-0', tone.iconColor)} />
                 <div className="min-w-0 flex-1">
-                  <RadixToast.Title className="font-semibold text-white">{item.title}</RadixToast.Title>
+                  <RadixToast.Title className="font-semibold text-gp-fg-1">{item.title}</RadixToast.Title>
                   {item.description ? (
                     <RadixToast.Description className="mt-0.5 text-gray-400">{item.description}</RadixToast.Description>
                   ) : null}
@@ -88,7 +88,7 @@ export const ToastProvider: React.FC<ToastProviderProps> = ({ children, duration
                 <RadixToast.Close
                   aria-label="Dismiss notification"
                   className={cx(
-                    'grid h-6 w-6 shrink-0 place-items-center rounded-md text-gray-400 transition-colors hover:text-white',
+                    'grid h-6 w-6 shrink-0 place-items-center rounded-md text-gray-400 transition-colors hover:text-gp-fg-1',
                     focusRing,
                   )}
                 >

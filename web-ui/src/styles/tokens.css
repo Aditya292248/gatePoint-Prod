@@ -6,8 +6,15 @@
  * Colors are stored as space-separated RGB channels so Tailwind's opacity modifiers keep working.
  * Values are the brand as it was in tailwind.config.js and index.css; only the status
  * "solid" fills and the focus token are new.
+ *
+ * Themes: these :root and .gp-app values are the dark theme, the default. The light theme at the end
+ * of this file redefines the colors when <html data-theme="light">, or when no theme is chosen and
+ * the system prefers light. src/theme/theme.ts sets data-theme, and so does the inline script in
+ * index.html before first paint. .gp-theme-dark pins a subtree to the dark theme whatever is chosen:
+ * the landing page and the docs are dark-only marketing pages.
  */
-:root {
+:root,
+.gp-theme-dark {
   /* Brand */
   --gp-background: 7 7 7; /* #070707 page, inner wells */
   --gp-surface: 13 13 13; /* #0d0d0d raised surfaces */
@@ -52,6 +59,40 @@
   --gp-fg-3: 156 163 175; /* #9ca3af tertiary text */
   --gp-line: 38 38 38; /* #262626 hairlines */
 
+  /*
+   * Text and ink. fg-1 is primary text, and the ink for hairlines and hover tints at low opacity
+   * (border-gp-fg-1/10, bg-gp-fg-1/[0.05]): white here, near-black in the light theme.
+   * on-primary is text on a filled color (primary and status solids): white in both themes.
+   */
+  --gp-fg-1: 255 255 255;
+  --gp-on-primary: 255 255 255;
+
+  /* Notice and bar fills, solid so text contrast is known. */
+  --gp-info-surface: 16 23 42; /* #10172a info notices */
+  --gp-ask-surface: 26 22 9; /* #1a1609 warning notices */
+  --gp-block-surface: 28 15 18; /* #1c0f12 error notices */
+  --gp-bar: 22 26 38; /* #161a26 the sticky decision bar */
+  --gp-field: 17 17 17; /* #111111 sign-in inputs */
+  --gp-track: 19 19 19; /* #131313 the sign-in / sign-up switch */
+  --gp-disabled: 46 46 46; /* #2e2e2e disabled filled buttons */
+
+  /*
+   * Tailwind's gray scale (tailwind.config.js reads gray-* from here). These are Tailwind's own values;
+   * the light theme mirrors the scale, so text-gray-300 stays a light-on-dark secondary text here and
+   * becomes a dark-on-light one there.
+   */
+  --gp-gray-50: 249 250 251;
+  --gp-gray-100: 243 244 246;
+  --gp-gray-200: 229 231 235;
+  --gp-gray-300: 209 213 219;
+  --gp-gray-400: 156 163 175;
+  --gp-gray-500: 107 114 128;
+  --gp-gray-600: 75 85 99;
+  --gp-gray-700: 55 65 81;
+  --gp-gray-800: 31 41 55;
+  --gp-gray-900: 17 24 39;
+  --gp-gray-950: 3 7 18;
+
   /* Type */
   --gp-font-sans: 'Inter', ui-sans-serif, system-ui, 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
   --gp-font-mono:
@@ -66,6 +107,8 @@
     linear-gradient(90deg, rgb(46 46 46 / 0.32) 1px, transparent 0),
     linear-gradient(180deg, rgb(46 46 46 / 0.32) 1px, transparent 0);
   --gp-grid-size: 120px;
+  /* An edge around white logo tiles: none on the dark canvas, a hairline on white. */
+  --gp-shadow-tile: 0 0 0 0 transparent;
 
   /* Motion: nothing animates for longer than --gp-duration-slow (src/ui/motion.ts mirrors these). */
   --gp-duration-fast: 120ms;
@@ -103,4 +146,140 @@
     linear-gradient(180deg, rgb(52 52 56 / 0.26) 1px, transparent 0);
   font-family: var(--gp-font-sans);
   background-color: rgb(var(--gp-background));
+}
+
+/*
+ * Light theme. One palette for the whole UI, applied to :root and to .gp-app (which redefines the dark
+ * values on <body> and on the landing page), but never inside .gp-theme-dark. The same declarations
+ * appear twice: once for an explicit choice (data-theme="light") and once for "System" when the system
+ * prefers light. tokens.test.ts checks the two copies match and that text and controls are AA.
+ */
+:root[data-theme='light'],
+:root[data-theme='light'] .gp-app:not(.gp-theme-dark, .gp-theme-dark *) {
+  --gp-background: 246 247 249; /* #f6f7f9 page, under the grid */
+  --gp-surface: 255 255 255; /* sidebar and header */
+  --gp-card: 255 255 255; /* panels, tables, dialogs */
+  --gp-well: 248 249 251; /* #f8f9fb inputs, inner wells */
+  --gp-raised: 241 243 246; /* #f1f3f6 table headers, hover rows, menus */
+  --gp-muted: 203 207 214; /* #cbcfd6 borders (used at /60) */
+  --gp-line: 226 229 234; /* #e2e5ea hairlines */
+  --gp-primary: 59 91 226; /* #3b5be2, the app's blue a shade deeper: AA as text, and under white text */
+  --gp-primary-hover: 54 83 212; /* #3653d4 */
+  --gp-highlight: 14 116 144; /* #0e7490 cyan-700, AA as text on white */
+  --gp-link: 54 83 212; /* #3653d4 links and selected details, AA on every surface */
+  --gp-focus: 66 99 235;
+  --gp-fg-1: 17 24 39; /* #111827 primary text */
+  --gp-fg-2: 75 85 99; /* #4b5563 secondary text */
+  --gp-fg-3: 99 105 117; /* #636975 tertiary text, still AA on every surface */
+  --gp-on-primary: 255 255 255;
+  --gp-neutral-border: rgb(17 24 39 / 0.1);
+
+  --gp-allow-fg: 22 101 52; /* #166534 green-800 */
+  --gp-allow-dot: 22 163 74; /* #16a34a green-600 */
+  --gp-allow-tint: 22 163 74;
+  --gp-allow-solid: 21 128 61; /* #15803d green-700 */
+  --gp-ask-fg: 146 64 14; /* #92400e amber-800 */
+  --gp-ask-dot: 217 119 6; /* #d97706 amber-600 */
+  --gp-ask-tint: 245 158 11; /* #f59e0b amber-500 */
+  --gp-ask-solid: 180 83 9; /* #b45309 amber-700 */
+  --gp-block-fg: 185 28 28; /* #b91c1c red-700 */
+  --gp-block-dot: 220 38 38; /* #dc2626 red-600 */
+  --gp-block-tint: 225 29 72; /* #e11d48 rose-600 */
+  --gp-block-solid: 220 38 38; /* #dc2626 red-600 */
+
+  --gp-info-surface: 238 243 255; /* #eef3ff */
+  --gp-ask-surface: 255 248 235; /* #fff8eb */
+  --gp-block-surface: 254 242 243; /* #fef2f3 */
+  --gp-bar: 244 246 252; /* #f4f6fc */
+  --gp-field: 255 255 255;
+  --gp-track: 241 243 246; /* #f1f3f6 */
+  --gp-disabled: 229 231 235; /* #e5e7eb */
+
+  --gp-gray-50: 3 7 18;
+  --gp-gray-100: 17 24 39;
+  --gp-gray-200: 31 41 55;
+  --gp-gray-300: 55 65 81;
+  --gp-gray-400: 75 85 99;
+  --gp-gray-500: 99 105 117;
+  --gp-gray-600: 156 163 175;
+  --gp-gray-700: 209 213 219;
+  --gp-gray-800: 229 231 235;
+  --gp-gray-900: 243 244 246;
+  --gp-gray-950: 249 250 251;
+
+  /* Effects, toned down: a faint grid, a ring instead of the blue haze, soft neutral shadows. */
+  --gp-glow: 0 0 0 1px rgb(66 99 235 / 0.22), 0 8px 24px -12px rgb(66 99 235 / 0.3);
+  --gp-shadow-border: 0 0 0 1px rgb(17 24 39 / 0.08);
+  --gp-shadow-pop: 0 18px 48px -18px rgb(17 24 39 / 0.28), 0 0 0 1px rgb(17 24 39 / 0.08);
+  --gp-shadow-tile: 0 0 0 1px rgb(17 24 39 / 0.1);
+  --gp-grid:
+    linear-gradient(90deg, rgb(17 24 39 / 0.045) 1px, transparent 0),
+    linear-gradient(180deg, rgb(17 24 39 / 0.045) 1px, transparent 0);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']),
+  :root:not([data-theme='dark']) .gp-app:not(.gp-theme-dark, .gp-theme-dark *) {
+    --gp-background: 246 247 249; /* #f6f7f9 page, under the grid */
+    --gp-surface: 255 255 255; /* sidebar and header */
+    --gp-card: 255 255 255; /* panels, tables, dialogs */
+    --gp-well: 248 249 251; /* #f8f9fb inputs, inner wells */
+    --gp-raised: 241 243 246; /* #f1f3f6 table headers, hover rows, menus */
+    --gp-muted: 203 207 214; /* #cbcfd6 borders (used at /60) */
+    --gp-line: 226 229 234; /* #e2e5ea hairlines */
+    --gp-primary: 59 91 226; /* #3b5be2, the app's blue a shade deeper: AA as text, and under white text */
+    --gp-primary-hover: 54 83 212; /* #3653d4 */
+    --gp-highlight: 14 116 144; /* #0e7490 cyan-700, AA as text on white */
+    --gp-link: 54 83 212; /* #3653d4 links and selected details, AA on every surface */
+    --gp-focus: 66 99 235;
+    --gp-fg-1: 17 24 39; /* #111827 primary text */
+    --gp-fg-2: 75 85 99; /* #4b5563 secondary text */
+    --gp-fg-3: 99 105 117; /* #636975 tertiary text, still AA on every surface */
+    --gp-on-primary: 255 255 255;
+    --gp-neutral-border: rgb(17 24 39 / 0.1);
+
+    --gp-allow-fg: 22 101 52; /* #166534 green-800 */
+    --gp-allow-dot: 22 163 74; /* #16a34a green-600 */
+    --gp-allow-tint: 22 163 74;
+    --gp-allow-solid: 21 128 61; /* #15803d green-700 */
+    --gp-ask-fg: 146 64 14; /* #92400e amber-800 */
+    --gp-ask-dot: 217 119 6; /* #d97706 amber-600 */
+    --gp-ask-tint: 245 158 11; /* #f59e0b amber-500 */
+    --gp-ask-solid: 180 83 9; /* #b45309 amber-700 */
+    --gp-block-fg: 185 28 28; /* #b91c1c red-700 */
+    --gp-block-dot: 220 38 38; /* #dc2626 red-600 */
+    --gp-block-tint: 225 29 72; /* #e11d48 rose-600 */
+    --gp-block-solid: 220 38 38; /* #dc2626 red-600 */
+
+    --gp-info-surface: 238 243 255; /* #eef3ff */
+    --gp-ask-surface: 255 248 235; /* #fff8eb */
+    --gp-block-surface: 254 242 243; /* #fef2f3 */
+    --gp-bar: 244 246 252; /* #f4f6fc */
+    --gp-field: 255 255 255;
+    --gp-track: 241 243 246; /* #f1f3f6 */
+    --gp-disabled: 229 231 235; /* #e5e7eb */
+
+    --gp-gray-50: 3 7 18;
+    --gp-gray-100: 17 24 39;
+    --gp-gray-200: 31 41 55;
+    --gp-gray-300: 55 65 81;
+    --gp-gray-400: 75 85 99;
+    --gp-gray-500: 99 105 117;
+    --gp-gray-600: 156 163 175;
+    --gp-gray-700: 209 213 219;
+    --gp-gray-800: 229 231 235;
+    --gp-gray-900: 243 244 246;
+    --gp-gray-950: 249 250 251;
+
+    /* Effects, toned down: a faint grid, a ring instead of the blue haze, soft neutral shadows. */
+    --gp-glow: 0 0 0 1px rgb(66 99 235 / 0.22), 0 8px 24px -12px rgb(66 99 235 / 0.3);
+    --gp-shadow-border: 0 0 0 1px rgb(17 24 39 / 0.08);
+    --gp-shadow-pop: 0 18px 48px -18px rgb(17 24 39 / 0.28), 0 0 0 1px rgb(17 24 39 / 0.08);
+    --gp-shadow-tile: 0 0 0 1px rgb(17 24 39 / 0.1);
+    --gp-grid:
+      linear-gradient(90deg, rgb(17 24 39 / 0.045) 1px, transparent 0),
+      linear-gradient(180deg, rgb(17 24 39 / 0.045) 1px, transparent 0);
+    color-scheme: light;
+  }
 }

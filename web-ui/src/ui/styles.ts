@@ -8,13 +8,13 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
 export const focusRing =
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gp-focus';
 
-const primary = 'border-transparent bg-gp-primary text-white hover:bg-gp-primary-hover';
+const primary = 'border-transparent bg-gp-primary text-gp-on-primary hover:bg-gp-primary-hover';
 
 const VARIANT: Record<ButtonVariant, string> = {
   primary,
   secondary:
-    'border-white/[0.14] bg-white/[0.05] text-gray-100 hover:border-white/20 hover:bg-white/[0.09] hover:text-white',
-  ghost: 'border-transparent bg-transparent text-gp-link hover:bg-white/[0.06]',
+    'border-gp-fg-1/[0.14] bg-gp-fg-1/[0.05] text-gray-100 hover:border-gp-fg-1/20 hover:bg-gp-fg-1/[0.09] hover:text-gp-fg-1',
+  ghost: 'border-transparent bg-transparent text-gp-link hover:bg-gp-fg-1/[0.06]',
   danger: 'border-gp-block-tint/45 bg-transparent text-gp-block hover:bg-gp-block-tint/10',
   // Approving is the primary decision: the same blue as every other primary action.
   approve: primary,
@@ -40,6 +40,6 @@ export const buttonClasses = (variant: ButtonVariant = 'secondary', size: Button
 
 export const iconButtonClasses = cx(
   'inline-grid h-9 w-9 shrink-0 place-items-center rounded-md border border-transparent bg-transparent text-gp-fg-2',
-  'transition-colors duration-gp-base hover:bg-white/[0.07] hover:text-white max-md:h-11 max-md:w-11 [&_svg]:h-[18px] [&_svg]:w-[18px]',
+  'transition-colors duration-gp-base hover:bg-gp-fg-1/[0.07] hover:text-gp-fg-1 max-md:h-11 max-md:w-11 [&_svg]:h-[18px] [&_svg]:w-[18px]',
   focusRing,
 );

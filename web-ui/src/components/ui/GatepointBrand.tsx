@@ -18,7 +18,7 @@ const GatepointBrand: React.FC<GatepointBrandProps> = ({ subtitle, compact = fal
   return (
     <span className={containerClasses}>
       <img src={logo} alt="Gatepoint logo" className={`${imageClasses} object-contain`} />
-      <span className="flex flex-col leading-tight text-white">
+      <span className="flex flex-col leading-tight text-gp-fg-1">
         <span className={`${titleClasses} font-semibold tracking-tight text-gp-primary`}>Gatepoint</span>
         {subtitle ? <span className="text-[11px] uppercase tracking-[0.3em] text-gray-400">{subtitle}</span> : null}
       </span>

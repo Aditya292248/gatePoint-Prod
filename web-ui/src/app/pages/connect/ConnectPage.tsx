@@ -43,7 +43,7 @@ const load = async () => {
   };
 };
 
-const helpTitle = 'text-[15px]/snug font-semibold text-white';
+const helpTitle = 'text-[15px]/snug font-semibold text-gp-fg-1';
 const helpText = 'mt-1 max-w-[62ch] text-sm/normal text-gp-fg-2';
 
 /** The client tabs across the top of the panel: the guided clients, then any other MCP client. */
@@ -243,7 +243,7 @@ const ConnectPage: React.FC = () => {
           ) : guide && data ? (
             <div className={cardPad}>
               {httpsProblem ? <PublicHttpsWarning problem={httpsProblem} /> : null}
-              <p className="mb-2 text-sm/normal font-medium text-white">Server address</p>
+              <p className="mb-2 text-sm/normal font-medium text-gp-fg-1">Server address</p>
               <CopyField value={data.mcpUrl} label="Copy the server address" primary />
               <div className="mt-6">
                 <ClientSteps steps={guide.steps} />

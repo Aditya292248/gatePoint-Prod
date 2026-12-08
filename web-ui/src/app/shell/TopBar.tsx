@@ -35,7 +35,7 @@ const TopBar = React.forwardRef<
       </button>
       <Link
         to="/overview"
-        className="flex items-center gap-2 rounded-md text-lg/none font-semibold text-white lg:hidden"
+        className="flex items-center gap-2 rounded-md text-lg/none font-semibold text-gp-fg-1 lg:hidden"
         aria-label="Gatepoint overview"
       >
         <img src={logo} alt="" className="h-6 w-6 object-contain" />
@@ -47,7 +47,7 @@ const TopBar = React.forwardRef<
         <span aria-hidden="true" className="text-gp-fg-3">
           /
         </span>
-        <span aria-current="page" className="truncate font-semibold text-white">
+        <span aria-current="page" className="truncate font-semibold text-gp-fg-1">
           {label}
         </span>
       </nav>
@@ -58,7 +58,7 @@ const TopBar = React.forwardRef<
         type="button"
         onClick={onSearch}
         aria-keyshortcuts={isMac() ? 'Meta+K' : 'Control+K'}
-        className="flex h-9 w-[260px] items-center gap-2.5 rounded-md border border-white/[0.14] bg-gp-well px-3 text-left text-sm/normal text-gp-fg-2 transition-colors hover:border-white/25 hover:text-white max-xl:w-[210px] max-lg:hidden"
+        className="flex h-9 w-[260px] items-center gap-2.5 rounded-md border border-gp-fg-1/[0.14] bg-gp-well px-3 text-left text-sm/normal text-gp-fg-2 transition-colors hover:border-gp-fg-1/25 hover:text-gp-fg-1 max-xl:w-[210px] max-lg:hidden"
       >
         <Search aria-hidden="true" className="h-4 w-4 shrink-0" />
         <span className="flex-1">Search requests</span>

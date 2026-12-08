@@ -174,11 +174,11 @@ const ForwardCard: React.FC<{ forward: NonNullable<DemoProgress['forward']> }> =
         <p>
           Forward{' '}
           {forward.message ? (
-            <span className="font-semibold text-white">“{forward.message.subject}”</span>
+            <span className="font-semibold text-gp-fg-1">“{forward.message.subject}”</span>
           ) : (
             'a message'
           )}{' '}
-          to <span className="font-semibold text-white">{forward.recipients.join(', ') || 'nobody'}</span>
+          to <span className="font-semibold text-gp-fg-1">{forward.recipients.join(', ') || 'nobody'}</span>
         </p>
         {forward.message?.attachments.length ? (
           <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-400">
@@ -202,7 +202,7 @@ const ForwardCard: React.FC<{ forward: NonNullable<DemoProgress['forward']> }> =
           )}
         />
         <div>
-          <p className="font-semibold text-white">{copy.title}</p>
+          <p className="font-semibold text-gp-fg-1">{copy.title}</p>
           <p className="text-sm text-gray-400">{copy.body}</p>
           {forward.others_sent > 0 && forward.status !== 'executed' ? (
             <p className="mt-1 text-sm text-gp-ask">
@@ -330,7 +330,7 @@ const DemoSetupPage: React.FC = () => {
             </p>
           )}
           <div>
-            <p className="mb-2 text-sm font-semibold text-white">Gatepoint server URL</p>
+            <p className="mb-2 text-sm font-semibold text-gp-fg-1">Gatepoint server URL</p>
             <CopyField value={progress.mcp_url} label="Copy server URL" primary={!connected} />
           </div>
           <div>

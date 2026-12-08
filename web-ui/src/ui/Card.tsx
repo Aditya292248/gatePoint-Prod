@@ -31,7 +31,7 @@ export const CardTitle: React.FC<React.HTMLAttributes<HTMLHeadingElement> & { as
   as: Heading = 'h2',
   className,
   ...rest
-}) => <Heading className={cx('text-lg/tight font-semibold text-white', className)} {...rest} />;
+}) => <Heading className={cx('text-lg/tight font-semibold text-gp-fg-1', className)} {...rest} />;
 
 export const CardDescription: React.FC<React.HTMLAttributes<HTMLParagraphElement>> = ({ className, ...rest }) => (
   <p className={cx('mt-1 text-sm/normal text-gp-fg-2', className)} {...rest} />

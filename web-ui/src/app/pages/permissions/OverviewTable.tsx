@@ -29,10 +29,10 @@ const Box: React.FC<{ cell: VerbCell }> = ({ cell }) => (
     className={cx(
       'grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[4px] border-2 [&_svg]:h-3 [&_svg]:w-3',
       cell.rollUp === 'off'
-        ? 'border-white/40 bg-transparent'
+        ? 'border-gp-fg-1/40 bg-transparent'
         : cell.rollUp === 'mixed'
           ? 'border-gp-link bg-transparent text-gp-link'
-          : 'border-gp-primary bg-gp-primary text-white',
+          : 'border-gp-primary bg-gp-primary text-gp-on-primary',
     )}
   >
     {cell.rollUp === 'mixed' ? <Minus strokeWidth={3.5} /> : cell.rollUp === 'off' ? null : <Check strokeWidth={3.5} />}
@@ -42,9 +42,9 @@ const Box: React.FC<{ cell: VerbCell }> = ({ cell }) => (
 const LABEL_TONE: Record<VerbCell['rollUp'], string> = {
   none: 'text-gp-fg-3',
   off: 'text-gp-fg-2',
-  allow: 'text-white',
+  allow: 'text-gp-fg-1',
   ask: 'text-gp-ask',
-  mixed: 'text-white',
+  mixed: 'text-gp-fg-1',
 };
 
 export interface CellTarget {
@@ -166,7 +166,7 @@ const OverviewTable: React.FC<{
                       <Icon />
                     </span>
                     <span className="min-w-0">
-                      <span className="block text-[15px]/snug font-semibold text-white">{tool.name}</span>
+                      <span className="block text-[15px]/snug font-semibold text-gp-fg-1">{tool.name}</span>
                       {tool.connected === undefined ? null : (
                         <Status tone={tool.connected ? 'done' : 'neutral'} className="!text-[13px]">
                           {tool.connected ? 'Connected' : 'Not connected'}
@@ -218,8 +218,8 @@ const OverviewTable: React.FC<{
                         className={cx(
                           'flex min-h-[48px] w-full min-w-[112px] items-center gap-2.5 rounded-md border px-3 py-1.5 text-left transition-colors duration-gp-fast motion-reduce:transition-none',
                           inherited
-                            ? 'border-dashed border-white/[0.14] opacity-70 hover:opacity-100'
-                            : 'border-white/[0.1] bg-white/[0.03] hover:border-white/25',
+                            ? 'border-dashed border-gp-fg-1/[0.14] opacity-70 hover:opacity-100'
+                            : 'border-gp-fg-1/[0.1] bg-gp-fg-1/[0.03] hover:border-gp-fg-1/25',
                           readOnly && 'cursor-default',
                         )}
                       >

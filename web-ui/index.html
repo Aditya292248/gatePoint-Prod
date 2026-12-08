@@ -10,6 +10,29 @@
     />
     <meta name="theme-color" content="#000000" />
     <title>Gatepoint &mdash; Trust Gateway for AI Agents</title>
+    <script>
+      // The saved color theme, set before first paint so the page never flashes the other one.
+      // Mirrors src/theme/theme.ts: Light or Dark set data-theme; anything else (System, nothing saved,
+      // storage that throws) leaves it unset and styles/tokens.css follows prefers-color-scheme.
+      (function () {
+        var theme = null;
+        try {
+          theme = window.localStorage.getItem('gp-theme');
+        } catch (error) {
+          theme = null;
+        }
+        if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
+        var light = theme === 'light';
+        if (theme !== 'light' && theme !== 'dark') {
+          try {
+            light = window.matchMedia('(prefers-color-scheme: light)').matches;
+          } catch (error) {
+            light = false;
+          }
+        }
+        if (light) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f6f7f9');
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

@@ -1,7 +1,8 @@
 // The logo of a tool or AI client, keyed by its id (the connector id from the gateway, or the
 // client id from ../pages/connect/clients.ts). The marks are local SVGs in src/assets/logos (from
-// simple-icons, CC0, and OpenAI; see the README there), drawn on a white tile so each brand keeps its
-// own colors on the dark dashboard; an app icon that has its own tile (Codex) fills it instead. They only identify the integration. An id with no logo here (a new connector,
+// simple-icons, CC0, and OpenAI; see the README there), drawn on a white tile in both themes so each
+// brand keeps its own colors, and a black mark (GitHub, Notion, OpenAI) stays visible on the dark
+// dashboard (the light theme gives the tile a hairline edge, shadow-gp-tile); an app icon that has its own tile (Codex) fills it instead. They only identify the integration. An id with no logo here (a new connector,
 // or a brand simple-icons does not carry) falls back to its manifest's line icon, so a new connector
 // still gets a mark with no change to this file; add its SVG and a line below to give it its logo.
 import React from 'react';
@@ -74,7 +75,7 @@ const BrandMark: React.FC<{
         src
           ? appIcon
             ? 'overflow-hidden'
-            : 'bg-white'
+            : 'bg-white shadow-gp-tile'
           : cx('border border-gp-line bg-gp-raised text-gp-fg-2', s.icon),
         className,
       )}

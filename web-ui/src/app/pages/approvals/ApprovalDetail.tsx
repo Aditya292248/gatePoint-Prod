@@ -253,11 +253,11 @@ const ApprovalDetail: React.FC<{
         )}
       </div>
 
-      <h2 className="mt-3 break-words text-2xl/tight font-semibold text-white max-md:text-[22px]/tight">
+      <h2 className="mt-3 break-words text-2xl/tight font-semibold text-gp-fg-1 max-md:text-[22px]/tight">
         {item.summary}
       </h2>
       <p className="mt-2 text-[15px]/normal text-gp-fg-2">
-        <b className="font-semibold text-white">{item.agentName}</b> asked to {item.actionTitle.toLowerCase()}{' '}
+        <b className="font-semibold text-gp-fg-1">{item.agentName}</b> asked to {item.actionTitle.toLowerCase()}{' '}
         {timeAgo(item.createdAt, now)}
         {item.userEmail ? `, acting for ${item.userEmail}` : ''}.
       </p>
@@ -265,14 +265,16 @@ const ApprovalDetail: React.FC<{
       <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-gp-line bg-gp-line max-sm:grid-cols-1">
         <div className="bg-gp-well px-4 py-3">
           <dt className="text-[13px]/normal text-gp-fg-2">Tool account</dt>
-          <dd className="mt-1 break-words text-[15px]/snug font-semibold text-white">{mailbox ?? 'Unknown mailbox'}</dd>
+          <dd className="mt-1 break-words text-[15px]/snug font-semibold text-gp-fg-1">
+            {mailbox ?? 'Unknown mailbox'}
+          </dd>
         </div>
         <div className="bg-gp-well px-4 py-3">
           <dt className="flex items-center gap-1.5 text-[13px]/normal text-gp-fg-2">
             {content.external ? <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 text-gp-block" /> : null}
             {content.external ? 'Recipient outside your organization' : 'Recipient'}
           </dt>
-          <dd className="mt-1 break-words text-[15px]/snug font-semibold text-white">
+          <dd className="mt-1 break-words text-[15px]/snug font-semibold text-gp-fg-1">
             {content.to.length ? content.to.join(', ') : 'No recipient'}
             {content.cc.length ? (
               <span className="block text-[13px]/normal font-normal text-gp-fg-2">Copied: {content.cc.join(', ')}</span>
@@ -283,7 +285,7 @@ const ApprovalDetail: React.FC<{
 
       {content.subject || content.messageId ? (
         <div className="mt-4 text-[15px]/normal">
-          <h3 className="text-base/snug font-semibold text-white">{content.subject ? 'Draft' : 'Message'}</h3>
+          <h3 className="text-base/snug font-semibold text-gp-fg-1">{content.subject ? 'Draft' : 'Message'}</h3>
           <p className="mt-1 break-words text-gp-fg-2">
             {content.subject ? `Subject: ${content.subject}` : `Message ${content.messageId}`}
           </p>
@@ -291,7 +293,7 @@ const ApprovalDetail: React.FC<{
       ) : null}
 
       <div className="mt-5 border-l-[3px] border-gp-link pl-4">
-        <p className="flex items-center gap-2 text-[15px]/snug font-semibold text-white">
+        <p className="flex items-center gap-2 text-[15px]/snug font-semibold text-gp-fg-1">
           <ShieldCheck aria-hidden="true" className="h-4 w-4 text-gp-link" />
           {item.reason ?? 'A workspace rule asks for approval'}
         </p>
@@ -319,7 +321,7 @@ const ApprovalDetail: React.FC<{
       </details>
 
       {status === 'pending' ? (
-        <div className="sticky bottom-0 -mx-6 -mb-6 mt-6 border-t border-gp-line bg-[#161a26] px-6 py-4 max-md:-mx-4 max-md:-mb-4 max-md:px-4">
+        <div className="sticky bottom-0 -mx-6 -mb-6 mt-6 border-t border-gp-line bg-gp-bar px-6 py-4 max-md:-mx-4 max-md:-mb-4 max-md:px-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="max-w-[46ch] flex-1 basis-60 text-sm/normal text-gray-200">{consequence}</p>
             <div className="flex gap-2 max-sm:w-full">
@@ -387,7 +389,7 @@ const Outcome: React.FC<{ item: Detail['approval']; line: string | null; nextId:
           </Link>
         ) : null}
       </div>
-      <p className="mt-2 text-[15px]/normal font-semibold text-white">{text}</p>
+      <p className="mt-2 text-[15px]/normal font-semibold text-gp-fg-1">{text}</p>
       {line ? <p className="mt-0.5 text-sm/normal text-gp-fg-2">{line}</p> : null}
     </div>
   );

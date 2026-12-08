@@ -11,7 +11,7 @@ import { button } from '../../ui/styles';
 import type { AgentRow, Grant } from './api';
 import { accessStatus, clientTypeLabel, grantLabel } from './agentText';
 
-const sectionTitle = 'text-base/snug font-semibold text-white';
+const sectionTitle = 'text-base/snug font-semibold text-gp-fg-1';
 const sectionText = 'mt-1 text-sm/normal text-gp-fg-2';
 
 const GrantList: React.FC<{ agent: AgentRow; onRevoke: (grant: Grant) => void; onRetry: () => void }> = ({
@@ -46,7 +46,7 @@ const GrantList: React.FC<{ agent: AgentRow; onRevoke: (grant: Grant) => void; o
       {agent.grants.map((grant) => (
         <li key={grant.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
           <div className="min-w-0 flex-1 basis-48">
-            <span className="block break-all font-mono text-[13px]/normal text-white">{grantLabel(grant)}</span>
+            <span className="block break-all font-mono text-[13px]/normal text-gp-fg-1">{grantLabel(grant)}</span>
             <span className="mt-0.5 block text-[13px]/normal text-gp-fg-2">
               Created {dateText(grant.createdAt)} · Last used {lastUsedText(grant.lastUsedAt).toLowerCase()}
             </span>

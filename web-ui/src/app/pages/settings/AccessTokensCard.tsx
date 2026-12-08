@@ -127,18 +127,18 @@ const CreateTokenDialog: React.FC<{ onCreated: () => Promise<void> }> = ({ onCre
       {issued ? (
         <div className="flex flex-col gap-3">
           <CopyField value={issued.personal_access_token} label="Copy the new token" />
-          <p className="text-sm/normal text-white" data-testid="token-guidance">
+          <p className="text-sm/normal text-gp-fg-1" data-testid="token-guidance">
             <b className="font-semibold">Shown once.</b> Store it in a secret manager; anyone with it acts as you.
           </p>
           <p className="text-sm/normal text-gp-fg-2">
-            Scripts send it in the <code className="font-mono text-[13px] text-white">X-Root-Admin-Token</code> header.
-            If it leaks, revoke it here.
+            Scripts send it in the <code className="font-mono text-[13px] text-gp-fg-1">X-Root-Admin-Token</code>{' '}
+            header. If it leaks, revoke it here.
           </p>
         </div>
       ) : (
         <form id="create-token" className="flex flex-col gap-4" onSubmit={(event) => void create(event)}>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="token-name" className="text-[15px]/normal font-semibold text-white">
+            <label htmlFor="token-name" className="text-[15px]/normal font-semibold text-gp-fg-1">
               Token name
             </label>
             <input
@@ -155,7 +155,7 @@ const CreateTokenDialog: React.FC<{ onCreated: () => Promise<void> }> = ({ onCre
             </p>
           </div>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="token-expiry" className="text-[15px]/normal font-semibold text-white">
+            <label htmlFor="token-expiry" className="text-[15px]/normal font-semibold text-gp-fg-1">
               Expires after
             </label>
             <Select

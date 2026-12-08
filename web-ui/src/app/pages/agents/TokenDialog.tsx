@@ -73,11 +73,11 @@ const TokenDialog: React.FC<{
             If you lose it, revoke it and create a new one.
           </Notice>
           <div>
-            <p className="mb-1.5 font-medium text-white">Token</p>
+            <p className="mb-1.5 font-medium text-gp-fg-1">Token</p>
             <CopyField value={phase.created.token} label="Copy the token" primary />
           </div>
           <div>
-            <p className="mb-1.5 font-medium text-white">Add it to Claude Code</p>
+            <p className="mb-1.5 font-medium text-gp-fg-1">Add it to Claude Code</p>
             <CopyField value={phase.created.claudeCodeCommand} label="Copy the Claude Code command" />
             <p className="mt-1.5 text-[13px]/normal text-gp-fg-2">Run this in your terminal. It contains the token.</p>
           </div>

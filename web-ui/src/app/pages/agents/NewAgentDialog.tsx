@@ -57,7 +57,7 @@ const NewAgentDialog: React.FC<{
       }
     >
       <form id="new-agent-form" onSubmit={submit} className="flex flex-col gap-2">
-        <label htmlFor="new-agent-name" className="font-medium text-white">
+        <label htmlFor="new-agent-name" className="font-medium text-gp-fg-1">
           Name
         </label>
         <input
