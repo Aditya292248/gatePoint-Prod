@@ -85,6 +85,7 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
       "google",
       "github",
       "slack",
+      "atlassian",
     ]);
 
     expect(providerIn(response.body, "google")).toMatchObject({
