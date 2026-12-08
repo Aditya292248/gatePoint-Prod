@@ -12,13 +12,14 @@ import type { Connection } from "@prisma/client";
 
 import { getConfig, type Config } from "../config";
 import { providerConfig } from "../providers/credentials";
-import { GITHUB_SETUP, GOOGLE_SETUP, type ProviderSetupSpec } from "../providers/setup";
+import { GITHUB_SETUP, GOOGLE_SETUP, SLACK_SETUP, type ProviderSetupSpec } from "../providers/setup";
 import type { Logger } from "../lib/logger";
 import type { ConnectionRef, UpstreamFailure } from "../pipeline/connectorRegistry";
 import { revokeGitHubConnection } from "./github";
 import { googleProvider } from "./google";
 import { providerOfConnectionKey } from "./keys";
 import { oauth2ConnectionFailure, type OAuth2Provider } from "./oauth2";
+import { slackConnectProvider } from "./slack";
 
 export interface ConnectProviderEntry {
   /** "Google": how the dashboard and messages name the account. */
@@ -82,6 +83,8 @@ export const CONNECT_PROVIDER_REGISTRY: Readonly<Partial<Record<ConnectProvider,
     // Its tool calls run on a hand-written adapter (pipeline/connectors/github.ts) with GitHub App tokens.
     revoke: (connection, log, actor) => revokeGitHubConnection(connection, log, actor),
   },
+  // A user token from the Slack app that also sends approval requests (one setup for both).
+  slack: { ...oauth2Entry(slackConnectProvider), setup: SLACK_SETUP },
 };
 
 /**

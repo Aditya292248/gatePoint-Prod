@@ -106,7 +106,8 @@ export const GITHUB_SETUP: ProviderSetupSpec = {
 
 export const SLACK_SETUP: ProviderSetupSpec = {
   name: "Slack",
-  purpose: "A Slack app that posts approval requests to a channel, where reviewers approve or deny them.",
+  purpose:
+    "A Slack app that posts approval requests to a channel, and lets people connect Slack so agents can read and post messages as them.",
   fields: [
     {
       key: "clientId",
@@ -118,7 +119,7 @@ export const SLACK_SETUP: ProviderSetupSpec = {
     { key: "clientSecret", label: "Client secret", env: "SLACK_CLIENT_SECRET", secret: true },
     { key: "signingSecret", label: "Signing secret", env: "SLACK_SIGNING_SECRET", secret: true },
   ],
-  callbackPaths: ["/v1/dashboard/slack/callback"],
+  callbackPaths: ["/v1/dashboard/slack/callback", "/v1/connections/slack/callback"],
   docsUrl: "https://api.slack.com/apps",
   // No live check: oauth.v2.access looks at the code before the client, so a request with a made-up
   // code answers invalid_code whatever the client id and secret are (tried December 2026), and the
@@ -127,9 +128,9 @@ export const SLACK_SETUP: ProviderSetupSpec = {
 };
 
 /**
- * Every provider the dashboard can configure, in the order the setup form lists them. Google and
- * GitHub are connect providers (their registry entries point here too); Slack is not one (it sends
- * approvals, it does not connect accounts), so it is only listed here.
+ * Every provider the dashboard can configure, in the order the setup form lists them. Google, GitHub
+ * and Slack are connect providers (their registry entries point here too); Slack's app also sends
+ * approval requests.
  */
 export const PROVIDER_SETUPS: Readonly<Record<string, ProviderSetupSpec>> = {
   google: GOOGLE_SETUP,

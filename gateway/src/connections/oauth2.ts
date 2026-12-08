@@ -99,6 +99,12 @@ export interface OAuth2ProviderDefinition {
   tokenHeaders?: Readonly<Record<string, string>>;
   /** Extra authorization URL parameters (Google's access_type=offline, prompt=consent, ...). */
   authorizeParams?: Readonly<Record<string, string>>;
+  /**
+   * The authorization URL parameter that carries the scopes, and how they are joined. Default
+   * "scope", space separated (RFC 6749). Slack asks for user-token scopes as user_scope, comma separated.
+   */
+  scopeParam?: string;
+  scopeSeparator?: string;
   /** Reads the token response. Default: RFC 6749 §5.1 (access_token, refresh_token, expires_in, scope). */
   parseTokens?(body: unknown): OAuth2TokenSet | undefined;
   /**
@@ -404,7 +410,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       client_id: client.clientId,
       redirect_uri: client.redirectUri,
       response_type: "code",
-      ...(scopes.length ? { scope: scopes.join(" ") } : {}),
+      ...(scopes.length ? { [definition.scopeParam ?? "scope"]: scopes.join(definition.scopeSeparator ?? " ") } : {}),
       ...definition.authorizeParams,
       state,
       ...(definition.pkce
