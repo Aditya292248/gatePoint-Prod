@@ -24,7 +24,7 @@ import type { PermissionAction, Tool } from '../../data/types';
 import { useReloadableResource } from '../../data/useReloadableResource';
 import PageHead from '../../shell/PageHead';
 import { LoadError, Notice, Panel, Status } from '../../ui/kit';
-import { card, cx, iconButton, textLink } from '../../ui/styles';
+import { card, cx, iconButton } from '../../ui/styles';
 import { disconnectConnection, fetchConnections, type Connection } from './api';
 import {
   connectUrl,
@@ -36,9 +36,9 @@ import {
   unlistedTool,
   type Provider,
 } from './connectors';
-import GatewaySetup from './GatewaySetup';
+import GatewaySetup, { ProviderSetup } from './GatewaySetup';
 import { connectErrorMessage, connectionErrorMessage } from './messages';
-import { fetchProviderSettings } from './providerSettings';
+import { fetchProviderSettings, type ProviderSettingsList } from './providerSettings';
 
 /** Where the provider sends the person back to. */
 const RETURN_PATH = '/connections';
@@ -281,7 +281,9 @@ const ToolList: React.FC<{
   action?: React.ReactNode;
   /** Centred under an empty state, with the label on its own line. */
   centered?: boolean;
-}> = ({ label, tools, action, centered }) => (
+  /** Makes each tool a button, for instance admins: it opens that tool's setup. */
+  onPick?: (tool: Tool) => void;
+}> = ({ label, tools, action, centered, onPick }) => (
   <div
     className={cx(
       'flex flex-wrap items-center gap-2 text-[13px]/normal text-gp-fg-2',
@@ -290,19 +292,110 @@ const ToolList: React.FC<{
   >
     <span className={centered ? 'basis-full text-center' : undefined}>{label}</span>
     <ul aria-label={label.replace(/:$/, '')} className="contents">
-      {tools.map((tool) => (
-        <li
-          key={tool.id}
-          className="inline-flex items-center gap-1.5 rounded-md border border-gp-line bg-gp-raised px-2 py-0.5 text-gp-fg-2 [&_svg]:h-3.5 [&_svg]:w-3.5"
-        >
-          {React.createElement(connectorIcon(tool.icon), { 'aria-hidden': true })}
-          {tool.name}
-        </li>
-      ))}
+      {tools.map((tool) => {
+        const chip =
+          'inline-flex items-center gap-1.5 rounded-md border border-gp-line bg-gp-raised px-2 py-0.5 text-gp-fg-2 [&_svg]:h-3.5 [&_svg]:w-3.5';
+        const content = (
+          <>
+            {React.createElement(connectorIcon(tool.icon), { 'aria-hidden': true })}
+            {tool.name}
+          </>
+        );
+        return (
+          <li key={tool.id} className={onPick ? 'flex' : chip}>
+            {onPick ? (
+              <button
+                type="button"
+                onClick={() => onPick(tool)}
+                aria-label={`Set up ${tool.name}`}
+                className={cx(chip, 'cursor-pointer transition-colors hover:border-gp-line-strong hover:text-white')}
+              >
+                {content}
+              </button>
+            ) : (
+              content
+            )}
+          </li>
+        );
+      })}
     </ul>
     {action ? <span>{action}</span> : null}
   </div>
 );
+
+/**
+ * One tool's setup, opened from its chip: only the provider that tool connects through, not every
+ * provider's form. Once saved it says the tool is ready and offers Connect account right there.
+ */
+const SetupDialog: React.FC<{
+  tool: Tool | null;
+  settings: ProviderSettingsList;
+  usedBy: Record<string, Tool[]>;
+  onSaved: () => void;
+  onClose: () => void;
+}> = ({ tool, settings, usedBy, onSaved, onClose }) => {
+  const [savedFor, setSavedFor] = useState<string | null>(null);
+  const providerId = tool?.connect?.provider ?? null;
+  const provider = providerId ? settings.providers.find((item) => item.id === providerId) : undefined;
+  const tools = providerId ? (usedBy[providerId] ?? []) : [];
+  const others = tools.filter((item) => item.id !== tool?.id);
+  const saved = !!tool && savedFor === tool.id;
+  const href = tool ? connectUrl(tool, RETURN_PATH) : null;
+  return (
+    <Dialog
+      open={!!tool && !!provider}
+      onOpenChange={(open) => {
+        if (!open) {
+          setSavedFor(null);
+          onClose();
+        }
+      }}
+      title={tool ? (saved ? `${tool.name} is ready` : `Set up ${tool.name}`) : 'Set up'}
+      description={
+        tool && provider
+          ? saved
+            ? `People can now connect their ${tool.name} accounts.`
+            : `${tool.name} connects through ${provider.name}.${
+                others.length ? ` This also sets up ${others.map((item) => item.name).join(', ')}.` : ''
+              }`
+          : undefined
+      }
+      footer={
+        saved && href ? (
+          <>
+            <DialogClose asChild>
+              <Button variant="secondary">Later</Button>
+            </DialogClose>
+            <Button asChild variant="primary">
+              <a href={href}>
+                <Plus aria-hidden="true" />
+                Connect a {tool?.name} account
+              </a>
+            </Button>
+          </>
+        ) : undefined
+      }
+    >
+      {provider && !saved ? (
+        <ProviderSetup
+          provider={provider}
+          vaultConfigured={settings.vaultConfigured}
+          tools={tools}
+          bare
+          onSaved={() => {
+            setSavedFor(tool?.id ?? null);
+            onSaved();
+          }}
+        />
+      ) : saved ? (
+        <p className="flex items-center gap-2 text-gp-allow">
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {provider?.name} is saved on this Gatepoint.
+        </p>
+      ) : null}
+    </Dialog>
+  );
+};
 
 const ConnectionsPage: React.FC = () => {
   const { toast } = useToast();
@@ -311,6 +404,7 @@ const ConnectionsPage: React.FC = () => {
   const [callback, setCallback] = useState<Callback | null>(() => callbackFrom(params));
   const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
   const setupRef = useRef<HTMLDetailsElement>(null);
+  const [settingUp, setSettingUp] = useState<Tool | null>(null);
 
   // The result is shown once (the provider's redirect is a full page load, so it is read when the page
   // opens), then the address goes back to plain /connections so a reload does not repeat it.
@@ -447,22 +541,22 @@ const ConnectionsPage: React.FC = () => {
                 ) : undefined
               }
             />
-            {notSetUp.length ? <ToolList label="Available to set up:" tools={notSetUp} centered /> : null}
+            {notSetUp.length ? (
+              <ToolList
+                label="Available to set up:"
+                tools={notSetUp}
+                centered
+                onPick={providerSettings ? setSettingUp : undefined}
+              />
+            ) : null}
           </section>
         ) : null}
         {notSetUp.length && panelTools.length ? (
           <ToolList
             label="Also available to set up:"
             tools={notSetUp}
-            action={
-              providerSettings ? (
-                <button type="button" onClick={showSetup} className={textLink}>
-                  Set up in Gateway setup
-                </button>
-              ) : (
-                'Ask whoever runs this Gatepoint server to set them up.'
-              )
-            }
+            onPick={providerSettings ? setSettingUp : undefined}
+            action={providerSettings ? undefined : 'Ask whoever runs this Gatepoint server to set them up.'}
           />
         ) : null}
         {notAvailable.length ? (
@@ -539,6 +633,16 @@ const ConnectionsPage: React.FC = () => {
         <section className={card}>
           <LoadError what="the gateway setup" error={data.providerSettings} onRetry={() => void reload()} />
         </section>
+      ) : null}
+
+      {providerSettings ? (
+        <SetupDialog
+          tool={settingUp}
+          settings={providerSettings}
+          usedBy={usedBy}
+          onSaved={() => void reload()}
+          onClose={() => setSettingUp(null)}
+        />
       ) : null}
 
       <DisconnectDialog

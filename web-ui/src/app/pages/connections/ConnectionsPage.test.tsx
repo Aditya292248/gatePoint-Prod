@@ -904,7 +904,7 @@ describe('GitHub', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent(code);
   });
 
-  it('gives an instance admin the GitHub App form when the gateway has no app', async () => {
+  it('opens only the GitHub form when an instance admin clicks the GitHub chip, not every provider', async () => {
     const user = userEvent.setup();
     renderPage({
       connections: [wire()],
@@ -914,16 +914,70 @@ describe('GitHub', () => {
     });
 
     const list = await screen.findByRole('list', { name: 'Also available to set up' });
-    expect(within(list).getByText('GitHub')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'GitHub' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Connect account for GitHub' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Set up in Gateway setup' }));
-    const github = within(screen.getByRole('region', { name: 'GitHub setup' }));
-    expect(github.getByRole('heading', { name: 'GitHub' }).parentElement).toHaveTextContent('Used by GitHub.');
+    await user.click(within(list).getByRole('button', { name: 'Set up GitHub' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Set up GitHub' });
+    const github = within(within(dialog).getByRole('region', { name: 'GitHub setup' }));
     for (const label of [/App ID/, /Client ID/, /Client secret/, /App slug/]) {
       expect(github.getByLabelText(label)).toBeInTheDocument();
     }
     expect(github.getByText('GITHUB_APP_CLIENT_SECRET')).toBeInTheDocument();
     expect(github.getByRole('link', { name: /github\.com\/settings\/apps\/new/ })).toBeInTheDocument();
+    // Only GitHub's provider, not the others (negative case).
+    expect(within(dialog).queryByRole('region', { name: 'Google setup' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('GOOGLE_CLIENT_ID')).not.toBeInTheDocument();
+  });
+
+  it('says the tool is ready after a save in its dialog, and offers Connect account there', async () => {
+    const user = userEvent.setup();
+    let configured = false;
+    const githubSaved = () =>
+      providerWire('github', 'dashboard', {
+        appId: '42',
+        clientId: 'Iv1.new',
+        clientSecret: { set: true },
+        slug: 'app',
+      });
+    renderPage({
+      connections: [wire()],
+      admin: true,
+      routes: {
+        'GET /v1/dashboard/rules': () =>
+          json(200, rules({ admin: true, connectors: [GMAIL_CONNECTOR(true), GITHUB_CONNECTOR(configured)] })),
+        'GET /v1/admin/providers': () =>
+          json(
+            200,
+            providersList([providerWire('google', 'env'), configured ? githubSaved() : providerWire('github', 'none')]),
+          ),
+        'PUT /v1/admin/providers/github': () => {
+          configured = true;
+          return json(200, { provider: githubSaved() });
+        },
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Set up GitHub' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Set up GitHub' });
+    await user.type(within(dialog).getByLabelText(/App ID/), '42');
+    await user.type(within(dialog).getByLabelText(/Client ID/), 'Iv1.new');
+    await user.type(within(dialog).getByLabelText(/Client secret/), 'secret');
+    await user.type(within(dialog).getByLabelText(/App slug/), 'app');
+    await user.click(within(dialog).getByRole('button', { name: 'Save GitHub' }));
+
+    const ready = await screen.findByRole('dialog', { name: 'GitHub is ready' });
+    expect(within(ready).getByRole('link', { name: 'Connect a GitHub account' })).toHaveAttribute(
+      'href',
+      'http://gateway.test/v1/connections/github/start?connector=github&return_to=%2Fconnections',
+    );
+    await user.click(within(ready).getByRole('button', { name: 'Later' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // The page now has the GitHub panel with its own Connect account.
+    expect(
+      within(await screen.findByRole('region', { name: 'GitHub' })).getByRole('link', {
+        name: 'Connect account for GitHub',
+      }),
+    ).toBeInTheDocument();
   });
 });
