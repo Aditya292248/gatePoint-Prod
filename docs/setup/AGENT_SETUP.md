@@ -208,7 +208,7 @@ The human, in the [Google Cloud console](https://console.cloud.google.com/):
 
    With the tunnel from step 8, add `https://<name>.trycloudflare.com/v1/connections/google/callback` and `https://<name>.trycloudflare.com/v1/portal/google/callback` as well (a new tunnel URL needs new entries).
 
-7. Open `.env` in the repository root in their own editor and fill in `GATEPOINT_GOOGLE_CLIENT_ID=` and `GATEPOINT_GOOGLE_CLIENT_SECRET=` from the client they just created. With the tunnel, also set `GATEPOINT_GOOGLE_REDIRECT_URI=https://<name>.trycloudflare.com/v1/connections/google/callback`. Save the file.
+7. Open `.env` in the repository root in their own editor and fill in `GATEPOINT_GOOGLE_CLIENT_ID=` and `GATEPOINT_GOOGLE_CLIENT_SECRET=` from the client they just created. Save the file. (The callbacks follow the tunnel URL on their own; there is no redirect URI to set.)
 
 (An in-app setup screen may replace this `.env` edit later.)
 

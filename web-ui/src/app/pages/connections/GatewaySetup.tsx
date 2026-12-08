@@ -4,8 +4,12 @@
 // gets its form, callback URLs and status with no change to this file.
 //
 // - The environment wins: a provider it sets shows its values read-only, with the variable names.
-// - Secrets never come back from the gateway. A saved one shows as "•••• set" with a Replace button;
-//   left alone, saving keeps it.
+// - Saved setup stays editable: non-secret fields (client ID, App ID, slug...) show their current
+//   values in place, and saving an edit runs the same live check with the provider as a first save.
+// - Secrets never come back from the gateway. A saved one shows as "•••• set · last updated <time>"
+//   with a Replace button; left alone, saving keeps it. Remove provider clears the saved setup.
+// - Each provider says where it stands: not set up, set up but not yet connected, connected, or its
+//   last connect attempt never came back (usually a callback URL the provider does not have).
 // - Saving applies at once (Connect account uses the new values on the next request).
 // - These are an OAuth app's credentials, not a sign-in: browsers and password managers must not fill the
 //   user's saved Gatepoint login into them (Chrome put the workspace name in GitHub's App ID and the account
@@ -14,6 +18,7 @@
 import React, { useId, useState } from 'react';
 import { ExternalLink, KeyRound } from 'lucide-react';
 import { Button, useToast } from '../../../ui';
+import { lastUsedText } from '../../data/relativeTime';
 import type { Tool } from '../../data/types';
 import CopyField from '../../ui/CopyField';
 import { Notice, Status, type StatusTone } from '../../ui/kit';
@@ -26,12 +31,18 @@ import {
   type ProviderSettingsList,
 } from './providerSettings';
 
+/** Where a provider stands: not set up, set up (connected or not yet), or its last connect never came back. */
 function statusOf(provider: ProviderSettings): { tone: StatusTone; label: string } {
-  if (!provider.configured) return { tone: 'block', label: 'Not configured' };
-  return provider.source === 'env'
-    ? { tone: 'done', label: 'Configured by environment' }
-    : { tone: 'done', label: 'Configured' };
+  if (!provider.configured) return { tone: 'block', label: 'Not set up' };
+  if (provider.connect.lastAttemptUnfinishedAt) return { tone: 'wait', label: "Last connect attempt didn't finish" };
+  return provider.connect.connected
+    ? { tone: 'done', label: 'Set up — connected' }
+    : { tone: 'info', label: 'Set up — not yet connected' };
 }
+
+/** "•••• set · last updated 4 min ago", or "•••• set" when the time is unknown (the environment's). */
+const secretSetText = (provider: ProviderSettings) =>
+  provider.updatedAt ? `•••• set · last updated ${lastUsedText(provider.updatedAt)}` : '•••• set';
 
 const mono = 'font-mono text-[13px] text-gp-fg-1';
 
@@ -78,6 +89,8 @@ const ProviderForm: React.FC<{
   );
   const [replacing, setReplacing] = useState<Set<string>>(() => new Set());
   const [busy, setBusy] = useState<'save' | 'clear' | null>(null);
+  // Remove provider asks once more: Connect stops for everyone until it is set up again.
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The fields the provider refused on the last save, marked invalid and pointed at the message.
   const [refused, setRefused] = useState<string[]>([]);
@@ -111,7 +124,7 @@ const ProviderForm: React.FC<{
     setError(null);
     try {
       await clearProviderSettings(provider.id);
-      toast({ title: `${provider.name} credentials removed`, tone: 'success' });
+      toast({ title: `${provider.name} removed`, description: 'Its saved setup is gone.', tone: 'success' });
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not remove them. Try again.');
@@ -154,7 +167,7 @@ const ProviderForm: React.FC<{
             ) : (
               <div className="flex items-center gap-3">
                 <span id={id} className="text-gp-fg-1">
-                  •••• set
+                  {secretSetText(provider)}
                 </span>
                 <Button
                   type="button"
@@ -185,19 +198,45 @@ const ProviderForm: React.FC<{
           {/* The gateway asks the provider before it stores anything, which can take a few seconds. */}
           {busy === 'save' && provider.verifies ? `Checking with ${provider.name}…` : `Save ${provider.name}`}
         </Button>
-        {provider.source === 'dashboard' ? (
+        {provider.source === 'dashboard' && !confirmRemove ? (
           <Button
             type="button"
             variant="secondary"
+            size="sm"
+            disabled={busy !== null}
+            onClick={() => setConfirmRemove(true)}
+          >
+            Remove provider
+          </Button>
+        ) : null}
+      </div>
+      {provider.source === 'dashboard' && confirmRemove ? (
+        <div role="group" aria-label={`Remove ${provider.name}`} className="flex flex-wrap items-center gap-2">
+          <p className="text-gp-fg-1">
+            Remove {provider.name}&apos;s saved setup? No one can connect through {provider.name} until it is set up
+            again.
+          </p>
+          <Button
+            type="button"
+            variant="primary"
             size="sm"
             loading={busy === 'clear'}
             disabled={busy !== null}
             onClick={clear}
           >
-            Remove saved credentials
+            Remove {provider.name}
           </Button>
-        ) : null}
-      </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy !== null}
+            onClick={() => setConfirmRemove(false)}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : null}
     </form>
   );
 };

@@ -4,8 +4,13 @@
 // (providers/credentials.ts), with no restart.
 //
 // - GET lists every provider: its spec, whether it is configured and by what (env, dashboard or
-//   none), its values with every secret replaced by { set }, and the callback URLs to register.
-// - PUT /:id saves values. Refused with 409 set_by_environment while the environment supplies the
+//   none), its values with every secret replaced by { set } (non-secret values as they are, so they
+//   can be edited in place), when the dashboard's values were last saved, the callback URLs to
+//   register (exactly the redirect URIs its flows send: providerCallbackUrlList), and whether
+//   connecting through it has worked and whether the last attempt never came back
+//   (providers/connectStatus.ts).
+// - PUT /:id saves values, for a first save and an edit alike: a field left out (or empty) keeps its
+//   saved value, and the whole result is checked as on a first save. Refused with 409 set_by_environment while the environment supplies the
 //   provider (the environment always wins, so a saved value would silently do nothing). Before
 //   anything is stored the values are checked offline (checkProviderValues: every field set, the
 //   shapes the provider guarantees) and then with the provider itself (its spec's verify): 422
@@ -34,11 +39,13 @@ import {
   credentialSource,
   dashboardValues,
   deleteProviderSettings,
+  providerCallbackUrlList,
   providerConfig,
   providerCredentials,
   saveProviderSettings,
   verifyProviderValues,
 } from "../../providers/credentials";
+import { providerConnectStatus } from "../../providers/connectStatus";
 import { providerSetup, type ProviderSetupSpec } from "../../providers/setup";
 import { AUDIT_EVENTS, extractAuditContext, logAuditEvent } from "../../services/auditLog";
 
@@ -56,9 +63,12 @@ const putSchema = z.object({ values: z.record(z.unknown()), skip_verification: z
 type FieldValue = string | null | { set: boolean };
 
 /** One provider as GET lists it (and PUT/DELETE answer). Never contains a secret. */
-export function providerJson(id: string, spec: ProviderSetupSpec) {
-  const publicBaseUrl = getConfig().oauth.publicBaseUrl;
+export async function providerJson(id: string, spec: ProviderSetupSpec) {
   const source = credentialSource(id);
+  const [row, connect] = await Promise.all([
+    prisma.providerSetting.findUnique({ where: { provider: id }, select: { updatedAt: true } }),
+    providerConnectStatus(prisma, id),
+  ]);
   const values = providerCredentials(id);
   return {
     id,
@@ -70,12 +80,18 @@ export function providerJson(id: string, spec: ProviderSetupSpec) {
       env: field.env,
       secret: field.secret === true,
     })),
-    callback_urls: spec.callbackPaths.map((path) => `${publicBaseUrl}${path}`),
+    callback_urls: providerCallbackUrlList(id),
     docs_url: spec.docsUrl,
     create_app: spec.createApp ?? null,
     /** Saving asks the provider to accept the values first. */
     verifies: spec.verify !== undefined,
     status: { configured: values !== null, source },
+    /** When the dashboard's values were last saved (null when it holds none). */
+    updated_at: row ? row.updatedAt.toISOString() : null,
+    connect: {
+      connected: connect.connected,
+      last_attempt_unfinished_at: connect.lastAttemptUnfinishedAt?.toISOString() ?? null,
+    },
     values: Object.fromEntries(
       spec.fields.map((field): [string, FieldValue] => {
         const value = values?.[field.key] || null;
@@ -109,7 +125,7 @@ router.get(
     res.set("Cache-Control", "no-store");
     res.json({
       vault_configured: getConfig().vault.configured,
-      providers: configurableProviders().map(({ id, spec }) => providerJson(id, spec)),
+      providers: await Promise.all(configurableProviders().map(({ id, spec }) => providerJson(id, spec))),
     });
   }),
 );
@@ -169,7 +185,7 @@ router.put(
       extractAuditContext(req),
     );
     res.set("Cache-Control", "no-store");
-    res.json({ provider: providerJson(id, spec) });
+    res.json({ provider: await providerJson(id, spec) });
   }),
 );
 
@@ -188,7 +204,7 @@ router.delete(
       );
     }
     res.set("Cache-Control", "no-store");
-    res.json({ provider: providerJson(id, spec) });
+    res.json({ provider: await providerJson(id, spec) });
   }),
 );
 

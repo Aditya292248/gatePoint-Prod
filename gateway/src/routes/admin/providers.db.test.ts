@@ -259,8 +259,12 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
     expect(firstUrl.searchParams.get("client_id")).toBe(FIRST_CLIENT);
     expect(firstUrl.searchParams.get("redirect_uri")).toBe("http://localhost:3000/v1/connections/google/callback");
 
-    // A new client id alone: the saved secret is kept.
+    // A new client id alone: the saved secret is kept, and Google is asked again about the edited values.
+    const checksBefore = tokenRequests.length;
     expect((await put(owner.tokens.admin, "google", { clientId: SECOND_CLIENT })).status).toBe(200);
+    expect(tokenRequests).toHaveLength(checksBefore + 1);
+    expect(tokenRequests.at(-1)?.get("client_id")).toBe(SECOND_CLIENT);
+    expect(tokenRequests.at(-1)?.get("client_secret")).toBe(GOOGLE_SECRET);
     const second = await startGoogle();
     expect(new URL(second.headers.location).searchParams.get("client_id")).toBe(SECOND_CLIENT);
     expect(credentials.providerConfig("google")?.clientSecret).toBe(GOOGLE_SECRET);
@@ -295,6 +299,34 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
       expect(text).not.toContain(FIRST_CLIENT);
       expect(text).not.toContain(SECOND_CLIENT);
     }
+  });
+
+  it("shows saved non-secret values for editing, with when they were saved and the connect status", async () => {
+    const google = providerIn((await list(owner.tokens.admin)).body, "google");
+    expect(google.values).toEqual({ clientId: SECOND_CLIENT, clientSecret: { set: true } });
+    const stored = await prisma.providerSetting.findUniqueOrThrow({ where: { provider: "google" } });
+    expect(google.updated_at).toBe(stored.updatedAt.toISOString());
+    expect(google.connect).toEqual({
+      connected: expect.any(Boolean),
+      last_attempt_unfinished_at: expect.toSatisfy((value: unknown) => value === null || typeof value === "string"),
+    });
+    // The environment's GitHub has no dashboard row.
+    expect(providerIn((await list(owner.tokens.admin)).body, "github").updated_at).toBeNull();
+  });
+
+  it("re-checks an edit with Google, and keeps the saved values when Google refuses it (negative case)", async () => {
+    const checksBefore = tokenRequests.length;
+    const refused = await put(owner.tokens.admin, "google", { clientId: "edited-typo.apps.googleusercontent.com" });
+    expect(refused.status, JSON.stringify(refused.body)).toBe(422);
+    expect(refused.body.error).toMatchObject({ code: "provider_rejected", details: { fields: ["clientId"] } });
+    expect(tokenRequests).toHaveLength(checksBefore + 1);
+    // The edit was checked with the saved secret, which never left the gateway otherwise.
+    expect(tokenRequests.at(-1)?.get("client_secret")).toBe(GOOGLE_SECRET);
+    expect(credentials.providerConfig("google")?.clientId).toBe(SECOND_CLIENT);
+    expect(providerIn((await list(owner.tokens.admin)).body, "google").values).toEqual({
+      clientId: SECOND_CLIENT,
+      clientSecret: { set: true },
+    });
   });
 
   it("saves without the live check when asked to, and audits that it was skipped", async () => {

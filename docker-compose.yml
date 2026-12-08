@@ -82,10 +82,10 @@ services:
       # in as a demo user offline instead). See "Sign in with Google" and "Connect Gmail" in the README.
       GOOGLE_CLIENT_ID: ${GATEPOINT_GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GATEPOINT_GOOGLE_CLIENT_SECRET:-}
-      # With the tunnel: <tunnel URL>/v1/connections/google/callback (and register it at Google).
-      GOOGLE_REDIRECT_URI: ${GATEPOINT_GOOGLE_REDIRECT_URI:-http://localhost:${GATEPOINT_GATEWAY_PORT:-3000}/v1/connections/google/callback}
-      # Sign in with Google returns to /v1/portal/google/callback on GOOGLE_REDIRECT_URI's host
-      # unless this is set; register that URI at Google as well.
+      # Every provider's callback follows PUBLIC_BASE_URL below (<PUBLIC_BASE_URL>/v1/connections/google/callback
+      # and /v1/portal/google/callback for Google), so with the tunnel there is nothing to set here: Gateway
+      # setup lists the exact URLs to register. Set these only to send Google a different URL on purpose.
+      GOOGLE_REDIRECT_URI: ${GATEPOINT_GOOGLE_REDIRECT_URI:-}
       GOOGLE_SIGNIN_REDIRECT_URI: ${GATEPOINT_GOOGLE_SIGNIN_REDIRECT_URI:-}
       # The web UI as the browser sees it (the consent screen lives there). The tunnel URL with the tunnel.
       WEB_APP_URL: ${GATEPOINT_WEB_APP_URL:-http://localhost:${GATEPOINT_WEB_PORT:-5173}}

@@ -140,10 +140,17 @@ const providerWire = (
   id: keyof typeof PROVIDER_SPECS,
   source: 'env' | 'dashboard' | 'none',
   values: Record<string, string | null | { set: boolean }> = {},
+  extra: Record<string, unknown> = {},
 ) => {
   const spec = PROVIDER_SPECS[id];
   const empty = Object.fromEntries(spec.fields.map((f) => [f.key, f.secret ? { set: false } : null]));
-  return { id, ...spec, status: { configured: source !== 'none', source }, values: { ...empty, ...values } };
+  return {
+    id,
+    ...spec,
+    status: { configured: source !== 'none', source },
+    values: { ...empty, ...values },
+    ...extra,
+  };
 };
 
 const providersList = (providers: unknown[], vaultConfigured = true) => ({
@@ -532,7 +539,7 @@ describe('ConnectionsPage', () => {
 
     await screen.findByRole('region', { name: 'Google setup' });
     const google = within(screen.getByRole('region', { name: 'Google setup' }));
-    expect(google.getByText('Configured by environment')).toBeInTheDocument();
+    expect(google.getByText('Set up — not yet connected')).toBeInTheDocument();
     expect(google.getByText('Set by environment (read-only)')).toBeInTheDocument();
     expect(google.getByText('GOOGLE_CLIENT_ID')).toBeInTheDocument();
     expect(google.getByText('env-client')).toBeInTheDocument();
@@ -672,7 +679,7 @@ describe('Missing gateway configuration', () => {
     expect(within(setup).getByText('Gateway setup')).toHaveFocus();
 
     const google = within(within(setup).getByRole('region', { name: 'Google setup' }));
-    expect(google.getByText('Not configured')).toBeInTheDocument();
+    expect(google.getByText('Not set up')).toBeInTheDocument();
     expect(google.getByRole('link', { name: /console\.cloud\.google\.com/ })).toHaveAttribute(
       'href',
       'https://console.cloud.google.com/apis/credentials',
@@ -691,7 +698,7 @@ describe('Missing gateway configuration', () => {
     expect(putCall?.body).toEqual({ values: { clientId: 'new-client', clientSecret: 'new-secret' } });
     expect(putCall?.headers['x-csrf-token']).toBe('csrf-token');
     const after = within(screen.getByRole('region', { name: 'Google setup' }));
-    expect(await after.findByText('Configured')).toBeInTheDocument();
+    expect(await after.findByText('Set up — not yet connected')).toBeInTheDocument();
     expect(after.getByText('•••• set')).toBeInTheDocument();
   });
 
@@ -735,7 +742,10 @@ describe('Missing gateway configuration', () => {
       values: { clientSecret: 'rotated' },
     });
 
-    await user.click(github.getByRole('button', { name: 'Remove saved credentials' }));
+    await user.click(github.getByRole('button', { name: 'Remove provider' }));
+    // It asks once more before anything is removed.
+    expect(api.calls.some((call) => call.method === 'DELETE')).toBe(false);
+    await user.click(github.getByRole('button', { name: 'Remove GitHub' }));
     await waitFor(() => expect(api.calls.some((call) => call.method === 'DELETE')).toBe(true));
     expect(api.calls.find((call) => call.method === 'DELETE')?.path).toBe('/v1/admin/providers/github');
   });
@@ -1468,5 +1478,159 @@ describe('GitHub', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     // The GitHub tile now offers Connect.
     expect(await (await tile('GitHub')).findByRole('link', { name: 'Connect a GitHub account' })).toBeInTheDocument();
+  });
+});
+
+describe('Recovering from a provider app that is set up wrong', () => {
+  const GOOGLE_CALLBACKS = [
+    'https://gatepoint.test/v1/connections/google/callback',
+    'https://gatepoint.test/v1/portal/google/callback',
+  ];
+  /** Google saved in the dashboard; `connected` says whether connecting through it has ever worked. */
+  const savedGoogle = ({ connected = false, unfinishedAt = null as string | null } = {}) =>
+    providerWire(
+      'google',
+      'dashboard',
+      { clientId: 'saved-client.apps.googleusercontent.com', clientSecret: { set: true } },
+      {
+        updated_at: ago(5 * 60_000),
+        connect: { connected, last_attempt_unfinished_at: unfinishedAt },
+      },
+    );
+  const attempts = (unfinished: unknown[]) => ({
+    'GET /v1/dashboard/connect-attempts': () => json(200, { unfinished }),
+  });
+  const googleAttempt = { provider: 'google', connector_id: 'gmail', started_at: ago(3 * 60_000) };
+  const bannerOf = async () => {
+    const title = await screen.findByText("Connecting Google didn't finish.");
+    return title.closest('div[class*="rounded-lg"]') as HTMLElement;
+  };
+
+  it('shows the saved non-secret values in Edit setup on a tool page, and never a secret', async () => {
+    const user = userEvent.setup();
+    renderPage({ connections: [], admin: true, providers: [savedGoogle({ connected: true })] });
+
+    await user.click(await screen.findByRole('button', { name: 'Edit setup' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Google setup' });
+    expect(within(dialog).getByLabelText(/Client ID/)).toHaveValue('saved-client.apps.googleusercontent.com');
+    expect(within(dialog).getByText('•••• set · last updated 5 min ago')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Replace Client secret' })).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/Client secret/, { selector: 'input' })).not.toBeInTheDocument();
+  });
+
+  it('offers no Edit setup to someone who is not an instance admin (negative case)', async () => {
+    renderPage({ connections: [] });
+    await screen.findByRole('link', { name: /Connect account/ });
+    expect(screen.queryByRole('button', { name: 'Edit setup' })).not.toBeInTheDocument();
+  });
+
+  it('stops the first Connect at a pre-flight with the callback URLs, the console, Continue and Edit setup', async () => {
+    const user = userEvent.setup();
+    renderPage({ connections: [], admin: true, providers: [savedGoogle()] });
+
+    await user.click(await screen.findByRole('link', { name: /Connect account/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Before you connect Gmail' });
+    expect(dialog).toHaveTextContent('Make sure these callback URLs are registered at Google:');
+    for (const url of GOOGLE_CALLBACKS) {
+      expect(within(dialog).getByRole('button', { name: `Copy the Google callback URL ${url}` })).toBeInTheDocument();
+    }
+    expect(within(dialog).getByRole('link', { name: 'Open Google settings' })).toHaveAttribute(
+      'href',
+      'https://console.cloud.google.com/apis/credentials',
+    );
+    expect(within(dialog).getByRole('link', { name: 'Continue to Google' })).toHaveAttribute('href', START_URL);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Edit setup' }));
+    expect(await screen.findByRole('dialog', { name: 'Edit Google setup' })).toBeInTheDocument();
+  });
+
+  it('goes straight to the provider once connecting has worked (negative case)', async () => {
+    const user = userEvent.setup();
+    renderPage({ connections: [], admin: true, providers: [savedGoogle({ connected: true })] });
+    const connect = await screen.findByRole('link', { name: /Connect account/ });
+    expect(connect).toHaveAttribute('href', START_URL);
+    // The page lets the link go; jsdom cannot navigate, so the test stops it after the page has had its say.
+    const stop = (event: Event) => event.preventDefault();
+    document.addEventListener('click', stop);
+    try {
+      await user.click(connect);
+    } finally {
+      document.removeEventListener('click', stop);
+    }
+    expect(screen.queryByRole('dialog', { name: /Before you connect/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the pre-flight again after an attempt that never came back, even once connected', async () => {
+    const user = userEvent.setup();
+    renderPage({
+      connections: [],
+      admin: true,
+      providers: [savedGoogle({ connected: true })],
+      routes: attempts([googleAttempt]),
+    });
+    await user.click(await screen.findByRole('link', { name: /Connect account/ }));
+    expect(await screen.findByRole('dialog', { name: 'Before you connect Gmail' })).toHaveTextContent(
+      "The last attempt to connect through Google didn't come back to Gatepoint.",
+    );
+  });
+
+  it("says a connect didn't finish, with the callback URL to register and the fixes", async () => {
+    const user = userEvent.setup();
+    renderPage({
+      connections: [],
+      admin: true,
+      providers: [savedGoogle({ unfinishedAt: googleAttempt.started_at })],
+      routes: attempts([googleAttempt]),
+    });
+
+    const banner = await bannerOf();
+    expect(banner).toHaveTextContent(
+      'If you saw "redirect_uri mismatch" or "redirect_uri is not associated", add these callback URLs at Google:',
+    );
+    expect(
+      within(banner).getByRole('button', { name: `Copy the Google callback URL ${GOOGLE_CALLBACKS[0]}` }),
+    ).toBeInTheDocument();
+    expect(within(banner).getByRole('link', { name: 'Open Google settings' })).toBeInTheDocument();
+    await user.click(within(banner).getByRole('button', { name: 'Edit setup' }));
+    expect(await screen.findByRole('dialog', { name: 'Edit Google setup' })).toBeInTheDocument();
+  });
+
+  it("tells a member a connect didn't finish and who can fix it, with no setup details (negative case)", async () => {
+    renderPage({ connections: [], routes: attempts([googleAttempt]) });
+    const banner = await bannerOf();
+    expect(banner).toHaveTextContent('ask whoever runs this Gatepoint server to check its Google setup');
+    expect(within(banner).queryByRole('button', { name: /Copy the Google callback URL/ })).not.toBeInTheDocument();
+    expect(within(banner).queryByRole('button', { name: 'Edit setup' })).not.toBeInTheDocument();
+  });
+
+  it('shows no banner when every attempt came back (negative case)', async () => {
+    renderPage({ connections: [], admin: true, providers: [savedGoogle({ connected: true })], routes: attempts([]) });
+    await screen.findByRole('link', { name: /Connect account/ });
+    expect(screen.queryByText(/didn't finish/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['redirect_uri_mismatch', /Google refused the callback URL Gatepoint sent/],
+    ['invalid_client', /Google doesn't recognize the app credentials saved in Gatepoint/],
+  ])('maps a provider error ?error=%s to its message, with the fix', async (code, message) => {
+    const user = userEvent.setup();
+    renderPage({ path: `/connections/gmail?error=${code}&connector=gmail`, admin: true, providers: [savedGoogle()] });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(
+      within(alert).getByRole('button', { name: `Copy the Google callback URL ${GOOGLE_CALLBACKS[0]}` }),
+    ).toBeInTheDocument();
+    expect(within(alert).getByRole('link', { name: 'Open Google settings' })).toBeInTheDocument();
+    await user.click(within(alert).getByRole('button', { name: 'Edit setup' }));
+    expect(await screen.findByRole('dialog', { name: 'Edit Google setup' })).toBeInTheDocument();
+  });
+
+  it('maps ?error=redirect_uri_mismatch for a member too, pointing to whoever runs the server', async () => {
+    renderPage({ path: '/connections/gmail?error=redirect_uri_mismatch&connector=gmail' });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/Google refused the callback URL Gatepoint sent/);
+    expect(alert).toHaveTextContent('Ask whoever runs this Gatepoint server to check its setup.');
+    expect(within(alert).queryByRole('button', { name: 'Edit setup' })).not.toBeInTheDocument();
   });
 });
