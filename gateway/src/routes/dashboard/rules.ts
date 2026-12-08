@@ -207,6 +207,8 @@ router.get(
         connector_id: action.connectorId,
         verb: action.verb,
         title: action.title,
+        // What it does, from the manifest: the tool list on a tool's page shows it.
+        description: action.description,
         risk_tier: action.riskTier,
         // The upstream OAuth scopes it needs: an account whose granted scopes cover them can run it.
         scopes: [...action.scopes],

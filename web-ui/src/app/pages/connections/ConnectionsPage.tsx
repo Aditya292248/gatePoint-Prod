@@ -21,14 +21,13 @@ import { useAuth } from '../../../context/AuthContext';
 import { Button, Dialog, DialogClose, EmptyState, Skeleton, useToast } from '../../../ui';
 import { fetchPermissions } from '../../data/api';
 import { lastUsedText } from '../../data/relativeTime';
-import { ALL_AGENTS, type PermissionAction, type RuleSet, type Tool } from '../../data/types';
+import type { PermissionAction, RuleSet, Tool } from '../../data/types';
 import { useReloadableResource } from '../../data/useReloadableResource';
 import PageHead from '../../shell/PageHead';
 import BrandMark from '../../ui/BrandMark';
-import { DECISION_META } from '../../ui/decisions';
+import RowMenu from '../../ui/RowMenu';
 import { LoadError, Notice, Panel, Status, Tabs } from '../../ui/kit';
-import { card, cx, fieldControl, iconButton, textLink, toneText } from '../../ui/styles';
-import { ruleOf } from '../permissions/rules';
+import { card, cx, fieldControl, iconButton, textLink } from '../../ui/styles';
 import { disconnectConnection, fetchConnections, type Connection } from './api';
 import {
   connectUrl,
@@ -41,6 +40,7 @@ import {
   type Provider,
 } from './connectors';
 import GatewaySetup, { ProviderSetup } from './GatewaySetup';
+import ToolActions from './ToolActions';
 import { connectErrorMessage, connectionErrorMessage } from './messages';
 import { fetchProviderSettings, type ProviderSettingsList } from './providerSettings';
 
@@ -151,16 +151,19 @@ const ConnectionRow: React.FC<{
             </a>
           </Button>
         ) : null}
-        {canDisconnect ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => onDisconnect(connection)}
-            aria-label={`Disconnect ${connection.accountEmail}`}
-          >
-            Disconnect
-          </Button>
-        ) : null}
+        {/* Everything else on the account is in its menu. Delete (remove the saved row too) joins it
+            with the disconnect flow (claude/disconnect-flow-8dbfa3). */}
+        <RowMenu
+          label={`Actions for ${connection.accountEmail}`}
+          items={[
+            ...(!broken && canReconnect && canConnect && reconnectHref
+              ? [{ label: 'Reconnect', href: reconnectHref, onSelect: () => undefined }]
+              : []),
+            ...(canDisconnect
+              ? [{ label: 'Disconnect', tone: 'danger' as const, onSelect: () => onDisconnect(connection) }]
+              : []),
+          ]}
+        />
       </div>
     </li>
   );
@@ -448,80 +451,6 @@ const Catalog: React.FC<{
   );
 };
 
-/**
- * A tool's actions, each with what every agent gets by default (the All agents row on Permissions),
- * searchable. Changing a default happens on Permissions; this only shows it.
- */
-const ActionsPanel: React.FC<{ tool: Tool; actions: PermissionAction[]; rules: RuleSet | null }> = ({
-  tool,
-  actions,
-  rules,
-}) => {
-  const [query, setQuery] = useState('');
-  const own = actions.filter((action) => action.toolId === tool.id);
-  const needle = query.trim().toLowerCase();
-  const shown = own.filter((action) => !needle || action.title.toLowerCase().includes(needle));
-  return (
-    <Panel
-      title={`Actions (${own.length})`}
-      headingId={`tool-${tool.id}-actions`}
-      actions={
-        <Link to="/permissions" className={textLink}>
-          Change rules
-        </Link>
-      }
-    >
-      {own.length > 6 ? (
-        <div className="border-b border-gp-line px-5 py-3 max-md:px-4">
-          <label className="relative block">
-            <span className="sr-only">Search {tool.name} actions</span>
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gp-fg-3"
-            />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search actions"
-              className={cx(fieldControl, '!h-9 pl-9')}
-            />
-          </label>
-        </div>
-      ) : null}
-      {shown.length ? (
-        <ul aria-label={`${tool.name} actions`}>
-          {shown.map((action) => {
-            const rule = rules ? ruleOf(rules, ALL_AGENTS, action.id) : null;
-            const conditions = rule ? rule.conditions.length : 0;
-            return (
-              <li
-                key={action.id}
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-gp-line px-5 py-3 first:border-t-0 max-md:px-4"
-              >
-                <span className="min-w-0 flex-1 text-sm/normal text-white">{action.title}</span>
-                {rule ? (
-                  <span
-                    className={cx('text-right text-[13px]/normal font-medium', toneText[rule.decision])}
-                    aria-label={`By default: ${DECISION_META[rule.decision].label}${conditions ? ', with conditions' : ''}`}
-                  >
-                    {DECISION_META[rule.decision].label}
-                    {conditions ? <span className="font-normal text-gp-fg-2">, with conditions</span> : null}
-                  </span>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="px-5 py-5 text-sm/normal text-gp-fg-2 max-md:px-4">
-          {own.length ? 'No actions match your search.' : `Gatepoint lists no actions for ${tool.name}.`}
-        </p>
-      )}
-    </Panel>
-  );
-};
-
 /** The accounts connected to one tool, on its page. */
 const AccountsPanel: React.FC<{
   tool: Tool;
@@ -536,7 +465,7 @@ const AccountsPanel: React.FC<{
   // offer the buttons and let the gateway refuse anyone who is not the owner or an admin.
   const identityKnown = !!user?.email;
   return (
-    <Panel title={`Accounts (${connections.length})`} headingId={`tool-${tool.id}-title`}>
+    <Panel title={`Connected accounts (${connections.length})`} headingId={`tool-${tool.id}-title`}>
       <ul aria-label={`Connected ${tool.name} accounts`}>
         {connections.map((connection) => {
           const isOwner = identityKnown && sameEmail(user?.email, connection.ownerEmail);
@@ -567,9 +496,12 @@ const ToolDetail: React.FC<{
   actions: PermissionAction[] | null;
   rules: RuleSet | null;
   isAdmin: boolean;
+  /** May change rules: a workspace admin. */
+  canEdit: boolean;
   onSetUp?: (tool: Tool) => void;
   onDisconnect: (connection: Connection) => void;
-}> = ({ tool, connections, actions, rules, isAdmin, onSetUp, onDisconnect }) => {
+  onSaved: () => void;
+}> = ({ tool, connections, actions, rules, isAdmin, canEdit, onSetUp, onDisconnect, onSaved }) => {
   const state = stateOf(tool, connections.length);
   const href = connectUrl(tool, returnPathOf(tool));
   const provider = providerOf(tool);
@@ -635,7 +567,7 @@ const ToolDetail: React.FC<{
         />
       ) : null}
 
-      {actions ? <ActionsPanel tool={tool} actions={actions} rules={rules} /> : null}
+      {actions ? <ToolActions tool={tool} actions={actions} rules={rules} canEdit={canEdit} onSaved={onSaved} /> : null}
     </>
   );
 };
@@ -764,8 +696,10 @@ const ConnectionsPage: React.FC = () => {
           actions={data.actions}
           rules={data.rules}
           isAdmin={data.isAdmin}
+          canEdit={data.isAdmin}
           onSetUp={onSetUp}
           onDisconnect={setDisconnecting}
+          onSaved={() => void reload()}
         />
       </>
     ) : (

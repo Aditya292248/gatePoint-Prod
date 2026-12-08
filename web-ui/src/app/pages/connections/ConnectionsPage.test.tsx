@@ -231,6 +231,15 @@ const abilities = (rowQueries: ReturnType<typeof within>, email: string) =>
 const row = async (email: string) =>
   (await screen.findByRole('heading', { name: email, level: 3 })).closest('li') as HTMLElement;
 
+/** Opens an account's ⋯ menu and returns it. */
+const menuOf = async (user: ReturnType<typeof userEvent.setup>, email: string) => {
+  await user.click(await screen.findByRole('button', { name: `Actions for ${email}` }));
+  return within(screen.getByRole('menu', { name: `Actions for ${email}` }));
+};
+
+const disconnect = async (user: ReturnType<typeof userEvent.setup>, email: string) =>
+  user.click((await menuOf(user, email)).getByRole('menuitem', { name: 'Disconnect' }));
+
 /** A tool's tile in the catalog. */
 const tile = async (name: string) =>
   within(
@@ -300,30 +309,6 @@ describe('ConnectionsPage', () => {
     const connect = screen.getAllByRole('link', { name: 'Connect another account for Gmail' });
     expect(connect).toHaveLength(1);
     expect(connect[0]).toHaveAttribute('href', START_URL);
-  });
-
-  it('lists each action with what every agent gets by default, and links to Permissions to change it', async () => {
-    renderPage({
-      routes: {
-        'GET /v1/dashboard/rules': () =>
-          json(200, {
-            ...rules(),
-            agents: [],
-            cells: [cell('gmail.search_messages', 'ALLOW'), cell('gmail.forward', 'ASK')],
-          }),
-      },
-    });
-
-    const list = within(await screen.findByRole('list', { name: 'Gmail actions' }));
-    expect(list.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Search emailAllow',
-      'Read an emailBlock',
-      'Create a draftBlock',
-      'Forward an emailAsk for approval',
-    ]);
-    expect(screen.getByRole('link', { name: 'Change rules' })).toHaveAttribute('href', '/permissions');
-    // Four actions need no search box (negative case).
-    expect(screen.queryByRole('searchbox', { name: 'Search Gmail actions' })).not.toBeInTheDocument();
   });
 
   it('lists every tool as a tile with its number of actions and what can be done with it', async () => {
@@ -903,7 +888,7 @@ describe('Disconnect', () => {
       },
     });
 
-    await user.click(await screen.findByRole('button', { name: 'Disconnect priya@acme.test' }));
+    await disconnect(user, 'priya@acme.test');
 
     const dialog = await screen.findByRole('dialog', { name: 'Disconnect priya@acme.test?' });
     expect(dialog).toHaveTextContent("revokes Gatepoint's access at Google");
@@ -934,7 +919,7 @@ describe('Disconnect', () => {
       },
     });
 
-    await user.click(await screen.findByRole('button', { name: 'Disconnect priya@acme.test' }));
+    await disconnect(user, 'priya@acme.test');
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disconnect' }));
 
     await waitFor(() => expect(reads).toBe(2));
@@ -946,7 +931,7 @@ describe('Disconnect', () => {
     const user = userEvent.setup();
     const api = renderPage();
 
-    await user.click(await screen.findByRole('button', { name: 'Disconnect priya@acme.test' }));
+    await disconnect(user, 'priya@acme.test');
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -963,7 +948,7 @@ describe('Disconnect', () => {
       },
     });
 
-    await user.click(await screen.findByRole('button', { name: 'Disconnect priya@acme.test' }));
+    await disconnect(user, 'priya@acme.test');
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disconnect' }));
 
     // Radix briefly renders a second, screen-reader-only copy of a new toast, so allow either count.
@@ -977,7 +962,7 @@ describe('Disconnect', () => {
       routes: { 'DELETE /v1/dashboard/connections/c1': () => apiError(403, 'insufficient_role', 'nope') },
     });
 
-    await user.click(await screen.findByRole('button', { name: 'Disconnect priya@acme.test' }));
+    await disconnect(user, 'priya@acme.test');
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
 
@@ -988,29 +973,190 @@ describe('Disconnect', () => {
   });
 
   it('shows Disconnect only to the owner or an admin', async () => {
-    // A member: only their own connection.
+    const user = userEvent.setup();
+    // A member: only their own connection, which they can also reconnect.
     renderPage({ admin: false });
     await row('priya@acme.test');
-    expect(screen.getByRole('button', { name: 'Disconnect priya@acme.test' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Disconnect sam.shared@acme.test' })).not.toBeInTheDocument();
+    const mine = await menuOf(user, 'priya@acme.test');
+    expect(mine.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Reconnect', 'Disconnect']);
+    expect(mine.getByRole('menuitem', { name: 'Reconnect' })).toHaveAttribute('href', START_URL);
+    // Someone else's account has nothing this member may do, so no menu at all.
+    expect(screen.queryByRole('button', { name: 'Actions for sam.shared@acme.test' })).not.toBeInTheDocument();
   });
 
   it("shows an admin Disconnect on everyone's connections", async () => {
+    const user = userEvent.setup();
     renderPage({ admin: true });
 
     await row('priya@acme.test');
-    expect(screen.getByRole('button', { name: 'Disconnect priya@acme.test' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Disconnect sam.shared@acme.test' })).toBeInTheDocument();
+    expect((await menuOf(user, 'priya@acme.test')).getByRole('menuitem', { name: 'Disconnect' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    const theirs = await menuOf(user, 'sam.shared@acme.test');
+    expect(theirs.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Disconnect']);
   });
 
   it('offers Disconnect and Reconnect when it cannot tell who the person is (Google sign-in stores no email); the gateway decides', async () => {
+    const user = userEvent.setup();
     window.localStorage.removeItem('gatepoint.portalEmail');
     renderPage({ admin: false, connections: [wire({ status: 'ERROR' })] });
 
     await row('priya@acme.test');
-    expect(screen.getByRole('button', { name: 'Disconnect priya@acme.test' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Reconnect priya@acme.test' })).toBeInTheDocument();
+    expect((await menuOf(user, 'priya@acme.test')).getByRole('menuitem', { name: 'Disconnect' })).toBeInTheDocument();
     expect(screen.queryByText(/\(you\)/)).not.toBeInTheDocument();
+  });
+});
+
+describe("A tool's tools list", () => {
+  type Effect = 'ALLOW' | 'ASK' | 'BLOCK';
+  const tiered = (id: string, verb: string, title: string, tier: string, effect: Effect) => ({
+    ...action(id, verb, title, []),
+    description: `${title} (what it does).`,
+    risk_tier: tier,
+    default_effect: effect,
+    args: id === 'gmail.forward' ? ['messageId', 'to'] : [],
+  });
+  const ACTIONS = (readDefault: Effect = 'ALLOW') => [
+    tiered('gmail.search_messages', 'read', 'Search email', 'READ', readDefault),
+    tiered('gmail.get_message', 'read', 'Read an email', 'READ', readDefault),
+    tiered('gmail.create_draft', 'create', 'Create a draft', 'WRITE', 'ASK'),
+    tiered('gmail.forward', 'send', 'Forward an email', 'WRITE', 'ASK'),
+  ];
+
+  /**
+   * A gateway that keeps the All agents cells: GET /v1/dashboard/rules answers from them, and
+   * PATCH /v1/dashboard/rules/* writes them, as the grid save does.
+   */
+  function gateway({ admin = true, readDefault = 'ALLOW' as Effect, start = {} as Record<string, Effect> } = {}) {
+    const actions = ACTIONS(readDefault);
+    const cells: Record<string, Effect> = Object.fromEntries(actions.map((a) => [a.id, a.default_effect]));
+    Object.assign(cells, start);
+    const api = renderPage({
+      admin,
+      routes: {
+        'GET /v1/dashboard/rules': () =>
+          json(200, {
+            ...rules({ admin, actions }),
+            cells: Object.entries(cells).map(([id, effect]) => cell(id, effect)),
+          }),
+        'PATCH /v1/dashboard/rules/*': (call) => {
+          for (const change of (call.body as { changes: Array<{ action_id: string; effect: Effect }> }).changes) {
+            cells[change.action_id] = change.effect;
+          }
+          return json(200, { saved: [], cleared: [], unchanged: [] });
+        },
+      },
+    });
+    const patches = () =>
+      api.calls
+        .filter((c) => c.method === 'PATCH')
+        .map((c) => (c.body as { changes: Array<{ action_id: string; effect: string }> }).changes);
+    return { cells, patches };
+  }
+
+  const toolRow = async (title: string) =>
+    within((await screen.findByRole('checkbox', { name: new RegExp(`^${title}:`) })).closest('li') as HTMLElement);
+
+  it('lists each tool with its tick, its own rule and its risk, grouped by verb with a status per group', async () => {
+    const user = userEvent.setup();
+    gateway({ start: { 'gmail.forward': 'BLOCK' } });
+
+    const read = within(await screen.findByRole('region', { name: 'Read tools' }));
+    expect(read.getByRole('heading', { name: 'Read · All on' })).toBeInTheDocument();
+    expect(read.getByRole('checkbox', { name: 'Search email: on' })).toBeChecked();
+    expect(read.getByRole('combobox', { name: 'Rule for Search email' })).toHaveValue('allow');
+    expect(read.getAllByText('Read-only')).toHaveLength(2);
+    const send = within(screen.getByRole('region', { name: 'Send / Share tools' }));
+    expect(send.getByRole('heading', { name: 'Send / Share · All off' })).toBeInTheDocument();
+    expect(send.getByRole('checkbox', { name: 'Forward an email: off' })).not.toBeChecked();
+    expect(screen.getByRole('heading', { name: /Tools \(3 of 4 on\)/ })).toBeInTheDocument();
+
+    await user.click(send.getByRole('button', { name: 'Show details for Forward an email' }));
+    expect(send.getByText('messageId')).toBeInTheDocument();
+    expect(send.getByRole('link', { name: 'Customize per agent or add a condition' })).toHaveAttribute(
+      'href',
+      '/permissions?tool=gmail&verb=send',
+    );
+    expect(screen.getByRole('link', { name: 'Advanced rules' })).toHaveAttribute('href', '/permissions');
+  });
+
+  it("unticking blocks only that tool's own cell, and ticking it again brings back its tier default", async () => {
+    const user = userEvent.setup();
+    const gw = gateway();
+
+    await user.click((await toolRow('Forward an email')).getByRole('checkbox'));
+    await waitFor(() =>
+      expect(gw.patches()).toEqual([[expect.objectContaining({ action_id: 'gmail.forward', effect: 'BLOCK' })]]),
+    );
+    expect(gw.patches()[0][0]).toMatchObject({ conditions: [] });
+    expect(await screen.findByRole('checkbox', { name: 'Forward an email: off' })).not.toBeChecked();
+    expect(gw.cells).toMatchObject({ 'gmail.forward': 'BLOCK', 'gmail.create_draft': 'ASK' });
+
+    await user.click(screen.getByRole('checkbox', { name: 'Forward an email: off' }));
+    await waitFor(() => expect(gw.patches()).toHaveLength(2));
+    // WRITE starts as Ask: that is what comes back, not Allow.
+    expect(gw.patches()[1]).toEqual([expect.objectContaining({ action_id: 'gmail.forward', effect: 'ASK' })]);
+    expect(await screen.findByRole('checkbox', { name: 'Forward an email: on' })).toBeChecked();
+  });
+
+  it('keeps two tools of the same verb on different rules, each in its own cell', async () => {
+    const user = userEvent.setup();
+    const gw = gateway();
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Rule for Search email' }), 'ask');
+    await waitFor(() => expect(gw.patches()).toHaveLength(1));
+    // Only that tool's cell is written; the other Read tool is untouched.
+    expect(gw.patches()[0]).toEqual([expect.objectContaining({ action_id: 'gmail.search_messages', effect: 'ASK' })]);
+    expect(gw.cells['gmail.search_messages']).toBe('ASK');
+    expect(gw.cells['gmail.get_message']).toBe('ALLOW');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Rule for Search email' })).toHaveValue('ask'));
+    expect(screen.getByRole('combobox', { name: 'Rule for Read an email' })).toHaveValue('allow');
+  });
+
+  it('turns a whole verb off from its group, keeping the tools set by hand when asked to', async () => {
+    const user = userEvent.setup();
+    // Reads start as Ask here; Search email was set to Allow by hand.
+    const gw = gateway({ readDefault: 'ASK', start: { 'gmail.search_messages': 'ALLOW' } });
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Change all Read tools' }), 'off');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Turn all off for Read tools?' }));
+    expect(dialog.getByText(/This changes 2 tools, each in its own rule/)).toBeInTheDocument();
+    expect(
+      within(dialog.getByRole('list', { name: 'Tools you set by hand' })).getByText('Search email'),
+    ).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Change all 2' })).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Keep my 1, change the rest' }));
+
+    await waitFor(() => expect(gw.patches()).toHaveLength(1));
+    expect(gw.patches()[0]).toEqual([expect.objectContaining({ action_id: 'gmail.get_message', effect: 'BLOCK' })]);
+    expect(gw.cells).toMatchObject({ 'gmail.search_messages': 'ALLOW', 'gmail.get_message': 'BLOCK' });
+    expect(await screen.findByRole('heading', { name: 'Read · Mixed, 1 of 2 on' })).toBeInTheDocument();
+  });
+
+  it('shows a member the same list read-only: no ticks, rules or shortcuts to change (negative case)', async () => {
+    const user = userEvent.setup();
+    const gw = gateway({ admin: false });
+
+    const search = await screen.findByRole('checkbox', { name: 'Search email: on' });
+    expect(search).toBeDisabled();
+    expect(screen.queryByRole('combobox', { name: /Rule for/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /Change all/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Only workspace admins can change these.')).toBeInTheDocument();
+    await user.click(search);
+    expect(gw.patches()).toEqual([]);
+  });
+
+  it('finds a tool by name or description', async () => {
+    const user = userEvent.setup();
+    gateway();
+
+    await user.type(await screen.findByRole('searchbox', { name: 'Search Gmail tools' }), 'forward');
+    expect(screen.getAllByRole('checkbox').map((box) => box.getAttribute('aria-label'))).toEqual([
+      'Forward an email: on',
+    ]);
+    await user.clear(screen.getByRole('searchbox', { name: 'Search Gmail tools' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search Gmail tools' }), 'nothing like this');
+    expect(screen.getByText('No tools match your search.')).toBeInTheDocument();
   });
 });
 

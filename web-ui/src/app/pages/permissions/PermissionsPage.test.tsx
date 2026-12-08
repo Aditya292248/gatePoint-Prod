@@ -159,6 +159,19 @@ describe('PermissionsPage overview', () => {
     expect(await screen.findByRole('combobox', { name: 'Agent' })).toHaveValue(OPENCLAW);
     expect(screen.getByText('Editing OpenClaw · Sam only')).toBeInTheDocument();
   });
+
+  it("opens the connector a tool's page links to", async () => {
+    setup();
+    renderPage('/permissions?tool=gmail&verb=send');
+    expect(await screen.findByRole('dialog', { name: 'Gmail' })).toBeInTheDocument();
+  });
+
+  it('opens nothing for a tool link this gateway does not have (negative case)', async () => {
+    setup();
+    renderPage('/permissions?tool=nope&verb=send');
+    await screen.findByRole('combobox', { name: 'Agent' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 });
 
 describe('PermissionsPage saving', () => {
