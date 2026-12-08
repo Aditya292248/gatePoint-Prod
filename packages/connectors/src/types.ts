@@ -203,7 +203,7 @@ export type AnyActionDefinition<TClient = any> = ActionDefinition<any, any, TCli
 // them in, and the gateway route that starts it (a browser navigation that returns to the web app
 // with ?connected=<connector id> or ?error=<code>&connector=<connector id>). A connector without one
 // is listed in the dashboard but cannot be connected there yet.
-export const CONNECT_PROVIDERS = ["google", "github", "microsoft", "notion", "linear"] as const;
+export const CONNECT_PROVIDERS = ["google", "github", "microsoft", "notion", "linear", "slack"] as const;
 export type ConnectProvider = (typeof CONNECT_PROVIDERS)[number];
 
 export interface ConnectorConnect {
