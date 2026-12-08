@@ -1,5 +1,5 @@
 // One Google connection for every Google connector, granted incrementally: with Calendar registered
-// next to Gmail (as its wiring PR will do), "Connect Gmail" and then "Connect Google Calendar" for
+// next to Gmail (CONNECTORS lists both), "Connect Gmail" and then "Connect Google Calendar" for
 // the same Google account leave one Connection whose granted scopes are the union Google reports,
 // and each connect asks only for its own connector's scopes (Google keeps the earlier grant).
 //
@@ -10,20 +10,10 @@ import { randomBytes } from "crypto";
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
 import { FakeGoogle } from "../test/fakeGoogle";
-
-vi.mock("../pipeline/connectors", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../pipeline/connectors")>();
-  const { CONNECTORS, calendarConnector } = await import("@gatepoint/connectors");
-  const { createConnectorRegistry } = await import("../pipeline/connectorRegistry");
-  return {
-    ...original,
-    connectorRegistry: createConnectorRegistry(original.registrationsFor([...CONNECTORS, calendarConnector])),
-  };
-});
 
 const CLIENT_ID = "shared-client.apps.googleusercontent.com";
 const CLIENT_SECRET = "shared-client-secret";
@@ -112,7 +102,15 @@ describe.skipIf(!databaseUrl)("one Google connection for Gmail and Calendar (rea
     expect(all.get("scope")!.split(" ")).toEqual([
       "openid",
       "email",
-      ...[GMAIL_COMPOSE, GMAIL_READONLY, GMAIL_SEND, EVENTS, EVENTS_READONLY].sort(),
+      "https://www.googleapis.com/auth/calendar.events",
+      "https://www.googleapis.com/auth/calendar.events.readonly",
+      "https://www.googleapis.com/auth/drive",
+      "https://www.googleapis.com/auth/drive.readonly",
+      "https://www.googleapis.com/auth/gmail.compose",
+      "https://www.googleapis.com/auth/gmail.readonly",
+      "https://www.googleapis.com/auth/gmail.send",
+      "https://www.googleapis.com/auth/spreadsheets",
+      "https://www.googleapis.com/auth/spreadsheets.readonly",
     ]);
     expect(all.get("include_granted_scopes")).toBe("true");
 

@@ -36,7 +36,16 @@ describe("the registry", () => {
     expect(connectorRegistry.manifests).toEqual(CONNECTORS);
     expect(connectorRegistry.providerOf("gmail")).toBe("google");
     expect(connectorRegistry.providerOf("github")).toBe("github");
-    expect(connectorRegistry.connectorsOf("google").map((c) => c.manifest.id)).toEqual(["gmail"]);
+    expect(connectorRegistry.connectorsOf("google").map((c) => c.manifest.id)).toEqual([
+      "gmail",
+      "calendar",
+      "drive",
+      "sheets",
+    ]);
+    expect(connectorRegistry.connectorsOf("microsoft").map((c) => c.manifest.id)).toEqual([
+      "outlook_mail",
+      "outlook_calendar",
+    ]);
   });
 
   it("registers a manifest with a kit from the manifest alone", () => {

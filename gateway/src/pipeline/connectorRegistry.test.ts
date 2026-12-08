@@ -1,15 +1,7 @@
 // The connector registry on its own: what it holds, the registrations it refuses, client overrides,
 // and Gmail's error mapping (unchanged from before the registry). GitHub's is in connectors/github.test.ts. Picking the client per
 // CONNECTOR_MODE is covered by the DB suites (fake) and executeAction.real.db.test.ts (real).
-import {
-  dropboxConnector,
-  githubConnector,
-  GmailApiError,
-  gmailConnector,
-  hubspotConnector,
-  jiraConnector,
-  slackConnector,
-} from "@gatepoint/connectors";
+import { CONNECTORS, GmailApiError, gmailConnector } from "@gatepoint/connectors";
 import { describe, expect, it } from "vitest";
 
 import { GoogleConnectionError } from "../connections/google";
@@ -30,13 +22,25 @@ const registration = (overrides: Partial<RegisteredConnector>): RegisteredConnec
 
 describe("connector registry", () => {
   it("registers every listed connector, in order, in this gateway", () => {
-    expect(connectorRegistry.manifests.map((manifest) => manifest.id)).toEqual(["gmail", "github", "slack", "jira", "dropbox", "hubspot"]);
+    expect(connectorRegistry.manifests.map((manifest) => manifest.id)).toEqual([
+      "gmail",
+      "github",
+      "calendar",
+      "drive",
+      "sheets",
+      "outlook_mail",
+      "outlook_calendar",
+      "slack",
+      "notion",
+      "linear",
+      "jira",
+      "dropbox",
+      "hubspot",
+    ]);
     expect(connectorRegistry.connector("gmail")).toBe(gmailRegistration);
     expect(connectorRegistry.connector("github")).toBe(githubRegistration);
     expect(connectorRegistry.actions.map((action) => action.id)).toEqual(
-      [gmailConnector, githubConnector, slackConnector, jiraConnector, dropboxConnector, hubspotConnector].flatMap((c) =>
-        c.actions.map((a) => a.id),
-      ),
+      CONNECTORS.flatMap((c) => c.actions.map((a) => a.id)),
     );
     expect(connectorRegistry.findAction("github.commit_file")?.connectorId).toBe("github");
     expect(connectorRegistry.findAction("gmail.forward")?.connectorId).toBe("gmail");

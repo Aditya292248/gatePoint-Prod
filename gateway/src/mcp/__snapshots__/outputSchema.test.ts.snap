@@ -2,6 +2,1297 @@
 
 exports[`toolOutputSchema > matches the snapshot 1`] = `
 {
+  "calendar_create_event": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "additionalProperties": false,
+            "properties": {
+              "allDay": {
+                "type": "boolean",
+              },
+              "attendees": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                    },
+                    "name": {
+                      "type": "string",
+                    },
+                    "organizer": {
+                      "type": "boolean",
+                    },
+                    "response": {
+                      "enum": [
+                        "needsAction",
+                        "declined",
+                        "tentative",
+                        "accepted",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "email",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+              "description": {
+                "type": "string",
+              },
+              "descriptionTruncated": {
+                "type": "boolean",
+              },
+              "end": {
+                "type": "string",
+              },
+              "htmlLink": {
+                "type": "string",
+              },
+              "id": {
+                "type": "string",
+              },
+              "location": {
+                "type": "string",
+              },
+              "organizer": {
+                "type": "string",
+              },
+              "recurring": {
+                "type": "boolean",
+              },
+              "seriesId": {
+                "type": "string",
+              },
+              "start": {
+                "type": "string",
+              },
+              "status": {
+                "type": "string",
+              },
+              "title": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "id",
+              "title",
+              "start",
+              "end",
+              "allDay",
+              "status",
+              "location",
+              "organizer",
+              "attendees",
+              "recurring",
+              "description",
+              "descriptionTruncated",
+              "htmlLink",
+            ],
+            "type": "object",
+          },
+          "invited": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "removed": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+        },
+        "required": [
+          "event",
+          "invited",
+          "removed",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "calendar_delete_event": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "deleted": {
+            "const": true,
+            "type": "boolean",
+          },
+          "eventId": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "eventId",
+          "deleted",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "calendar_get_event": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "allDay": {
+            "type": "boolean",
+          },
+          "attendees": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "email": {
+                  "type": "string",
+                },
+                "name": {
+                  "type": "string",
+                },
+                "organizer": {
+                  "type": "boolean",
+                },
+                "response": {
+                  "enum": [
+                    "needsAction",
+                    "declined",
+                    "tentative",
+                    "accepted",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "email",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "description": {
+            "type": "string",
+          },
+          "descriptionTruncated": {
+            "type": "boolean",
+          },
+          "end": {
+            "type": "string",
+          },
+          "htmlLink": {
+            "type": "string",
+          },
+          "id": {
+            "type": "string",
+          },
+          "location": {
+            "type": "string",
+          },
+          "organizer": {
+            "type": "string",
+          },
+          "recurring": {
+            "type": "boolean",
+          },
+          "seriesId": {
+            "type": "string",
+          },
+          "start": {
+            "type": "string",
+          },
+          "status": {
+            "type": "string",
+          },
+          "title": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "title",
+          "start",
+          "end",
+          "allDay",
+          "status",
+          "location",
+          "organizer",
+          "attendees",
+          "recurring",
+          "description",
+          "descriptionTruncated",
+          "htmlLink",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "calendar_list_events": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "allDay": {
+                  "type": "boolean",
+                },
+                "attendees": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "email": {
+                        "type": "string",
+                      },
+                      "name": {
+                        "type": "string",
+                      },
+                      "organizer": {
+                        "type": "boolean",
+                      },
+                      "response": {
+                        "enum": [
+                          "needsAction",
+                          "declined",
+                          "tentative",
+                          "accepted",
+                        ],
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "email",
+                    ],
+                    "type": "object",
+                  },
+                  "type": "array",
+                },
+                "description": {
+                  "type": "string",
+                },
+                "descriptionTruncated": {
+                  "type": "boolean",
+                },
+                "end": {
+                  "type": "string",
+                },
+                "htmlLink": {
+                  "type": "string",
+                },
+                "id": {
+                  "type": "string",
+                },
+                "location": {
+                  "type": "string",
+                },
+                "organizer": {
+                  "type": "string",
+                },
+                "recurring": {
+                  "type": "boolean",
+                },
+                "seriesId": {
+                  "type": "string",
+                },
+                "start": {
+                  "type": "string",
+                },
+                "status": {
+                  "type": "string",
+                },
+                "title": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "title",
+                "start",
+                "end",
+                "allDay",
+                "status",
+                "location",
+                "organizer",
+                "attendees",
+                "recurring",
+                "description",
+                "descriptionTruncated",
+                "htmlLink",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "nextPageToken": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "events",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "calendar_update_event": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "additionalProperties": false,
+            "properties": {
+              "allDay": {
+                "type": "boolean",
+              },
+              "attendees": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                    },
+                    "name": {
+                      "type": "string",
+                    },
+                    "organizer": {
+                      "type": "boolean",
+                    },
+                    "response": {
+                      "enum": [
+                        "needsAction",
+                        "declined",
+                        "tentative",
+                        "accepted",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "email",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+              "description": {
+                "type": "string",
+              },
+              "descriptionTruncated": {
+                "type": "boolean",
+              },
+              "end": {
+                "type": "string",
+              },
+              "htmlLink": {
+                "type": "string",
+              },
+              "id": {
+                "type": "string",
+              },
+              "location": {
+                "type": "string",
+              },
+              "organizer": {
+                "type": "string",
+              },
+              "recurring": {
+                "type": "boolean",
+              },
+              "seriesId": {
+                "type": "string",
+              },
+              "start": {
+                "type": "string",
+              },
+              "status": {
+                "type": "string",
+              },
+              "title": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "id",
+              "title",
+              "start",
+              "end",
+              "allDay",
+              "status",
+              "location",
+              "organizer",
+              "attendees",
+              "recurring",
+              "description",
+              "descriptionTruncated",
+              "htmlLink",
+            ],
+            "type": "object",
+          },
+          "invited": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "removed": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+        },
+        "required": [
+          "event",
+          "invited",
+          "removed",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "drive_create_file": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+          },
+          "mimeType": {
+            "type": "string",
+          },
+          "name": {
+            "type": "string",
+          },
+          "parentId": {
+            "type": "string",
+          },
+          "webViewLink": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "name",
+          "mimeType",
+          "parentId",
+          "webViewLink",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "drive_delete_file": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "fileId": {
+            "type": "string",
+          },
+          "name": {
+            "type": "string",
+          },
+          "trashed": {
+            "const": true,
+            "type": "boolean",
+          },
+        },
+        "required": [
+          "fileId",
+          "name",
+          "trashed",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "drive_get_file": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "format": {
+                    "type": "string",
+                  },
+                  "text": {
+                    "type": "string",
+                  },
+                  "truncated": {
+                    "type": "boolean",
+                  },
+                },
+                "required": [
+                  "format",
+                  "text",
+                  "truncated",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
+          "contentUnavailable": {
+            "enum": [
+              "folder",
+              "unsupported_type",
+              "too_large",
+              "binary",
+            ],
+            "type": "string",
+          },
+          "id": {
+            "type": "string",
+          },
+          "kind": {
+            "enum": [
+              "folder",
+              "document",
+              "spreadsheet",
+              "presentation",
+              "pdf",
+              "file",
+            ],
+            "type": "string",
+          },
+          "mimeType": {
+            "type": "string",
+          },
+          "modifiedTime": {
+            "type": "string",
+          },
+          "name": {
+            "type": "string",
+          },
+          "ownedByMe": {
+            "type": "boolean",
+          },
+          "owners": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "parentId": {
+            "type": "string",
+          },
+          "trashed": {
+            "type": "boolean",
+          },
+          "webViewLink": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "mimeType",
+          "parentId",
+          "ownedByMe",
+          "owners",
+          "modifiedTime",
+          "webViewLink",
+          "trashed",
+          "content",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "drive_search_files": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                },
+                "kind": {
+                  "enum": [
+                    "folder",
+                    "document",
+                    "spreadsheet",
+                    "presentation",
+                    "pdf",
+                    "file",
+                  ],
+                  "type": "string",
+                },
+                "mimeType": {
+                  "type": "string",
+                },
+                "modifiedTime": {
+                  "type": "string",
+                },
+                "name": {
+                  "type": "string",
+                },
+                "ownedByMe": {
+                  "type": "boolean",
+                },
+                "parentId": {
+                  "type": "string",
+                },
+                "webViewLink": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "name",
+                "kind",
+                "mimeType",
+                "parentId",
+                "ownedByMe",
+                "modifiedTime",
+                "webViewLink",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "nextPageToken": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "files",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "drive_share_file": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string",
+          },
+          "emailAddress": {
+            "type": "string",
+          },
+          "fileId": {
+            "type": "string",
+          },
+          "permissionId": {
+            "type": "string",
+          },
+          "role": {
+            "type": "string",
+          },
+          "type": {
+            "enum": [
+              "user",
+              "domain",
+              "anyone",
+            ],
+            "type": "string",
+          },
+        },
+        "required": [
+          "fileId",
+          "permissionId",
+          "type",
+          "role",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
   "dropbox_delete_file": {
     "anyOf": [
       {
@@ -1863,6 +3154,4305 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
         },
         "required": [
           "messages",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "hubspot_add_note": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "noteId": {
+            "type": "string",
+          },
+          "objectType": {
+            "enum": [
+              "contacts",
+              "companies",
+              "deals",
+            ],
+            "type": "string",
+          },
+          "recordId": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "noteId",
+          "objectType",
+          "recordId",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "hubspot_archive_record": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "const": true,
+            "type": "boolean",
+          },
+          "id": {
+            "type": "string",
+          },
+          "objectType": {
+            "enum": [
+              "contacts",
+              "companies",
+              "deals",
+            ],
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "objectType",
+          "archived",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "hubspot_create_contact": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string",
+          },
+          "id": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "email",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "hubspot_get_record": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "type": "string",
+          },
+          "id": {
+            "type": "string",
+          },
+          "objectType": {
+            "enum": [
+              "contacts",
+              "companies",
+              "deals",
+            ],
+            "type": "string",
+          },
+          "properties": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null",
+              ],
+            },
+            "type": "object",
+          },
+          "updatedAt": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "objectType",
+          "properties",
+          "createdAt",
+          "updatedAt",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "hubspot_search_records": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "nextAfter": {
+            "type": "string",
+          },
+          "records": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "createdAt": {
+                  "type": "string",
+                },
+                "id": {
+                  "type": "string",
+                },
+                "objectType": {
+                  "enum": [
+                    "contacts",
+                    "companies",
+                    "deals",
+                  ],
+                  "type": "string",
+                },
+                "properties": {
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "type": "object",
+                },
+                "updatedAt": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "objectType",
+                "properties",
+                "createdAt",
+                "updatedAt",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "total": {
+            "minimum": 0,
+            "type": "integer",
+          },
+        },
+        "required": [
+          "records",
+          "total",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "hubspot_update_deal": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "id": {
+            "type": "string",
+          },
+          "pipeline": {
+            "type": "string",
+          },
+          "stage": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "pipeline",
+          "stage",
+          "changed",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "jira_assign_issue": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "assignee": {
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "key": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "key",
+          "assignee",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "jira_comment_issue": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "commentId": {
+            "type": "string",
+          },
+          "issue": {
+            "type": "string",
+          },
+          "url": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "issue",
+          "commentId",
+          "url",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "jira_create_issue": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+          },
+          "url": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "key",
+          "url",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "jira_delete_issue": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "deleted": {
+            "const": true,
+            "type": "boolean",
+          },
+          "key": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "key",
+          "deleted",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "jira_get_issue": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "assignee": {
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "comments": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "author": {
+                  "type": "string",
+                },
+                "body": {
+                  "type": "string",
+                },
+                "bodyTruncated": {
+                  "type": "boolean",
+                },
+                "created": {
+                  "type": "string",
+                },
+                "id": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "author",
+                "body",
+                "bodyTruncated",
+                "created",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "commentsTruncated": {
+            "type": "boolean",
+          },
+          "description": {
+            "type": "string",
+          },
+          "descriptionTruncated": {
+            "type": "boolean",
+          },
+          "issueType": {
+            "type": "string",
+          },
+          "key": {
+            "type": "string",
+          },
+          "labels": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "priority": {
+            "type": "string",
+          },
+          "project": {
+            "type": "string",
+          },
+          "reporter": {
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "status": {
+            "type": "string",
+          },
+          "statusCategory": {
+            "enum": [
+              "new",
+              "indeterminate",
+              "done",
+            ],
+            "type": "string",
+          },
+          "summary": {
+            "type": "string",
+          },
+          "updated": {
+            "type": "string",
+          },
+          "url": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "key",
+          "summary",
+          "project",
+          "issueType",
+          "status",
+          "statusCategory",
+          "priority",
+          "assignee",
+          "labels",
+          "updated",
+          "url",
+          "reporter",
+          "description",
+          "descriptionTruncated",
+          "comments",
+          "commentsTruncated",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "jira_search_issues": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "issues": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "assignee": {
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "description": {
+                  "type": "string",
+                },
+                "descriptionTruncated": {
+                  "type": "boolean",
+                },
+                "issueType": {
+                  "type": "string",
+                },
+                "key": {
+                  "type": "string",
+                },
+                "labels": {
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+                "priority": {
+                  "type": "string",
+                },
+                "project": {
+                  "type": "string",
+                },
+                "status": {
+                  "type": "string",
+                },
+                "statusCategory": {
+                  "enum": [
+                    "new",
+                    "indeterminate",
+                    "done",
+                  ],
+                  "type": "string",
+                },
+                "summary": {
+                  "type": "string",
+                },
+                "updated": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "key",
+                "summary",
+                "project",
+                "issueType",
+                "status",
+                "statusCategory",
+                "priority",
+                "assignee",
+                "labels",
+                "updated",
+                "description",
+                "descriptionTruncated",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "nextPageToken": {
+            "type": "string",
+          },
+          "withheld": {
+            "minimum": 0,
+            "type": "integer",
+          },
+        },
+        "required": [
+          "issues",
+          "withheld",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "jira_transition_issue": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+          },
+          "status": {
+            "type": "string",
+          },
+          "statusCategory": {
+            "enum": [
+              "new",
+              "indeterminate",
+              "done",
+            ],
+            "type": "string",
+          },
+        },
+        "required": [
+          "key",
+          "status",
+          "statusCategory",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "linear_archive_issue": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "const": true,
+            "type": "boolean",
+          },
+          "identifier": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "identifier",
+          "archived",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "linear_comment_issue": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "commentId": {
+            "type": "string",
+          },
+          "issue": {
+            "type": "string",
+          },
+          "url": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "issue",
+          "commentId",
+          "url",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "linear_create_issue": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+          },
+          "identifier": {
+            "type": "string",
+          },
+          "url": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "identifier",
+          "url",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "linear_get_issue": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "type": "boolean",
+          },
+          "assignee": {
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "comments": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "author": {
+                  "type": "string",
+                },
+                "body": {
+                  "type": "string",
+                },
+                "bodyTruncated": {
+                  "type": "boolean",
+                },
+                "createdAt": {
+                  "type": "string",
+                },
+                "id": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "author",
+                "body",
+                "bodyTruncated",
+                "createdAt",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "description": {
+            "type": "string",
+          },
+          "descriptionTruncated": {
+            "type": "boolean",
+          },
+          "id": {
+            "type": "string",
+          },
+          "identifier": {
+            "type": "string",
+          },
+          "labels": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "priority": {
+            "type": "number",
+          },
+          "priorityLabel": {
+            "type": "string",
+          },
+          "project": {
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "state": {
+            "type": "string",
+          },
+          "stateType": {
+            "enum": [
+              "triage",
+              "backlog",
+              "unstarted",
+              "started",
+              "completed",
+              "canceled",
+            ],
+            "type": "string",
+          },
+          "team": {
+            "type": "string",
+          },
+          "title": {
+            "type": "string",
+          },
+          "updatedAt": {
+            "type": "string",
+          },
+          "url": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "identifier",
+          "title",
+          "team",
+          "state",
+          "stateType",
+          "priority",
+          "priorityLabel",
+          "assignee",
+          "labels",
+          "project",
+          "url",
+          "updatedAt",
+          "archived",
+          "description",
+          "descriptionTruncated",
+          "comments",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "linear_search_issues": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "issues": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "archived": {
+                  "type": "boolean",
+                },
+                "assignee": {
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "description": {
+                  "type": "string",
+                },
+                "descriptionTruncated": {
+                  "type": "boolean",
+                },
+                "id": {
+                  "type": "string",
+                },
+                "identifier": {
+                  "type": "string",
+                },
+                "labels": {
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+                "priority": {
+                  "type": "number",
+                },
+                "priorityLabel": {
+                  "type": "string",
+                },
+                "project": {
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "state": {
+                  "type": "string",
+                },
+                "stateType": {
+                  "enum": [
+                    "triage",
+                    "backlog",
+                    "unstarted",
+                    "started",
+                    "completed",
+                    "canceled",
+                  ],
+                  "type": "string",
+                },
+                "team": {
+                  "type": "string",
+                },
+                "title": {
+                  "type": "string",
+                },
+                "updatedAt": {
+                  "type": "string",
+                },
+                "url": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "identifier",
+                "title",
+                "team",
+                "state",
+                "stateType",
+                "priority",
+                "priorityLabel",
+                "assignee",
+                "labels",
+                "project",
+                "url",
+                "updatedAt",
+                "archived",
+                "description",
+                "descriptionTruncated",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "nextCursor": {
+            "type": "string",
+          },
+          "withheld": {
+            "minimum": 0,
+            "type": "integer",
+          },
+        },
+        "required": [
+          "issues",
+          "withheld",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "linear_update_issue": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "identifier": {
+            "type": "string",
+          },
+          "url": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "identifier",
+          "url",
+          "changed",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "notion_append_blocks": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "blockIds": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "pageId": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "pageId",
+          "blockIds",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "notion_archive_page": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "const": true,
+            "type": "boolean",
+          },
+          "id": {
+            "type": "string",
+          },
+          "title": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "title",
+          "archived",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "notion_create_page": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+          },
+          "parentId": {
+            "type": "string",
+          },
+          "title": {
+            "type": "string",
+          },
+          "url": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "url",
+          "title",
+          "parentId",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "notion_get_page": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "type": "boolean",
+          },
+          "blocks": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "checked": {
+                  "type": "boolean",
+                },
+                "hasChildren": {
+                  "type": "boolean",
+                },
+                "id": {
+                  "type": "string",
+                },
+                "text": {
+                  "type": "string",
+                },
+                "type": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "type",
+                "text",
+                "hasChildren",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "blocksTruncated": {
+            "type": "boolean",
+          },
+          "id": {
+            "type": "string",
+          },
+          "properties": {
+            "additionalProperties": {
+              "type": "string",
+            },
+            "type": "object",
+          },
+          "title": {
+            "type": "string",
+          },
+          "url": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "title",
+          "url",
+          "archived",
+          "properties",
+          "blocks",
+          "blocksTruncated",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "notion_search": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "nextCursor": {
+            "type": "string",
+          },
+          "results": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                },
+                "lastEditedTime": {
+                  "type": "string",
+                },
+                "object": {
+                  "enum": [
+                    "page",
+                    "database",
+                  ],
+                  "type": "string",
+                },
+                "parentId": {
+                  "type": "string",
+                },
+                "parentType": {
+                  "enum": [
+                    "workspace",
+                    "page",
+                    "database",
+                    "block",
+                  ],
+                  "type": "string",
+                },
+                "title": {
+                  "type": "string",
+                },
+                "url": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "object",
+                "title",
+                "url",
+                "parentType",
+                "lastEditedTime",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+        },
+        "required": [
+          "results",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "outlook_calendar_create_event": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "additionalProperties": false,
+            "properties": {
+              "allDay": {
+                "type": "boolean",
+              },
+              "attendees": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                    },
+                    "name": {
+                      "type": "string",
+                    },
+                    "organizer": {
+                      "type": "boolean",
+                    },
+                    "resource": {
+                      "type": "boolean",
+                    },
+                    "response": {
+                      "enum": [
+                        "needsAction",
+                        "declined",
+                        "tentative",
+                        "accepted",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "email",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+              "description": {
+                "type": "string",
+              },
+              "descriptionTruncated": {
+                "type": "boolean",
+              },
+              "end": {
+                "type": "string",
+              },
+              "htmlLink": {
+                "type": "string",
+              },
+              "id": {
+                "type": "string",
+              },
+              "location": {
+                "type": "string",
+              },
+              "organizer": {
+                "type": "string",
+              },
+              "recurring": {
+                "type": "boolean",
+              },
+              "seriesId": {
+                "type": "string",
+              },
+              "start": {
+                "type": "string",
+              },
+              "status": {
+                "enum": [
+                  "confirmed",
+                  "cancelled",
+                ],
+                "type": "string",
+              },
+              "title": {
+                "type": "string",
+              },
+              "type": {
+                "enum": [
+                  "singleInstance",
+                  "occurrence",
+                  "exception",
+                  "seriesMaster",
+                ],
+                "type": "string",
+              },
+            },
+            "required": [
+              "id",
+              "title",
+              "start",
+              "end",
+              "allDay",
+              "status",
+              "location",
+              "organizer",
+              "attendees",
+              "recurring",
+              "type",
+              "description",
+              "descriptionTruncated",
+              "htmlLink",
+            ],
+            "type": "object",
+          },
+          "invited": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "removed": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+        },
+        "required": [
+          "event",
+          "invited",
+          "removed",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "outlook_calendar_delete_event": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "deleted": {
+            "const": true,
+            "type": "boolean",
+          },
+          "eventId": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "eventId",
+          "deleted",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "outlook_calendar_get_event": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "allDay": {
+            "type": "boolean",
+          },
+          "attendees": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "email": {
+                  "type": "string",
+                },
+                "name": {
+                  "type": "string",
+                },
+                "organizer": {
+                  "type": "boolean",
+                },
+                "resource": {
+                  "type": "boolean",
+                },
+                "response": {
+                  "enum": [
+                    "needsAction",
+                    "declined",
+                    "tentative",
+                    "accepted",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "email",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "description": {
+            "type": "string",
+          },
+          "descriptionTruncated": {
+            "type": "boolean",
+          },
+          "end": {
+            "type": "string",
+          },
+          "htmlLink": {
+            "type": "string",
+          },
+          "id": {
+            "type": "string",
+          },
+          "location": {
+            "type": "string",
+          },
+          "organizer": {
+            "type": "string",
+          },
+          "recurring": {
+            "type": "boolean",
+          },
+          "seriesId": {
+            "type": "string",
+          },
+          "start": {
+            "type": "string",
+          },
+          "status": {
+            "enum": [
+              "confirmed",
+              "cancelled",
+            ],
+            "type": "string",
+          },
+          "title": {
+            "type": "string",
+          },
+          "type": {
+            "enum": [
+              "singleInstance",
+              "occurrence",
+              "exception",
+              "seriesMaster",
+            ],
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "title",
+          "start",
+          "end",
+          "allDay",
+          "status",
+          "location",
+          "organizer",
+          "attendees",
+          "recurring",
+          "type",
+          "description",
+          "descriptionTruncated",
+          "htmlLink",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "outlook_calendar_list_events": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "allDay": {
+                  "type": "boolean",
+                },
+                "attendees": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "email": {
+                        "type": "string",
+                      },
+                      "name": {
+                        "type": "string",
+                      },
+                      "organizer": {
+                        "type": "boolean",
+                      },
+                      "resource": {
+                        "type": "boolean",
+                      },
+                      "response": {
+                        "enum": [
+                          "needsAction",
+                          "declined",
+                          "tentative",
+                          "accepted",
+                        ],
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "email",
+                    ],
+                    "type": "object",
+                  },
+                  "type": "array",
+                },
+                "description": {
+                  "type": "string",
+                },
+                "descriptionTruncated": {
+                  "type": "boolean",
+                },
+                "end": {
+                  "type": "string",
+                },
+                "htmlLink": {
+                  "type": "string",
+                },
+                "id": {
+                  "type": "string",
+                },
+                "location": {
+                  "type": "string",
+                },
+                "organizer": {
+                  "type": "string",
+                },
+                "recurring": {
+                  "type": "boolean",
+                },
+                "seriesId": {
+                  "type": "string",
+                },
+                "start": {
+                  "type": "string",
+                },
+                "status": {
+                  "enum": [
+                    "confirmed",
+                    "cancelled",
+                  ],
+                  "type": "string",
+                },
+                "title": {
+                  "type": "string",
+                },
+                "type": {
+                  "enum": [
+                    "singleInstance",
+                    "occurrence",
+                    "exception",
+                    "seriesMaster",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "title",
+                "start",
+                "end",
+                "allDay",
+                "status",
+                "location",
+                "organizer",
+                "attendees",
+                "recurring",
+                "type",
+                "description",
+                "descriptionTruncated",
+                "htmlLink",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "nextPageToken": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "events",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "outlook_calendar_update_event": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "additionalProperties": false,
+            "properties": {
+              "allDay": {
+                "type": "boolean",
+              },
+              "attendees": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                    },
+                    "name": {
+                      "type": "string",
+                    },
+                    "organizer": {
+                      "type": "boolean",
+                    },
+                    "resource": {
+                      "type": "boolean",
+                    },
+                    "response": {
+                      "enum": [
+                        "needsAction",
+                        "declined",
+                        "tentative",
+                        "accepted",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "email",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+              "description": {
+                "type": "string",
+              },
+              "descriptionTruncated": {
+                "type": "boolean",
+              },
+              "end": {
+                "type": "string",
+              },
+              "htmlLink": {
+                "type": "string",
+              },
+              "id": {
+                "type": "string",
+              },
+              "location": {
+                "type": "string",
+              },
+              "organizer": {
+                "type": "string",
+              },
+              "recurring": {
+                "type": "boolean",
+              },
+              "seriesId": {
+                "type": "string",
+              },
+              "start": {
+                "type": "string",
+              },
+              "status": {
+                "enum": [
+                  "confirmed",
+                  "cancelled",
+                ],
+                "type": "string",
+              },
+              "title": {
+                "type": "string",
+              },
+              "type": {
+                "enum": [
+                  "singleInstance",
+                  "occurrence",
+                  "exception",
+                  "seriesMaster",
+                ],
+                "type": "string",
+              },
+            },
+            "required": [
+              "id",
+              "title",
+              "start",
+              "end",
+              "allDay",
+              "status",
+              "location",
+              "organizer",
+              "attendees",
+              "recurring",
+              "type",
+              "description",
+              "descriptionTruncated",
+              "htmlLink",
+            ],
+            "type": "object",
+          },
+          "invited": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "removed": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+        },
+        "required": [
+          "event",
+          "invited",
+          "removed",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "outlook_mail_create_draft": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "type": "string",
+          },
+          "messageId": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "messageId",
+          "conversationId",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "outlook_mail_delete_message": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "const": "deleteditems",
+            "type": "string",
+          },
+          "id": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "folder",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "outlook_mail_forward": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "attachmentCount": {
+            "type": "number",
+          },
+          "forwardedMessageId": {
+            "type": "string",
+          },
+          "id": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "forwardedMessageId",
+          "attachmentCount",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "outlook_mail_get_message": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "attachments": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "filename": {
+                  "type": "string",
+                },
+                "isInline": {
+                  "type": "boolean",
+                },
+                "mimeType": {
+                  "type": "string",
+                },
+                "size": {
+                  "type": "number",
+                },
+              },
+              "required": [
+                "filename",
+                "mimeType",
+                "size",
+                "isInline",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "bcc": {
+            "type": "string",
+          },
+          "cc": {
+            "type": "string",
+          },
+          "conversationId": {
+            "type": "string",
+          },
+          "date": {
+            "type": "string",
+          },
+          "from": {
+            "type": "string",
+          },
+          "id": {
+            "type": "string",
+          },
+          "isDraft": {
+            "type": "boolean",
+          },
+          "isRead": {
+            "type": "boolean",
+          },
+          "subject": {
+            "type": "string",
+          },
+          "text": {
+            "type": "string",
+          },
+          "textTruncated": {
+            "type": "boolean",
+          },
+          "to": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "conversationId",
+          "from",
+          "to",
+          "cc",
+          "bcc",
+          "subject",
+          "date",
+          "isRead",
+          "isDraft",
+          "text",
+          "textTruncated",
+          "attachments",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "outlook_mail_search_messages": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "conversationId": {
+                  "type": "string",
+                },
+                "date": {
+                  "type": "string",
+                },
+                "from": {
+                  "type": "string",
+                },
+                "hasAttachments": {
+                  "type": "boolean",
+                },
+                "id": {
+                  "type": "string",
+                },
+                "isDraft": {
+                  "type": "boolean",
+                },
+                "isRead": {
+                  "type": "boolean",
+                },
+                "snippet": {
+                  "type": "string",
+                },
+                "subject": {
+                  "type": "string",
+                },
+                "to": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "conversationId",
+                "from",
+                "to",
+                "subject",
+                "date",
+                "snippet",
+                "hasAttachments",
+                "isRead",
+                "isDraft",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "nextPageToken": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "messages",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "outlook_mail_send": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "sent": {
+            "const": true,
+            "type": "boolean",
+          },
+        },
+        "required": [
+          "sent",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "sheets_append_rows": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "spreadsheetId": {
+            "type": "string",
+          },
+          "updatedCells": {
+            "type": "number",
+          },
+          "updatedRange": {
+            "type": "string",
+          },
+          "updatedRows": {
+            "type": "number",
+          },
+        },
+        "required": [
+          "spreadsheetId",
+          "updatedRange",
+          "updatedRows",
+          "updatedCells",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "sheets_clear_range": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "clearedRange": {
+            "type": "string",
+          },
+          "spreadsheetId": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "spreadsheetId",
+          "clearedRange",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "sheets_list_sheets": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "sheets": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "columnCount": {
+                  "type": "number",
+                },
+                "hidden": {
+                  "type": "boolean",
+                },
+                "index": {
+                  "type": "number",
+                },
+                "rowCount": {
+                  "type": "number",
+                },
+                "sheetId": {
+                  "type": "number",
+                },
+                "title": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "title",
+                "sheetId",
+                "index",
+                "hidden",
+                "rowCount",
+                "columnCount",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "spreadsheetId": {
+            "type": "string",
+          },
+          "title": {
+            "type": "string",
+          },
+          "url": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "spreadsheetId",
+          "title",
+          "url",
+          "sheets",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "sheets_read_range": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "range": {
+            "type": "string",
+          },
+          "spreadsheetId": {
+            "type": "string",
+          },
+          "truncated": {
+            "type": "boolean",
+          },
+          "values": {
+            "items": {
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                ],
+              },
+              "type": "array",
+            },
+            "type": "array",
+          },
+        },
+        "required": [
+          "spreadsheetId",
+          "range",
+          "values",
+          "truncated",
+        ],
+        "type": "object",
+      },
+      {
+        "description": "Gatepoint did not return the action's result: the call was blocked by the user's rules (denied), is waiting for the user's approval and has not run (approval_pending), was approved and is running so may already have happened (approved_running), was not approved in time and did not run (expired), needs a connection (connection_required), failed, may or may not have happened because Gatepoint stopped while running it (outcome_unknown: do not repeat it), or did not run because the agent is calling tools too fast (rate_limited: wait retry_after_seconds).",
+        "properties": {
+          "approval_id": {
+            "description": "The approval (approval_pending, approved_running).",
+            "type": "string",
+          },
+          "code": {
+            "description": "The failure code (failed, expired, outcome_unknown), or who refused a denied call: policy_denied (a rule), approval_denied (the user), too_many_pending_approvals, response_withheld (it ran; only its result was withheld), or refused (not recorded who).",
+            "type": "string",
+          },
+          "connectorId": {
+            "type": "string",
+          },
+          "message": {
+            "type": "string",
+          },
+          "missingScopes": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "reason": {
+            "description": "Why the call was blocked, or why a connection is needed.",
+            "type": "string",
+          },
+          "retry_after_seconds": {
+            "description": "How long to wait before calling again (rate_limited).",
+            "minimum": 1,
+            "type": "integer",
+          },
+          "status": {
+            "enum": [
+              "denied",
+              "approval_pending",
+              "approved_running",
+              "expired",
+              "failed",
+              "outcome_unknown",
+              "connection_required",
+              "rate_limited",
+            ],
+            "type": "string",
+          },
+          "tool_call_id": {
+            "description": "Gatepoint's record of this call.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "status",
+        ],
+        "type": "object",
+      },
+    ],
+    "description": "The action's result, or a Gatepoint status object (it has "status") when the call did not run or failed.",
+    "type": "object",
+  },
+  "sheets_update_range": {
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "spreadsheetId": {
+            "type": "string",
+          },
+          "updatedCells": {
+            "type": "number",
+          },
+          "updatedRange": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "spreadsheetId",
+          "updatedRange",
+          "updatedCells",
         ],
         "type": "object",
       },

@@ -120,7 +120,17 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
       "slack",
       "atlassian",
       "hubspot",
+      "microsoft",
+      "notion",
+      "linear",
     ]);
+    // Each new provider shows its callback URL, so it can be registered with the provider.
+    for (const id of ["microsoft", "notion", "linear"]) {
+      expect(providerIn(response.body, id)).toMatchObject({
+        callback_urls: [`http://localhost:3000/v1/connections/${id}/callback`],
+        status: { configured: false, source: "none" },
+      });
+    }
     expect(providerIn(response.body, "hubspot")).toMatchObject({
       name: "HubSpot",
       callback_urls: ["http://localhost:3000/v1/connections/hubspot/callback"],

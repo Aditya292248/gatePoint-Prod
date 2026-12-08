@@ -48,6 +48,7 @@ reads everything per connector from `GET /v1/dashboard/rules` (`connectors[]`, a
 | `verbLabels`       | Permission column names per verb, e.g. `{ read: "Read email" }`; others keep "Read", "Create"...   |
 | `connect`          | `{ provider, path }`: the gateway route that starts "Connect account". Omit it until there is one. |
 | `icon`             | One of `CONNECTOR_ICONS` (`"mail"`, `"calendar"`, ...). Default `"plug"`.                          |
+| `status`           | `"beta"` while the connector has not been tested against the real service; the dashboard marks it. |
 | `fake`             | A fresh in-process client seeded with demo data (CONNECTOR_MODE=fake, tests, conformance).         |
 | `client`           | `{ create, errorKind }`: the real client, given tokens by the gateway (see "Adding a connector").  |
 | `untrustedContent` | What the tools return that other people wrote ("emails"), for the MCP instructions.                |

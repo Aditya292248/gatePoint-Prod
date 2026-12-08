@@ -1,6 +1,5 @@
-// The connector contract, as one suite every connector runs through the real pipeline: Gmail, GitHub
-// and Jira (registered), the test-only Notes connector, and Google Calendar (merged as a package, added
-// here the way its wiring PR will add it). A connector joins by adding one fixture below; the cases
+// The connector contract, as one suite connectors run through the real pipeline: Gmail, GitHub,
+// Calendar, Jira, Dropbox and HubSpot (registered from CONNECTORS) and the test-only Notes connector. A connector joins by adding one fixture below; the cases
 // for lookups and approval-time changes run only for connectors whose actions have them.
 //
 // Every connector client is wrapped in a probe that counts provider calls per connection and can make
@@ -62,7 +61,7 @@ const probes = vi.hoisted(() => new Map<string, Probe>());
 
 vi.mock("./connectors", async (importOriginal) => {
   const original = await importOriginal<typeof import("./connectors")>();
-  const { CONNECTORS, calendarConnector } = await import("@gatepoint/connectors");
+  const { CONNECTORS } = await import("@gatepoint/connectors");
   const { createConnectorRegistry } = await import("./connectorRegistry");
   const { notesRegistration } = await import("../test/fakeNotesConnector");
 
@@ -96,7 +95,7 @@ vi.mock("./connectors", async (importOriginal) => {
       });
     },
   });
-  const registrations = [...original.registrationsFor([...CONNECTORS, calendarConnector]), notesRegistration];
+  const registrations = [...original.registrationsFor(CONNECTORS), notesRegistration];
   return { ...original, connectorRegistry: createConnectorRegistry(registrations.map(instrument)) };
 });
 

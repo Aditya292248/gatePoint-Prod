@@ -1,7 +1,7 @@
 // "Connect Gmail" without a database: the routes answer 503 when Google OAuth is not
 // configured, the requested scopes come from the connector manifest, and OAuth codes are
 // scrubbed from logged URLs. The end-to-end flow is in connections/google.db.test.ts.
-import { gmailConnector } from "@gatepoint/connectors";
+import { CONNECTORS, gmailConnector } from "@gatepoint/connectors";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 
@@ -32,14 +32,24 @@ describe("Google OAuth not configured", () => {
 });
 
 describe("googleOAuthScopes", () => {
-  it("is openid email plus every scope of the connectors Google serves (Gmail today), once each", async () => {
-    const manifestScopes = new Set(gmailConnector.actions.flatMap((action) => action.scopes));
+  it("is openid email plus every scope of the connectors Google serves, once each", async () => {
+    const google = CONNECTORS.filter((manifest) => manifest.connect?.provider === "google");
+    expect(google.map((manifest) => manifest.id)).toEqual(["gmail", "calendar", "drive", "sheets"]);
+    const manifestScopes = new Set(google.flatMap((manifest) => manifest.actions.flatMap((action) => action.scopes)));
     const scopes = await googleOAuthScopes();
 
     expect(scopes.slice(0, 2)).toEqual(["openid", "email"]);
     expect(new Set(scopes.slice(2))).toEqual(manifestScopes);
     expect(scopes).toHaveLength(2 + manifestScopes.size);
     expect(scopes).toContain("https://www.googleapis.com/auth/gmail.send");
+  });
+
+  it("asks for one connector's scopes only when it names one (incremental consent)", async () => {
+    const gmail = new Set(gmailConnector.actions.flatMap((action) => action.scopes));
+    expect(new Set((await googleOAuthScopes("gmail")).slice(2))).toEqual(gmail);
+    const drive = await googleOAuthScopes("drive");
+    expect(drive.some((scope) => scope.includes("/auth/drive"))).toBe(true);
+    expect(drive.some((scope) => scope.includes("gmail"))).toBe(false);
   });
 });
 

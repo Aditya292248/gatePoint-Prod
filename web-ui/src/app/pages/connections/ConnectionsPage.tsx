@@ -341,7 +341,11 @@ const actionCount = (actions: PermissionAction[] | null, toolId: string) =>
  */
 /** Marks a connector that has not been tested against its real service yet (manifest status "beta"). */
 const BetaBadge: React.FC = () => (
-  <Badge tone="info" className="shrink-0 !px-1.5 !py-0 !text-[11px]/[18px] uppercase tracking-wide" title="Not yet tested against the real service">
+  <Badge
+    tone="info"
+    className="shrink-0 !px-1.5 !py-0 !text-[11px]/[18px] uppercase tracking-wide"
+    title="Not yet tested against the real service"
+  >
     Beta
   </Badge>
 );
@@ -365,16 +369,18 @@ const ToolTile: React.FC<{
     >
       <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} />
       <div className="min-w-0 flex-1">
-        <h3 className="flex min-w-0 items-center gap-2 text-[15px]/snug font-semibold text-gp-fg-1">
-          {/* The whole tile opens the tool's page; the buttons sit above that link. */}
-          <Link
-            to={toolPath(tool)}
-            className="truncate after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none"
-          >
-            {tool.name}
-          </Link>
+        <div className="flex min-w-0 items-center gap-2">
+          <h3 className="truncate text-[15px]/snug font-semibold text-gp-fg-1">
+            {/* The whole tile opens the tool's page; the buttons sit above that link. */}
+            <Link
+              to={toolPath(tool)}
+              className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none"
+            >
+              {tool.name}
+            </Link>
+          </h3>
           {tool.status === 'beta' ? <BetaBadge /> : null}
-        </h3>
+        </div>
         <p className="mt-0.5 text-[13px]/normal text-gp-fg-2">
           {count !== null ? `${count} ${count === 1 ? 'action' : 'actions'}` : 'Actions unknown'}
         </p>

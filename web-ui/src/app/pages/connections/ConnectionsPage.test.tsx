@@ -1470,3 +1470,80 @@ describe('GitHub', () => {
     expect(await (await tile('GitHub')).findByRole('link', { name: 'Connect a GitHub account' })).toBeInTheDocument();
   });
 });
+
+describe('Beta connectors', () => {
+  const NOTION = {
+    id: 'notion',
+    name: 'Notion',
+    description: 'Agents can search and read the pages you share with Gatepoint.',
+    verb_labels: { read: 'Read pages', create: 'Create pages', delete: 'Archive pages' },
+    icon: 'file-text',
+    status: 'beta',
+    connect: { provider: 'notion', path: '/v1/connections/notion/start', available: true },
+  };
+  const notionAction = (id: string, verb: string, title: string, tier: string, effect: string) => ({
+    ...action(`notion.${id}`, verb, title, ['read_content']),
+    description: `${title}: what it does in Notion.`,
+    risk_tier: tier,
+    default_effect: effect,
+  });
+  const NOTION_ACTIONS = [
+    notionAction('search', 'read', 'Search pages', 'READ', 'ALLOW'),
+    notionAction('get_page', 'read', 'Read a page', 'READ', 'ALLOW'),
+    notionAction('create_page', 'create', 'Create a page', 'WRITE', 'ASK'),
+    notionAction('archive_page', 'delete', 'Archive a page', 'DESTRUCTIVE', 'BLOCK'),
+  ];
+  const routes = {
+    'GET /v1/dashboard/rules': () =>
+      json(200, {
+        ...rules({
+          admin: true,
+          connectors: [GMAIL_CONNECTOR(true), NOTION],
+          actions: [...GMAIL_ACTIONS, ...NOTION_ACTIONS],
+        }),
+        agents: [{ key: ALL_AGENTS, name: 'All agents', kind: null }],
+        cells: [...GMAIL_ACTIONS, ...NOTION_ACTIONS].map((a) => cell(a.id, a.default_effect as 'ALLOW')),
+      }),
+  };
+
+  it('lists every connector in the catalog, with a Beta badge only on the untested ones', async () => {
+    renderPage({ path: '/connections', connections: [], routes });
+
+    const notion = await tile('Notion');
+    expect(tileNames()).toEqual(['Gmail', 'Notion']);
+    expect(notion.getByText('Beta')).toBeInTheDocument();
+    expect(notion.getByText('4 actions')).toBeInTheDocument();
+    expect(notion.getByRole('link', { name: 'Connect a Notion account' })).toBeInTheDocument();
+    expect((await tile('Gmail')).queryByText('Beta')).not.toBeInTheDocument();
+  });
+
+  it("shows a Beta note on the connector's page and lists all its tools with their descriptions", async () => {
+    const user = userEvent.setup();
+    renderPage({ path: '/connections/notion', connections: [], routes });
+
+    expect(await screen.findByRole('heading', { name: 'Notion', level: 1 })).toBeInTheDocument();
+    expect(screen.getByText('Beta')).toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent("hasn't been tested against the real Notion service yet");
+    expect(screen.getByRole('link', { name: /Connect account/ })).toHaveAttribute(
+      'href',
+      'http://gateway.test/v1/connections/notion/start?connector=notion&return_to=%2Fconnections%2Fnotion',
+    );
+
+    for (const a of NOTION_ACTIONS) {
+      const toggle = await screen.findByRole('button', { name: `Show details for ${a.title}` });
+      await user.click(toggle);
+      expect(screen.getByText(a.description)).toBeInTheDocument();
+      expect(screen.getByText(a.id)).toBeInTheDocument();
+    }
+    // Gmail's tools are on Gmail's page, not here.
+    expect(screen.queryByRole('button', { name: 'Show details for Search email' })).not.toBeInTheDocument();
+  });
+
+  it('shows no Beta mark on a tested connector (negative case)', async () => {
+    renderPage({ path: '/connections/gmail', connections: [], routes });
+
+    expect(await screen.findByRole('heading', { name: 'Gmail', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText('Beta')).not.toBeInTheDocument();
+    expect(screen.queryByText(/hasn't been tested/)).not.toBeInTheDocument();
+  });
+});
