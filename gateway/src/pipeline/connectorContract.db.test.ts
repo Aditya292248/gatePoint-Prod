@@ -36,8 +36,12 @@ import {
   GmailApiError,
   JIRA_SCOPES,
   JiraApiError,
-  mcpToolName,
   type FakeJiraClient,
+  HUBSPOT_DEMO_IDS,
+  HUBSPOT_SCOPES,
+  HubSpotApiError,
+  mcpToolName,
+  type FakeHubSpotClient,
 } from "@gatepoint/connectors";
 import { MembershipRole, type PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -294,6 +298,39 @@ const FIXTURES: ContractFixture[] = [
       args: { path: DROPBOX_DEMO_PLAN_PATH, audience: "team" },
       change: async (client) => {
         await (client as FakeDropboxClient).createSharedLink({ path: DROPBOX_DEMO_PLAN_PATH, audience: "public" });
+      },
+    },
+  },
+  {
+    connectorId: "hubspot",
+    connectionKey: "hubspot",
+    scopes: {
+      partial: [HUBSPOT_SCOPES.contactsRead, HUBSPOT_SCOPES.companiesRead, HUBSPOT_SCOPES.dealsRead],
+      full: Object.values(HUBSPOT_SCOPES),
+    },
+    read: { actionId: "hubspot.get_record", args: { objectType: "deals", recordId: HUBSPOT_DEMO_IDS.salesDeal } },
+    hidden: { actionId: "hubspot.create_contact", args: { email: "sam@globex.example" } },
+    write: { actionId: "hubspot.update_deal", args: { dealId: HUBSPOT_DEMO_IDS.salesDeal, dealname: "Renamed" } },
+    wrote: (client) =>
+      (client as FakeHubSpotClient).record("deals", HUBSPOT_DEMO_IDS.salesDeal)?.properties.dealname === "Renamed",
+    errors: [
+      { error: () => new HubSpotApiError(500, "HubSpot broke"), code: "upstream_error" },
+      { error: () => new HubSpotApiError(504, "Slow", "timeout"), code: "upstream_timeout" },
+    ],
+    // The agent names the stage by its label and leaves the pipeline out: both come from HubSpot.
+    lookup: {
+      actionId: "hubspot.update_deal",
+      args: { dealId: HUBSPOT_DEMO_IDS.renewalDeal, stage: "Renewed" },
+      expect: { deal_pipeline: "1104423", new_deal_stage: "1104425", closes_deal: true, moves_pipeline: false },
+    },
+    // Someone moves the deal to the renewals pipeline while the change waits for approval.
+    targetChange: {
+      actionId: "hubspot.update_deal",
+      args: { dealId: HUBSPOT_DEMO_IDS.salesDeal, amount: 50000 },
+      change: (client) => {
+        const hubspot = client as FakeHubSpotClient;
+        hubspot.setProperty("deals", HUBSPOT_DEMO_IDS.salesDeal, "pipeline", "1104423");
+        hubspot.setProperty("deals", HUBSPOT_DEMO_IDS.salesDeal, "dealstage", "1104424");
       },
     },
   },

@@ -13,3 +13,4 @@ export * from "./calendar/index.js";
 export * from "./slack/index.js";
 export * from "./jira/index.js";
 export * from "./dropbox/index.js";
+export * from "./hubspot/index.js";

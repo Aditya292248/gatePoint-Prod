@@ -17,6 +17,7 @@ import {
   DROPBOX_SETUP,
   GITHUB_SETUP,
   GOOGLE_SETUP,
+  HUBSPOT_SETUP,
   SLACK_SETUP,
   type ProviderSetupSpec,
 } from "../providers/setup";
@@ -26,6 +27,7 @@ import { atlassianProvider } from "./atlassian";
 import { dropboxProvider } from "./dropbox";
 import { revokeGitHubConnection } from "./github";
 import { googleProvider } from "./google";
+import { hubspotProvider } from "./hubspot";
 import { providerOfConnectionKey } from "./keys";
 import { oauth2ConnectionFailure, type OAuth2Provider } from "./oauth2";
 import { slackConnectProvider } from "./slack";
@@ -96,6 +98,7 @@ export const CONNECT_PROVIDER_REGISTRY: Readonly<Partial<Record<ConnectProvider,
   slack: { ...oauth2Entry(slackConnectProvider), setup: SLACK_SETUP },
   atlassian: { ...oauth2Entry(atlassianProvider), setup: ATLASSIAN_SETUP },
   dropbox: { ...oauth2Entry(dropboxProvider), setup: DROPBOX_SETUP },
+  hubspot: { ...oauth2Entry(hubspotProvider), setup: HUBSPOT_SETUP },
 };
 
 /**

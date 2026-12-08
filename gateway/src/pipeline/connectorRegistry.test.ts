@@ -6,6 +6,7 @@ import {
   githubConnector,
   GmailApiError,
   gmailConnector,
+  hubspotConnector,
   jiraConnector,
   slackConnector,
 } from "@gatepoint/connectors";
@@ -29,11 +30,11 @@ const registration = (overrides: Partial<RegisteredConnector>): RegisteredConnec
 
 describe("connector registry", () => {
   it("registers every listed connector, in order, in this gateway", () => {
-    expect(connectorRegistry.manifests.map((manifest) => manifest.id)).toEqual(["gmail", "github", "slack", "jira", "dropbox"]);
+    expect(connectorRegistry.manifests.map((manifest) => manifest.id)).toEqual(["gmail", "github", "slack", "jira", "dropbox", "hubspot"]);
     expect(connectorRegistry.connector("gmail")).toBe(gmailRegistration);
     expect(connectorRegistry.connector("github")).toBe(githubRegistration);
     expect(connectorRegistry.actions.map((action) => action.id)).toEqual(
-      [gmailConnector, githubConnector, slackConnector, jiraConnector, dropboxConnector].flatMap((c) =>
+      [gmailConnector, githubConnector, slackConnector, jiraConnector, dropboxConnector, hubspotConnector].flatMap((c) =>
         c.actions.map((a) => a.id),
       ),
     );

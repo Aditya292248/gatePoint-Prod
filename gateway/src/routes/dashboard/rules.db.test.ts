@@ -57,7 +57,15 @@ const DROPBOX_ACTIONS = [
   "dropbox.share_link",
   "dropbox.delete_file",
 ];
-const ACTIONS = [...GMAIL_ACTIONS, ...GITHUB_ACTIONS, ...SLACK_ACTIONS, ...JIRA_ACTIONS, ...DROPBOX_ACTIONS];
+const HUBSPOT_ACTIONS = [
+  "hubspot.search_records",
+  "hubspot.get_record",
+  "hubspot.create_contact",
+  "hubspot.update_deal",
+  "hubspot.add_note",
+  "hubspot.archive_record",
+];
+const ACTIONS = [...GMAIL_ACTIONS, ...GITHUB_ACTIONS, ...SLACK_ACTIONS, ...JIRA_ACTIONS, ...DROPBOX_ACTIONS, ...HUBSPOT_ACTIONS];
 
 interface CellBody {
   agent_key: string;
@@ -146,6 +154,13 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "dropbox.move_file": ["*", "ASK"],
         "dropbox.share_link": ["*", "ASK"],
         "dropbox.delete_file": ["*", "BLOCK"],
+        // HubSpot: reads run, writes ask first, archiving a record is blocked.
+        "hubspot.search_records": ["*", "ALLOW"],
+        "hubspot.get_record": ["*", "ALLOW"],
+        "hubspot.create_contact": ["*", "ASK"],
+        "hubspot.update_deal": ["*", "ASK"],
+        "hubspot.add_note": ["*", "ASK"],
+        "hubspot.archive_record": ["*", "BLOCK"],
       });
       expect((await gridPolicies(a.tenantId)).map((p) => [p.policyIdentifier, p.version, p.isEnabled])).toEqual(
         [...ACTIONS].sort().map((action) => [`grid:*:${action}`, 1, true]),
@@ -243,6 +258,19 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
           icon: "hard-drive",
           connect: { provider: "dropbox", path: "/v1/connections/dropbox/start", available: expect.any(Boolean) },
         },
+        {
+          id: "hubspot",
+          name: "HubSpot",
+          description: expect.stringContaining("deals"),
+          verb_labels: {
+            read: "Read CRM records",
+            create: "Create contacts and notes",
+            update: "Change deals",
+            delete: "Archive records",
+          },
+          icon: "plug",
+          connect: { provider: "hubspot", path: "/v1/connections/hubspot/start", available: expect.any(Boolean) },
+        },
       ]);
       expect(response.body.actions.find((action: { id: string }) => action.id === "gmail.forward").scopes).toEqual([
         GMAIL_SCOPES.send,
@@ -285,6 +313,12 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "dropbox.move_file": "update",
         "dropbox.share_link": "send",
         "dropbox.delete_file": "delete",
+        "hubspot.search_records": "read",
+        "hubspot.get_record": "read",
+        "hubspot.create_contact": "create",
+        "hubspot.update_deal": "update",
+        "hubspot.add_note": "create",
+        "hubspot.archive_record": "delete",
       });
       // A VIEWER sees the grid but cannot change it.
       expect(response.body.can_edit).toBe(false);

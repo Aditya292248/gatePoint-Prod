@@ -8,6 +8,7 @@ import { githubConnector } from "./github/manifest.js";
 import { gmailConnector } from "./gmail/manifest.js";
 import { jiraConnector } from "./jira/manifest.js";
 import { slackConnector } from "./slack/manifest.js";
+import { hubspotConnector } from "./hubspot/manifest.js";
 import type { ConnectorManifest } from "./types.js";
 
 export const CONNECTORS: readonly ConnectorManifest[] = Object.freeze([
@@ -16,4 +17,5 @@ export const CONNECTORS: readonly ConnectorManifest[] = Object.freeze([
   slackConnector,
   jiraConnector,
   dropboxConnector,
+  hubspotConnector,
 ]);

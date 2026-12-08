@@ -116,6 +116,17 @@ export const DROPBOX_SETUP: ProviderSetupSpec = {
   docsUrl: "https://www.dropbox.com/developers/apps/create",
 };
 
+export const HUBSPOT_SETUP: ProviderSetupSpec = {
+  name: "HubSpot",
+  purpose: "A HubSpot public app for connecting HubSpot accounts (CRM contacts, companies and deals).",
+  fields: [
+    { key: "clientId", label: "Client ID", env: "HUBSPOT_CLIENT_ID" },
+    { key: "clientSecret", label: "Client secret", env: "HUBSPOT_CLIENT_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/hubspot/callback"],
+  docsUrl: "https://developers.hubspot.com/docs/guides/apps/authentication/working-with-oauth",
+};
+
 export const SLACK_SETUP: ProviderSetupSpec = {
   name: "Slack",
   purpose:
@@ -162,6 +173,7 @@ export const PROVIDER_SETUPS: Readonly<Record<string, ProviderSetupSpec>> = {
   dropbox: DROPBOX_SETUP,
   slack: SLACK_SETUP,
   atlassian: ATLASSIAN_SETUP,
+  hubspot: HUBSPOT_SETUP,
 };
 
 /** The setup spec for a provider id, if the dashboard can configure it. */
