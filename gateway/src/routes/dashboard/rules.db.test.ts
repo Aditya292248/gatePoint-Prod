@@ -48,7 +48,16 @@ const JIRA_ACTIONS = [
   "jira.assign_issue",
   "jira.delete_issue",
 ];
-const ACTIONS = [...GMAIL_ACTIONS, ...GITHUB_ACTIONS, ...SLACK_ACTIONS, ...JIRA_ACTIONS];
+const DROPBOX_ACTIONS = [
+  "dropbox.search_files",
+  "dropbox.list_folder",
+  "dropbox.get_file",
+  "dropbox.upload_file",
+  "dropbox.move_file",
+  "dropbox.share_link",
+  "dropbox.delete_file",
+];
+const ACTIONS = [...GMAIL_ACTIONS, ...GITHUB_ACTIONS, ...SLACK_ACTIONS, ...JIRA_ACTIONS, ...DROPBOX_ACTIONS];
 
 interface CellBody {
   agent_key: string;
@@ -129,6 +138,14 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "jira.transition_issue": ["*", "ASK"],
         "jira.assign_issue": ["*", "ASK"],
         "jira.delete_issue": ["*", "BLOCK"],
+        // Dropbox: reads run, writes and shared links ask first, deleting is blocked.
+        "dropbox.search_files": ["*", "ALLOW"],
+        "dropbox.list_folder": ["*", "ALLOW"],
+        "dropbox.get_file": ["*", "ALLOW"],
+        "dropbox.upload_file": ["*", "ASK"],
+        "dropbox.move_file": ["*", "ASK"],
+        "dropbox.share_link": ["*", "ASK"],
+        "dropbox.delete_file": ["*", "BLOCK"],
       });
       expect((await gridPolicies(a.tenantId)).map((p) => [p.policyIdentifier, p.version, p.isEnabled])).toEqual(
         [...ACTIONS].sort().map((action) => [`grid:*:${action}`, 1, true]),
@@ -212,6 +229,20 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
           icon: "list",
           connect: { provider: "atlassian", path: "/v1/connections/atlassian/start", available: expect.any(Boolean) },
         },
+        {
+          id: "dropbox",
+          name: "Dropbox",
+          description: expect.stringContaining("shared links"),
+          verb_labels: {
+            read: "Read files",
+            create: "Upload files",
+            update: "Move files",
+            send: "Share links",
+            delete: "Delete files",
+          },
+          icon: "hard-drive",
+          connect: { provider: "dropbox", path: "/v1/connections/dropbox/start", available: expect.any(Boolean) },
+        },
       ]);
       expect(response.body.actions.find((action: { id: string }) => action.id === "gmail.forward").scopes).toEqual([
         GMAIL_SCOPES.send,
@@ -247,6 +278,13 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "jira.transition_issue": "update",
         "jira.assign_issue": "update",
         "jira.delete_issue": "delete",
+        "dropbox.search_files": "read",
+        "dropbox.list_folder": "read",
+        "dropbox.get_file": "read",
+        "dropbox.upload_file": "create",
+        "dropbox.move_file": "update",
+        "dropbox.share_link": "send",
+        "dropbox.delete_file": "delete",
       });
       // A VIEWER sees the grid but cannot change it.
       expect(response.body.can_edit).toBe(false);

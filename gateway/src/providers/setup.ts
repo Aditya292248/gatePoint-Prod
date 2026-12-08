@@ -104,6 +104,18 @@ export const GITHUB_SETUP: ProviderSetupSpec = {
   verify: verifyGitHubApp,
 };
 
+export const DROPBOX_SETUP: ProviderSetupSpec = {
+  name: "Dropbox",
+  purpose:
+    "A Dropbox app (scoped access) for connecting Dropbox accounts. Give it the files.metadata.read, files.content.read, files.content.write, sharing.read and sharing.write permissions.",
+  fields: [
+    { key: "appKey", label: "App key", env: "DROPBOX_APP_KEY" },
+    { key: "appSecret", label: "App secret", env: "DROPBOX_APP_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/dropbox/callback"],
+  docsUrl: "https://www.dropbox.com/developers/apps/create",
+};
+
 export const SLACK_SETUP: ProviderSetupSpec = {
   name: "Slack",
   purpose:
@@ -147,6 +159,7 @@ export const ATLASSIAN_SETUP: ProviderSetupSpec = {
 export const PROVIDER_SETUPS: Readonly<Record<string, ProviderSetupSpec>> = {
   google: GOOGLE_SETUP,
   github: GITHUB_SETUP,
+  dropbox: DROPBOX_SETUP,
   slack: SLACK_SETUP,
   atlassian: ATLASSIAN_SETUP,
 };

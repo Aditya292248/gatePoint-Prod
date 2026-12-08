@@ -20,7 +20,12 @@ import {
   CALENDAR_DEMO_BOARD_MEETING_ID,
   CALENDAR_SCOPES,
   CalendarApiError,
+  DROPBOX_DEMO_PLAN_PATH,
+  DROPBOX_DEMO_PRESS_KIT_PATH,
+  DROPBOX_SCOPES,
+  DropboxApiError,
   FakeCalendarClient,
+  FakeDropboxClient,
   FakeGitHubClient,
   FakeGmailClient,
   GITHUB_DEMO_REPO,
@@ -261,6 +266,34 @@ const FIXTURES: ContractFixture[] = [
       args: { issue: "ENG-1", body: "Later" },
       change: (client) => {
         (client as FakeJiraClient).issue("ENG-1")!.projectKey = "SEC";
+      },
+    },
+  },
+  {
+    connectorId: "dropbox",
+    connectionKey: "dropbox",
+    scopes: { partial: [DROPBOX_SCOPES.metadataRead], full: Object.values(DROPBOX_SCOPES) },
+    read: { actionId: "dropbox.list_folder", args: { folder: "/Work" } },
+    hidden: { actionId: "dropbox.upload_file", args: { path: "/Work/b.md", content: "B" } },
+    write: { actionId: "dropbox.upload_file", args: { path: "/Work/c.md", content: "C" } },
+    wrote: (client) => (client as FakeDropboxClient).entry("/work/c.md") !== undefined,
+    errors: [
+      { error: () => new DropboxApiError(500, "Dropbox broke"), code: "upstream_error" },
+      { error: () => new DropboxApiError(504, "Slow", "timeout"), code: "upstream_timeout" },
+      { error: () => new DropboxApiError(429, "Slow down", "rate_limited"), code: "upstream_error" },
+    ],
+    // The agent asks for a team link; Dropbox says the file already has a public one.
+    lookup: {
+      actionId: "dropbox.share_link",
+      args: { path: "/PUBLIC/press KIT.md", audience: "team" },
+      expect: { path: DROPBOX_DEMO_PRESS_KIT_PATH.toLowerCase(), top_folder: "/public", link_is_public: true },
+    },
+    // Someone makes the plan public while a team link to it waits for approval.
+    targetChange: {
+      actionId: "dropbox.share_link",
+      args: { path: DROPBOX_DEMO_PLAN_PATH, audience: "team" },
+      change: async (client) => {
+        await (client as FakeDropboxClient).createSharedLink({ path: DROPBOX_DEMO_PLAN_PATH, audience: "public" });
       },
     },
   },

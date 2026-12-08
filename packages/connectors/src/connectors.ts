@@ -3,6 +3,7 @@
 // permission grid, consent, approvals and the Activity page need (see the README's "Adding a
 // connector"). A connector folder that is exported from index.ts but not listed here is a package
 // only: it is built and runs the conformance suite, and no gateway exposes it.
+import { dropboxConnector } from "./dropbox/manifest.js";
 import { githubConnector } from "./github/manifest.js";
 import { gmailConnector } from "./gmail/manifest.js";
 import { jiraConnector } from "./jira/manifest.js";
@@ -14,4 +15,5 @@ export const CONNECTORS: readonly ConnectorManifest[] = Object.freeze([
   githubConnector,
   slackConnector,
   jiraConnector,
+  dropboxConnector,
 ]);
