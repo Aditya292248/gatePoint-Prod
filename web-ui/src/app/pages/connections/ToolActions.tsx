@@ -1,6 +1,8 @@
-// The tools of one connector on its page: every action with a tick (on: agents see and can call it;
-// off: its All agents cell is Block, so it is not in MCP tools/list and any call is denied) and its
-// own Allow / Ask / Block rule. Each row writes only its own grid cell, through the same save as the
+// The tools of one connector on its page, as workspace defaults: every action with a tick (on: agents
+// that follow the default see and can call it; off: its All agents cell is Block, so for them it is
+// not in MCP tools/list and any call is denied) and its own Allow / Ask / Block rule. An agent with a
+// rule of its own for the action is not changed by either; the row names those agents and links to
+// Permissions. A row a custom JSON policy or a hand-written policy decides is read-only here. Each row writes only its own grid cell, through the same save as the
 // Permissions grid (PATCH /v1/dashboard/rules/*), which compiles, versions and logs every cell.
 //
 // Verb and risk tier are labels: they group the rows, set what a re-ticked tool starts with (its
@@ -18,6 +20,7 @@ import { VERBS, saveRuleChanges } from '../../data/api';
 import {
   ALL_AGENTS,
   type ActionRule,
+  type PermissionAgent,
   type Decision,
   type PermissionAction,
   type RuleChange,
@@ -32,7 +35,10 @@ import { ruleOf } from '../permissions/rules';
 import { isCustomized, isOn, onDecision } from './toolRules';
 
 /** What a tool's cell holds: its decision and its own condition rows. */
-type Cell = Pick<ActionRule, 'decision' | 'conditions' | 'custom'>;
+type Cell = Pick<ActionRule, 'decision' | 'conditions' | 'custom' | 'overriddenBy'>;
+
+/** A cell this page must not change: part of it is custom JSON, or a hand-written policy decides it. */
+const isLocked = (cell: Cell) => cell.custom || !!cell.overriddenBy;
 
 /** toneText for a select, which the field style would otherwise make white. Full class names, for Tailwind. */
 const SELECT_TONE: Record<Decision, string> = {
@@ -84,10 +90,12 @@ const ToolActions: React.FC<{
   tool: Tool;
   actions: PermissionAction[];
   rules: RuleSet | null;
+  /** The agents, to name the ones with a rule of their own for a tool. */
+  agents: PermissionAgent[];
   canEdit: boolean;
   /** After a save: reload the rules from the gateway. */
   onSaved: () => void;
-}> = ({ tool, actions, rules, canEdit, onSaved }) => {
+}> = ({ tool, actions, rules, agents, canEdit, onSaved }) => {
   const { toast } = useToast();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<Set<string>>(() => new Set());
@@ -95,6 +103,8 @@ const ToolActions: React.FC<{
   const [saved, setSaved] = useState<Record<string, Pick<Cell, 'decision' | 'conditions'>>>({});
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<PendingBulk | null>(null);
+  // A tool with conditions waiting for "turn it off and remove them" to be confirmed.
+  const [turningOff, setTurningOff] = useState<PermissionAction | null>(null);
   // Fresh rules from the gateway replace what was saved here.
   const [rulesSeen, setRulesSeen] = useState(rules);
   if (rules !== rulesSeen) {
@@ -105,7 +115,7 @@ const ToolActions: React.FC<{
   const own = useMemo(() => actions.filter((action) => action.toolId === tool.id), [actions, tool.id]);
   const cellOf = (action: PermissionAction): Cell => {
     const rule = rules ? ruleOf(rules, ALL_AGENTS, action.id) : null;
-    const base: Cell = rule ?? { decision: action.defaultDecision, conditions: [], custom: false };
+    const base: Cell = rule ?? { decision: action.defaultDecision, conditions: [], custom: false, overriddenBy: null };
     return saved[action.id] ? { ...base, ...saved[action.id] } : base;
   };
 
@@ -139,15 +149,29 @@ const ToolActions: React.FC<{
     }
   };
 
-  const tick = (action: PermissionAction, on: boolean) =>
-    void save([
-      { action, cell: on ? { decision: onDecision(action), conditions: [] } : { decision: 'block', conditions: [] } },
-    ]);
+  // Off is a Block with no conditions (a condition could still let a call through). Taking a tool's
+  // conditions away asks first; on brings back its tier default.
+  const turnOff = (action: PermissionAction) => void save([{ action, cell: { decision: 'block', conditions: [] } }]);
+  const tick = (action: PermissionAction, on: boolean) => {
+    if (on) void save([{ action, cell: { decision: onDecision(action), conditions: [] } }]);
+    else if (cellOf(action).conditions.length) setTurningOff(action);
+    else turnOff(action);
+  };
+
+  /** The agents with a rule of their own for this action, which the workspace default doesn't reach. */
+  const ownRulesOf = (action: PermissionAction) =>
+    rules
+      ? agents.flatMap((agent) => {
+          if (agent.id === ALL_AGENTS) return [];
+          const rule = rules[agent.id]?.[action.id];
+          return rule?.source === 'own' ? [{ agent, decision: rule.decision }] : [];
+        })
+      : [];
   const setDecision = (action: PermissionAction, decision: Decision) =>
     void save([{ action, cell: { decision, conditions: cellOf(action).conditions } }]);
 
   const startBulk = (verb: VerbId, bulk: Bulk) => {
-    const group = own.filter((action) => action.verb === verb && !cellOf(action).custom);
+    const group = own.filter((action) => action.verb === verb && !isLocked(cellOf(action)));
     const affected = group.filter((action) => !sameCell(cellOf(action), bulkTarget(bulk, action, cellOf(action))));
     if (!affected.length) {
       toast({ title: 'Nothing to change', description: 'Every tool in this group is already set that way.' });
@@ -218,7 +242,7 @@ const ToolActions: React.FC<{
         </label>
         <p className="text-[13px]/normal text-gp-fg-2">
           {canEdit
-            ? 'Ticked tools are available to agents. Unticked ones are blocked and hidden from them.'
+            ? 'Workspace defaults. Unticked tools are blocked and hidden for every agent without a rule of its own.'
             : 'Only workspace admins can change these.'}
         </p>
       </div>
@@ -261,7 +285,8 @@ const ToolActions: React.FC<{
                     const on = isOn(cell);
                     const expanded = open.has(action.id);
                     const detailsId = `tool-${action.id}-details`;
-                    const locked = !canEdit || cell.custom || busy;
+                    const locked = !canEdit || isLocked(cell) || busy;
+                    const ownRules = ownRulesOf(action);
                     return (
                       <li key={action.id} className="border-b border-gp-line last:border-b-0">
                         <div className="flex items-center gap-3 px-5 py-3 max-md:flex-wrap max-md:px-4">
@@ -282,11 +307,24 @@ const ToolActions: React.FC<{
                                 {action.description}
                               </p>
                             ) : null}
+                            {ownRules.length ? (
+                              <p className="mt-0.5 text-[13px]/normal text-gp-ask">
+                                Own rule, not changed here:{' '}
+                                {ownRules
+                                  .map(({ agent, decision }) => `${agent.name} (${DECISION_META[decision].label})`)
+                                  .join(', ')}
+                              </p>
+                            ) : null}
+                            {cell.overriddenBy ? (
+                              <p className="mt-0.5 text-[13px]/normal text-gp-ask">
+                                A hand-written policy decides this tool. Change it in Permissions.
+                              </p>
+                            ) : null}
                           </div>
                           <span className="shrink-0 rounded border border-gp-line px-1.5 py-px text-[12px]/normal text-gp-fg-2 max-md:order-last">
                             {RISK_LABEL[action.riskTier] ?? action.riskTier}
                           </span>
-                          {canEdit && !cell.custom ? (
+                          {canEdit && !isLocked(cell) ? (
                             <Select
                               aria-label={`Rule for ${action.title}`}
                               wrapperClassName="w-44 shrink-0"
@@ -420,7 +458,12 @@ const ToolActions: React.FC<{
       >
         {pending?.customized.length ? (
           <div>
-            <p>You set these by hand. Keep them as they are?</p>
+            <p>
+              You set these by hand. Keep them as they are?
+              {pending.bulk === 'off' && pending.customized.some((action) => cellOf(action).conditions.length)
+                ? ' Turning a tool off removes its conditions.'
+                : ''}
+            </p>
             <ul aria-label="Tools you set by hand" className="mt-2 flex flex-col gap-1">
               {pending.customized.map((action) => (
                 <li key={action.id}>
@@ -433,6 +476,40 @@ const ToolActions: React.FC<{
         ) : (
           <p>{pending?.affected.map((action) => action.title).join(', ')}.</p>
         )}
+      </Dialog>
+
+      <Dialog
+        open={turningOff !== null}
+        onOpenChange={(next) => {
+          if (!next) setTurningOff(null);
+        }}
+        title={turningOff ? `Turn off ${turningOff.title}?` : 'Turn off'}
+        description="Off blocks it for every agent without a rule of its own, and removes its conditions. Turning it back on brings back its starting rule, not the conditions."
+        footer={
+          <>
+            <DialogClose asChild>
+              <Button variant="secondary">Cancel</Button>
+            </DialogClose>
+            <Button
+              variant="danger"
+              onClick={() => {
+                const action = turningOff;
+                setTurningOff(null);
+                if (action) turnOff(action);
+              }}
+            >
+              Turn off and remove conditions
+            </Button>
+          </>
+        }
+      >
+        {turningOff ? (
+          <p>
+            {turningOff.title} has {cellOf(turningOff).conditions.length}{' '}
+            {cellOf(turningOff).conditions.length === 1 ? 'condition' : 'conditions'}. To keep them, set its rule to
+            Block instead of unticking it.
+          </p>
+        ) : null}
       </Dialog>
     </Panel>
   );

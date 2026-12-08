@@ -21,7 +21,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { Button, Dialog, DialogClose, EmptyState, Skeleton, useToast } from '../../../ui';
 import { fetchPermissions } from '../../data/api';
 import { lastUsedText } from '../../data/relativeTime';
-import type { PermissionAction, RuleSet, Tool } from '../../data/types';
+import type { PermissionAction, PermissionAgent, RuleSet, Tool } from '../../data/types';
 import { useReloadableResource } from '../../data/useReloadableResource';
 import PageHead from '../../shell/PageHead';
 import BrandMark from '../../ui/BrandMark';
@@ -80,6 +80,8 @@ const load = async () => {
     ),
     actions: rules instanceof Error ? null : rules.actions,
     rules: rules instanceof Error ? null : rules.rules,
+    // The agents that can have rules of their own, for "Claude · Priya has its own rule".
+    agents: rules instanceof Error ? [] : rules.agents,
     toolsError: rules instanceof Error ? rules : null,
     providerSettings,
   };
@@ -465,7 +467,12 @@ const AccountsPanel: React.FC<{
   // offer the buttons and let the gateway refuse anyone who is not the owner or an admin.
   const identityKnown = !!user?.email;
   return (
-    <Panel title={`Connected accounts (${connections.length})`} headingId={`tool-${tool.id}-title`}>
+    <Panel
+      title={`Connected accounts (${connections.length})`}
+      headingId={`tool-${tool.id}-title`}
+      // The ⋯ menu opens below its row; on the last row it must not be cut off.
+      className="!overflow-visible"
+    >
       <ul aria-label={`Connected ${tool.name} accounts`}>
         {connections.map((connection) => {
           const isOwner = identityKnown && sameEmail(user?.email, connection.ownerEmail);
@@ -495,13 +502,14 @@ const ToolDetail: React.FC<{
   connections: Connection[];
   actions: PermissionAction[] | null;
   rules: RuleSet | null;
+  agents: PermissionAgent[];
   isAdmin: boolean;
   /** May change rules: a workspace admin. */
   canEdit: boolean;
   onSetUp?: (tool: Tool) => void;
   onDisconnect: (connection: Connection) => void;
   onSaved: () => void;
-}> = ({ tool, connections, actions, rules, isAdmin, canEdit, onSetUp, onDisconnect, onSaved }) => {
+}> = ({ tool, connections, actions, rules, agents, isAdmin, canEdit, onSetUp, onDisconnect, onSaved }) => {
   const state = stateOf(tool, connections.length);
   const href = connectUrl(tool, returnPathOf(tool));
   const provider = providerOf(tool);
@@ -567,7 +575,9 @@ const ToolDetail: React.FC<{
         />
       ) : null}
 
-      {actions ? <ToolActions tool={tool} actions={actions} rules={rules} canEdit={canEdit} onSaved={onSaved} /> : null}
+      {actions ? (
+        <ToolActions tool={tool} actions={actions} rules={rules} agents={agents} canEdit={canEdit} onSaved={onSaved} />
+      ) : null}
     </>
   );
 };
@@ -695,6 +705,7 @@ const ConnectionsPage: React.FC = () => {
           connections={connectionsOf(detailTool)}
           actions={data.actions}
           rules={data.rules}
+          agents={data.agents}
           isAdmin={data.isAdmin}
           canEdit={data.isAdmin}
           onSetUp={onSetUp}

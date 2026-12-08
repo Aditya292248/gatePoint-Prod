@@ -972,6 +972,14 @@ describe('Disconnect', () => {
     expect(screen.getByText('priya@acme.test')).toBeInTheDocument();
   });
 
+  it('lets the account menu open past the accounts panel instead of being cut off', async () => {
+    renderPage();
+    await row('priya@acme.test');
+    expect(screen.getByRole('list', { name: 'Connected Gmail accounts' }).closest('section')).toHaveClass(
+      '!overflow-visible',
+    );
+  });
+
   it('shows Disconnect only to the owner or an admin', async () => {
     const user = userEvent.setup();
     // A member: only their own connection, which they can also reconnect.
@@ -1027,21 +1035,35 @@ describe("A tool's tools list", () => {
    * A gateway that keeps the All agents cells: GET /v1/dashboard/rules answers from them, and
    * PATCH /v1/dashboard/rules/* writes them, as the grid save does.
    */
-  function gateway({ admin = true, readDefault = 'ALLOW' as Effect, start = {} as Record<string, Effect> } = {}) {
+  function gateway({
+    admin = true,
+    readDefault = 'ALLOW' as Effect,
+    start = {} as Record<string, Effect>,
+    agents = [] as Array<{ key: string; name: string; kind: 'SDK' | 'MCP_CLIENT' | null }>,
+    agentCells = [] as unknown[],
+    extra = {} as Record<string, Record<string, unknown>>,
+  } = {}) {
     const actions = ACTIONS(readDefault);
     const cells: Record<string, Effect> = Object.fromEntries(actions.map((a) => [a.id, a.default_effect]));
     Object.assign(cells, start);
+    // Extra fields of a "*" cell (conditions, a hand-written policy); a save replaces them.
+    const extras = { ...extra };
     const api = renderPage({
       admin,
       routes: {
         'GET /v1/dashboard/rules': () =>
           json(200, {
             ...rules({ admin, actions }),
-            cells: Object.entries(cells).map(([id, effect]) => cell(id, effect)),
+            agents: [{ key: ALL_AGENTS, name: 'All agents', kind: null }, ...agents],
+            cells: [
+              ...Object.entries(cells).map(([id, effect]) => ({ ...cell(id, effect), ...extras[id] })),
+              ...agentCells,
+            ],
           }),
         'PATCH /v1/dashboard/rules/*': (call) => {
           for (const change of (call.body as { changes: Array<{ action_id: string; effect: Effect }> }).changes) {
             cells[change.action_id] = change.effect;
+            delete extras[change.action_id];
           }
           return json(200, { saved: [], cleared: [], unchanged: [] });
         },
@@ -1131,6 +1153,85 @@ describe("A tool's tools list", () => {
     expect(gw.patches()[0]).toEqual([expect.objectContaining({ action_id: 'gmail.get_message', effect: 'BLOCK' })]);
     expect(gw.cells).toMatchObject({ 'gmail.search_messages': 'ALLOW', 'gmail.get_message': 'BLOCK' });
     expect(await screen.findByRole('heading', { name: 'Read · Mixed, 1 of 2 on' })).toBeInTheDocument();
+  });
+
+  it("names an agent with a rule of its own, which unticking the workspace default doesn't change", async () => {
+    const user = userEvent.setup();
+    const gw = gateway({
+      agents: [{ key: 'agent-1', name: 'Claude · Priya', kind: 'MCP_CLIENT' }],
+      agentCells: [{ ...cell('gmail.forward', 'ALLOW'), agent_key: 'agent-1' }],
+    });
+
+    const forward = await toolRow('Forward an email');
+    expect(forward.getByText(/Own rule, not changed here: Claude · Priya \(Allow\)/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Workspace defaults\. Unticked tools are blocked and hidden for every agent without/),
+    ).toBeInTheDocument();
+    await user.click(forward.getByRole('checkbox'));
+    // Only the workspace default ("*") is written; the agent's own rule is left alone.
+    await waitFor(() => expect(gw.patches()).toHaveLength(1));
+    expect(gw.patches()[0]).toEqual([expect.objectContaining({ action_id: 'gmail.forward', effect: 'BLOCK' })]);
+    expect(await toolRow('Forward an email')).toBeTruthy();
+    expect(screen.getByText(/Own rule, not changed here: Claude · Priya \(Allow\)/)).toBeInTheDocument();
+  });
+
+  it('asks before unticking a tool with conditions, and sends nothing when cancelled (negative case)', async () => {
+    const user = userEvent.setup();
+    const gw = gateway({
+      start: { 'gmail.forward': 'ALLOW' },
+      extra: {
+        'gmail.forward': {
+          conditions: [{ field: 'derived.external_recipients', operator: 'equals', value: true, effect: 'ASK' }],
+        },
+      },
+    });
+
+    await user.click((await toolRow('Forward an email')).getByRole('checkbox'));
+    let dialog = within(await screen.findByRole('dialog', { name: 'Turn off Forward an email?' }));
+    expect(dialog.getByText(/has 1 condition\. To keep them, set its rule to Block/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(gw.patches()).toEqual([]);
+
+    await user.click((await toolRow('Forward an email')).getByRole('checkbox'));
+    dialog = within(await screen.findByRole('dialog', { name: 'Turn off Forward an email?' }));
+    await user.click(dialog.getByRole('button', { name: 'Turn off and remove conditions' }));
+    await waitFor(() => expect(gw.patches()).toHaveLength(1));
+    expect(gw.patches()[0]).toEqual([
+      expect.objectContaining({ action_id: 'gmail.forward', effect: 'BLOCK', conditions: [] }),
+    ]);
+  });
+
+  it('keeps conditions when only the rule changes', async () => {
+    const user = userEvent.setup();
+    const condition = { field: 'derived.external_recipients', operator: 'equals', value: true, effect: 'ASK' };
+    const gw = gateway({
+      start: { 'gmail.forward': 'ALLOW' },
+      extra: { 'gmail.forward': { conditions: [condition] } },
+    });
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Rule for Forward an email' }), 'block');
+    await waitFor(() => expect(gw.patches()).toHaveLength(1));
+    expect(gw.patches()[0]).toEqual([
+      expect.objectContaining({ action_id: 'gmail.forward', effect: 'BLOCK', conditions: [condition] }),
+    ]);
+  });
+
+  it('shows a tool a hand-written policy decides as read-only, and leaves it out of a group change (negative case)', async () => {
+    const user = userEvent.setup();
+    const gw = gateway({ extra: { 'gmail.get_message': { overridden_by: 'legacy-read-policy' } } });
+
+    const read = await toolRow('Read an email');
+    expect(read.getByRole('checkbox')).toBeDisabled();
+    expect(read.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(read.getByText('A hand-written policy decides this tool. Change it in Permissions.')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Change all Read tools' }), 'off');
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/This changes 1 tool,/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Change 1' }));
+    await waitFor(() => expect(gw.patches()).toHaveLength(1));
+    expect(gw.patches()[0].map((change) => change.action_id)).toEqual(['gmail.search_messages']);
   });
 
   it('shows a member the same list read-only: no ticks, rules or shortcuts to change (negative case)', async () => {

@@ -113,6 +113,22 @@ describe.skipIf(!databaseUrl)("a tool's tick is its All agents grid cell (real d
     expect((await listed(agentId))["gmail.forward"]).toBe("require_approval");
   });
 
+  it("leaves an agent with its own rule alone: unticking the workspace default doesn't hide the tool from it", async () => {
+    const withOwnRule = await newAgent();
+    const followsDefault = await newAgent();
+    const own = await request(app)
+      .patch(`/v1/dashboard/rules/${withOwnRule}`)
+      .set(as(t.tokens.admin))
+      .send({ changes: [{ action_id: "gmail.create_draft", effect: "ALLOW", conditions: [] }] });
+    expect(own.status, JSON.stringify(own.body)).toBe(200);
+
+    const off = await patch(t.tokens.admin, [{ action_id: "gmail.create_draft", effect: "BLOCK", conditions: [] }]);
+    expect(off.status).toBe(200);
+
+    expect(await listed(followsDefault)).not.toHaveProperty("gmail.create_draft");
+    expect((await listed(withOwnRule))["gmail.create_draft"]).toBe("allow");
+  });
+
   it("keeps two tools of the same verb on different rules, and decides each on its own", async () => {
     const agentId = await newAgent();
     const saved = await patch(t.tokens.admin, [
