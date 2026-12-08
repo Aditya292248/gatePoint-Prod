@@ -23,6 +23,7 @@ const github = (secretsSet: Record<string, boolean> = {}): ProviderSettings => (
   callbackUrls: ['http://gateway.test/v1/connections/github/callback'],
   docsUrl: 'https://github.com/settings/apps/new',
   createApp: null,
+  verifies: true,
   configured: Object.values(secretsSet).some(Boolean),
   source: Object.values(secretsSet).some(Boolean) ? 'dashboard' : 'none',
   values: { app_id: Object.values(secretsSet).some(Boolean) ? '123' : null, client_id: null },

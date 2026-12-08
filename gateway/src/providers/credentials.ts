@@ -110,7 +110,12 @@ export type ProviderValuesCheck =
  * pasting the secret again. Every field must end up set; unknown fields are refused; and the result
  * must pass the same checks config.ts applies to the environment (e.g. a numeric GitHub App ID).
  */
-export function checkProviderValues(id: string, input: unknown, saved: ProviderValues | null): ProviderValuesCheck {
+export function checkProviderValues(
+  id: string,
+  input: unknown,
+  saved: ProviderValues | null,
+  { patterns = true }: { patterns?: boolean } = {},
+): ProviderValuesCheck {
   const spec = providerSetup(id);
   if (!spec) return { ok: false, code: "invalid_body", message: `Unknown provider "${id}".` };
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
@@ -147,11 +152,68 @@ export function checkProviderValues(id: string, input: unknown, saved: ProviderV
       message: `${spec.name} needs ${missing.map((field) => field.label).join(", ")}.`,
     };
   }
+  // Shapes check what an admin enters, not rows saved before they existed (cacheEntry passes false), so
+  // an upgrade never turns off a provider that works.
+  const misshapen = patterns
+    ? spec.fields.find((field) => field.pattern && !field.pattern.test(values[field.key]))
+    : undefined;
+  if (misshapen) {
+    return {
+      ok: false,
+      code: "invalid_value",
+      message: `${misshapen.label} doesn't look right. ${misshapen.patternHint ?? ""}`.trim(),
+    };
+  }
   if (isCredentialProvider(id)) {
     const { issues } = providerConfigFromCredentials(id, asEnvironment(spec, values), getConfig());
     if (issues.length) return { ok: false, code: "invalid_value", message: describeIssues(spec, issues) };
   }
   return { ok: true, values: Object.freeze(values) };
+}
+
+/** How long a live check waits for the provider before reporting it unreachable. */
+export const PROVIDER_VERIFY_TIMEOUT_MS = 5_000;
+
+export type ProviderVerifyOutcome =
+  /** Checked and accepted, or the provider has no live check (`checked: false`). */
+  | { ok: true; checked: boolean }
+  | { ok: false; code: "provider_rejected"; fields: readonly string[]; message: string }
+  | { ok: false; code: "provider_unreachable"; message: string };
+
+/**
+ * Asks the provider whether it accepts checked values (its spec's verify), against the endpoints the
+ * gateway will use with them. A provider that cannot be reached within timeoutMs, or that answers in
+ * a way that settles nothing, is provider_unreachable: never reported as wrong credentials.
+ */
+export async function verifyProviderValues(
+  id: string,
+  values: ProviderValues,
+  { timeoutMs = PROVIDER_VERIFY_TIMEOUT_MS, log = defaultLogger }: { timeoutMs?: number; log?: Logger } = {},
+): Promise<ProviderVerifyOutcome> {
+  const spec = providerSetup(id);
+  if (!spec) throw new Error(`Unknown provider "${id}".`);
+  if (!spec.verify) return { ok: true, checked: false };
+  const config = isCredentialProvider(id)
+    ? (providerConfigFromCredentials(id, asEnvironment(spec, values), getConfig()).config as object | null)
+    : null;
+  const settings = Object.fromEntries(
+    Object.entries(config ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+  );
+  const unreachable = `Couldn't reach ${spec.name} to check these credentials, so they were not saved. Try again in a minute.`;
+  try {
+    const result = await spec.verify(values, {
+      fetch: (url, init) => fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) }),
+      settings,
+    });
+    if (result.ok) return { ok: true, checked: true };
+    if (result.reason === "rejected") {
+      return { ok: false, code: "provider_rejected", fields: result.fields, message: result.message };
+    }
+    return { ok: false, code: "provider_unreachable", message: `${result.message} Nothing was saved.` };
+  } catch (err) {
+    log.warn({ err, provider: id }, "Could not reach the provider to check its credentials");
+    return { ok: false, code: "provider_unreachable", message: unreachable };
+  }
 }
 
 /** config.ts names environment variables in its messages; the form names fields. */
@@ -165,7 +227,7 @@ function describeIssues(spec: ProviderSetupSpec, issues: string[]): string {
 function cacheEntry(id: string, values: ProviderValues, log: Logger): CachedProvider | null {
   const spec = providerSetup(id);
   if (!spec) return null;
-  const check = checkProviderValues(id, values, null);
+  const check = checkProviderValues(id, values, null, { patterns: false });
   if (!check.ok) {
     log.error({ provider: id, code: check.code }, "Saved provider settings no longer pass their checks; ignoring them");
     return null;

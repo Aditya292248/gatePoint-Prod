@@ -186,6 +186,26 @@ describe("checkProviderValues", () => {
     });
   });
 
+  it("refuses a value that is not the shape the provider guarantees, before any network (negative case)", () => {
+    expect(credentials.checkProviderValues("google", { ...GOOGLE_VALUES, clientId: "asdf1234" }, null)).toEqual({
+      ok: false,
+      code: "invalid_value",
+      message: "Client ID doesn't look right. Google client IDs end in .apps.googleusercontent.com.",
+    });
+    const slack = { clientId: "qwer5678", clientSecret: "s", signingSecret: "t" };
+    expect(credentials.checkProviderValues("slack", slack, null)).toMatchObject({ code: "invalid_value" });
+    expect(credentials.checkProviderValues("slack", { ...slack, clientId: "1234.5678" }, null)).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("still loads a row saved before the shape checks, so an upgrade turns no provider off", async () => {
+    const older = { clientId: "slack-client", clientSecret: "slack-secret", signingSecret: "slack-signing" };
+    await credentials.loadProviderSettings(tableWith([row("slack", older)]), quiet);
+    expect(credentials.credentialSource("slack")).toBe("dashboard");
+    expect(credentials.providerCredentials("slack")).toEqual(older);
+  });
+
   it("refuses spaces, control characters, non-strings and a body that is not an object (negative case)", () => {
     expect(credentials.checkProviderValues("google", { ...GOOGLE_VALUES, clientId: "a b" }, null)).toMatchObject({
       code: "invalid_value",

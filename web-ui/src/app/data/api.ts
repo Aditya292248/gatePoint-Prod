@@ -34,6 +34,8 @@ export class GatewayError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** The error's `details`, as the gateway sent them (e.g. { fields } on 422 provider_rejected). */
+    readonly details?: unknown,
   ) {
     super(message);
     this.name = 'GatewayError';
@@ -57,7 +59,7 @@ export async function gatewayRequest<T>(path: string, init: RequestInit = {}): P
     if (code === 'not_a_member') message = REMOVED_FROM_WORKSPACE;
     else if (response.status === 401) message = 'Your session has expired. Sign in again.';
     else if (code === 'insufficient_role') message = 'Only workspace admins can change rules.';
-    throw new GatewayError(response.status, code, message);
+    throw new GatewayError(response.status, code, message, error.details);
   }
   return body as T;
 }
