@@ -1,6 +1,8 @@
-import type { ConnectorManifest } from "../types.js";
+import { apiErrorKind, type ConnectorManifest } from "../types.js";
 import { appendNotionBlocks, archiveNotionPage, createNotionPage, getNotionPage, searchNotion } from "./actions.js";
-import type { NotionClient } from "./client.js";
+import { createNotionClient, NotionApiError, type NotionClient } from "./client.js";
+import { FakeNotionClient } from "./fake.js";
+import { demoNotion } from "./seed.js";
 
 // Notion's public-integration OAuth has no scopes: the integration's capabilities are fixed in its
 // settings, and the person connecting picks which pages Gatepoint may reach (and everything under them).
@@ -17,4 +19,13 @@ export const notionConnector: ConnectorManifest<NotionClient> = {
     delete: "Archive pages",
   },
   connect: { provider: "notion", path: "/v1/connections/notion/start" },
+  icon: "file-text",
+  untrustedContent: "page contents",
+  // Listed in the dashboard and runnable, but not yet tested against the real service.
+  status: "beta",
+  fake: () => new FakeNotionClient(demoNotion()),
+  client: {
+    create: ({ getAccessToken }) => createNotionClient({ getAccessToken: () => getAccessToken() }),
+    errorKind: apiErrorKind(NotionApiError),
+  },
 };

@@ -28,6 +28,7 @@ import {
   toBlockInput,
   type BlockArg,
 } from "./content.js";
+import { NOTION_DEMO_ENGINEERING_PAGE, NOTION_DEMO_ONCALL_PAGE, NOTION_DEMO_RUNBOOKS_PAGE } from "./seed.js";
 
 const CONNECTOR_ID = "notion";
 
@@ -285,6 +286,7 @@ export const searchNotion = defineNotionAction({
   scopes: [NOTION_CAPABILITIES.readContent],
   derive: (): DerivedFacts => ({}),
   facts: {},
+  example: { query: "runbook" },
   conditionArgs: { query: "Search text" },
   async execute(ctx, args) {
     const found = await ctx.client.search({
@@ -350,6 +352,7 @@ export const getNotionPage = defineNotionAction({
   lookup: (ctx, args) => lookupPage(ctx.client, args.pageId),
   derive: (_args, ctx) => pageFacts(locationUpstream("notion.get_page", ctx)),
   facts: PAGE_FACTS,
+  example: { pageId: NOTION_DEMO_RUNBOOKS_PAGE },
   conditionArgs: {},
   async execute(ctx, args) {
     const page = await ctx.client.getPage(args.pageId);
@@ -431,6 +434,11 @@ export const createNotionPage = defineNotionAction({
     ...ANCESTRY_FACTS,
     ...LINK_FACTS,
   },
+  example: {
+    parentId: NOTION_DEMO_ENGINEERING_PAGE,
+    title: "Sprint retro",
+    content: [{ type: "paragraph", text: "What went well and what to change." }],
+  },
   conditionArgs: { title: "Title" },
   async execute(ctx, args) {
     const titleProperty =
@@ -471,6 +479,10 @@ export const appendNotionBlocks = defineNotionAction({
     ...linkFacts(writtenRuns(args.content), ctx.tenantVerifiedDomains),
   }),
   facts: { ...PAGE_FACTS, ...LINK_FACTS },
+  example: {
+    pageId: NOTION_DEMO_ONCALL_PAGE,
+    content: [{ type: "paragraph", text: "Handover moves to Monday mornings." }],
+  },
   conditionArgs: {},
   async execute(ctx, args) {
     const { blocks } = await ctx.client.appendBlockChildren({
@@ -499,6 +511,7 @@ export const archiveNotionPage = defineNotionAction({
   lookup: (ctx, args) => lookupPage(ctx.client, args.pageId),
   derive: (_args, ctx) => pageFacts(locationUpstream("notion.archive_page", ctx)),
   facts: PAGE_FACTS,
+  example: { pageId: NOTION_DEMO_ONCALL_PAGE },
   conditionArgs: {},
   async execute(ctx, args) {
     const page = await ctx.client.archivePage(args.pageId);

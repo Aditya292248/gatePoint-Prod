@@ -123,6 +123,8 @@ export interface RulesResponse {
     verb_labels?: Partial<Record<VerbId, string>>;
     /** The manifest's icon name ("mail"); older gateways leave it out. */
     icon?: string;
+    /** "beta" for a connector not yet tested against the real service; older gateways leave it out. */
+    status?: string | null;
     connect?: { provider: string; path: string; available: boolean } | null;
   }>;
   agents: Array<{ key: string; name: string; kind: 'SDK' | 'MCP_CLIENT' | null }>;
@@ -291,6 +293,7 @@ export function toPermissionsData(response: RulesResponse): PermissionsData {
       icon: toolIcon(connector.icon),
       description: connector.description ?? null,
       verbLabels: connector.verb_labels ?? {},
+      ...(connector.status === 'beta' ? { status: 'beta' as const } : {}),
       connect: connector.connect ?? null,
     })),
     verbs: VERBS,

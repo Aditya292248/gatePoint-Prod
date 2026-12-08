@@ -73,7 +73,7 @@ export interface ProviderSetupSpec {
 
 export const GOOGLE_SETUP: ProviderSetupSpec = {
   name: "Google",
-  purpose: "An OAuth client for connecting Google accounts (Gmail, Calendar) and Sign in with Google.",
+  purpose: "An OAuth client for connecting Google accounts (Gmail, Calendar, Drive, Sheets) and Sign in with Google. Enable the Gmail, Calendar, Drive and Sheets APIs on its project.",
   fields: [
     {
       key: "clientId",
@@ -162,6 +162,47 @@ export const ATLASSIAN_SETUP: ProviderSetupSpec = {
   docsUrl: "https://developer.atlassian.com/console/myapps/",
 };
 
+export const MICROSOFT_SETUP: ProviderSetupSpec = {
+  name: "Microsoft",
+  purpose:
+    "A Microsoft Entra app registration (any account type) for connecting Outlook Mail and Outlook Calendar. Give it the delegated Microsoft Graph permissions offline_access, User.Read, Mail.Read, Mail.ReadWrite, Mail.Send, Calendars.Read and Calendars.ReadWrite.",
+  fields: [
+    {
+      key: "clientId",
+      label: "Application (client) ID",
+      env: "MICROSOFT_CLIENT_ID",
+      pattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      patternHint: "Microsoft application IDs are GUIDs, like 00000000-0000-0000-0000-000000000000.",
+    },
+    { key: "clientSecret", label: "Client secret value", env: "MICROSOFT_CLIENT_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/microsoft/callback"],
+  docsUrl: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+};
+
+export const NOTION_SETUP: ProviderSetupSpec = {
+  name: "Notion",
+  purpose:
+    "A public Notion integration for connecting Notion workspaces. Give it the Read content, Insert content and Update content capabilities.",
+  fields: [
+    { key: "clientId", label: "OAuth client ID", env: "NOTION_CLIENT_ID" },
+    { key: "clientSecret", label: "OAuth client secret", env: "NOTION_CLIENT_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/notion/callback"],
+  docsUrl: "https://www.notion.so/profile/integrations",
+};
+
+export const LINEAR_SETUP: ProviderSetupSpec = {
+  name: "Linear",
+  purpose: "A Linear OAuth application for connecting Linear workspaces (issues and comments).",
+  fields: [
+    { key: "clientId", label: "Client ID", env: "LINEAR_CLIENT_ID" },
+    { key: "clientSecret", label: "Client secret", env: "LINEAR_CLIENT_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/linear/callback"],
+  docsUrl: "https://linear.app/settings/api/applications/new",
+};
+
 /**
  * Every provider the dashboard can configure, in the order the setup form lists them. Google, GitHub
  * and Slack are connect providers (their registry entries point here too); Slack's app also sends
@@ -174,6 +215,9 @@ export const PROVIDER_SETUPS: Readonly<Record<string, ProviderSetupSpec>> = {
   slack: SLACK_SETUP,
   atlassian: ATLASSIAN_SETUP,
   hubspot: HUBSPOT_SETUP,
+  microsoft: MICROSOFT_SETUP,
+  notion: NOTION_SETUP,
+  linear: LINEAR_SETUP,
 };
 
 /** The setup spec for a provider id, if the dashboard can configure it. */

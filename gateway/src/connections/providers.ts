@@ -18,6 +18,9 @@ import {
   GITHUB_SETUP,
   GOOGLE_SETUP,
   HUBSPOT_SETUP,
+  LINEAR_SETUP,
+  MICROSOFT_SETUP,
+  NOTION_SETUP,
   SLACK_SETUP,
   type ProviderSetupSpec,
 } from "../providers/setup";
@@ -29,6 +32,9 @@ import { revokeGitHubConnection } from "./github";
 import { googleProvider } from "./google";
 import { hubspotProvider } from "./hubspot";
 import { providerOfConnectionKey } from "./keys";
+import { linearProvider } from "./linear";
+import { microsoftProvider } from "./microsoft";
+import { notionProvider } from "./notion";
 import { oauth2ConnectionFailure, type OAuth2Provider } from "./oauth2";
 import { slackConnectProvider } from "./slack";
 
@@ -99,6 +105,10 @@ export const CONNECT_PROVIDER_REGISTRY: Readonly<Partial<Record<ConnectProvider,
   atlassian: { ...oauth2Entry(atlassianProvider), setup: ATLASSIAN_SETUP },
   dropbox: { ...oauth2Entry(dropboxProvider), setup: DROPBOX_SETUP },
   hubspot: { ...oauth2Entry(hubspotProvider), setup: HUBSPOT_SETUP },
+  // One Microsoft account serves Outlook Mail and Outlook Calendar, as one Google account serves Gmail and the rest.
+  microsoft: { ...oauth2Entry(microsoftProvider), setup: MICROSOFT_SETUP },
+  notion: { ...oauth2Entry(notionProvider), setup: NOTION_SETUP },
+  linear: { ...oauth2Entry(linearProvider), setup: LINEAR_SETUP },
 };
 
 /**

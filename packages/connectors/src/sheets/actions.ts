@@ -34,6 +34,8 @@ import {
 import { isExternalSheetsFormula, isSheetsFormula } from "./formula.js";
 import { resolveSheetsRange } from "./resolve.js";
 
+import { SHEETS_DEMO_CUSTOMERS_ID, SHEETS_DEMO_CUSTOMERS_TAB } from "./seed.js";
+
 const CONNECTOR_ID = "sheets";
 
 // defineAction with the client fixed to SheetsClient, so `lookup` and `execute` get a typed ctx.client.
@@ -246,6 +248,7 @@ export const listSheets = defineSheetsAction({
   derive: (args): DerivedFacts => ({ spreadsheet_id: args.spreadsheetId }),
   facts: SPREADSHEET_FACTS,
   conditionArgs: {},
+  example: { spreadsheetId: SHEETS_DEMO_CUSTOMERS_ID },
   async execute(ctx, args) {
     const found = await ctx.client.getSpreadsheet({ spreadsheetId: args.spreadsheetId });
     return {
@@ -311,6 +314,7 @@ export const readRange = defineSheetsAction({
   target: (_args, ctx) => rangeTarget("sheets.read_range", ctx),
   facts: { ...SPREADSHEET_FACTS, ...SHEET_FACTS },
   conditionArgs: {},
+  example: { spreadsheetId: SHEETS_DEMO_CUSTOMERS_ID, range: `${SHEETS_DEMO_CUSTOMERS_TAB}!A1:F4` },
   async execute(ctx, args) {
     const read = await ctx.client.getValues({
       spreadsheetId: args.spreadsheetId,
@@ -369,6 +373,11 @@ export const appendRows = defineSheetsAction({
   target: (_args, ctx) => rangeTarget("sheets.append_rows", ctx),
   facts: { ...WRITE_FACTS, ...SHEET_FACTS },
   conditionArgs: {},
+  example: {
+    spreadsheetId: SHEETS_DEMO_CUSTOMERS_ID,
+    range: SHEETS_DEMO_CUSTOMERS_TAB,
+    values: [["hana.ito@example.com", "Hana Ito", "Initech", "Team", "2027-04-01", ""]],
+  },
   async execute(ctx, args) {
     const result = await ctx.client.appendValues({
       spreadsheetId: args.spreadsheetId,
@@ -450,6 +459,11 @@ export const updateRange = defineSheetsAction({
     },
   },
   conditionArgs: {},
+  example: {
+    spreadsheetId: SHEETS_DEMO_CUSTOMERS_ID,
+    range: `${SHEETS_DEMO_CUSTOMERS_TAB}!G1`,
+    values: [["Owner"], ["priya@acme.com"]],
+  },
   async execute(ctx, args) {
     const result = await ctx.client.updateValues({
       spreadsheetId: args.spreadsheetId,
@@ -516,6 +530,7 @@ export const clearRange = defineSheetsAction({
     },
   },
   conditionArgs: {},
+  example: { spreadsheetId: SHEETS_DEMO_CUSTOMERS_ID, range: `${SHEETS_DEMO_CUSTOMERS_TAB}!E2:E4` },
   async execute(ctx, args) {
     const result = await ctx.client.clearValues({
       spreadsheetId: args.spreadsheetId,

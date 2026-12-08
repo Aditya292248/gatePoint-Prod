@@ -32,6 +32,8 @@ import {
   type DrivePermissionLike,
 } from "./sharing.js";
 
+import { DRIVE_DEMO_BOARD_DECK_ID, DRIVE_DEMO_BOILERPLATE_ID, DRIVE_DEMO_NOTES_ID } from "./seed.js";
+
 const CONNECTOR_ID = "drive";
 
 // defineAction with the client fixed to DriveClient, so `lookup` and `execute` get a typed ctx.client.
@@ -294,6 +296,7 @@ export const driveSearchFiles = defineDriveAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: { query: "Search text" },
+  example: { query: "Q4", kind: "document" },
   async execute(ctx, args) {
     const found = await ctx.client.searchFiles({
       text: args.query,
@@ -393,6 +396,7 @@ export const driveGetFile = defineDriveAction({
   derive: (_args, ctx) => fileFacts(fileUpstream("drive.get_file", ctx)),
   facts: FILE_FACTS,
   conditionArgs: {},
+  example: { fileId: DRIVE_DEMO_BOILERPLATE_ID },
   async execute(ctx, args) {
     const file = await ctx.client.getFile(args.fileId);
     const content = await readContent(ctx.client, file);
@@ -504,6 +508,7 @@ export const driveCreateFile = defineDriveAction({
     },
   },
   conditionArgs: { name: "File name" },
+  example: { name: "Meeting notes", content: "Action items from Monday.", format: "text" },
   async execute(ctx, args) {
     const format = CREATE_FORMATS[args.format];
     const file = await ctx.client.createFile({
@@ -623,6 +628,7 @@ export const driveShareFile = defineDriveAction({
     },
   },
   conditionArgs: { type: "Shared with (user, domain or anyone)", role: "Access (reader, commenter or writer)" },
+  example: { fileId: DRIVE_DEMO_BOARD_DECK_ID, type: "user", emailAddress: "cfo@acme.com", role: "reader" },
   async execute(ctx, args) {
     const permission = driveSharePermission(args);
     const created = await ctx.client.createPermission({
@@ -662,6 +668,7 @@ export const driveDeleteFile = defineDriveAction({
   derive: (_args, ctx) => fileFacts(fileUpstream("drive.delete_file", ctx)),
   facts: FILE_FACTS,
   conditionArgs: {},
+  example: { fileId: DRIVE_DEMO_NOTES_ID },
   async execute(ctx, args) {
     const file = await ctx.client.trashFile(args.fileId);
     if (!file.trashed) throw new DriveApiError(502, `Google Drive did not trash ${args.fileId}`, "network");

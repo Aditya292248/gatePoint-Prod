@@ -32,6 +32,10 @@ import {
   type LinearTeam,
   type LinearUser,
 } from "./client.js";
+import { LINEAR_DEMO_ENGINEERING_TEAM, LINEAR_DEMO_IDS } from "./seed.js";
+
+const LINEAR_DEMO_DARK_MODE_ISSUE = `${LINEAR_DEMO_ENGINEERING_TEAM}-41`;
+const LINEAR_DEMO_DONE_ISSUE = `${LINEAR_DEMO_ENGINEERING_TEAM}-40`;
 
 const CONNECTOR_ID = "linear";
 
@@ -432,6 +436,7 @@ export const searchIssues = defineLinearAction({
       falseLabel: "It searches one team",
     },
   },
+  example: { query: "dashboard", team: LINEAR_DEMO_ENGINEERING_TEAM },
   conditionArgs: { query: "Search text" },
   async execute(ctx, args) {
     const [team, viewer] = await Promise.all([
@@ -492,6 +497,7 @@ export const getIssue = defineLinearAction({
   lookup: (ctx, args) => lookupIssue(ctx.client, args.issue),
   derive: (_args, ctx) => issueFacts(parseUpstream(issueUpstreamSchema, "linear.get_issue", ctx)),
   facts: ISSUE_FACTS,
+  example: { issue: LINEAR_DEMO_DARK_MODE_ISSUE },
   conditionArgs: {},
   async execute(ctx, args) {
     const issue = await ctx.client.getIssue(args.issue);
@@ -589,6 +595,14 @@ export const createIssue = defineLinearAction({
     ...PRIORITY_FACT,
     ...ASSIGNEE_FACT,
   },
+  example: {
+    team: LINEAR_DEMO_ENGINEERING_TEAM,
+    title: "Add keyboard shortcuts to the dashboard",
+    description: "Let people jump between dashboard tabs from the keyboard.",
+    priority: 3,
+    labels: ["Feature"],
+    project: LINEAR_DEMO_IDS.dashboardProject,
+  },
   conditionArgs: { title: "Title", description: "Description" },
   async execute(ctx, args) {
     const team = await ctx.client.getTeam(args.team);
@@ -622,6 +636,7 @@ export const commentIssue = defineLinearAction({
   lookup: (ctx, args) => lookupIssue(ctx.client, args.issue),
   derive: (_args, ctx) => issueFacts(parseUpstream(issueUpstreamSchema, "linear.comment_issue", ctx)),
   facts: ISSUE_FACTS,
+  example: { issue: LINEAR_DEMO_DARK_MODE_ISSUE, body: "Picking this up this sprint." },
   conditionArgs: { body: "Comment" },
   async execute(ctx, args) {
     const issue = await ctx.client.getIssue(args.issue);
@@ -718,6 +733,7 @@ export const updateIssue = defineLinearAction({
     };
   },
   facts: { ...ISSUE_FACTS, ...STATE_FACTS, ...PRIORITY_FACT, ...ASSIGNEE_FACT },
+  example: { issue: LINEAR_DEMO_DARK_MODE_ISSUE, state: "In Progress", priority: 3 },
   conditionArgs: { state: "New state (name)" },
   async execute(ctx, args) {
     const issue = await ctx.client.getIssue(args.issue);
@@ -760,6 +776,7 @@ export const archiveIssue = defineLinearAction({
     return { ...issueFacts(upstream), issue_is_open: !isClosedStateType(upstream.issue.stateType) };
   },
   facts: { ...ISSUE_FACTS, ...OPEN_FACT },
+  example: { issue: LINEAR_DEMO_DONE_ISSUE },
   conditionArgs: {},
   async execute(ctx, args) {
     const issue = await ctx.client.getIssue(args.issue);

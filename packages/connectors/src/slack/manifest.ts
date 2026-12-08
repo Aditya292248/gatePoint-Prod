@@ -18,6 +18,8 @@ export const slackConnector: ConnectorManifest<SlackClient> = {
   // A user token (OAuth v2 user scopes) from the same Slack app that sends approval requests.
   connect: { provider: "slack", path: "/v1/connections/slack/start" },
   untrustedContent: "Slack messages",
+  // Listed in the dashboard and runnable, but not yet tested against the real service.
+  status: "beta",
   fake: () => new FakeSlackClient(demoSlack()),
   client: {
     create: ({ getAccessToken }) => createSlackClient({ getAccessToken: () => getAccessToken() }),

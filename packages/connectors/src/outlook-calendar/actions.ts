@@ -45,6 +45,7 @@ import {
   type OutlookResponseStatus,
 } from "./client.js";
 import { parseRecurrenceRule, toGraphRecurrence } from "./recurrence.js";
+import { OUTLOOK_CALENDAR_DEMO_BOARD_MEETING_ID } from "./seed.js";
 import {
   eventTimeOf,
   graphDateTime,
@@ -450,6 +451,7 @@ export const listEvents = defineOutlookCalendarAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: { query: "Search text" },
+  example: { query: "board" },
   async execute(ctx, args) {
     const now = Date.now();
     const start = args.timeMin ? Date.parse(args.timeMin) : now;
@@ -490,6 +492,7 @@ export const getEvent = defineOutlookCalendarAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: {},
+  example: { eventId: OUTLOOK_CALENDAR_DEMO_BOARD_MEETING_ID },
   async execute(ctx, args) {
     return summarize(await ctx.client.getEvent({ eventId: args.eventId }), MAX_GET_DESCRIPTION_LENGTH);
   },
@@ -577,6 +580,12 @@ export const createEvent = defineOutlookCalendarAction({
   },
   facts: CREATE_FACTS,
   conditionArgs: { title: "Title", description: "Description", location: "Location" },
+  example: {
+    title: "Planning",
+    start: "2030-12-03T15:00:00Z",
+    end: "2030-12-03T16:00:00Z",
+    attendees: ["dan@acme.com"],
+  },
   async execute(ctx, args) {
     const isAllDay = isAllDayDate(args.start);
     const zone = args.timeZone ?? "UTC";
@@ -702,6 +711,7 @@ export const updateEvent = defineOutlookCalendarAction({
   }),
   facts: UPDATE_FACTS,
   conditionArgs: { title: "New title", description: "New description", location: "New location" },
+  example: { eventId: OUTLOOK_CALENDAR_DEMO_BOARD_MEETING_ID, location: "Room 4" },
   async execute(ctx, args) {
     const target = ctx.target;
     if (!target || target.eventId !== args.eventId) {
@@ -781,6 +791,7 @@ export const deleteEvent = defineOutlookCalendarAction({
   },
   facts: DELETE_FACTS,
   conditionArgs: {},
+  example: { eventId: OUTLOOK_CALENDAR_DEMO_BOARD_MEETING_ID },
   async execute(ctx, args) {
     await ctx.client.deleteEvent({ eventId: args.eventId });
     return { eventId: args.eventId, deleted: true as const };

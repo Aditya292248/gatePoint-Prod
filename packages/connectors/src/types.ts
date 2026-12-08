@@ -235,6 +235,9 @@ export interface ConnectorManifest<TClient = unknown> {
   connect?: ConnectorConnect;
   // The dashboard icon, by name (CONNECTOR_ICONS). Default "plug".
   icon?: ConnectorIcon;
+  // "beta": the connector is listed and runs, but has not been tested against the real service yet;
+  // the dashboard marks it. Omitted for a connector that has been.
+  status?: ConnectorStatus;
   // What the tools return that other people wrote, for the MCP instructions' untrusted-content line
   // ("emails", "event descriptions").
   untrustedContent?: string;
@@ -245,6 +248,9 @@ export interface ConnectorManifest<TClient = unknown> {
   // The real upstream client, for a gateway that runs this connector without a hand-written adapter.
   client?: ConnectorClientKit<TClient>;
 }
+
+export const CONNECTOR_STATUSES = ["beta"] as const;
+export type ConnectorStatus = (typeof CONNECTOR_STATUSES)[number];
 
 // Icon names the dashboard knows. A connector picks one; an unknown name shows "plug".
 export const CONNECTOR_ICONS = [
