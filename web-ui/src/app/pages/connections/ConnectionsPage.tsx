@@ -100,20 +100,44 @@ const ConnectionRow: React.FC<{
     <li className="flex flex-wrap items-start gap-x-4 gap-y-3 border-t border-gp-line px-5 py-4 first:border-t-0 max-md:px-4">
       <span
         aria-hidden="true"
-        className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-gp-line bg-gp-raised text-gp-fg-2 [&_svg]:h-[18px] [&_svg]:w-[18px]"
+        className="relative grid h-10 w-10 shrink-0 place-items-center rounded-md border border-gp-line bg-gp-raised text-gp-fg-2 [&_svg]:h-[18px] [&_svg]:w-[18px]"
       >
         {React.createElement(connectorIcon(tool.icon))}
+        <span
+          className={cx(
+            'absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-gp-card',
+            broken ? 'bg-gp-block' : 'bg-gp-allow',
+          )}
+        />
       </span>
       <div className="min-w-0 flex-1 basis-64">
-        <h3 className="break-all text-base/snug font-semibold text-white">{connection.accountEmail}</h3>
-        <p className="mt-0.5 text-[13px]/normal text-gp-fg-2">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <h3 className="break-all text-base/snug font-semibold text-white">{connection.accountEmail}</h3>
+          <Status tone={broken ? 'block' : 'done'}>{broken ? 'Error' : 'Connected'}</Status>
+        </div>
+        <p className="mt-0.5 text-[13px]/normal text-gp-fg-3">
           Connected by {connection.ownerEmail}
           {isOwner ? ' (you)' : ''} · Last used {lastUsedText(connection.lastUsedAt).toLowerCase()}
         </p>
-        <p className="mt-1.5 text-sm/normal text-gp-fg-2">
-          <span className="text-gp-fg-3">Agents can: </span>
-          {can.length ? can.join(' · ') : `Nothing yet. No ${tool.name} permissions were granted.`}
-        </p>
+        {can.length ? (
+          <ul
+            aria-label={`What agents can do with ${connection.accountEmail}`}
+            className="mt-2.5 flex flex-wrap gap-1.5"
+          >
+            {can.map((ability) => (
+              <li
+                key={ability}
+                className="rounded-md border border-gp-line bg-white/[0.04] px-2 py-0.5 text-[12px]/normal text-gp-fg-2"
+              >
+                {ability}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-sm/normal text-gp-fg-2">
+            Agents can do nothing yet. No {tool.name} permissions were granted.
+          </p>
+        )}
         {broken ? (
           <p role="note" className="mt-1.5 text-sm/normal text-gp-block">
             {connectionErrorMessage(connection.lastError, provider?.name ?? 'The provider')}
@@ -121,8 +145,7 @@ const ConnectionRow: React.FC<{
           </p>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <Status tone={broken ? 'block' : 'done'}>{broken ? 'Error' : 'Connected'}</Status>
+      <div className="flex flex-wrap items-center gap-2">
         {broken && canReconnect && canConnect && reconnectHref ? (
           <Button asChild variant="primary" size="sm">
             <a href={reconnectHref} aria-label={`Reconnect ${connection.accountEmail}`}>
@@ -227,17 +250,30 @@ const ToolPanel: React.FC<{
   const identityKnown = !!user?.email;
   return (
     <Panel
-      title={tool.name}
+      title={
+        <span className="inline-flex items-center gap-2.5 [&_svg]:h-[18px] [&_svg]:w-[18px] [&_svg]:text-gp-fg-2">
+          {React.createElement(connectorIcon(tool.icon), { 'aria-hidden': true })}
+          {tool.name}
+        </span>
+      }
       headingId={`tool-${tool.id}-title`}
       actions={
-        canConnect && href ? (
-          <Button asChild variant="primary" size="sm">
-            <a href={href}>
-              <Plus aria-hidden="true" />
-              Connect account<span className="sr-only"> for {tool.name}</span>
-            </a>
-          </Button>
-        ) : undefined
+        <>
+          {connections.length ? (
+            <span className="text-[13px] text-gp-fg-3">
+              {connections.length} {connections.length === 1 ? 'account' : 'accounts'}
+            </span>
+          ) : null}
+          {canConnect && href ? (
+            // Primary while the tool has no account; once it has one, the account is what matters.
+            <Button asChild variant={connections.length ? 'secondary' : 'primary'} size="sm">
+              <a href={href}>
+                <Plus aria-hidden="true" />
+                Connect account<span className="sr-only"> for {tool.name}</span>
+              </a>
+            </Button>
+          ) : null}
+        </>
       }
     >
       {connections.length ? (

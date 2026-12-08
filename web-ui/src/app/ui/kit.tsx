@@ -62,7 +62,7 @@ export const Count: React.FC<{ n: number; tone?: 'wait' | 'neutral'; label?: str
 
 /** A solid charcoal panel with an optional title row. */
 export const Panel: React.FC<
-  React.HTMLAttributes<HTMLElement> & {
+  Omit<React.HTMLAttributes<HTMLElement>, 'title'> & {
     title?: React.ReactNode;
     /** Right side of the title row: a link or a small button. */
     actions?: React.ReactNode;

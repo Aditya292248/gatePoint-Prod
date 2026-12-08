@@ -198,6 +198,15 @@ function renderPage({
 
 const CONNECT = 'Connect account for Gmail';
 
+/** What a connection row says agents can do, one chip per action. */
+const abilities = (rowQueries: ReturnType<typeof within>, email: string) =>
+  rowQueries
+    .getAllByRole('listitem')
+    .filter(
+      (item: HTMLElement) => item.closest('ul')?.getAttribute('aria-label') === `What agents can do with ${email}`,
+    )
+    .map((item: HTMLElement) => item.textContent);
+
 const row = async (email: string) =>
   (await screen.findByRole('heading', { name: email, level: 3 })).closest('li') as HTMLElement;
 
@@ -216,7 +225,7 @@ describe('ConnectionsPage', () => {
 
     const mine = within(await row('priya@acme.test'));
     expect(mine.getByText('Connected')).toBeInTheDocument();
-    expect(mine.getByText(/Search email · Read an email · Forward an email/)).toBeInTheDocument();
+    expect(abilities(mine, 'priya@acme.test')).toEqual(['Search email', 'Read an email', 'Forward an email']);
     expect(mine.getByText(/Connected by me@acme\.test \(you\)/)).toBeInTheDocument();
     expect(mine.getByText(/Last used 2 h ago/)).toBeInTheDocument();
     // The sign-in scopes only identify the account: they are not listed as permissions.
@@ -227,7 +236,7 @@ describe('ConnectionsPage', () => {
     expect(theirs.queryByText(/\(you\)/)).not.toBeInTheDocument();
     expect(theirs.getByText(/Last used never/)).toBeInTheDocument();
     // Read-only: no draft and no forward (which also needs the send scope).
-    expect(theirs.getByText(/Search email · Read an email$/)).toBeInTheDocument();
+    expect(abilities(theirs, 'sam.shared@acme.test')).toEqual(['Search email', 'Read an email']);
   });
 
   it('hides disconnected accounts', async () => {
@@ -877,7 +886,7 @@ describe('GitHub', () => {
     );
     const account = within(await row('octo-priya'));
     expect(account.getByText('Connected')).toBeInTheDocument();
-    expect(account.getByText(/Read code · Change code and branches · Read issues/)).toBeInTheDocument();
+    expect(abilities(account, 'octo-priya')).toEqual(['Read code', 'Change code and branches', 'Read issues']);
   });
 
   it('says why a GitHub connection stopped working, without the code', async () => {
