@@ -1,17 +1,17 @@
 // Consent lines for tools narrowed by rule presets: the preset sentences the API sends show under the
 // tool, replacing the vague "some requests differ" note, and a blocked tool shows none. Also what
-// each tool still needs, when Allow is possible (any usable connector), each connector's line and
+// each tool still needs, whether any connector is usable (Allow never waits for one), each connector's line and
 // button, and reading the return from a provider's sign-in.
 import { describe, expect, it } from 'vitest';
 
 import type { ConsentConnector, ConsentTool } from '../../services/consentApi';
 import {
   availabilityOf,
-  canAllow,
   connectErrorCopy,
   connectorCopy,
   connectReturnFrom,
   describeTool,
+  hasUsableAccount,
 } from './consentCopy';
 
 const commitFile: ConsentTool = {
@@ -97,19 +97,21 @@ const gmailMissing = (): ConsentConnector => ({
   connect: { provider: 'google', path: '/v1/connections/google/start', available: true },
 });
 
-describe('canAllow', () => {
-  it('allows once any connector is usable, whichever it is', () => {
-    expect(canAllow({ connectors: [gmailMissing(), github()] })).toBe(true);
-    expect(canAllow({ connectors: [gmailMissing(), github({ state: 'partial' })] })).toBe(true);
+describe('hasUsableAccount', () => {
+  it('is true once any connector is usable, whichever it is', () => {
+    expect(hasUsableAccount({ connectors: [gmailMissing(), github()] })).toBe(true);
+    expect(hasUsableAccount({ connectors: [gmailMissing(), github({ state: 'partial' })] })).toBe(true);
   });
 
-  it('waits while no connector is usable', () => {
-    expect(canAllow({ connectors: [gmailMissing(), github({ state: 'reconnect', usable: false })] })).toBe(false);
-    expect(canAllow({ connectors: [gmailMissing()] })).toBe(false);
+  it('is false while no connector is usable (Allow still works; the screen shows a note)', () => {
+    expect(hasUsableAccount({ connectors: [gmailMissing(), github({ state: 'reconnect', usable: false })] })).toBe(
+      false,
+    );
+    expect(hasUsableAccount({ connectors: [gmailMissing()] })).toBe(false);
   });
 
-  it('has nothing to wait for on a gateway with no connectors', () => {
-    expect(canAllow({ connectors: [] })).toBe(true);
+  it('has nothing to connect on a gateway with no connectors', () => {
+    expect(hasUsableAccount({ connectors: [] })).toBe(true);
   });
 });
 

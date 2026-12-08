@@ -1,7 +1,7 @@
 // The consent screen against a stubbed gateway: what it shows from the API's data, Allow and
 // Deny, and the signed-out, expired, already-answered and network-error states. Connections:
 // Gmail only, GitHub only (consent completes with Gmail absent), both, a revoked connection,
-// partial scopes, no usable account, a connector the server can't connect, a connector added to
+// partial scopes, no usable account (Allow still works, with a note), a connector the server can't connect, a connector added to
 // the registry later, and the return from a provider's sign-in to this same request. A second
 // request opened in the same tab never shows the first one's app, workspace or buttons while it loads.
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -370,6 +370,9 @@ describe('Consent page', () => {
 
     const allow = await screen.findByRole('button', { name: 'Allow' });
     expect(allow).toBeEnabled();
+    // With a usable account there is no "no tools yet" note.
+    expect(screen.queryByText(/won't have any tools until you connect an account/)).not.toBeInTheDocument();
+    expect(allow).not.toHaveAttribute('aria-describedby');
     expect(allow).not.toHaveAccessibleDescription();
     expect(screen.queryByRole('heading', { name: /first/ })).not.toBeInTheDocument();
 
@@ -410,7 +413,7 @@ describe('Consent page', () => {
     expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
   });
 
-  it('revoked GitHub and no Gmail: offers Reconnect GitHub and keeps Allow disabled', async () => {
+  it('revoked GitHub and no Gmail: offers Reconnect GitHub and still lets the app be allowed', async () => {
     signedIn();
     const revoked = details({
       tools: [...gmailToolsWithout(), githubTool({ available: false, availability: 'needs_connection' })],
@@ -419,14 +422,15 @@ describe('Consent page', () => {
     stubFetch({ [`GET ${CONSENT_API}`]: () => json(200, revoked), 'GET /v1/dashboard/tenant': tenantMetadata });
     renderConsent();
 
-    expect(await screen.findByRole('heading', { name: 'Connect an account first' })).toBeInTheDocument();
-    const accounts = within(screen.getByRole('list', { name: 'Accounts' }));
+    const accounts = within(await screen.findByRole('list', { name: 'Accounts' }));
     expect(
       accounts.getByText(/priya-acme was disconnected\. Reconnect it so Claude can use GitHub\./),
     ).toBeInTheDocument();
     const allow = screen.getByRole('button', { name: 'Allow' });
-    expect(allow).toBeDisabled();
-    expect(allow).toHaveAccessibleDescription(/Connect at least one to continue/);
+    expect(allow).toBeEnabled();
+    expect(allow).toHaveAccessibleDescription(
+      /Claude will connect now, but won't have any tools until you connect an account/,
+    );
     expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled();
 
     await userEvent.click(accounts.getByRole('button', { name: 'Reconnect GitHub' }));
@@ -448,7 +452,7 @@ describe('Consent page', () => {
 
     expect(await screen.findByText(/Gatepoint lost access to priya@acme\.com/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reconnect Gmail' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
   });
 
   it('partial GitHub scopes: Allow works, and the tools that need more access say so', async () => {
@@ -479,7 +483,7 @@ describe('Consent page', () => {
     expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
   });
 
-  it('a GitHub connection with none of the access needed is not enough to allow', async () => {
+  it('a GitHub connection with none of the access needed: Allow still works, with the no-tools note', async () => {
     signedIn();
     const noScopes = details({
       tools: gmailToolsWithout(),
@@ -489,10 +493,13 @@ describe('Consent page', () => {
     renderConsent();
 
     expect(await screen.findByText(/but without the access Claude needs/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
+    expect(
+      screen.getByText(/Claude will connect now, but won't have any tools until you connect an account/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
   });
 
-  it('no usable account: shows Connect for each connector and starts Google with a return path', async () => {
+  it('no usable account: Allow is enabled, a note says there are no tools yet, and Connect stays optional', async () => {
     signedIn();
     const none = details({
       tools: gmailToolsWithout(),
@@ -503,8 +510,16 @@ describe('Consent page', () => {
 
     const connect = await screen.findByRole('button', { name: 'Connect Gmail' });
     expect(screen.getByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Connect an account first' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
+    expect(screen.queryByRole('heading', { name: 'Connect an account first' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Claude will connect now, but won't have any tools until you connect an account\. You can do that here, or any time in Connections\./,
+      ),
+    ).toBeInTheDocument();
+    // The negative case: no account must never disable Allow.
+    const allow = screen.getByRole('button', { name: 'Allow' });
+    expect(allow).toBeEnabled();
+    expect(allow).not.toBeDisabled();
 
     await userEvent.click(connect);
 
@@ -616,7 +631,7 @@ describe('Consent page', () => {
     expect(screen.getByRole('button', { name: 'Connect Gmail' })).toBeInTheDocument();
   });
 
-  it('"check again" reloads the request and enables Allow once GitHub is connected', async () => {
+  it('"check again" reloads the request and drops the no-tools note once GitHub is connected', async () => {
     signedIn();
     const noGmail = details({
       tools: gmailToolsWithout(),
@@ -629,11 +644,15 @@ describe('Consent page', () => {
     renderConsent();
 
     const checkAgain = await screen.findByRole('button', { name: /check again/ });
-    expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
+    expect(screen.getByText(/won't have any tools until you connect an account/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
     routes[`GET ${CONSENT_API}`] = () => json(200, githubOnly());
     await userEvent.click(checkAgain);
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.queryByText(/won't have any tools until you connect an account/)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Connect GitHub' })).not.toBeInTheDocument();
   });
 

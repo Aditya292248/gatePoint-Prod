@@ -2,7 +2,9 @@
 // the user to from the gateway's /authorize. It shows who is asking, in which workspace, and
 // what the app could do (from the consent API's tool list), lists every connector the gateway runs
 // with the user's account for it and an inline Connect or Reconnect, and posts Allow or Deny, then
-// follows the gateway's redirect back to the app. Allow needs one usable account, of any connector.
+// follows the gateway's redirect back to the app. Allow never waits for an account: with none
+// usable, a note says the app connects without tools until the user connects one (here or in
+// Connections), and the Connect buttons stay as optional shortcuts.
 //
 // Signed out (401): offers "Continue with Google" or email sign-in, both coming back here afterwards.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -21,13 +23,13 @@ import { button, card, cx, tone as toneClasses } from '../../app/ui/styles';
 import { goTo } from '../../utils/browserNavigation';
 import { LOGIN_PATH, loginPathFor } from '../../utils/returnTo';
 import {
-  canAllow,
   connectErrorCopy,
   connectorCopy,
   connectReturnFrom,
   errorCopy,
   errorKindOf,
   groupTools,
+  hasUsableAccount,
   isNavigableRedirect,
   type ConnectReturn,
   type ErrorKind,
@@ -129,15 +131,14 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 
 /**
  * One connector: its name, the user's account and what is missing, and Connect or Reconnect (or why
- * this gateway can't connect it). `primary` styles the button as the page's next step.
+ * this gateway can't connect it). Connecting is optional: Allow never waits for it.
  */
 const ConnectorRow: React.FC<{
   connector: ConsentConnector;
   clientName: string;
-  primary: boolean;
   busy: boolean;
   onConnect: () => void;
-}> = ({ connector, clientName, primary, busy, onConnect }) => {
+}> = ({ connector, clientName, busy, onConnect }) => {
   const copy = connectorCopy(connector, clientName);
   const provider = connector.connect ? providerOf({ connect: connector.connect }) : null;
   // A missing or unavailable flow: say so rather than show a button that can't work.
@@ -169,12 +170,7 @@ const ConnectorRow: React.FC<{
         ) : null}
       </div>
       {copy.action && !cannotConnect ? (
-        <button
-          type="button"
-          className={cx(button(primary ? 'primary' : 'default', 'sm'), focusRing)}
-          onClick={onConnect}
-          disabled={busy}
-        >
+        <button type="button" className={cx(button('default', 'sm'), focusRing)} onClick={onConnect} disabled={busy}>
           {copy.action}
         </button>
       ) : null}
@@ -413,7 +409,7 @@ const ConsentView: React.FC = () => {
   const { details } = phase;
   const { client, workspace, user, agent } = details;
   const connectors = details.connectors ?? [];
-  const allowReady = canAllow(details);
+  const hasAccount = hasUsableAccount(details);
   const needsAction = connectors.some((connector) => connector.state !== 'connected');
   // Back from a provider's sign-in, for a connector this gateway lists.
   const returned = connectReturn
@@ -452,27 +448,28 @@ const ConsentView: React.FC = () => {
           ) : null}
 
           {connectors.length ? (
-            <div
-              className={cx(
-                'rounded-xl border p-5',
-                allowReady ? 'border-gp-muted/60 bg-[#070707]' : 'border-gp-primary/40 bg-gp-primary/[0.06]',
-              )}
-            >
-              <h2 className="text-base font-semibold text-white">
-                {allowReady ? 'Your accounts' : 'Connect an account first'}
-              </h2>
-              <p id="consent-connect-hint" className="mt-1.5 text-sm/relaxed text-gray-300">
-                {allowReady
-                  ? `${client.name} uses these through Gatepoint. Gatepoint keeps the credentials; ${client.name} never sees them.`
-                  : `${client.name} works with your accounts through Gatepoint. Connect at least one to continue. Gatepoint keeps the credential; ${client.name} never sees it.`}
+            <div className="rounded-xl border border-gp-muted/60 bg-[#070707] p-5">
+              <h2 className="text-base font-semibold text-white">Your accounts</h2>
+              <p className="mt-1.5 text-sm/relaxed text-gray-300">
+                {client.name} uses these through Gatepoint. Gatepoint keeps the credentials; {client.name} never sees
+                them.
               </p>
+              {hasAccount ? null : (
+                <div className="mt-4">
+                  <Notice tone="info" icon={Info}>
+                    <p id="consent-no-accounts-note">
+                      {client.name} will connect now, but won't have any tools until you connect an account. You can do
+                      that here, or any time in Connections.
+                    </p>
+                  </Notice>
+                </div>
+              )}
               <ul className="mt-4 space-y-2" aria-label="Accounts">
                 {connectors.map((connector) => (
                   <ConnectorRow
                     key={connector.connector_id}
                     connector={connector}
                     clientName={client.name}
-                    primary={!allowReady}
                     busy={busy}
                     onConnect={() => connect(connector)}
                   />
@@ -599,8 +596,8 @@ const ConsentView: React.FC = () => {
               'h-11 disabled:cursor-not-allowed disabled:bg-[#2e2e2e] disabled:text-white/60 sm:h-[38px]',
             )}
             onClick={() => void decide('approve')}
-            disabled={busy || !allowReady}
-            aria-describedby={allowReady ? undefined : 'consent-connect-hint'}
+            disabled={busy}
+            aria-describedby={hasAccount ? undefined : 'consent-no-accounts-note'}
           >
             {pending === 'approve' ? <Spinner /> : null}
             Allow

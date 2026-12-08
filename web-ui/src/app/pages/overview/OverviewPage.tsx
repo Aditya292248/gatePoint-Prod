@@ -3,10 +3,12 @@
 // on Connect an agent; and beside them the server address and the Claude Code command to copy, and the
 // tools with an account connected. Approvals, activity, rules and accounts live on their own pages
 // (the sidebar's Approvals count says when something waits); this page only gets agents connected.
+// The one thing that comes and goes: a notice when an agent is connected but the user has no account
+// it can use, since connecting a client never waits for one (see the consent screen).
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Cable, MessageSquare, Plug, Terminal } from 'lucide-react';
-import { dashboardApi } from '../../../services/dashboardApi';
+import { ArrowUpRight, Cable, Info, MessageSquare, Plug, Terminal } from 'lucide-react';
+import { dashboardApi, type OnboardingState } from '../../../services/dashboardApi';
 import { Skeleton } from '../../../ui';
 import { fetchPermissions } from '../../data/api';
 import type { Tool } from '../../data/types';
@@ -165,6 +167,40 @@ const ToolsCard: React.FC<{ connections: Resource<Connection[]>; tools: Resource
   );
 };
 
+/**
+ * An agent is connected but the user has no usable (ACTIVE) account of their own, so it sees no tools
+ * (an agent acts as the user who allowed it). Waits for both loads, so it never flashes while loading.
+ */
+const NoToolsNotice: React.FC<{ onboarding: Resource<OnboardingState>; connections: Resource<Connection[]> }> = ({
+  onboarding,
+  connections,
+}) => {
+  if (onboarding.status !== 'ready' || connections.status !== 'ready') return null;
+  if (!onboarding.data.client.connected) return null;
+  // The user's own ACTIVE accounts; an older gateway without them falls back to the workspace's list.
+  // A connection that errored can't serve calls.
+  const hasAccount =
+    onboarding.data.connectors?.some((connector) => connector.connected) ??
+    connections.data.some((connection) => connection.status === 'ACTIVE');
+  if (hasAccount) return null;
+  const name = onboarding.data.client.name?.trim() || 'Your agent';
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-gp-line bg-gp-raised px-4 py-3 text-sm/normal text-gp-fg-2"
+    >
+      <Info aria-hidden="true" className="h-4 w-4 shrink-0 text-gp-primary" />
+      <span className="min-w-0 flex-1">
+        <span className="font-medium text-white">{name}</span> is connected but has no tools yet.
+      </span>
+      <Link to="/connections" className={button('default', 'sm')}>
+        Connect an account
+        <ArrowUpRight aria-hidden="true" />
+      </Link>
+    </div>
+  );
+};
+
 const OverviewPage: React.FC = () => {
   const onboarding = useResource(loadOnboarding);
   const connections = useResource(fetchConnections);
@@ -185,6 +221,8 @@ const OverviewPage: React.FC = () => {
           Connect an agent
         </Link>
       </header>
+
+      <NoToolsNotice onboarding={onboarding} connections={connections} />
 
       {/* Cards pair up in rows (left: a client group; right: the server, the command, the tools), and
           each row's two cards share one height, so their edges line up. On a phone the client groups

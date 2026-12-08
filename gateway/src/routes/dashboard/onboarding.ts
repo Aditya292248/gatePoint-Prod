@@ -1,7 +1,8 @@
 // GET /v1/dashboard/onboarding: the signed-in user's first-run state, read-only. The web app's
 // Home checklist and Connect page read it: the /mcp URL people paste into ChatGPT or Claude,
 // whether the user has an ACTIVE connection for each connector the gateway runs, and whether an MCP
-// client (OAuth consent or a header token) has called /mcp with a live grant of theirs.
+// client (OAuth consent or a header token) has called /mcp with a live grant of theirs, and its name.
+// A client can connect before any account is: Overview then says it has no tools yet.
 import express from "express";
 import { ConnectionStatus } from "@prisma/client";
 
@@ -47,7 +48,9 @@ router.get(
         // lastUsedAt is set when a client calls /mcp with the grant (mcp/auth.ts). Consent creates the
         // grant before the client swaps its code, so an abandoned sign-in leaves it null.
         where: { tenantId: tenant.id, userId: actor.userId, revokedAt: null, lastUsedAt: { not: null } },
-        select: { id: true },
+        // The most recently used client names the Overview notice ("Claude is connected…").
+        orderBy: { lastUsedAt: "desc" },
+        select: { oauthClient: { select: { name: true } }, agent: { select: { name: true } } },
       }),
     ]);
 
@@ -66,7 +69,8 @@ router.get(
           can_connect: manifest.connect ? connectAvailable(manifest.connect.provider) : false,
         };
       }),
-      client: { connected: Boolean(grant) },
+      // name: the OAuth client's own name ("Claude"), or the agent's for a header-token grant.
+      client: grant ? { connected: true, name: grant.oauthClient?.name ?? grant.agent.name } : { connected: false },
     });
   }),
 );

@@ -1,9 +1,11 @@
 // Overview against a stubbed gateway: one fixed page whatever is set up. The headline and its one
 // button (Connect an agent), the AI clients grouped by maker with a Set up link each, the server
 // address and the Claude Code command to copy, and the tools with an account connected.
-// Negative cases: the page looks the same for a fresh workspace and a set-up one (no headline,
-// steps or cards that come and go); a tool nobody connected is not on it; approvals and activity
-// are not on it, even while requests wait.
+// The one notice that comes and goes: an agent is connected but there is no usable account, so it
+// has no tools yet. Negative cases: the page looks the same for a fresh workspace and a set-up one
+// (no headline, steps or cards that come and go); the notice stays away with an account, or with no
+// agent; a tool nobody connected is not on it; approvals and activity are not on it, even while
+// requests wait.
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -34,13 +36,22 @@ const GMAIL_ACCOUNT = {
 };
 
 /** The gateway as a workspace sees it: which tool accounts are connected, whether an AI client is. */
-const routes = ({ connections = [GMAIL_ACCOUNT] as unknown[], client = true } = {}) => ({
+const routes = ({ connections = [GMAIL_ACCOUNT] as unknown[], client = true, clientName = 'Claude' } = {}) => ({
   'GET /v1/dashboard/approvals': () => json(200, pendingResponse([FORWARD])),
   'GET /v1/dashboard/onboarding': () =>
     json(200, {
       mcp_url: 'https://gatepoint.test/mcp',
       gmail: { connected: connections.length > 0, email: null, can_connect: true },
-      client: { connected: client },
+      // The caller's own ACTIVE accounts, as the gateway reports them.
+      connectors: [
+        {
+          connector_id: 'gmail',
+          name: 'Gmail',
+          connected: (connections as Array<{ status: string }>).some((row) => row.status === 'ACTIVE'),
+        },
+        { connector_id: 'github', name: 'GitHub', connected: false },
+      ],
+      client: client ? { connected: true, name: clientName } : { connected: false },
     }),
   'GET /v1/dashboard/connections': () => json(200, { connections }),
   // Gmail and GitHub are both supported; only Gmail has an account.
@@ -120,6 +131,56 @@ describe('OverviewPage', () => {
     expect(layout()).toEqual(before);
     // No setup steps or next-step headline that change with what is done.
     expect(screen.queryByRole('list', { name: 'Setup' })).not.toBeInTheDocument();
+  });
+
+  it('says the agent has no tools yet when it is connected but no account is', async () => {
+    stubFetch(routes({ connections: [] }));
+    renderPage();
+
+    const notice = (await screen.findByText(/is connected but has no tools yet/)).closest('[role="status"]');
+    expect(notice).toHaveTextContent('Claude is connected but has no tools yet.');
+    expect(within(notice as HTMLElement).getByRole('link', { name: /Connect an account/ })).toHaveAttribute(
+      'href',
+      '/connections',
+    );
+  });
+
+  it('counts an account Gatepoint lost access to (ERROR) as no tools', async () => {
+    stubFetch(routes({ connections: [{ ...GMAIL_ACCOUNT, status: 'ERROR' }], clientName: 'ChatGPT' }));
+    renderPage();
+
+    expect((await screen.findByText(/is connected but has no tools yet/)).closest('[role="status"]')).toHaveTextContent(
+      'ChatGPT is connected but has no tools yet.',
+    );
+  });
+
+  it("goes by the user's own accounts: a colleague's connection in the workspace list does not count", async () => {
+    stubFetch({
+      ...routes(),
+      'GET /v1/dashboard/onboarding': () =>
+        json(200, {
+          mcp_url: 'https://gatepoint.test/mcp',
+          gmail: { connected: false, email: null, can_connect: true },
+          connectors: [{ connector_id: 'gmail', name: 'Gmail', connected: false }],
+          client: { connected: true, name: 'Claude' },
+        }),
+    });
+    renderPage();
+
+    expect(await screen.findByText(/is connected but has no tools yet/)).toBeInTheDocument();
+  });
+
+  it('shows no "no tools" notice with a usable account, or with no agent connected (negative case)', async () => {
+    stubFetch(routes());
+    const withAccount = renderPage();
+    await screen.findByRole('list', { name: 'Connected tools' });
+    expect(screen.queryByText(/has no tools yet/)).not.toBeInTheDocument();
+    withAccount.unmount();
+
+    stubFetch(routes({ connections: [], client: false }));
+    renderPage();
+    expect(await screen.findByText(/No tools connected yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/has no tools yet/)).not.toBeInTheDocument();
   });
 
   it('keeps approvals and activity off the home page, even while a request waits (negative case)', async () => {
