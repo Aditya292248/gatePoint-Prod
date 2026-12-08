@@ -343,6 +343,8 @@ const SetupDialog: React.FC<{
   const href = tool ? connectUrl(tool, RETURN_PATH) : null;
   return (
     <Dialog
+      // Room for the callback URL on one line.
+      className="!max-w-2xl"
       open={!!tool && !!provider}
       onOpenChange={(open) => {
         if (!open) {
@@ -355,7 +357,7 @@ const SetupDialog: React.FC<{
         tool && provider
           ? saved
             ? `People can now connect their ${tool.name} accounts.`
-            : `${tool.name} connects through ${provider.name}.${
+            : `${provider.name === tool.name ? provider.purpose : `${tool.name} connects through ${provider.name}.`}${
                 others.length ? ` This also sets up ${others.map((item) => item.name).join(', ')}.` : ''
               }`
           : undefined
