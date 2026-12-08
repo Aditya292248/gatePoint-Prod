@@ -12,9 +12,10 @@ import type { Connection } from "@prisma/client";
 
 import { getConfig, type Config } from "../config";
 import { providerConfig } from "../providers/credentials";
-import { GITHUB_SETUP, GOOGLE_SETUP, SLACK_SETUP, type ProviderSetupSpec } from "../providers/setup";
+import { ATLASSIAN_SETUP, GITHUB_SETUP, GOOGLE_SETUP, SLACK_SETUP, type ProviderSetupSpec } from "../providers/setup";
 import type { Logger } from "../lib/logger";
 import type { ConnectionRef, UpstreamFailure } from "../pipeline/connectorRegistry";
+import { atlassianProvider } from "./atlassian";
 import { revokeGitHubConnection } from "./github";
 import { googleProvider } from "./google";
 import { providerOfConnectionKey } from "./keys";
@@ -85,6 +86,7 @@ export const CONNECT_PROVIDER_REGISTRY: Readonly<Partial<Record<ConnectProvider,
   },
   // A user token from the Slack app that also sends approval requests (one setup for both).
   slack: { ...oauth2Entry(slackConnectProvider), setup: SLACK_SETUP },
+  atlassian: { ...oauth2Entry(atlassianProvider), setup: ATLASSIAN_SETUP },
 };
 
 /**

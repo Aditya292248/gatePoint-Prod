@@ -11,3 +11,4 @@ export * from "./gmail/index.js";
 export * from "./github/index.js";
 export * from "./calendar/index.js";
 export * from "./slack/index.js";
+export * from "./jira/index.js";

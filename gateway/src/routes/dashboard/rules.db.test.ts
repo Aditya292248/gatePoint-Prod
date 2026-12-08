@@ -39,7 +39,16 @@ const SLACK_ACTIONS = [
   "slack.reply_in_thread",
   "slack.add_reaction",
 ];
-const ACTIONS = [...GMAIL_ACTIONS, ...GITHUB_ACTIONS, ...SLACK_ACTIONS];
+const JIRA_ACTIONS = [
+  "jira.search_issues",
+  "jira.get_issue",
+  "jira.create_issue",
+  "jira.comment_issue",
+  "jira.transition_issue",
+  "jira.assign_issue",
+  "jira.delete_issue",
+];
+const ACTIONS = [...GMAIL_ACTIONS, ...GITHUB_ACTIONS, ...SLACK_ACTIONS, ...JIRA_ACTIONS];
 
 interface CellBody {
   agent_key: string;
@@ -112,6 +121,14 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "slack.post_message": ["*", "ASK"],
         "slack.reply_in_thread": ["*", "ASK"],
         "slack.add_reaction": ["*", "ASK"],
+        // Jira: the same tiers; deleting an issue is blocked.
+        "jira.search_issues": ["*", "ALLOW"],
+        "jira.get_issue": ["*", "ALLOW"],
+        "jira.create_issue": ["*", "ASK"],
+        "jira.comment_issue": ["*", "ASK"],
+        "jira.transition_issue": ["*", "ASK"],
+        "jira.assign_issue": ["*", "ASK"],
+        "jira.delete_issue": ["*", "BLOCK"],
       });
       expect((await gridPolicies(a.tenantId)).map((p) => [p.policyIdentifier, p.version, p.isEnabled])).toEqual(
         [...ACTIONS].sort().map((action) => [`grid:*:${action}`, 1, true]),
@@ -182,6 +199,19 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
           icon: "plug",
           connect: { provider: "slack", path: "/v1/connections/slack/start", available: expect.any(Boolean) },
         },
+        {
+          id: "jira",
+          name: "Jira",
+          description: expect.stringContaining("issues"),
+          verb_labels: {
+            read: "Read issues",
+            create: "Create issues and comments",
+            update: "Change status and assignee",
+            delete: "Delete issues",
+          },
+          icon: "list",
+          connect: { provider: "atlassian", path: "/v1/connections/atlassian/start", available: expect.any(Boolean) },
+        },
       ]);
       expect(response.body.actions.find((action: { id: string }) => action.id === "gmail.forward").scopes).toEqual([
         GMAIL_SCOPES.send,
@@ -210,6 +240,13 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "slack.post_message": "send",
         "slack.reply_in_thread": "send",
         "slack.add_reaction": "create",
+        "jira.search_issues": "read",
+        "jira.get_issue": "read",
+        "jira.create_issue": "create",
+        "jira.comment_issue": "create",
+        "jira.transition_issue": "update",
+        "jira.assign_issue": "update",
+        "jira.delete_issue": "delete",
       });
       // A VIEWER sees the grid but cannot change it.
       expect(response.body.can_edit).toBe(false);

@@ -1,5 +1,5 @@
-// The connector contract, as one suite every connector runs through the real pipeline: Gmail and
-// GitHub (registered), the test-only Notes connector, and Google Calendar (merged as a package, added
+// The connector contract, as one suite every connector runs through the real pipeline: Gmail, GitHub
+// and Jira (registered), the test-only Notes connector, and Google Calendar (merged as a package, added
 // here the way its wiring PR will add it). A connector joins by adding one fixture below; the cases
 // for lookups and approval-time changes run only for connectors whose actions have them.
 //
@@ -29,7 +29,10 @@ import {
   GitHubApiError,
   GMAIL_SCOPES,
   GmailApiError,
+  JIRA_SCOPES,
+  JiraApiError,
   mcpToolName,
+  type FakeJiraClient,
 } from "@gatepoint/connectors";
 import { MembershipRole, type PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -231,6 +234,33 @@ const FIXTURES: ContractFixture[] = [
           patch: { start: shift(event.start), end: shift(event.end) },
           sendUpdates: "none",
         });
+      },
+    },
+  },
+  {
+    connectorId: "jira",
+    connectionKey: "atlassian",
+    scopes: { partial: [JIRA_SCOPES.read], full: [JIRA_SCOPES.read, JIRA_SCOPES.write, JIRA_SCOPES.readUser] },
+    read: { actionId: "jira.search_issues", args: { project: "ENG" } },
+    hidden: { actionId: "jira.comment_issue", args: { issue: "ENG-1", body: "Hi" } },
+    write: { actionId: "jira.comment_issue", args: { issue: "ENG-1", body: "Seen it" } },
+    wrote: (client) => (client as FakeJiraClient).writes.some((write) => write.kind === "comment"),
+    errors: [
+      { error: () => new JiraApiError(500, "Jira broke"), code: "upstream_error" },
+      { error: () => new JiraApiError(504, "Slow", "timeout"), code: "upstream_timeout" },
+    ],
+    // The agent spells the project in lower case and the type in upper case: the facts are Jira's.
+    lookup: {
+      actionId: "jira.create_issue",
+      args: { project: "eng", issueType: "BUG", summary: "Broken" },
+      expect: { project_key: "ENG", issue_type: "bug" },
+    },
+    // The issue is moved to another project while the comment waits for approval.
+    targetChange: {
+      actionId: "jira.comment_issue",
+      args: { issue: "ENG-1", body: "Later" },
+      change: (client) => {
+        (client as FakeJiraClient).issue("ENG-1")!.projectKey = "SEC";
       },
     },
   },

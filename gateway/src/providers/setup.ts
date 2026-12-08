@@ -127,6 +127,18 @@ export const SLACK_SETUP: ProviderSetupSpec = {
   // is the check.
 };
 
+export const ATLASSIAN_SETUP: ProviderSetupSpec = {
+  name: "Atlassian",
+  purpose:
+    "An OAuth 2.0 (3LO) app for connecting Jira. Give it the Jira API permissions read:jira-work, write:jira-work and read:jira-user.",
+  fields: [
+    { key: "clientId", label: "Client ID", env: "ATLASSIAN_CLIENT_ID" },
+    { key: "clientSecret", label: "Secret", env: "ATLASSIAN_CLIENT_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/atlassian/callback"],
+  docsUrl: "https://developer.atlassian.com/console/myapps/",
+};
+
 /**
  * Every provider the dashboard can configure, in the order the setup form lists them. Google, GitHub
  * and Slack are connect providers (their registry entries point here too); Slack's app also sends
@@ -136,6 +148,7 @@ export const PROVIDER_SETUPS: Readonly<Record<string, ProviderSetupSpec>> = {
   google: GOOGLE_SETUP,
   github: GITHUB_SETUP,
   slack: SLACK_SETUP,
+  atlassian: ATLASSIAN_SETUP,
 };
 
 /** The setup spec for a provider id, if the dashboard can configure it. */
