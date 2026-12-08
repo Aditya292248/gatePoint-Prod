@@ -5,6 +5,11 @@
 // only: it is built and runs the conformance suite, and no gateway exposes it.
 import { githubConnector } from "./github/manifest.js";
 import { gmailConnector } from "./gmail/manifest.js";
+import { hubspotConnector } from "./hubspot/manifest.js";
 import type { ConnectorManifest } from "./types.js";
 
-export const CONNECTORS: readonly ConnectorManifest[] = Object.freeze([gmailConnector, githubConnector]);
+export const CONNECTORS: readonly ConnectorManifest[] = Object.freeze([
+  gmailConnector,
+  githubConnector,
+  hubspotConnector,
+]);

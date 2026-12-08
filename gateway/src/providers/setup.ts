@@ -60,6 +60,17 @@ export const GITHUB_SETUP: ProviderSetupSpec = {
   createApp: "github",
 };
 
+export const HUBSPOT_SETUP: ProviderSetupSpec = {
+  name: "HubSpot",
+  purpose: "A HubSpot public app for connecting HubSpot accounts (CRM contacts, companies and deals).",
+  fields: [
+    { key: "clientId", label: "Client ID", env: "HUBSPOT_CLIENT_ID" },
+    { key: "clientSecret", label: "Client secret", env: "HUBSPOT_CLIENT_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/hubspot/callback"],
+  docsUrl: "https://developers.hubspot.com/docs/guides/apps/authentication/working-with-oauth",
+};
+
 export const SLACK_SETUP: ProviderSetupSpec = {
   name: "Slack",
   purpose: "A Slack app that posts approval requests to a channel, where reviewers approve or deny them.",
@@ -81,6 +92,7 @@ export const PROVIDER_SETUPS: Readonly<Record<string, ProviderSetupSpec>> = {
   google: GOOGLE_SETUP,
   github: GITHUB_SETUP,
   slack: SLACK_SETUP,
+  hubspot: HUBSPOT_SETUP,
 };
 
 /** The setup spec for a provider id, if the dashboard can configure it. */
