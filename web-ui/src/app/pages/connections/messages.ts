@@ -74,7 +74,23 @@ const CONNECT_ERRORS: Record<string, (tool: string, provider: string) => string>
     `The Gatepoint app wasn't installed on any GitHub account, so nothing was connected. Start again with Connect ${tool} and install it on the repositories agents may use.`,
   install_requested: () =>
     'The install is waiting for an owner of that GitHub organization to approve it. Connect again once they have.',
+  redirect_uri_mismatch: (_tool, provider) =>
+    `${provider} refused the callback URL Gatepoint sent: it isn't registered on the ${provider} app. Register Gatepoint's callback URL in ${provider}'s settings, then connect again.`,
+  invalid_client: (_tool, provider) =>
+    `${provider} doesn't recognize the app credentials saved in Gatepoint (the client ID or secret is wrong, or the app was deleted). Check them in Edit setup, then connect again.`,
 };
+
+/**
+ * Callback errors that mean the provider's app is set up wrong rather than anything the person did:
+ * the page shows the fix (the callback URLs to register, the provider's settings, Edit setup) with them.
+ */
+export const SETUP_ERROR_CODES: ReadonlySet<string> = new Set(['redirect_uri_mismatch', 'invalid_client']);
+
+/** The banner for a connect that left for the provider and never came back to Gatepoint. */
+export const unfinishedConnectMessage = (provider: string, callbackUrls: number): string =>
+  callbackUrls > 0
+    ? `If you saw "redirect_uri mismatch" or "redirect_uri is not associated", add ${callbackUrls > 1 ? 'these callback URLs' : 'this callback URL'} at ${provider}:`
+    : `If ${provider} showed an error about the redirect URI, ask whoever runs this Gatepoint server to check its ${provider} setup, then try again.`;
 
 /** "Gmail couldn't be connected. Try again." */
 export const connectErrorFallback = (tool: string) => `${tool} couldn't be connected. Try again.`;

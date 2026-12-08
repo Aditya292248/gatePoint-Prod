@@ -1,5 +1,5 @@
 // GET, PUT and DELETE /v1/admin/providers: the OAuth apps behind Connect account and Slack approvals
-// (Google, GitHub, Slack), as an instance admin sets them. Each provider's form is generated from the
+// (Google, GitHub, Slack, and any connector-kit provider), as an instance admin sets them and edits them later. Each provider's form is generated from the
 // setup spec the gateway sends (its fields, callback URLs and where to create the app), so a provider
 // added to the gateway gets its form here with no change. Secrets never come back: only { set }.
 import { GatewayError, gatewayRequest } from '../../data/api';
@@ -29,6 +29,10 @@ export interface ProviderSettings {
   /** Non-secret fields by key (null when unset); secret fields as whether they are set. */
   values: Record<string, string | null>;
   secretsSet: Record<string, boolean>;
+  /** When the dashboard's values were last saved (ISO), or null when it holds none. */
+  updatedAt: string | null;
+  /** Whether connecting through this provider has worked, and whether the newest attempt never came back. */
+  connect: { connected: boolean; lastAttemptUnfinishedAt: string | null };
 }
 
 export interface ProviderSettingsList {
@@ -47,6 +51,8 @@ interface WireProvider {
   verifies?: boolean;
   status: { configured: boolean; source: CredentialSource };
   values: Record<string, string | null | { set: boolean }>;
+  updated_at?: string | null;
+  connect?: { connected: boolean; last_attempt_unfinished_at: string | null };
 }
 
 function fromWire(provider: WireProvider): ProviderSettings {
@@ -70,6 +76,12 @@ function fromWire(provider: WireProvider): ProviderSettings {
     source: provider.status.source,
     values,
     secretsSet,
+    updatedAt: provider.updated_at ?? null,
+    // A gateway from before connect status: nothing known, so nothing is claimed.
+    connect: {
+      connected: provider.connect?.connected ?? false,
+      lastAttemptUnfinishedAt: provider.connect?.last_attempt_unfinished_at ?? null,
+    },
   };
 }
 

@@ -34,6 +34,7 @@ import { safeReturnPath } from "../lib/returnPath";
 import { expiredStateSweepCutoff, OAUTH_STATE_TTL_MS } from "../lib/stateSweep";
 import { currentConnectorRegistry } from "../pipeline/connectorRegistry";
 import { connectionKeysOf, providerOfConnectionKey } from "./keys";
+import { setupErrorOf, type SetupErrorCode } from "./setupErrors";
 import { prisma } from "../prisma";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
 import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
@@ -170,7 +171,8 @@ export type OAuth2AuthorizationErrorCode =
   | "no_refresh_token"
   | "invalid_id_token"
   | "account_lookup_failed"
-  | "scope_not_granted";
+  | "scope_not_granted"
+  | SetupErrorCode;
 
 /**
  * Why the OAuth callback refused to create a connection. The route sends the browser back to the
@@ -566,7 +568,10 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     connectors: readonly ConnectorManifest[],
   ): Promise<Omit<CompletedAuthorization, "returnPath" | "connectorId">> {
     if (input.query.error) {
-      const code = input.query.error === "access_denied" ? "access_denied" : (`${id}_error` as const);
+      const code =
+        input.query.error === "access_denied"
+          ? "access_denied"
+          : (setupErrorOf(input.query.error) ?? (`${id}_error` as const));
       throw new OAuth2AuthorizationError(
         code,
         `${definition.name} returned an error: ${input.query.error.slice(0, 64)}.`,
@@ -589,9 +594,10 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     );
     const tokens = parseTokens(body);
     if (status !== 200 || !tokens) {
-      log.warn({ status, oauthError: oauthErrorOf(body)?.error }, `${definition.name} code exchange failed`);
+      const oauthError = oauthErrorOf(body)?.error;
+      log.warn({ status, oauthError }, `${definition.name} code exchange failed`);
       throw new OAuth2AuthorizationError(
-        "token_exchange_failed",
+        setupErrorOf(oauthError) ?? "token_exchange_failed",
         `${definition.name}'s token endpoint answered ${status}.`,
       );
     }
