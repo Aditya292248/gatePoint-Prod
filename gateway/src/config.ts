@@ -70,7 +70,6 @@ export const CORS_CREDENTIALS = true;
 export const DEFAULT_PORT = 3000;
 
 export const GOOGLE_CALLBACK_PATH = "/v1/connections/google/callback";
-export const DEFAULT_GOOGLE_REDIRECT_URI = `http://localhost:3000${GOOGLE_CALLBACK_PATH}`;
 export const GOOGLE_ENDPOINT_DEFAULTS = Object.freeze({
   authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
   tokenUrl: "https://oauth2.googleapis.com/token",
@@ -79,9 +78,9 @@ export const GOOGLE_ENDPOINT_DEFAULTS = Object.freeze({
 });
 /**
  * Path of the "Sign in with Google" callback. GOOGLE_SIGNIN_REDIRECT_URI defaults to this path on
- * the origin of GOOGLE_REDIRECT_URI: both callbacks must land on the host that holds the browser's
- * session cookies (the "Connect Gmail" one needs the session; sign-in needs its binding cookie and
- * sets the session there).
+ * the origin of the connect callback (GOOGLE_REDIRECT_URI, itself <PUBLIC_BASE_URL>/... by default):
+ * both callbacks must land on the host that holds the browser's session cookies (the "Connect Gmail"
+ * one needs the session; sign-in needs its binding cookie and sets the session there).
  */
 export const GOOGLE_SIGNIN_CALLBACK_PATH = "/v1/portal/google/callback";
 
@@ -579,7 +578,11 @@ function parseHttpUrl(name: string, value: string, production: boolean, issues: 
  * Reads the GOOGLE_* variables. Unset (or empty) client id and secret mean "not configured";
  * setting only one of them is an error. Endpoint overrides must be https in production.
  */
-function parseGoogleOAuth(source: NodeJS.ProcessEnv, issues: string[]): GoogleOAuthConfig | null {
+function parseGoogleOAuth(
+  source: NodeJS.ProcessEnv,
+  publicBaseUrl: string,
+  issues: string[],
+): GoogleOAuthConfig | null {
   const clientId = optional(source.GOOGLE_CLIENT_ID);
   const clientSecret = optional(source.GOOGLE_CLIENT_SECRET);
   const production = source.NODE_ENV === "production";
@@ -596,10 +599,10 @@ function parseGoogleOAuth(source: NodeJS.ProcessEnv, issues: string[]): GoogleOA
     parseHttpUrl(name, optional(source[name]) ?? fallback, production, issues);
 
   // The redirect URIs are compared byte for byte by Google, so they are kept as given.
-  const redirectUri = optional(source.GOOGLE_REDIRECT_URI) ?? DEFAULT_GOOGLE_REDIRECT_URI;
+  const callbacks = providerCallbackUrls("google", source, publicBaseUrl);
+  const redirectUri = callbacks[GOOGLE_CALLBACK_PATH];
   parseHttpUrl("GOOGLE_REDIRECT_URI", redirectUri, false, issues);
-  const signInRedirectUri =
-    optional(source.GOOGLE_SIGNIN_REDIRECT_URI) ?? `${originOf(redirectUri)}${GOOGLE_SIGNIN_CALLBACK_PATH}`;
+  const signInRedirectUri = callbacks[GOOGLE_SIGNIN_CALLBACK_PATH];
   parseHttpUrl("GOOGLE_SIGNIN_REDIRECT_URI", signInRedirectUri, false, issues);
 
   return Object.freeze({
@@ -676,7 +679,7 @@ function parseSlack(
     parseHttpUrl(name, optional(vars[name]) ?? fallback, production, issues);
 
   // Slack compares the redirect URI byte for byte, so it is kept as given.
-  const redirectUri = optional(vars.SLACK_REDIRECT_URI) ?? `${publicBaseUrl}${SLACK_CALLBACK_PATH}`;
+  const redirectUri = providerCallbackUrls("slack", vars, publicBaseUrl)[SLACK_CALLBACK_PATH];
   parseHttpUrl("SLACK_REDIRECT_URI", redirectUri, false, issues);
 
   return Object.freeze({
@@ -751,7 +754,7 @@ function parseGitHubApp(
     parseHttpUrl(name, optional(vars[name]) ?? fallback, production, issues);
 
   // GitHub compares the redirect URI with the app's callback URLs, so it is kept as given.
-  const redirectUri = optional(vars.GITHUB_REDIRECT_URI) ?? `${publicBaseUrl}${GITHUB_CALLBACK_PATH}`;
+  const redirectUri = providerCallbackUrls("github", vars, publicBaseUrl)[GITHUB_CALLBACK_PATH];
   parseHttpUrl("GITHUB_REDIRECT_URI", redirectUri, false, issues);
 
   return Object.freeze({
@@ -774,12 +777,106 @@ function parseGitHubApp(
 export type CredentialProviderId = "google" | "github" | "slack";
 
 /**
+ * The variables that replace a provider's default callback URL, by callback path. A callback with no
+ * variable here is always <PUBLIC_BASE_URL><path>.
+ */
+export const CALLBACK_OVERRIDES: Readonly<Record<string, Readonly<Record<string, string>>>> = Object.freeze({
+  google: Object.freeze({
+    [GOOGLE_CALLBACK_PATH]: "GOOGLE_REDIRECT_URI",
+    [GOOGLE_SIGNIN_CALLBACK_PATH]: "GOOGLE_SIGNIN_REDIRECT_URI",
+  }),
+  github: Object.freeze({ [GITHUB_CALLBACK_PATH]: "GITHUB_REDIRECT_URI" }),
+  slack: Object.freeze({ [SLACK_CALLBACK_PATH]: "SLACK_REDIRECT_URI" }),
+});
+
+/** The callback paths whose URL the gateway builds itself, for providers that have no setup spec here. */
+const CALLBACK_PATHS: Readonly<Record<string, readonly string[]>> = {
+  google: [GOOGLE_CALLBACK_PATH, GOOGLE_SIGNIN_CALLBACK_PATH],
+  github: [GITHUB_CALLBACK_PATH],
+  slack: [SLACK_CALLBACK_PATH],
+};
+
+/**
+ * The callback (redirect) URLs a provider's OAuth flows send, by callback path: the one place they
+ * are worked out, used both by the flows (through the provider's config) and by Gateway setup, so the
+ * URLs an admin is told to register are exactly the ones the provider will be sent.
+ *
+ * Each is <PUBLIC_BASE_URL><path> unless its override variable (CALLBACK_OVERRIDES) is set, which is
+ * then used as given (providers compare redirect URIs byte for byte). Google's sign-in callback
+ * without its own override goes on the host of the connect callback, so the two always share the
+ * browser's session cookies. `paths` adds paths of the provider's setup spec that have no override.
+ */
+export function providerCallbackUrls(
+  id: string,
+  source: NodeJS.ProcessEnv,
+  publicBaseUrl: string,
+  paths: readonly string[] = [],
+): Record<string, string> {
+  const overrides = Object.prototype.hasOwnProperty.call(CALLBACK_OVERRIDES, id) ? CALLBACK_OVERRIDES[id] : {};
+  const own = Object.prototype.hasOwnProperty.call(CALLBACK_PATHS, id) ? CALLBACK_PATHS[id] : [];
+  const urls: Record<string, string> = {};
+  for (const path of [...own, ...paths]) {
+    if (urls[path]) continue;
+    const name = overrides[path];
+    const override = name ? optional(source[name]) : undefined;
+    if (override) urls[path] = override;
+    else if (id === "google" && path === GOOGLE_SIGNIN_CALLBACK_PATH && urls[GOOGLE_CALLBACK_PATH]) {
+      urls[path] = `${originOf(urls[GOOGLE_CALLBACK_PATH])}${path}`;
+    } else urls[path] = `${publicBaseUrl}${path}`;
+  }
+  return urls;
+}
+
+const hostnameOf = (value: string): string | null => {
+  try {
+    return new URL(value).hostname;
+  } catch {
+    return null;
+  }
+};
+
+const isLocalHostname = (hostname: string): boolean =>
+  hostname === "localhost" ||
+  hostname.endsWith(".localhost") ||
+  hostname === "127.0.0.1" ||
+  hostname === "[::1]" ||
+  hostname === "::1";
+
+/** The variables that move a connect callback; Google's sign-in callback follows its connect one. */
+const CONNECT_CALLBACK_OVERRIDES = ["GOOGLE_REDIRECT_URI", "GITHUB_REDIRECT_URI", "SLACK_REDIRECT_URI"] as const;
+
+/**
+ * A warning for boot in the one setup that moving callbacks off localhost breaks: PUBLIC_BASE_URL is a
+ * public host (a tunnel for MCP clients) while the web UI is used on localhost, so the browser's
+ * Gatepoint session is on localhost and a callback on the public host cannot see it. Until callbacks
+ * followed PUBLIC_BASE_URL, Google's defaulted to localhost. Two public hosts (a web UI and an API on
+ * their own domains) are a deployment choice the gateway cannot judge, so they get no warning. Null
+ * when there is nothing to say, or every connect callback is overridden.
+ */
+export function callbackHostWarning(
+  source: NodeJS.ProcessEnv,
+  publicBaseUrl: string,
+  webAppUrl: string,
+): string | null {
+  const web = hostnameOf(webAppUrl);
+  const callbacks = hostnameOf(publicBaseUrl);
+  if (!web || !callbacks || !isLocalHostname(web) || isLocalHostname(callbacks)) return null;
+  const following = CONNECT_CALLBACK_OVERRIDES.filter((name) => !optional(source[name]));
+  if (!following.length) return null;
+  return (
+    `Provider callbacks go to PUBLIC_BASE_URL (${callbacks}), but the web UI is on ${web}: Connect account and ` +
+    `Sign in with Google need the browser's Gatepoint session, which is on ${web}. Open the web UI through ` +
+    `${callbacks}, or set ${following.join(", ")} (for the providers you use) to callback URLs on ${web}.`
+  );
+}
+
+/**
  * A provider's config built from credentials given by their environment variable names (the
  * dashboard's values, providers/credentials.ts), with every other setting (redirect URIs, endpoint
  * overrides) read from `source` as at boot. The same parser as the environment's, so dashboard values
  * are held to the same rules. Always real mode: in CONNECTOR_MODE=fake the environment's placeholders
- * are used and the dashboard is never read. Google's connect callback defaults to PUBLIC_BASE_URL
- * here (the URL the dashboard shows), not to the localhost default of the environment path.
+ * are used and the dashboard is never read. Callbacks follow PUBLIC_BASE_URL, as for the environment
+ * (providerCallbackUrls).
  */
 export function providerConfigFromCredentials<K extends CredentialProviderId>(
   id: K,
@@ -792,8 +889,7 @@ export function providerConfigFromCredentials<K extends CredentialProviderId>(
   const publicBaseUrl = base.oauth.publicBaseUrl;
   let config: Config[CredentialProviderId];
   if (id === "google") {
-    if (!optional(source.GOOGLE_REDIRECT_URI)) merged.GOOGLE_REDIRECT_URI = `${publicBaseUrl}${GOOGLE_CALLBACK_PATH}`;
-    config = parseGoogleOAuth(merged, issues);
+    config = parseGoogleOAuth(merged, publicBaseUrl, issues);
   } else if (id === "github") {
     config = parseGitHubApp(merged, "real", publicBaseUrl, issues);
   } else {
@@ -1001,8 +1097,6 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const vault = parseVaultKeyring(source, issues);
 
-  const google = parseGoogleOAuth(source, issues);
-
   const googleSignInFake = (() => {
     const value = optional(raw.GOOGLE_SIGNIN_FAKE)?.toLowerCase();
     if (value === undefined || value === "false") return false;
@@ -1016,6 +1110,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   const connectors = parseConnectors(source, issues);
 
   const oauth = parseOAuthServer(source, port, issues);
+
+  const google = parseGoogleOAuth(source, oauth.publicBaseUrl, issues);
 
   const demo = parseDemo(source, connectors, googleSignInFake, issues);
 

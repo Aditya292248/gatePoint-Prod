@@ -98,6 +98,8 @@ const NO_TENANT_RESOURCE = new Set([
   "GET /v1/dashboard/policies",
   // Lists tenant B's own connections; takes no resource ID.
   "GET /v1/dashboard/connections",
+  // The caller's own unfinished connect attempts in tenant B; takes no resource ID.
+  "GET /v1/dashboard/connect-attempts",
   // Tenant B's own Slack install status; takes no resource ID.
   "GET /v1/dashboard/slack",
   // Tenant B's own permission grid; takes no resource ID.

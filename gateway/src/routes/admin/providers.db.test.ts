@@ -4,7 +4,8 @@
 // The environment sets the GitHub App (so GitHub shows "set by environment") and leaves Google and
 // Slack to the dashboard. Negative cases: PUT for the env-set GitHub is 409 set_by_environment and
 // stores nothing; an ADMIN of another workspace and a VIEWER of the owner workspace get 403; a PAT is
-// refused; a cookie PUT without the CSRF header is refused; invalid values store nothing; values
+// refused; a cookie PUT without the CSRF header is refused; Remove provider (DELETE) is refused the same
+// way and keeps the saved values; invalid values store nothing; values
 // Google rejects are 422 provider_rejected and an unreachable Google is 502 provider_unreachable,
 // both storing nothing (a local server stands in for Google's token endpoint, GOOGLE_TOKEN_URL);
 // GET and the audit entry never hold a secret; a tenant the root admin creates (no users) never becomes the
@@ -259,8 +260,12 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
     expect(firstUrl.searchParams.get("client_id")).toBe(FIRST_CLIENT);
     expect(firstUrl.searchParams.get("redirect_uri")).toBe("http://localhost:3000/v1/connections/google/callback");
 
-    // A new client id alone: the saved secret is kept.
+    // A new client id alone: the saved secret is kept, and Google is asked again about the edited values.
+    const checksBefore = tokenRequests.length;
     expect((await put(owner.tokens.admin, "google", { clientId: SECOND_CLIENT })).status).toBe(200);
+    expect(tokenRequests).toHaveLength(checksBefore + 1);
+    expect(tokenRequests.at(-1)?.get("client_id")).toBe(SECOND_CLIENT);
+    expect(tokenRequests.at(-1)?.get("client_secret")).toBe(GOOGLE_SECRET);
     const second = await startGoogle();
     expect(new URL(second.headers.location).searchParams.get("client_id")).toBe(SECOND_CLIENT);
     expect(credentials.providerConfig("google")?.clientSecret).toBe(GOOGLE_SECRET);
@@ -297,6 +302,34 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
     }
   });
 
+  it("shows saved non-secret values for editing, with when they were saved and the connect status", async () => {
+    const google = providerIn((await list(owner.tokens.admin)).body, "google");
+    expect(google.values).toEqual({ clientId: SECOND_CLIENT, clientSecret: { set: true } });
+    const stored = await prisma.providerSetting.findUniqueOrThrow({ where: { provider: "google" } });
+    expect(google.updated_at).toBe(stored.updatedAt.toISOString());
+    expect(google.connect).toEqual({
+      connected: expect.any(Boolean),
+      last_attempt_unfinished_at: expect.toSatisfy((value: unknown) => value === null || typeof value === "string"),
+    });
+    // The environment's GitHub has no dashboard row.
+    expect(providerIn((await list(owner.tokens.admin)).body, "github").updated_at).toBeNull();
+  });
+
+  it("re-checks an edit with Google, and keeps the saved values when Google refuses it (negative case)", async () => {
+    const checksBefore = tokenRequests.length;
+    const refused = await put(owner.tokens.admin, "google", { clientId: "edited-typo.apps.googleusercontent.com" });
+    expect(refused.status, JSON.stringify(refused.body)).toBe(422);
+    expect(refused.body.error).toMatchObject({ code: "provider_rejected", details: { fields: ["clientId"] } });
+    expect(tokenRequests).toHaveLength(checksBefore + 1);
+    // The edit was checked with the saved secret, which never left the gateway otherwise.
+    expect(tokenRequests.at(-1)?.get("client_secret")).toBe(GOOGLE_SECRET);
+    expect(credentials.providerConfig("google")?.clientId).toBe(SECOND_CLIENT);
+    expect(providerIn((await list(owner.tokens.admin)).body, "google").values).toEqual({
+      clientId: SECOND_CLIENT,
+      clientSecret: { set: true },
+    });
+  });
+
   it("saves without the live check when asked to, and audits that it was skipped", async () => {
     process.env.GOOGLE_TOKEN_URL = "http://127.0.0.1:1/token";
     try {
@@ -318,6 +351,35 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
       },
     });
     expect(skipped).toBe(1);
+  });
+
+  it("refuses Remove provider to everyone but an instance admin, and without the CSRF header (negative case)", async () => {
+    expect(await prisma.providerSetting.count({ where: { provider: "google" } })).toBe(1);
+
+    const otherAdmin = await request(app).delete("/v1/admin/providers/google").set(as(other.tokens.admin));
+    expect(otherAdmin.status).toBe(403);
+    expect(otherAdmin.body.error.code).toBe("not_instance_admin");
+
+    const viewer = await request(app).delete("/v1/admin/providers/google").set(as(owner.tokens.viewer));
+    expect(viewer.status).toBe(403);
+    expect(viewer.body.error.code).toBe("insufficient_role");
+
+    const noCsrf = await request(app)
+      .delete("/v1/admin/providers/google")
+      .set("Cookie", `gp_session=${owner.tokens.admin}; gp_csrf=expected`);
+    expect(noCsrf.status).toBe(403);
+    expect(noCsrf.body.error.code).toBe("csrf_failed");
+
+    expect(await prisma.providerSetting.count({ where: { provider: "google" } })).toBe(1);
+    expect(
+      await prisma.auditLog.count({
+        where: {
+          tenantId: "system",
+          userId: { in: [owner.userIds.admin, owner.userIds.viewer, other.userIds.admin] },
+          eventType: "provider_settings.cleared",
+        },
+      }),
+    ).toBe(0);
   });
 
   it("clears the dashboard's values with DELETE, and Connect account stops at once", async () => {

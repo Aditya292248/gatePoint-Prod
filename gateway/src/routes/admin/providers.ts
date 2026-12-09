@@ -4,8 +4,13 @@
 // (providers/credentials.ts), with no restart.
 //
 // - GET lists every provider: its spec, whether it is configured and by what (env, dashboard or
-//   none), its values with every secret replaced by { set }, and the callback URLs to register.
-// - PUT /:id saves values. Refused with 409 set_by_environment while the environment supplies the
+//   none), its values with every secret replaced by { set } (non-secret values as they are, so they
+//   can be edited in place), when the dashboard's values were last saved, the callback URLs to
+//   register (exactly the redirect URIs its flows send: providerCallbackUrlList), and whether
+//   connecting through it has worked and whether the last attempt never came back
+//   (providers/connectStatus.ts).
+// - PUT /:id saves values, for a first save and an edit alike: a field left out (or empty) keeps its
+//   saved value, and the whole result is checked as on a first save. Refused with 409 set_by_environment while the environment supplies the
 //   provider (the environment always wins, so a saved value would silently do nothing). Before
 //   anything is stored the values are checked offline (checkProviderValues: every field set, the
 //   shapes the provider guarantees) and then with the provider itself (its spec's verify): 422
@@ -13,7 +18,11 @@
 //   down; 502 provider_unreachable when it cannot be reached or its answer settles nothing. Nothing
 //   is saved either way. { "skip_verification": true } saves without the live check (e.g. a gateway
 //   that cannot reach the provider yet); the audit entry records that it was skipped.
-// - DELETE /:id clears the dashboard's values.
+// - DELETE /:id clears the dashboard's values (Remove provider). Connections made through it stay,
+//   with their tokens in the vault, but stop working at once on this instance: their tool calls fail
+//   with not_configured until the provider is set up again. Set up with a different app, each
+//   connection's next refresh is refused and it is marked ERROR (client_changed), so its owner sees
+//   Reconnect. Saving and clearing both drop the provider's cached access tokens.
 //
 // Instance admins only (an ADMIN session in the instance-owner workspace); cookie requests need the
 // CSRF header like every dashboard mutation (authenticateRootAdmin). Saving and clearing write an ops
@@ -34,11 +43,15 @@ import {
   credentialSource,
   dashboardValues,
   deleteProviderSettings,
+  providerCallbackUrlList,
   providerConfig,
   providerCredentials,
   saveProviderSettings,
   verifyProviderValues,
 } from "../../providers/credentials";
+import { providerConnectStatus } from "../../providers/connectStatus";
+import { clearGitHubAccessTokenCache } from "../../connections/github";
+import { CONNECT_PROVIDER_REGISTRY } from "../../connections/providers";
 import { providerSetup, type ProviderSetupSpec } from "../../providers/setup";
 import { AUDIT_EVENTS, extractAuditContext, logAuditEvent } from "../../services/auditLog";
 
@@ -55,10 +68,26 @@ const putSchema = z.object({ values: z.record(z.unknown()), skip_verification: z
 /** A field's value as the API shows it: the value, or for a secret only whether it is set. */
 type FieldValue = string | null | { set: boolean };
 
+/**
+ * Drops the access tokens this instance holds for the provider's connections, after its setup is saved
+ * or removed: tool calls get their next token with the new values (or fail with not_configured) at
+ * once rather than when the cached one runs out. Other instances pick up the change at their next
+ * settings reload (PROVIDER_SETTINGS_REFRESH_MS) and keep a cached token until it runs out.
+ */
+function forgetAccessTokens(id: string): void {
+  if (id === "github") clearGitHubAccessTokenCache();
+  if (Object.prototype.hasOwnProperty.call(CONNECT_PROVIDER_REGISTRY, id)) {
+    CONNECT_PROVIDER_REGISTRY[id as keyof typeof CONNECT_PROVIDER_REGISTRY]?.oauth2?.clearAccessTokenCache();
+  }
+}
+
 /** One provider as GET lists it (and PUT/DELETE answer). Never contains a secret. */
-export function providerJson(id: string, spec: ProviderSetupSpec) {
-  const publicBaseUrl = getConfig().oauth.publicBaseUrl;
+export async function providerJson(id: string, spec: ProviderSetupSpec) {
   const source = credentialSource(id);
+  const [row, connect] = await Promise.all([
+    prisma.providerSetting.findUnique({ where: { provider: id }, select: { updatedAt: true } }),
+    providerConnectStatus(prisma, id),
+  ]);
   const values = providerCredentials(id);
   return {
     id,
@@ -70,12 +99,18 @@ export function providerJson(id: string, spec: ProviderSetupSpec) {
       env: field.env,
       secret: field.secret === true,
     })),
-    callback_urls: spec.callbackPaths.map((path) => `${publicBaseUrl}${path}`),
+    callback_urls: providerCallbackUrlList(id),
     docs_url: spec.docsUrl,
     create_app: spec.createApp ?? null,
     /** Saving asks the provider to accept the values first. */
     verifies: spec.verify !== undefined,
     status: { configured: values !== null, source },
+    /** When the dashboard's values were last saved (null when it holds none). */
+    updated_at: row ? row.updatedAt.toISOString() : null,
+    connect: {
+      connected: connect.connected,
+      last_attempt_unfinished_at: connect.lastAttemptUnfinishedAt?.toISOString() ?? null,
+    },
     values: Object.fromEntries(
       spec.fields.map((field): [string, FieldValue] => {
         const value = values?.[field.key] || null;
@@ -109,7 +144,7 @@ router.get(
     res.set("Cache-Control", "no-store");
     res.json({
       vault_configured: getConfig().vault.configured,
-      providers: configurableProviders().map(({ id, spec }) => providerJson(id, spec)),
+      providers: await Promise.all(configurableProviders().map(({ id, spec }) => providerJson(id, spec))),
     });
   }),
 );
@@ -163,13 +198,14 @@ router.put(
 
     const userId = userIdOf(req);
     await saveProviderSettings(prisma, id, check.values, userId, req.log);
+    forgetAccessTokens(id);
     await logAuditEvent(
       AUDIT_EVENTS.PROVIDER_SETTINGS_UPDATED,
       { tenantId: "system", userId, success: true, metadata: { provider: id, verification } },
       extractAuditContext(req),
     );
     res.set("Cache-Control", "no-store");
-    res.json({ provider: providerJson(id, spec) });
+    res.json({ provider: await providerJson(id, spec) });
   }),
 );
 
@@ -180,7 +216,9 @@ router.delete(
     const id = String(req.params.providerId);
     const spec = specOrNotFound(id);
     const userId = userIdOf(req);
-    if (await deleteProviderSettings(prisma, id, req.log)) {
+    const removed = await deleteProviderSettings(prisma, id, req.log);
+    forgetAccessTokens(id);
+    if (removed) {
       await logAuditEvent(
         AUDIT_EVENTS.PROVIDER_SETTINGS_CLEARED,
         { tenantId: "system", userId, success: true, metadata: { provider: id } },
@@ -188,7 +226,7 @@ router.delete(
       );
     }
     res.set("Cache-Control", "no-store");
-    res.json({ provider: providerJson(id, spec) });
+    res.json({ provider: await providerJson(id, spec) });
   }),
 );
 

@@ -3,7 +3,7 @@
  * gracefully. `pnpm dev` runs this file through tsx; Docker runs dist/server.js.
  * Everything about routes and middleware lives in app.ts.
  */
-import { ConfigError, getConfig, type Config } from "./config";
+import { ConfigError, callbackHostWarning, getConfig, type Config } from "./config";
 import {
   BootstrapSecretsError,
   bootstrapSecretsReport,
@@ -69,6 +69,12 @@ if (!config.vault.configured) {
   logger.warn(
     `VAULT_KEK_V${config.vault.currentVersion} is not set: the credential vault cannot store or read credentials.`,
   );
+}
+
+// Callbacks follow PUBLIC_BASE_URL; one on another host than the web UI cannot see the session.
+{
+  const warning = callbackHostWarning(process.env, config.oauth.publicBaseUrl, config.webAppUrl);
+  if (warning) logger.warn(warning);
 }
 
 // Imported only after validation: app.ts pulls in the routes, which read config at

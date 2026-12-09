@@ -238,3 +238,30 @@ describe("encryption of a provider's blob", () => {
     expect(() => credentials.openProviderValues("google", sealed)).toThrow(/failed authentication/);
   });
 });
+
+describe("providerCallbackUrlList: the URLs Gateway setup lists are the ones the flows send", () => {
+  it("lists the configured providers' redirect URIs, under PUBLIC_BASE_URL", async () => {
+    await credentials.loadProviderSettings(tableWith([row("github", GITHUB_VALUES)]), quiet);
+    const google = credentials.providerConfig("google");
+    expect(credentials.providerCallbackUrlList("google")).toEqual([google?.redirectUri, google?.signInRedirectUri]);
+    expect(credentials.providerCallbackUrlList("google")[0]).toBe(
+      "https://gatepoint.example.test/v1/connections/google/callback",
+    );
+    expect(credentials.providerCallbackUrlList("github")).toEqual([credentials.providerConfig("github")?.redirectUri]);
+    // Slack is not configured: the URL its flow will send once it is.
+    expect(credentials.providerCallbackUrlList("slack")).toEqual([
+      "https://gatepoint.example.test/v1/dashboard/slack/callback",
+    ]);
+  });
+
+  it("lists an explicit override for a provider the dashboard configures, as its flow sends it", async () => {
+    process.env.GITHUB_REDIRECT_URI = "https://override.example/github/callback";
+    try {
+      await credentials.loadProviderSettings(tableWith([row("github", GITHUB_VALUES)]), quiet);
+      expect(credentials.providerConfig("github")?.redirectUri).toBe("https://override.example/github/callback");
+      expect(credentials.providerCallbackUrlList("github")).toEqual(["https://override.example/github/callback"]);
+    } finally {
+      process.env.GITHUB_REDIRECT_URI = "";
+    }
+  });
+});

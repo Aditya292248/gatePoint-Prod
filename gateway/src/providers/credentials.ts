@@ -11,7 +11,17 @@
 //   (OAuth clients, configured() checks, the Slack signature check) stays synchronous.
 import type { PrismaClient } from "@prisma/client";
 
-import { getConfig, providerConfigFromCredentials, type Config, type CredentialProviderId } from "../config";
+import {
+  GITHUB_CALLBACK_PATH,
+  GOOGLE_CALLBACK_PATH,
+  GOOGLE_SIGNIN_CALLBACK_PATH,
+  SLACK_CALLBACK_PATH,
+  getConfig,
+  providerCallbackUrls,
+  providerConfigFromCredentials,
+  type Config,
+  type CredentialProviderId,
+} from "../config";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { open, seal, type RecordBinding, type SealedRecord } from "../vault/envelope";
 import { PROVIDER_SETUPS, providerSetup, type ProviderSetupSpec } from "./setup";
@@ -93,6 +103,39 @@ export function providerConfig<K extends CredentialProviderId>(id: K): Config[K]
   const fromEnv = ENV_CONFIG[id](getConfig());
   if (fromEnv) return fromEnv;
   return (cache.get(id)?.config ?? null) as Config[K];
+}
+
+/** The callback URLs a configured provider's config actually sends, by callback path. */
+function configuredCallbacks(id: string): Record<string, string> {
+  if (!isCredentialProvider(id)) return {};
+  if (id === "google") {
+    const google = providerConfig("google");
+    return google
+      ? { [GOOGLE_CALLBACK_PATH]: google.redirectUri, [GOOGLE_SIGNIN_CALLBACK_PATH]: google.signInRedirectUri }
+      : {};
+  }
+  if (id === "github") {
+    const github = providerConfig("github");
+    return github ? { [GITHUB_CALLBACK_PATH]: github.redirectUri } : {};
+  }
+  const slack = providerConfig("slack");
+  return slack ? { [SLACK_CALLBACK_PATH]: slack.redirectUri } : {};
+}
+
+/**
+ * The callback URLs to register at the provider, in its setup spec's order: exactly the redirect URIs
+ * its flows send (config.ts's providerCallbackUrls, the function the flows' configs are built with;
+ * for a configured provider, read back from that config). Gateway setup, the connect pre-flight and
+ * the "didn't finish" banner all show these.
+ */
+export function providerCallbackUrlList(id: string): string[] {
+  const spec = providerSetup(id);
+  if (!spec) return [];
+  const urls = {
+    ...providerCallbackUrls(id, process.env, getConfig().oauth.publicBaseUrl, spec.callbackPaths),
+    ...configuredCallbacks(id),
+  };
+  return spec.callbackPaths.map((path) => urls[path]);
 }
 
 /** The values keyed by their environment variable names, for config.ts's parsers. */

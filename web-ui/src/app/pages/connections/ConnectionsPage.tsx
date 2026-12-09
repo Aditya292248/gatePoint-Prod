@@ -13,7 +13,10 @@
 // provider. When the gateway lacks what a provider needs, instance admins (admins of the workspace
 // that owns the server) get Set up on the tool, which opens that provider's form from the gateway's
 // setup specs (./GatewaySetup.tsx), and Gateway setup under the catalog; everyone else is told who
-// can fix it.
+// can fix it. Once a tool is set up, instance admins get Edit setup on its page, and Connect has a way
+// back from a provider that refuses the setup (./connectRecovery.tsx): a pre-flight with the callback
+// URLs before the first connect, a "didn't finish" banner when the provider never sent the browser
+// back, and the same fix next to a callback error that means the setup is wrong.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -52,7 +55,15 @@ import {
 } from './connectors';
 import GatewaySetup, { ProviderSetup } from './GatewaySetup';
 import ToolActions from './ToolActions';
-import { connectErrorMessage, connectionErrorMessage } from './messages';
+import {
+  ConnectGateProvider,
+  fetchUnfinishedAttempts,
+  needsPreflight,
+  useConnectGate,
+  type ConnectGate,
+} from './connectAttempts';
+import { PreflightDialog, SetupFix, UnfinishedBanner, type Preflight } from './connectRecovery';
+import { SETUP_ERROR_CODES, connectErrorMessage, connectionErrorMessage, setupErrorNextStep } from './messages';
 import { fetchProviderSettings, type ProviderSettingsList } from './providerSettings';
 
 /** A tool's page in the catalog. */
@@ -74,12 +85,14 @@ function callbackFrom(params: URLSearchParams): Callback | null {
 const asError = (error: unknown) => (error instanceof Error ? error : new Error(String(error)));
 
 const load = async () => {
-  const [connections, rules, providerSettings] = await Promise.all([
+  const [connections, rules, providerSettings, unfinished] = await Promise.all([
     fetchConnections(),
     // The tools, how each connects and its actions; the accounts still show if this fails.
     fetchPermissions().catch(asError),
     // The provider setup forms; null unless this person is an instance admin.
     fetchProviderSettings().catch(asError),
+    // Connects that left for the provider and never came back; nothing to say if this fails.
+    fetchUnfinishedAttempts().catch(() => []),
   ]);
   const supported = rules instanceof Error ? [] : rules.tools;
   return {
@@ -95,6 +108,7 @@ const load = async () => {
     agents: rules instanceof Error ? [] : rules.agents,
     toolsError: rules instanceof Error ? rules : null,
     providerSettings,
+    unfinished,
   };
 };
 
@@ -263,6 +277,7 @@ const SetupDialog: React.FC<{
   onClose: () => void;
 }> = ({ tool, settings, usedBy, onSaved, onClose }) => {
   const [saved, setSaved] = useState(false);
+  const gate = useConnectGate();
   const providerId = tool?.connect?.provider ?? null;
   const provider = providerId ? settings.providers.find((item) => item.id === providerId) : undefined;
   const tools = providerId ? (usedBy[providerId] ?? []) : [];
@@ -279,7 +294,17 @@ const SetupDialog: React.FC<{
           onClose();
         }
       }}
-      title={tool ? (saved ? `${tool.name} is ready` : `Set up ${tool.name}`) : 'Set up'}
+      title={
+        tool
+          ? saved
+            ? `${tool.name} is ready`
+            : provider?.source === 'env'
+              ? `${provider.name} setup`
+              : provider?.configured
+                ? `Edit ${provider.name} setup`
+                : `Set up ${tool.name}`
+          : 'Set up'
+      }
       description={
         tool && provider
           ? saved
@@ -296,7 +321,18 @@ const SetupDialog: React.FC<{
               <Button variant="secondary">Later</Button>
             </DialogClose>
             <Button asChild variant="primary">
-              <a href={href}>
+              <a
+                href={href}
+                onClick={(event) => {
+                  // The pre-flight takes this dialog's place rather than opening over it, so its
+                  // Edit setup brings the form back.
+                  const preflight = tool ? gate(tool, href) : undefined;
+                  if (!preflight) return;
+                  preflight(event);
+                  setSaved(false);
+                  onClose();
+                }}
+              >
                 <Plus aria-hidden="true" />
                 Connect a {tool?.name} account
               </a>
@@ -314,6 +350,12 @@ const SetupDialog: React.FC<{
           onSaved={() => {
             setSaved(true);
             onSaved();
+          }}
+          // Removed: nothing is ready, so the dialog closes (the toast says it was removed).
+          onRemoved={() => {
+            setSaved(false);
+            onSaved();
+            onClose();
           }}
         />
       ) : saved ? (
@@ -349,6 +391,7 @@ const ToolTile: React.FC<{
   const count = actionCount(actions, tool.id);
   const href = connectUrl(tool, returnPathOf(tool));
   const broken = accounts.some((account) => account.status === 'ERROR');
+  const gate = useConnectGate();
   return (
     <li
       className={cx(
@@ -378,7 +421,7 @@ const ToolTile: React.FC<{
           </Status>
         ) : state === 'ready' && href ? (
           <Button asChild variant="secondary" size="sm">
-            <a href={href} aria-label={`Connect a ${tool.name} account`}>
+            <a href={href} aria-label={`Connect a ${tool.name} account`} onClick={gate(tool, href)}>
               Connect
             </a>
           </Button>
@@ -480,6 +523,7 @@ const AccountsPanel: React.FC<{
 }> = ({ tool, connections, actions, isAdmin, connectHref, onDisconnect }) => {
   const { user } = useAuth();
   const canConnect = canConnectOf(tool);
+  const gate = useConnectGate();
   // A Google sign-in stores no email in the browser, so ownership is unknown there:
   // offer the buttons and let the gateway refuse anyone who is not the owner or an admin.
   const identityKnown = !!user?.email;
@@ -498,7 +542,11 @@ const AccountsPanel: React.FC<{
           </p>
           {connectHref ? (
             <Button asChild variant="ghost" size="sm">
-              <a href={connectHref} aria-label={`Connect another account for ${tool.name}`}>
+              <a
+                href={connectHref}
+                aria-label={`Connect another account for ${tool.name}`}
+                onClick={gate(tool, connectHref)}
+              >
                 <Plus aria-hidden="true" />
                 Connect
               </a>
@@ -543,12 +591,30 @@ const ToolDetail: React.FC<{
   /** May change rules: a workspace admin. */
   canEdit: boolean;
   onSetUp?: (tool: Tool) => void;
+  /** Opens the tool's provider setup to change it: instance admins, once it is set up. */
+  onEditSetup?: (tool: Tool) => void;
+  /** The environment sets the tool's provider: its setup can be viewed here, not edited. */
+  setupSetByEnv?: boolean;
   onDisconnect: (connection: Connection) => void;
   onSaved: () => void;
-}> = ({ tool, connections, actions, rules, agents, isAdmin, canEdit, onSetUp, onDisconnect, onSaved }) => {
+}> = ({
+  tool,
+  connections,
+  actions,
+  rules,
+  agents,
+  isAdmin,
+  canEdit,
+  onSetUp,
+  onEditSetup,
+  setupSetByEnv = false,
+  onDisconnect,
+  onSaved,
+}) => {
   const state = stateOf(tool, connections.length);
   const href = connectUrl(tool, returnPathOf(tool));
   const provider = providerOf(tool);
+  const gate = useConnectGate();
   return (
     <>
       <div className="flex flex-col gap-4">
@@ -567,20 +633,28 @@ const ToolDetail: React.FC<{
             <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} />
             <h1 className="text-2xl/tight font-semibold tracking-[-0.01em] text-gp-fg-1">{tool.name}</h1>
           </div>
-          {state === 'ready' && href ? (
-            <Button asChild variant="primary" size="sm">
-              <a href={href}>
-                <Plus aria-hidden="true" />
-                Connect account
-                <span className="sr-only"> for {tool.name}</span>
-              </a>
-            </Button>
-          ) : state === 'setup' && onSetUp ? (
-            <Button variant="primary" size="sm" onClick={() => onSetUp(tool)}>
-              <Settings aria-hidden="true" />
-              Set up {tool.name}
-            </Button>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {onEditSetup && (state === 'ready' || state === 'connected') ? (
+              <Button variant="secondary" size="sm" onClick={() => onEditSetup(tool)}>
+                <Settings aria-hidden="true" />
+                {setupSetByEnv ? 'View setup' : 'Edit setup'}
+              </Button>
+            ) : null}
+            {state === 'ready' && href ? (
+              <Button asChild variant="primary" size="sm">
+                <a href={href} onClick={gate(tool, href)}>
+                  <Plus aria-hidden="true" />
+                  Connect account
+                  <span className="sr-only"> for {tool.name}</span>
+                </a>
+              </Button>
+            ) : state === 'setup' && onSetUp ? (
+              <Button variant="primary" size="sm" onClick={() => onSetUp(tool)}>
+                <Settings aria-hidden="true" />
+                Set up {tool.name}
+              </Button>
+            ) : null}
+          </div>
         </div>
         <p className="text-sm/normal text-gp-fg-2">
           {tool.description ?? `Connect a ${tool.name} account so your agents can use it, within your rules.`}
@@ -626,6 +700,7 @@ const ConnectionsPage: React.FC = () => {
   const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
   const setupRef = useRef<HTMLDetailsElement>(null);
   const [settingUp, setSettingUp] = useState<Tool | null>(null);
+  const [preflight, setPreflight] = useState<Preflight | null>(null);
 
   // The result is shown once (the provider's redirect is a full page load, so it is read when the page
   // opens), then the address loses its query so a reload does not repeat it.
@@ -671,19 +746,6 @@ const ConnectionsPage: React.FC = () => {
     details.scrollIntoView?.({ block: 'start' });
   }, [navigate]);
 
-  // The callback's message, worded for its tool once the tools are known.
-  let notice: { tone: 'success' | 'error'; text: string } | null = null;
-  if (callback) {
-    const tool = toolById(callback.tool);
-    const toolName = tool?.name ?? 'The account';
-    if (callback.kind === 'connected') {
-      notice = { tone: 'success', text: `${toolName} is connected. Your agents can use it now, within your rules.` };
-    } else {
-      const provider = (tool && providerOf(tool)?.name) ?? 'the provider';
-      notice = { tone: 'error', text: connectErrorMessage(callback.code, tool?.name ?? 'the account', provider) };
-    }
-  }
-
   const connectionsOf = (tool: Tool) =>
     data?.connections.filter((connection) => connection.connectorIds.includes(tool.id)) ?? [];
 
@@ -708,9 +770,62 @@ const ConnectionsPage: React.FC = () => {
   const pickTool = (tool: Tool) =>
     providerSettings?.providers.some((item) => item.id === tool.connect?.provider) ? setSettingUp(tool) : showSetup();
   const onSetUp = providerSettings ? pickTool : undefined;
+  const settingOf = (tool: Tool | null) =>
+    tool?.connect ? providerSettings?.providers.find((item) => item.id === tool.connect?.provider) : undefined;
+  // Edit setup on a tool's page, for an instance admin.
+  const onEditSetup = providerSettings
+    ? (tool: Tool) => (settingOf(tool) ? setSettingUp(tool) : showSetup())
+    : undefined;
+  // The provider's newest attempt that never came back: a setup problem is the provider's, so it gates
+  // every tool's Connect; the banner names only the tool it was for (or all of the provider's).
+  const unfinishedOf = (tool: Tool | null) =>
+    tool?.connect ? data?.unfinished.find((attempt) => attempt.provider === tool.connect?.provider) : undefined;
+  const unfinishedFor = (tool: Tool | null) => {
+    const attempt = unfinishedOf(tool);
+    return attempt && (attempt.connectorId === tool?.id || attempt.connectorId === attempt.provider)
+      ? attempt
+      : undefined;
+  };
+  // An instance admin's Connect stops at the pre-flight until the provider has worked once, and after
+  // an attempt that never came back; everyone else's goes straight to the provider.
+  const gate: ConnectGate = (tool, href) => {
+    const setting = settingOf(tool);
+    const unfinished = unfinishedOf(tool);
+    if (!setting || !needsPreflight(setting, unfinished)) return undefined;
+    return (event) => {
+      event.preventDefault();
+      setPreflight({ tool, href, setting, unfinished });
+    };
+  };
+
+  // The callback's message, worded for its tool once the tools are known.
+  let notice: { tone: 'success' | 'error'; text: string; fixFor?: Tool } | null = null;
+  if (callback) {
+    const tool = toolById(callback.tool);
+    const toolName = tool?.name ?? 'The account';
+    if (callback.kind === 'connected') {
+      notice = { tone: 'success', text: `${toolName} is connected. Your agents can use it now, within your rules.` };
+    } else {
+      const setting = settingOf(tool);
+      const provider = setting?.name ?? (tool && providerOf(tool)?.name) ?? 'the provider';
+      notice = { tone: 'error', text: connectErrorMessage(callback.code, tool?.name ?? 'the account', provider) };
+      // A setup problem (a callback URL or client the provider refuses): the fix goes with the message.
+      if (tool && SETUP_ERROR_CODES.has(callback.code)) {
+        notice.fixFor = tool;
+        notice.text += ` ${setupErrorNextStep(
+          callback.code,
+          provider,
+          setting ? { source: setting.source, callbackUrls: setting.callbackUrls.length } : null,
+        )}`;
+      }
+    }
+  }
+  const noticeFix = notice?.fixFor ? settingOf(notice.fixFor) : undefined;
 
   // On a tool's page: that tool, or null while loading or when this gateway has no such tool.
   const detailTool = toolId && data ? (data.tools.find((tool) => tool.id === toolId) ?? null) : null;
+  const detailAttempt = unfinishedFor(detailTool);
+  const detailHref = detailTool && canConnectOf(detailTool) ? connectUrl(detailTool, returnPathOf(detailTool)) : null;
 
   let body: React.ReactNode;
   if (resource.status === 'error') {
@@ -743,6 +858,8 @@ const ConnectionsPage: React.FC = () => {
           isAdmin={data.isAdmin}
           canEdit={data.isAdmin}
           onSetUp={onSetUp}
+          onEditSetup={onEditSetup}
+          setupSetByEnv={settingOf(detailTool)?.source === 'env'}
           onDisconnect={setDisconnecting}
           onSaved={() => void reload()}
         />
@@ -799,8 +916,10 @@ const ConnectionsPage: React.FC = () => {
       )}
 
       {notice ? (
+        // Only the message is announced (alert / status); the fix next to it is read when reached.
         <div
-          role={notice.tone === 'error' ? 'alert' : 'status'}
+          role="group"
+          aria-label={notice.tone === 'error' ? 'Connect error' : 'Connected'}
           className={cx(
             'flex items-start gap-3 rounded-lg border px-4 py-3 text-sm/normal',
             notice.tone === 'error'
@@ -813,7 +932,18 @@ const ConnectionsPage: React.FC = () => {
           ) : (
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           )}
-          <p className="flex-1">{notice.text}</p>
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <p role={notice.tone === 'error' ? 'alert' : 'status'}>{notice.text}</p>
+            {noticeFix && notice.fixFor ? (
+              <div className="text-gp-fg-2">
+                <SetupFix
+                  setting={noticeFix}
+                  lead={`${noticeFix.callbackUrls.length > 1 ? 'Callback URLs' : 'Callback URL'} to register at ${noticeFix.name}:`}
+                  onEditSetup={() => setSettingUp(notice?.fixFor ?? null)}
+                />
+              </div>
+            ) : null}
+          </div>
           <button
             type="button"
             onClick={() => setCallback(null)}
@@ -859,6 +989,19 @@ const ConnectionsPage: React.FC = () => {
             })
         : null}
 
+      {detailTool && detailAttempt && callback?.kind !== 'error' ? (
+        <UnfinishedBanner
+          // A newer attempt is a new banner, even after the last one was dismissed.
+          key={detailAttempt.startedAt}
+          attempt={detailAttempt}
+          providerName={settingOf(detailTool)?.name ?? providerOf(detailTool)?.name ?? 'the provider'}
+          setting={settingOf(detailTool) ?? null}
+          onEditSetup={settingOf(detailTool) ? () => setSettingUp(detailTool) : undefined}
+          retryHref={detailHref}
+          onRetry={detailHref ? gate(detailTool, detailHref) : undefined}
+        />
+      ) : null}
+
       {body}
 
       {providerSettings && !toolId ? (
@@ -879,6 +1022,8 @@ const ConnectionsPage: React.FC = () => {
         />
       ) : null}
 
+      <PreflightDialog preflight={preflight} onEditSetup={setSettingUp} onClose={() => setPreflight(null)} />
+
       <DisconnectDialog
         connection={disconnecting}
         provider={disconnectingTool ? (providerOf(disconnectingTool)?.name ?? null) : null}
@@ -888,7 +1033,11 @@ const ConnectionsPage: React.FC = () => {
     </>
   );
   // A tool's page is one narrow column, like a document; the catalog keeps the full width.
-  return toolId ? <div className="mx-auto flex w-full max-w-[640px] flex-col gap-8">{page}</div> : page;
+  return (
+    <ConnectGateProvider value={gate}>
+      {toolId ? <div className="mx-auto flex w-full max-w-[640px] flex-col gap-8">{page}</div> : page}
+    </ConnectGateProvider>
+  );
 };
 
 export default ConnectionsPage;

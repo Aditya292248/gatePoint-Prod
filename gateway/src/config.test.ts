@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import { describe, expect, it } from "vitest";
 
-import { ConfigError, loadConfig } from "./config";
+import { ConfigError, callbackHostWarning, loadConfig, providerCallbackUrls } from "./config";
 
 const VALID_ENV = {
   DATABASE_URL: "postgresql://test:test@localhost:5432/test",
@@ -213,6 +213,68 @@ describe("loadConfig", () => {
       });
     });
 
+    it("follows PUBLIC_BASE_URL for both callbacks when no override is set, never localhost", () => {
+      // The tunnel case: the old default sent Google a localhost callback even behind a public host.
+      const config = loadConfig({ ...VALID_ENV, ...google, PUBLIC_BASE_URL: "https://x.example" });
+      expect(config.google?.redirectUri).toBe("https://x.example/v1/connections/google/callback");
+      expect(config.google?.signInRedirectUri).toBe("https://x.example/v1/portal/google/callback");
+      // Empty overrides (docker-compose passes them through unset) count as unset.
+      const empty = loadConfig({
+        ...VALID_ENV,
+        ...google,
+        PUBLIC_BASE_URL: "https://x.example",
+        GOOGLE_REDIRECT_URI: "",
+        GOOGLE_SIGNIN_REDIRECT_URI: " ",
+      });
+      expect(empty.google?.redirectUri).toBe("https://x.example/v1/connections/google/callback");
+      expect(empty.google?.signInRedirectUri).toBe("https://x.example/v1/portal/google/callback");
+    });
+
+    it("lets explicit overrides win over PUBLIC_BASE_URL, for every provider", () => {
+      const config = loadConfig({
+        ...VALID_ENV,
+        ...google,
+        PUBLIC_BASE_URL: "https://x.example",
+        GOOGLE_REDIRECT_URI: "https://override.example/g/connect",
+        GOOGLE_SIGNIN_REDIRECT_URI: "https://override.example/g/signin",
+        GITHUB_APP_ID: "123",
+        GITHUB_APP_CLIENT_ID: "Iv1.abc",
+        GITHUB_APP_CLIENT_SECRET: "gh-secret",
+        GITHUB_APP_SLUG: "gp",
+        GITHUB_REDIRECT_URI: "https://override.example/gh",
+        SLACK_CLIENT_ID: "1.2",
+        SLACK_CLIENT_SECRET: "slack-secret",
+        SLACK_SIGNING_SECRET: "slack-signing",
+        SLACK_REDIRECT_URI: "https://override.example/slack",
+      });
+      expect(config.google?.redirectUri).toBe("https://override.example/g/connect");
+      expect(config.google?.signInRedirectUri).toBe("https://override.example/g/signin");
+      expect(config.github?.redirectUri).toBe("https://override.example/gh");
+      expect(config.slack?.redirectUri).toBe("https://override.example/slack");
+    });
+
+    it("works out each callback once, for the flows and Gateway setup alike (providerCallbackUrls)", () => {
+      const source = { PUBLIC_BASE_URL: "https://x.example" };
+      expect(providerCallbackUrls("google", source, "https://x.example")).toEqual({
+        "/v1/connections/google/callback": "https://x.example/v1/connections/google/callback",
+        "/v1/portal/google/callback": "https://x.example/v1/portal/google/callback",
+      });
+      // A connector-kit provider's paths, which have no override variable, follow PUBLIC_BASE_URL.
+      expect(
+        providerCallbackUrls("dropbox", source, "https://x.example", ["/v1/connections/dropbox/callback"]),
+      ).toEqual({
+        "/v1/connections/dropbox/callback": "https://x.example/v1/connections/dropbox/callback",
+      });
+      // The sign-in callback stays on the connect callback's host when only that one is overridden.
+      expect(
+        providerCallbackUrls(
+          "google",
+          { GOOGLE_REDIRECT_URI: "http://localhost:3000/v1/connections/google/callback" },
+          "https://x.example",
+        ),
+      ).toMatchObject({ "/v1/portal/google/callback": "http://localhost:3000/v1/portal/google/callback" });
+    });
+
     it("puts the sign-in callback on the Connect Gmail callback's host, not PUBLIC_BASE_URL", () => {
       // MCP clients reach the gateway through a tunnel, but the browser's session cookie lives on
       // localhost, where the Connect Gmail callback already points.
@@ -226,6 +288,23 @@ describe("loadConfig", () => {
 
       const sameOrigin = { ...split, GOOGLE_REDIRECT_URI: "https://gp.example.com/v1/connections/google/callback" };
       expect(loadConfig(sameOrigin).google?.signInRedirectUri).toBe("https://gp.example.com/v1/portal/google/callback");
+    });
+
+    it("warns at boot when callbacks go to a public host while the web UI is on localhost, and not otherwise", () => {
+      const warning = callbackHostWarning({}, "https://tunnel.example.com", "http://localhost:5173");
+      expect(warning).toContain("tunnel.example.com");
+      expect(warning).toContain("GOOGLE_REDIRECT_URI");
+      expect(warning).not.toContain("GOOGLE_SIGNIN_REDIRECT_URI");
+      // Negative cases: one host (ports do not matter to cookies); a web UI and an API on their own
+      // public domains; every connect callback overridden (Google's sign-in one follows its connect one).
+      expect(callbackHostWarning({}, "http://localhost:3000", "http://localhost:5173")).toBeNull();
+      expect(callbackHostWarning({}, "https://api.example.com", "https://app.example.com")).toBeNull();
+      const overridden = {
+        GOOGLE_REDIRECT_URI: "http://localhost:3000/v1/connections/google/callback",
+        GITHUB_REDIRECT_URI: "http://localhost:3000/v1/connections/github/callback",
+        SLACK_REDIRECT_URI: "http://localhost:3000/v1/dashboard/slack/callback",
+      };
+      expect(callbackHostWarning(overridden, "https://tunnel.example.com", "http://localhost:5173")).toBeNull();
     });
 
     it("enables the fake Google sign-in only with GOOGLE_SIGNIN_FAKE=true", () => {

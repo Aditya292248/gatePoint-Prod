@@ -33,6 +33,7 @@ import { safeReturnPath } from "../lib/returnPath";
 import { expiredStateSweepCutoff } from "../lib/stateSweep";
 import { prisma } from "../prisma";
 import { constantTimeCompare } from "../utils/security";
+import { setupErrorOf, type SetupErrorCode } from "./setupErrors";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
 
 /** Connection.connectorId and OAuthState.connectorId for GitHub. */
@@ -78,7 +79,8 @@ export type GitHubAuthorizationErrorCode =
   | "no_refresh_token"
   | "user_lookup_failed"
   | "app_not_installed"
-  | "install_requested";
+  | "install_requested"
+  | SetupErrorCode;
 
 /**
  * Why the callback refused to create a connection. The route sends the browser back to the web UI
@@ -104,12 +106,14 @@ export type GitHubConnectionErrorCode =
   | "connection_inactive"
   | "credential_missing"
   | "bad_refresh_token"
+  | "client_rejected"
   | "token_refresh_failed";
 
 /**
  * getGitHubAccessToken() could not produce an access token. `bad_refresh_token` (the user revoked
  * the app, or the refresh token expired after six months) and `credential_missing` also mark the
- * Connection ERROR; `token_refresh_failed` is treated as transient and changes nothing.
+ * Connection ERROR; `token_refresh_failed` is treated as transient and changes nothing, as is
+ * `client_rejected` (GitHub refuses the app's client id or secret: an instance admin must fix it).
  */
 export class GitHubConnectionError extends Error {
   constructor(
@@ -392,7 +396,7 @@ async function exchangeAndSave(
 ): Promise<CompletedGitHubAuthorization> {
   const { query } = input;
   if (query.error) {
-    const code = query.error === "access_denied" ? "access_denied" : "github_error";
+    const code = query.error === "access_denied" ? "access_denied" : (setupErrorOf(query.error) ?? "github_error");
     throw new GitHubAuthorizationError(code, `GitHub returned an error: ${query.error.slice(0, 64)}.`);
   }
   if (query.setupAction === "request") {
@@ -431,8 +435,12 @@ async function exchangeAndSave(
   });
   const parsed = tokenResponseSchema.safeParse(exchange.body);
   if (exchange.status !== 200 || !parsed.success) {
-    log.warn({ status: exchange.status, oauthError: oauthErrorOf(exchange.body) }, "GitHub code exchange failed");
-    throw new GitHubAuthorizationError("token_exchange_failed", `GitHub's token endpoint answered ${exchange.status}.`);
+    const oauthError = oauthErrorOf(exchange.body);
+    log.warn({ status: exchange.status, oauthError }, "GitHub code exchange failed");
+    throw new GitHubAuthorizationError(
+      setupErrorOf(oauthError) ?? "token_exchange_failed",
+      `GitHub's token endpoint answered ${exchange.status}.`,
+    );
   }
   const tokens = vaultedTokensOf(parsed.data, issuedAt);
   if (!tokens) {
@@ -511,6 +519,7 @@ async function saveConnection(input: {
     grantedScopes: input.grantedScopes,
     status: ConnectionStatus.ACTIVE,
     lastError: null,
+    connectedAt: new Date(),
   };
   const existing = await prisma.connection.findUnique({
     where: {
@@ -686,7 +695,7 @@ export function forgetGitHubAccessToken(connectionId: string): void {
   accessTokens.delete(connectionId);
 }
 
-/** Empties the access token cache (tests). */
+/** Empties the access token cache (tests, and after the GitHub setup is saved or removed). */
 export function clearGitHubAccessTokenCache(): void {
   accessTokens.clear();
 }
@@ -761,7 +770,10 @@ async function loadAccessToken(
 ): Promise<GitHubAccessToken> {
   const github = providerConfig("github");
   if (!github) {
-    throw new GitHubConnectionError("not_configured", "GitHub is not configured on this gateway.");
+    throw new GitHubConnectionError(
+      "not_configured",
+      "GitHub is not set up on this gateway; an instance admin can set it up in Gateway setup.",
+    );
   }
   if (github.mode === "fake") {
     throw new GitHubConnectionError("fake_mode", "CONNECTOR_MODE=fake connections have no GitHub token.");
@@ -809,5 +821,11 @@ async function loadAccessToken(
   }
 
   log.warn({ status: result.status, oauthError: result.oauthError }, "GitHub token refresh failed");
+  if (setupErrorOf(result.oauthError) === "invalid_client") {
+    throw new GitHubConnectionError(
+      "client_rejected",
+      "GitHub refused this gateway's app credentials; an instance admin must fix GitHub in Gateway setup.",
+    );
+  }
   throw new GitHubConnectionError("token_refresh_failed", `GitHub's token endpoint answered ${result.status}.`);
 }

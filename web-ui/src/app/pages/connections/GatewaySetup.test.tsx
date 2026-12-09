@@ -28,6 +28,8 @@ const github = (secretsSet: Record<string, boolean> = {}): ProviderSettings => (
   source: Object.values(secretsSet).some(Boolean) ? 'dashboard' : 'none',
   values: { app_id: Object.values(secretsSet).some(Boolean) ? '123' : null, client_id: null },
   secretsSet,
+  updatedAt: null,
+  connect: { connected: false, lastAttemptUnfinishedAt: null },
 });
 
 function renderSetup(provider: ProviderSettings) {
