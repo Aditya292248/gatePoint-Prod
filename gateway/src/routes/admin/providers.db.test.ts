@@ -4,7 +4,8 @@
 // The environment sets the GitHub App (so GitHub shows "set by environment") and leaves Google and
 // Slack to the dashboard. Negative cases: PUT for the env-set GitHub is 409 set_by_environment and
 // stores nothing; an ADMIN of another workspace and a VIEWER of the owner workspace get 403; a PAT is
-// refused; a cookie PUT without the CSRF header is refused; invalid values store nothing; values
+// refused; a cookie PUT without the CSRF header is refused; Remove provider (DELETE) is refused the same
+// way and keeps the saved values; invalid values store nothing; values
 // Google rejects are 422 provider_rejected and an unreachable Google is 502 provider_unreachable,
 // both storing nothing (a local server stands in for Google's token endpoint, GOOGLE_TOKEN_URL);
 // GET and the audit entry never hold a secret; a tenant the root admin creates (no users) never becomes the
@@ -350,6 +351,35 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
       },
     });
     expect(skipped).toBe(1);
+  });
+
+  it("refuses Remove provider to everyone but an instance admin, and without the CSRF header (negative case)", async () => {
+    expect(await prisma.providerSetting.count({ where: { provider: "google" } })).toBe(1);
+
+    const otherAdmin = await request(app).delete("/v1/admin/providers/google").set(as(other.tokens.admin));
+    expect(otherAdmin.status).toBe(403);
+    expect(otherAdmin.body.error.code).toBe("not_instance_admin");
+
+    const viewer = await request(app).delete("/v1/admin/providers/google").set(as(owner.tokens.viewer));
+    expect(viewer.status).toBe(403);
+    expect(viewer.body.error.code).toBe("insufficient_role");
+
+    const noCsrf = await request(app)
+      .delete("/v1/admin/providers/google")
+      .set("Cookie", `gp_session=${owner.tokens.admin}; gp_csrf=expected`);
+    expect(noCsrf.status).toBe(403);
+    expect(noCsrf.body.error.code).toBe("csrf_failed");
+
+    expect(await prisma.providerSetting.count({ where: { provider: "google" } })).toBe(1);
+    expect(
+      await prisma.auditLog.count({
+        where: {
+          tenantId: "system",
+          userId: { in: [owner.userIds.admin, owner.userIds.viewer, other.userIds.admin] },
+          eventType: "provider_settings.cleared",
+        },
+      }),
+    ).toBe(0);
   });
 
   it("clears the dashboard's values with DELETE, and Connect account stops at once", async () => {
