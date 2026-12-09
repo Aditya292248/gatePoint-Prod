@@ -14,7 +14,7 @@ import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
+import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
 import { FakeGoogle } from "../test/fakeGoogle";
 
 const PUBLIC_BASE_URL = "https://x.example";
@@ -113,6 +113,11 @@ describe.skipIf(!databaseUrl)("callback URLs on a public host, and unfinished co
   it("refuses the root token and personal access tokens (negative case)", async () => {
     const pat = await request(app).get("/v1/dashboard/connect-attempts").set("Authorization", `Bearer ${t.tokens.pat}`);
     expect([401, 403]).toContain(pat.status);
+    const root = await request(app)
+      .get("/v1/dashboard/connect-attempts")
+      .set({ "X-Root-Admin-Token": ROOT_TOKEN, "X-Gatepoint-Tenant": t.tenantId });
+    expect([401, 403]).toContain(root.status);
+    expect(root.body.unfinished).toBeUndefined();
   });
 
   it("names a callback URL Google refused as redirect_uri_mismatch, and the attempt is no longer unfinished", async () => {
