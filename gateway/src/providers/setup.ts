@@ -73,7 +73,8 @@ export interface ProviderSetupSpec {
 
 export const GOOGLE_SETUP: ProviderSetupSpec = {
   name: "Google",
-  purpose: "An OAuth client for connecting Google accounts (Gmail, Calendar, Drive, Sheets) and Sign in with Google. Enable the Gmail, Calendar, Drive and Sheets APIs on its project.",
+  purpose:
+    "An OAuth client for connecting Google accounts (Gmail, Calendar, Drive, Sheets) and Sign in with Google. Enable the Gmail, Calendar, Drive and Sheets APIs on its project.",
   fields: [
     {
       key: "clientId",

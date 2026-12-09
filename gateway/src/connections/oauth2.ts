@@ -1,6 +1,6 @@
 /**
  * The generic OAuth 2.0 "Connect account" flow: one helper for every provider whose sign-in is a
- * plain authorization code grant (Google today; Microsoft, Notion, Linear and the like next). A
+ * plain authorization code grant (Google, Microsoft, Notion, Linear, HubSpot, Dropbox, Atlassian, Slack). A
  * provider is a definition (OAuth2ProviderDefinition): its endpoints and client from the gateway
  * config, the scopes it always asks for, PKCE or not, how its client authenticates at the token
  * endpoint, how to read its token response, and how to learn which account signed in. The helper

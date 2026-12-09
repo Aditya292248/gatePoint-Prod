@@ -11,7 +11,8 @@ export const driveConnector: ConnectorManifest<DriveClient> = {
   description:
     "Agents can search and read files, create text files and Docs, share files and move them to the trash, with every request going through your rules.",
   verbLabels: { read: "Read files", create: "Create files", send: "Share files", delete: "Trash files" },
-  // The same Google connection as Gmail; the wiring PR adds the Drive scopes to it.
+  // The same Google connection as Gmail; connecting Drive asks Google for the Drive scopes its actions
+  // need, on top of what the connection already has (incremental consent).
   connect: { provider: "google", path: "/v1/connections/google/start" },
   icon: "hard-drive",
   untrustedContent: "file contents and names",
