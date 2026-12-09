@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import { describe, expect, it } from "vitest";
 
-import { ConfigError, loadConfig, providerCallbackUrls } from "./config";
+import { ConfigError, callbackHostWarning, loadConfig, providerCallbackUrls } from "./config";
 
 const VALID_ENV = {
   DATABASE_URL: "postgresql://test:test@localhost:5432/test",
@@ -288,6 +288,21 @@ describe("loadConfig", () => {
 
       const sameOrigin = { ...split, GOOGLE_REDIRECT_URI: "https://gp.example.com/v1/connections/google/callback" };
       expect(loadConfig(sameOrigin).google?.signInRedirectUri).toBe("https://gp.example.com/v1/portal/google/callback");
+    });
+
+    it("warns at boot when callbacks would land on another host than the web UI, and not otherwise", () => {
+      const warning = callbackHostWarning({}, "https://tunnel.example.com", "http://localhost:5173");
+      expect(warning).toContain("tunnel.example.com");
+      expect(warning).toContain("GOOGLE_REDIRECT_URI");
+      // Negative cases: one host (ports do not matter to cookies), or every callback overridden.
+      expect(callbackHostWarning({}, "http://localhost:3000", "http://localhost:5173")).toBeNull();
+      const overridden = {
+        GOOGLE_REDIRECT_URI: "http://localhost:3000/v1/connections/google/callback",
+        GOOGLE_SIGNIN_REDIRECT_URI: "http://localhost:3000/v1/portal/google/callback",
+        GITHUB_REDIRECT_URI: "http://localhost:3000/v1/connections/github/callback",
+        SLACK_REDIRECT_URI: "http://localhost:3000/v1/dashboard/slack/callback",
+      };
+      expect(callbackHostWarning(overridden, "https://tunnel.example.com", "http://localhost:5173")).toBeNull();
     });
 
     it("enables the fake Google sign-in only with GOOGLE_SIGNIN_FAKE=true", () => {

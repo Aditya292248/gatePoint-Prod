@@ -3,11 +3,13 @@
 // GitHub's "The redirect_uri is not associated with this application") and never send the browser
 // back, so every later Connect lands on the same page. Three things here, for every provider alike:
 //
-// - Pre-flight: an instance admin's Connect, until connecting through that provider has worked once
-//   (and again whenever an attempt never came back), first shows the callback URLs to register, with
-//   copy buttons, the provider's console, "Continue to <provider>" and "Edit setup".
+// - Pre-flight: an instance admin's Connect, until connecting through that provider has worked since
+//   its setup was last saved (and again whenever an attempt never came back), first shows the callback
+//   URLs to register, with copy buttons, the provider's console, "Continue to <provider>" and "Edit setup".
+//   A gateway that does not report connect status gets none.
 // - Didn't finish: GET /v1/dashboard/connect-attempts lists this person's attempts whose callback never
-//   fired (the gateway still holds their one-time state), and the tool's page says so, with the fix.
+//   fired (the gateway still holds their one-time state), and the tool's page it was for says so, with
+//   the fix. Dismissing it holds for that attempt (localStorage); a newer attempt shows again.
 // - The provider did come back with an error that means the setup is wrong (?error=redirect_uri_mismatch
 //   or invalid_client): the page shows the same fix next to the message.
 //
@@ -73,7 +75,7 @@ export const PreflightDialog: React.FC<{
   onClose: () => void;
 }> = ({ preflight, onEditSetup, onClose }) => {
   const setting = preflight?.setting;
-  const stuck = !!preflight?.unfinished || !!setting?.connect.lastAttemptUnfinishedAt;
+  const stuck = !!preflight?.unfinished || !!setting?.connect?.lastAttemptUnfinishedAt;
   return (
     <Dialog
       className="!max-w-2xl"
@@ -118,6 +120,25 @@ export const PreflightDialog: React.FC<{
   );
 };
 
+// A dismissed banner stays dismissed for that attempt (across reloads and visits); a newer attempt shows again.
+const dismissedKey = (attempt: UnfinishedAttempt) => `gatepoint.connectAttemptDismissed.${attempt.provider}`;
+
+function isDismissed(attempt: UnfinishedAttempt): boolean {
+  try {
+    return window.localStorage.getItem(dismissedKey(attempt)) === attempt.startedAt;
+  } catch {
+    return false;
+  }
+}
+
+function rememberDismissed(attempt: UnfinishedAttempt): void {
+  try {
+    window.localStorage.setItem(dismissedKey(attempt), attempt.startedAt);
+  } catch {
+    // Storage refused (private mode): dismissed for this page view only.
+  }
+}
+
 /** "Connecting Google didn't finish", on a tool's page, with the fix. */
 export const UnfinishedBanner: React.FC<{
   attempt: UnfinishedAttempt;
@@ -129,7 +150,7 @@ export const UnfinishedBanner: React.FC<{
   retryHref: string | null;
   onRetry?: (event: React.MouseEvent) => void;
 }> = ({ attempt, providerName, setting, onEditSetup, retryHref, onRetry }) => {
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissed, setDismissed] = useState(() => isDismissed(attempt));
   if (dismissed) return null;
   return (
     <Notice
@@ -137,7 +158,14 @@ export const UnfinishedBanner: React.FC<{
       tone="warning"
       title={`Connecting ${providerName} didn't finish.`}
       action={
-        <Button variant="ghost" size="sm" onClick={() => setDismissed(true)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            rememberDismissed(attempt);
+            setDismissed(true);
+          }}
+        >
           Dismiss
         </Button>
       }

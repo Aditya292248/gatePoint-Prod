@@ -63,7 +63,7 @@ import {
   type ConnectGate,
 } from './connectAttempts';
 import { PreflightDialog, SetupFix, UnfinishedBanner, type Preflight } from './connectRecovery';
-import { SETUP_ERROR_CODES, connectErrorMessage, connectionErrorMessage } from './messages';
+import { SETUP_ERROR_CODES, connectErrorMessage, connectionErrorMessage, setupErrorNextStep } from './messages';
 import { fetchProviderSettings, type ProviderSettingsList } from './providerSettings';
 
 /** A tool's page in the catalog. */
@@ -298,9 +298,11 @@ const SetupDialog: React.FC<{
         tool
           ? saved
             ? `${tool.name} is ready`
-            : provider?.configured
-              ? `Edit ${provider.name} setup`
-              : `Set up ${tool.name}`
+            : provider?.source === 'env'
+              ? `${provider.name} setup`
+              : provider?.configured
+                ? `Edit ${provider.name} setup`
+                : `Set up ${tool.name}`
           : 'Set up'
       }
       description={
@@ -319,7 +321,18 @@ const SetupDialog: React.FC<{
               <Button variant="secondary">Later</Button>
             </DialogClose>
             <Button asChild variant="primary">
-              <a href={href} onClick={tool ? gate(tool, href) : undefined}>
+              <a
+                href={href}
+                onClick={(event) => {
+                  // The pre-flight takes this dialog's place rather than opening over it, so its
+                  // Edit setup brings the form back.
+                  const preflight = tool ? gate(tool, href) : undefined;
+                  if (!preflight) return;
+                  preflight(event);
+                  setSaved(false);
+                  onClose();
+                }}
+              >
                 <Plus aria-hidden="true" />
                 Connect a {tool?.name} account
               </a>
@@ -337,6 +350,12 @@ const SetupDialog: React.FC<{
           onSaved={() => {
             setSaved(true);
             onSaved();
+          }}
+          // Removed: nothing is ready, so the dialog closes (the toast says it was removed).
+          onRemoved={() => {
+            setSaved(false);
+            onSaved();
+            onClose();
           }}
         />
       ) : saved ? (
@@ -574,9 +593,24 @@ const ToolDetail: React.FC<{
   onSetUp?: (tool: Tool) => void;
   /** Opens the tool's provider setup to change it: instance admins, once it is set up. */
   onEditSetup?: (tool: Tool) => void;
+  /** The environment sets the tool's provider: its setup can be viewed here, not edited. */
+  setupSetByEnv?: boolean;
   onDisconnect: (connection: Connection) => void;
   onSaved: () => void;
-}> = ({ tool, connections, actions, rules, agents, isAdmin, canEdit, onSetUp, onEditSetup, onDisconnect, onSaved }) => {
+}> = ({
+  tool,
+  connections,
+  actions,
+  rules,
+  agents,
+  isAdmin,
+  canEdit,
+  onSetUp,
+  onEditSetup,
+  setupSetByEnv = false,
+  onDisconnect,
+  onSaved,
+}) => {
   const state = stateOf(tool, connections.length);
   const href = connectUrl(tool, returnPathOf(tool));
   const provider = providerOf(tool);
@@ -603,7 +637,7 @@ const ToolDetail: React.FC<{
             {onEditSetup && (state === 'ready' || state === 'connected') ? (
               <Button variant="secondary" size="sm" onClick={() => onEditSetup(tool)}>
                 <Settings aria-hidden="true" />
-                Edit setup
+                {setupSetByEnv ? 'View setup' : 'Edit setup'}
               </Button>
             ) : null}
             {state === 'ready' && href ? (
@@ -742,8 +776,16 @@ const ConnectionsPage: React.FC = () => {
   const onEditSetup = providerSettings
     ? (tool: Tool) => (settingOf(tool) ? setSettingUp(tool) : showSetup())
     : undefined;
+  // The provider's newest attempt that never came back: a setup problem is the provider's, so it gates
+  // every tool's Connect; the banner names only the tool it was for (or all of the provider's).
   const unfinishedOf = (tool: Tool | null) =>
     tool?.connect ? data?.unfinished.find((attempt) => attempt.provider === tool.connect?.provider) : undefined;
+  const unfinishedFor = (tool: Tool | null) => {
+    const attempt = unfinishedOf(tool);
+    return attempt && (attempt.connectorId === tool?.id || attempt.connectorId === attempt.provider)
+      ? attempt
+      : undefined;
+  };
   // An instance admin's Connect stops at the pre-flight until the provider has worked once, and after
   // an attempt that never came back; everyone else's goes straight to the provider.
   const gate: ConnectGate = (tool, href) => {
@@ -770,7 +812,8 @@ const ConnectionsPage: React.FC = () => {
       // A setup problem (a callback URL or client the provider refuses): the fix goes with the message.
       if (tool && SETUP_ERROR_CODES.has(callback.code)) {
         notice.fixFor = tool;
-        if (!setting) notice.text += ' Ask whoever runs this Gatepoint server to check its setup.';
+        const canFix = !!setting && setting.source !== 'env';
+        notice.text += ` ${setupErrorNextStep(callback.code, provider, canFix, setting?.callbackUrls.length ?? 0)}`;
       }
     }
   }
@@ -778,7 +821,7 @@ const ConnectionsPage: React.FC = () => {
 
   // On a tool's page: that tool, or null while loading or when this gateway has no such tool.
   const detailTool = toolId && data ? (data.tools.find((tool) => tool.id === toolId) ?? null) : null;
-  const detailAttempt = unfinishedOf(detailTool);
+  const detailAttempt = unfinishedFor(detailTool);
   const detailHref = detailTool && canConnectOf(detailTool) ? connectUrl(detailTool, returnPathOf(detailTool)) : null;
 
   let body: React.ReactNode;
@@ -813,6 +856,7 @@ const ConnectionsPage: React.FC = () => {
           canEdit={data.isAdmin}
           onSetUp={onSetUp}
           onEditSetup={onEditSetup}
+          setupSetByEnv={settingOf(detailTool)?.source === 'env'}
           onDisconnect={setDisconnecting}
           onSaved={() => void reload()}
         />
@@ -869,8 +913,10 @@ const ConnectionsPage: React.FC = () => {
       )}
 
       {notice ? (
+        // Only the message is announced (alert / status); the fix next to it is read when reached.
         <div
-          role={notice.tone === 'error' ? 'alert' : 'status'}
+          role="group"
+          aria-label={notice.tone === 'error' ? 'Connect error' : 'Connected'}
           className={cx(
             'flex items-start gap-3 rounded-lg border px-4 py-3 text-sm/normal',
             notice.tone === 'error'
@@ -884,7 +930,7 @@ const ConnectionsPage: React.FC = () => {
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           )}
           <div className="flex min-w-0 flex-1 flex-col gap-3">
-            <p>{notice.text}</p>
+            <p role={notice.tone === 'error' ? 'alert' : 'status'}>{notice.text}</p>
             {noticeFix && notice.fixFor ? (
               <div className="text-gp-fg-2">
                 <SetupFix

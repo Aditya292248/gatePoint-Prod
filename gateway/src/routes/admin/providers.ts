@@ -18,7 +18,10 @@
 //   down; 502 provider_unreachable when it cannot be reached or its answer settles nothing. Nothing
 //   is saved either way. { "skip_verification": true } saves without the live check (e.g. a gateway
 //   that cannot reach the provider yet); the audit entry records that it was skipped.
-// - DELETE /:id clears the dashboard's values.
+// - DELETE /:id clears the dashboard's values (Remove provider). Connections made through it stay,
+//   with their tokens in the vault, but stop working at once on this instance: their tool calls fail
+//   with not_configured until the provider is set up again (a different app: client_rejected, until
+//   people reconnect). Saving and clearing both drop the provider's cached access tokens.
 //
 // Instance admins only (an ADMIN session in the instance-owner workspace); cookie requests need the
 // CSRF header like every dashboard mutation (authenticateRootAdmin). Saving and clearing write an ops
@@ -46,6 +49,8 @@ import {
   verifyProviderValues,
 } from "../../providers/credentials";
 import { providerConnectStatus } from "../../providers/connectStatus";
+import { clearGitHubAccessTokenCache } from "../../connections/github";
+import { CONNECT_PROVIDER_REGISTRY } from "../../connections/providers";
 import { providerSetup, type ProviderSetupSpec } from "../../providers/setup";
 import { AUDIT_EVENTS, extractAuditContext, logAuditEvent } from "../../services/auditLog";
 
@@ -61,6 +66,19 @@ const putSchema = z.object({ values: z.record(z.unknown()), skip_verification: z
 
 /** A field's value as the API shows it: the value, or for a secret only whether it is set. */
 type FieldValue = string | null | { set: boolean };
+
+/**
+ * Drops the access tokens this instance holds for the provider's connections, after its setup is saved
+ * or removed: tool calls get their next token with the new values (or fail with not_configured) at
+ * once rather than when the cached one runs out. Other instances pick up the change at their next
+ * settings reload (PROVIDER_SETTINGS_REFRESH_MS) and keep a cached token until it runs out.
+ */
+function forgetAccessTokens(id: string): void {
+  if (id === "github") clearGitHubAccessTokenCache();
+  if (Object.prototype.hasOwnProperty.call(CONNECT_PROVIDER_REGISTRY, id)) {
+    CONNECT_PROVIDER_REGISTRY[id as keyof typeof CONNECT_PROVIDER_REGISTRY]?.oauth2?.clearAccessTokenCache();
+  }
+}
 
 /** One provider as GET lists it (and PUT/DELETE answer). Never contains a secret. */
 export async function providerJson(id: string, spec: ProviderSetupSpec) {
@@ -179,6 +197,7 @@ router.put(
 
     const userId = userIdOf(req);
     await saveProviderSettings(prisma, id, check.values, userId, req.log);
+    forgetAccessTokens(id);
     await logAuditEvent(
       AUDIT_EVENTS.PROVIDER_SETTINGS_UPDATED,
       { tenantId: "system", userId, success: true, metadata: { provider: id, verification } },
@@ -196,7 +215,9 @@ router.delete(
     const id = String(req.params.providerId);
     const spec = specOrNotFound(id);
     const userId = userIdOf(req);
-    if (await deleteProviderSettings(prisma, id, req.log)) {
+    const removed = await deleteProviderSettings(prisma, id, req.log);
+    forgetAccessTokens(id);
+    if (removed) {
       await logAuditEvent(
         AUDIT_EVENTS.PROVIDER_SETTINGS_CLEARED,
         { tenantId: "system", userId, success: true, metadata: { provider: id } },

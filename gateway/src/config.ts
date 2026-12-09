@@ -827,6 +827,42 @@ export function providerCallbackUrls(
   return urls;
 }
 
+const hostnameOf = (value: string): string | null => {
+  try {
+    return new URL(value).hostname;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A warning for boot when provider callbacks would land on another host than the web UI: callbacks
+ * follow PUBLIC_BASE_URL unless overridden, and Connect's (and Sign in with Google's) need the
+ * browser's session cookies, which are set on the host the web UI is served from. Typical cause: a
+ * stack that set PUBLIC_BASE_URL to a tunnel for MCP clients but is used from localhost, which until
+ * callbacks followed PUBLIC_BASE_URL sent Google http://localhost/... by default. Null when every
+ * callback without an override is on the web UI's host.
+ */
+export function callbackHostWarning(
+  source: NodeJS.ProcessEnv,
+  publicBaseUrl: string,
+  webAppUrl: string,
+): string | null {
+  const web = hostnameOf(webAppUrl);
+  const callbacks = hostnameOf(publicBaseUrl);
+  if (!web || !callbacks || web === callbacks) return null;
+  const following = Object.values(CALLBACK_OVERRIDES)
+    .flatMap((byPath) => Object.values(byPath))
+    .filter((name) => !optional(source[name]));
+  if (!following.length) return null;
+  return (
+    `Provider callbacks go to PUBLIC_BASE_URL (${callbacks}), but the web UI is on ${web} (WEB_APP_URL): ` +
+    `Connect account and Sign in with Google need the browser's Gatepoint session, which usually lives on the web ` +
+    `UI's host. Use one host for both, or set ` +
+    `${following.join(", ")} to callback URLs on ${web}.`
+  );
+}
+
 /**
  * A provider's config built from credentials given by their environment variable names (the
  * dashboard's values, providers/credentials.ts), with every other setting (redirect URIs, endpoint

@@ -15,8 +15,23 @@ export interface UnfinishedAttempt {
   startedAt: string;
 }
 
-/** This person's connect attempts that never came back from the provider; empty on an older gateway. */
-export async function fetchUnfinishedAttempts(): Promise<UnfinishedAttempt[]> {
+/** How long the Connections page waits for the attempts before it shows without them. */
+export const UNFINISHED_ATTEMPTS_TIMEOUT_MS = 4000;
+
+/**
+ * This person's connect attempts that never came back from the provider; empty on an older gateway,
+ * and after UNFINISHED_ATTEMPTS_TIMEOUT_MS, so a slow answer never holds up the page (the banner is
+ * advice, nothing depends on it).
+ */
+export function fetchUnfinishedAttempts(): Promise<UnfinishedAttempt[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<UnfinishedAttempt[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), UNFINISHED_ATTEMPTS_TIMEOUT_MS);
+  });
+  return Promise.race([requestUnfinishedAttempts(), timeout]).finally(() => clearTimeout(timer));
+}
+
+async function requestUnfinishedAttempts(): Promise<UnfinishedAttempt[]> {
   try {
     const body = await gatewayRequest<{
       unfinished: Array<{ provider: string; connector_id: string; started_at: string }>;
@@ -34,15 +49,17 @@ export async function fetchUnfinishedAttempts(): Promise<UnfinishedAttempt[]> {
 
 /**
  * Whether an instance admin's Connect should stop at the pre-flight first: the provider is set up
- * here, and connecting through it has never worked, or its last attempt (theirs or anyone's) never
- * came back.
+ * here, and connecting through it has not worked since its setup was saved, or its last attempt
+ * (theirs or anyone's) never came back. A gateway that does not report connect status gets no
+ * pre-flight unless this person has an attempt that never came back.
  */
 export function needsPreflight(
   setting: ProviderSettings | undefined,
   unfinished: UnfinishedAttempt | undefined,
 ): boolean {
   if (!setting?.configured) return false;
-  return !setting.connect.connected || !!setting.connect.lastAttemptUnfinishedAt || !!unfinished;
+  if (unfinished) return true;
+  return !!setting.connect && (!setting.connect.connected || !!setting.connect.lastAttemptUnfinishedAt);
 }
 
 /** Connect, through the pre-flight when it is needed: an onClick for the link that starts connecting. */

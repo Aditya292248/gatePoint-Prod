@@ -159,12 +159,15 @@ export type OAuth2ConnectionErrorCode =
   | "connection_inactive"
   | "credential_missing"
   | "invalid_grant"
+  | "client_rejected"
   | "token_refresh_failed";
 
 /**
  * getAccessToken() could not produce an access token. `invalid_grant` (the user revoked access, or
  * the refresh token expired) and `credential_missing` also mark the Connection ERROR;
- * `token_refresh_failed` is treated as transient and changes nothing.
+ * `token_refresh_failed` is treated as transient and changes nothing. `client_rejected` (the provider
+ * refuses the gateway's app credentials: edited to another app, or the app was deleted) changes
+ * nothing either: the connection works again once an instance admin fixes the setup.
  */
 export class OAuth2ConnectionError extends Error {
   constructor(
@@ -594,6 +597,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       grantedScopes: input.grantedScopes,
       status: ConnectionStatus.ACTIVE,
       lastError: null,
+      connectedAt: new Date(),
     };
     // The account's row, keyed by this provider, or by a legacy key (healed below); the current key wins.
     const keys = connectionKeysOf(id);
@@ -775,7 +779,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     if (!client) {
       throw new OAuth2ConnectionError(
         "not_configured",
-        `${definition.name} OAuth is not configured on this gateway.`,
+        `${definition.name} is not set up on this gateway; an instance admin can set it up in Gateway setup.`,
         id,
       );
     }
@@ -833,6 +837,15 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       throw new OAuth2ConnectionError(
         "invalid_grant",
         `${definition.name} rejected the refresh token; the user must reconnect.`,
+        id,
+      );
+    }
+
+    if (setupErrorOf(oauthError?.error) === "invalid_client") {
+      log.warn({ status, oauthError: oauthError?.error }, `${definition.name} refused the gateway's app credentials`);
+      throw new OAuth2ConnectionError(
+        "client_rejected",
+        `${definition.name} refused this gateway's app credentials; an instance admin must fix ${definition.name} in Gateway setup.`,
         id,
       );
     }

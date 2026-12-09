@@ -227,11 +227,51 @@ describe.skipIf(!databaseUrl)(
       });
     });
 
+    it("NEGATIVE: a client the provider refuses on refresh is client_rejected, and the connection stays ACTIVE", async () => {
+      const { completed } = await connect(t.userIds.admin, {
+        access_token: "notion-access-7",
+        refresh_token: "notion-refresh-7",
+        workspace_id: "ws-7",
+        workspace_name: "Acme legal",
+      });
+      const ref = { tenantId: t.tenantId, connectionId: completed.connection.id };
+      tokenResponse = () => ({
+        status: 401,
+        body: { error: "invalid_client", error_description: "provider text that must not reach the agent" },
+      });
+      const failure = provider.getAccessToken(ref, { forceRefresh: true });
+      await expect(failure).rejects.toMatchObject({ code: "client_rejected" });
+      await expect(failure).rejects.toSatisfy(
+        (thrown) => thrown instanceof Error && !thrown.message.includes("provider text"),
+      );
+      // Fixing the setup brings it back: nothing to reconnect.
+      expect(await prisma.connection.findUniqueOrThrow({ where: { id: ref.connectionId } })).toMatchObject({
+        status: "ACTIVE",
+        lastError: null,
+      });
+    });
+
+    it("NEGATIVE: a token endpoint that refuses the client names it invalid_client, and nothing is stored", async () => {
+      const before = await prisma.connection.count({ where: { tenantId: t.tenantId } });
+      tokenResponse = () => ({ status: 401, body: { error: "invalid_client" } });
+      const url = new URL(await provider.start({ tenantId: t.tenantId, userId: t.userIds.viewer }));
+      await expect(
+        provider.complete({
+          tenantId: t.tenantId,
+          userId: t.userIds.viewer,
+          query: { code: "any-code", state: url.searchParams.get("state")! },
+        }),
+      ).rejects.toSatisfy((thrown) => thrown instanceof OAuth2AuthorizationError && thrown.code === "invalid_client");
+      expect(await prisma.connection.count({ where: { tenantId: t.tenantId } })).toBe(before);
+    });
+
     it("NEGATIVE: a callback error is refused with the provider's own code, and nothing is stored", async () => {
       const before = await prisma.connection.count({ where: { tenantId: t.tenantId } });
       for (const [error, code] of [
         ["access_denied", "access_denied"],
         ["server_error", "notionlike_error"],
+        ["redirect_uri_mismatch", "redirect_uri_mismatch"],
+        ["invalid_client", "invalid_client"],
       ] as const) {
         const url = new URL(await provider.start({ tenantId: t.tenantId, userId: t.userIds.viewer }));
         await expect(
