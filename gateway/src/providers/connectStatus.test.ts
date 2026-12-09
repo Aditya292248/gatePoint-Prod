@@ -1,10 +1,10 @@
 // providerConnectStatus and unfinishedConnectAttempts against a stand-in for the tables they read: a
-// provider is "connected" once an ACTIVE connection of it was connected (connectedAt) after its setup
+// provider is "connected" once a connection of it was connected (connectedAt) after its setup
 // was last saved (or, for Slack's approvals app, an install), and an attempt is unfinished while its
 // OAuthState row is still there, newer than the last success and the last save, and inside the
 // window. Negative cases: an attempt older than a later connection, an attempt outside the window,
-// another provider's attempt, a connection that was only used (updatedAt) or is no longer ACTIVE, and
-// a connect or attempt from before the setup was saved are not counted.
+// another provider's attempt, a connection that was only used (updatedAt), and a connect or attempt
+// from before the setup was saved are not counted.
 import { describe, expect, it } from "vitest";
 
 process.env.DATABASE_URL = "postgresql://unused:unused@localhost:5432/unused";
@@ -119,15 +119,19 @@ describe("providerConnectStatus", () => {
     expect((await providerConnectStatus(db([row("github", 1)], []), "google", NOW)).lastAttemptUnfinishedAt).toBe(null);
   });
 
-  it("is not connected by a connection that was only used since, or is no longer ACTIVE (negative case)", async () => {
+  it("is not connected by a connection that was only used since (negative case), but is by one disconnected since", async () => {
     // Connected two days ago, used a minute ago: the use says nothing about today's attempt.
     const used = { ...row("google", 2 * 24 * 60), updatedAt: at(1) };
     expect(await providerConnectStatus(db([row("gmail", 5)], [used]), "google", NOW)).toEqual({
       connected: true,
       lastAttemptUnfinishedAt: at(5),
     });
+    // The callback worked when it was connected; a disconnect since does not undo that.
     const revoked = row("google", 10, "u1", "REVOKED");
-    expect((await providerConnectStatus(db([], [revoked]), "google", NOW)).connected).toBe(false);
+    expect(await providerConnectStatus(db([row("gmail", 20)], [revoked]), "google", NOW)).toEqual({
+      connected: true,
+      lastAttemptUnfinishedAt: null,
+    });
   });
 
   it("starts over when the setup is saved: earlier connects and attempts no longer count (negative case)", async () => {

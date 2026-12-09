@@ -45,15 +45,15 @@ async function setupSavedAt(db: Pick<PrismaClient, "providerSetting">): Promise<
 
 /**
  * When the provider's callback last worked under its current setup, instance-wide: the newest connect
- * (or reconnect) of an ACTIVE connection since the setup was saved. Connection.connectedAt, not
- * updatedAt, which every tool call moves. A provider whose app is installed rather than connected
- * (Slack's approvals app) counts its installs.
+ * (or reconnect) since the setup was saved, whatever became of the connection since (disconnected or
+ * revoked, the callback still worked). Connection.connectedAt, not updatedAt, which every tool call
+ * moves. A provider whose app is installed rather than connected (Slack's approvals app) counts its
+ * installs.
  */
 async function lastSuccess(db: StatusDb, provider: string, savedAt: number): Promise<Date | null> {
   const connection = await db.connection.findFirst({
     where: {
       connectorId: { in: connectionKeysOf(provider) },
-      status: "ACTIVE",
       connectedAt: { gt: new Date(savedAt) },
     },
     orderBy: { connectedAt: "desc" },

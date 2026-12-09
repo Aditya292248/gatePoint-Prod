@@ -89,19 +89,21 @@ export const SETUP_ERROR_CODES: ReadonlySet<string> = new Set(['redirect_uri_mis
 
 /**
  * The next step after a setup error, for who is reading: an instance admin fixes it with what the
- * page shows next to the message (the callback URLs, Edit setup); anyone else asks them.
+ * page shows next to the message (the callback URLs, Edit setup, or the server's environment when it
+ * sets the provider); anyone else asks them.
  */
 export const setupErrorNextStep = (
   code: string,
   provider: string,
-  canEditSetup: boolean,
-  callbackUrls: number,
+  setup: { source: 'env' | 'dashboard' | 'none'; callbackUrls: number } | null,
 ): string =>
-  !canEditSetup
+  !setup
     ? 'Ask whoever runs this Gatepoint server to check its setup.'
     : code === 'redirect_uri_mismatch'
-      ? `Register ${callbackUrls > 1 ? 'the callback URLs below' : 'the callback URL below'} at ${provider}, then connect again.`
-      : 'Check them in Edit setup, then connect again.';
+      ? `Register ${setup.callbackUrls > 1 ? 'the callback URLs below' : 'the callback URL below'} at ${provider}, then connect again.`
+      : setup.source === 'env'
+        ? `This server's environment sets ${provider}: correct the values there and restart, then connect again.`
+        : 'Check them in Edit setup, then connect again.';
 
 /** The banner for a connect that left for the provider and never came back to Gatepoint. */
 export const unfinishedConnectMessage = (provider: string, callbackUrls: number): string =>

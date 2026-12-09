@@ -20,8 +20,9 @@
 //   that cannot reach the provider yet); the audit entry records that it was skipped.
 // - DELETE /:id clears the dashboard's values (Remove provider). Connections made through it stay,
 //   with their tokens in the vault, but stop working at once on this instance: their tool calls fail
-//   with not_configured until the provider is set up again (a different app: client_rejected, until
-//   people reconnect). Saving and clearing both drop the provider's cached access tokens.
+//   with not_configured until the provider is set up again. Set up with a different app, each
+//   connection's next refresh is refused and it is marked ERROR (client_changed), so its owner sees
+//   Reconnect. Saving and clearing both drop the provider's cached access tokens.
 //
 // Instance admins only (an ADMIN session in the instance-owner workspace); cookie requests need the
 // CSRF header like every dashboard mutation (authenticateRootAdmin). Saving and clearing write an ops
