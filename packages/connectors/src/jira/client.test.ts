@@ -266,7 +266,10 @@ describe("requests", () => {
     expect((search.body as { jql: string }).jql).toBe(
       'project = "ENG" AND (status = Open) OR (project = SEC) ORDER BY updated DESC',
     );
-    expect(result).toMatchObject({ issues: [{ key: "ENG-42" }], withheld: 1 });
+    expect(result).toMatchObject({ issues: [{ key: "ENG-42" }] });
+    expect((result as { issues: unknown[] }).issues).toHaveLength(1);
+    // Not counted: a count would say the SEC clause matched.
+    expect(result).not.toHaveProperty("withheld");
   });
 });
 

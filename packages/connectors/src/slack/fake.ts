@@ -32,6 +32,7 @@ export class FakeSlackClient implements SlackClient {
   private readonly users: Map<string, SlackUser>;
   private readonly channels: Map<string, SlackChannel>;
   private readonly messages: Map<string, SlackMessage[]>;
+  private readonly groupDms: Map<string, string[]>;
   private readonly reactions = new Set<string>();
   readonly writes: FakeSlackWrite[] = [];
   private nextTs = FIRST_FAKE_TS;
@@ -43,6 +44,7 @@ export class FakeSlackClient implements SlackClient {
     this.messages = new Map(
       seed.channels.map((channel) => [channel.id, (seed.messages[channel.id] ?? []).map((m) => ({ ...m }))]),
     );
+    this.groupDms = new Map(Object.entries(seed.groupDmMembers ?? {}).map(([id, members]) => [id, [...members]]));
   }
 
   // A private conversation the user is not in is invisible, as in Slack.
@@ -195,6 +197,11 @@ export class FakeSlackClient implements SlackClient {
     const user = this.users.get(id);
     if (!user) throw slackError("users.info", "user_not_found");
     return { ...user };
+  }
+
+  async groupDmMembers(channelId: string): Promise<string[]> {
+    const channel = this.channel("conversations.members", channelId);
+    return [...(this.groupDms.get(channel.id) ?? [this.identity.userId])];
   }
 }
 

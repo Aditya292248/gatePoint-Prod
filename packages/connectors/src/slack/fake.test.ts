@@ -36,10 +36,30 @@ describe("channel facts", () => {
       { channel_id: ids.teammateDm, channel_name: "", is_dm: true, is_private: false, is_external: false },
     ],
     [ids.vendorDm, { channel_id: ids.vendorDm, channel_name: "", is_dm: true, is_private: false, is_external: true }],
-    [ids.groupDm, { channel_id: ids.groupDm, channel_name: "", is_dm: true, is_private: false, is_external: false }],
+    // Lee, a guest, is in the group DM: it includes someone outside Acme.
+    [ids.groupDm, { channel_id: ids.groupDm, channel_name: "", is_dm: true, is_private: false, is_external: true }],
   ])("reads %s from Slack", async (channel, facts) => {
     const { facts: derived } = await FakeSlackExecutor.demo().run("slack.read_history", { channel });
     expect(derived).toEqual(facts);
+  });
+
+  it("counts a group DM of colleagues only as internal, and fails closed when a member cannot be read", async () => {
+    const seed = demoSlack();
+    seed.groupDmMembers = { [ids.groupDm]: [ids.viewer, ids.teammate] };
+    const internal = await new FakeSlackExecutor({ seed }).run("slack.read_history", { channel: ids.groupDm });
+    expect(internal.facts).toMatchObject({ is_dm: true, is_external: false });
+
+    seed.groupDmMembers = { [ids.groupDm]: [ids.viewer, "U0GONE0001"] };
+    const unknown = new FakeSlackExecutor({ seed });
+    await expect(unknown.run("slack.post_message", { channel: ids.groupDm, text: "hi" })).rejects.toThrow();
+    expect(unknown.client.writes).toEqual([]);
+  });
+
+  it("counts a DM whose other person Slack does not name as external", async () => {
+    const seed = demoSlack();
+    seed.channels.push({ ...seed.channels[4], id: "D0NOBODY01", userId: null });
+    const { facts } = await new FakeSlackExecutor({ seed }).run("slack.read_history", { channel: "D0NOBODY01" });
+    expect(facts).toMatchObject({ is_dm: true, is_external: true });
   });
 
   it("refuses an unknown channel, or a private one the user is not in, alike", async () => {
@@ -109,16 +129,14 @@ describe("actions against the demo workspace", () => {
     // "the" is in #general, #eng, the Slack Connect channel and the vendor DM.
     const all = await executor.run("slack.search_messages", { query: "the" });
     expect(all.facts).toMatchObject({ searches_all_channels: true, channel_name: "", is_external: false });
-    const result = all.result as { matches: { channel: { id: string } }[]; withheld: number };
+    const result = all.result as { matches: { channel: { id: string } }[] };
     expect(new Set(result.matches.map((m) => m.channel.id))).toEqual(new Set([ids.general, ids.eng]));
-    expect(result.withheld).toBeGreaterThan(0);
+    // Nothing counts what was left out: a count would say a DM or private channel matched.
+    expect(Object.keys(result).sort()).toEqual(["hasMore", "matches", "page"]);
 
     // An in: modifier in the query does not get around it.
-    const sneaky = (await executor.run("slack.search_messages", { query: "plan in:#leadership" })).result as {
-      matches: unknown[];
-      withheld: number;
-    };
-    expect(sneaky).toMatchObject({ matches: [], withheld: 1 });
+    const sneaky = (await executor.run("slack.search_messages", { query: "plan in:#leadership" })).result;
+    expect(sneaky).toEqual({ matches: [], page: 1, hasMore: false });
   });
 
   it("searches one channel, and only that one", async () => {

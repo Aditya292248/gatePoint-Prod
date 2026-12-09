@@ -154,6 +154,8 @@ export interface SlackClient {
   // 409 (code already_reacted) when the user already added this reaction.
   addReaction(params: { channel: string; timestamp: string; name: string }): Promise<void>;
   getUser(id: string): Promise<SlackUser>;
+  // The user ids in a group DM (at most nine people). Throws rather than return part of a longer list.
+  groupDmMembers(channelId: string): Promise<string[]>;
 }
 
 export type SlackApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
@@ -217,6 +219,8 @@ export const SLACK_API_URL = "https://slack.com/api";
 const DEFAULT_TIMEOUT_MS = 15_000;
 // Channel names are looked up through conversations.list, at most this many pages of 200.
 const NAME_LOOKUP_PAGES = 10;
+// One page of conversations.members, far more than a group DM can hold.
+const GROUP_DM_MEMBER_LIMIT = 100;
 const NAME_LOOKUP_PAGE_SIZE = 200;
 
 const KIND_TYPES: Record<SlackChannelKind, string> = {
@@ -585,6 +589,19 @@ export class SlackWebClient implements SlackClient {
       isBot: user.is_bot ?? false,
       deleted: user.deleted ?? false,
     };
+  }
+
+  async groupDmMembers(channelId: string): Promise<string[]> {
+    const body = await this.call(
+      "conversations.members",
+      { channel: channelId, limit: GROUP_DM_MEMBER_LIMIT },
+      z.object({ members: z.array(z.string()), response_metadata: cursorJson }),
+    );
+    // A group DM holds at most nine people, so a second page means this is not one: fail closed.
+    if (nextCursor(body.response_metadata) || body.members.length >= GROUP_DM_MEMBER_LIMIT) {
+      throw new SlackApiError(502, "Slack conversations.members listed more people than a group DM holds", "network");
+    }
+    return body.members;
   }
 }
 

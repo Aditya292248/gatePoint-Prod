@@ -8,6 +8,8 @@ export interface SlackSeed {
   identity: SlackIdentity;
   users: SlackUser[];
   channels: SlackChannel[];
+  // Group DM members by channel id (the viewer included).
+  groupDmMembers?: Record<string, string[]>;
   // By channel id, oldest first.
   messages: Record<string, SlackMessage[]>;
 }
@@ -92,6 +94,8 @@ export function demoSlack(): SlackSeed {
       channel(ids.vendorDm, "", "im", { userId: ids.vendor }),
       channel(ids.groupDm, "mpdm-dana--sam--lee-1", "mpim"),
     ],
+    // Lee is a guest, so the group DM includes someone outside Acme.
+    groupDmMembers: { [ids.groupDm]: [ids.viewer, ids.teammate, ids.guest] },
     messages: {
       [ids.general]: [
         message("1765000000.000100", ids.teammate, "Reminder: the all-hands moved to Thursday at 3pm."),

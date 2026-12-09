@@ -229,6 +229,15 @@ describe("requests", () => {
       deleted: false,
     });
   });
+
+  it("lists a group DM's members, and refuses a list longer than a group DM holds", async () => {
+    handler = (_req, res) => json(res, 200, { ok: true, members: ["U1", "U2", "U3"], response_metadata: {} });
+    expect(await client().groupDmMembers("G1")).toEqual(["U1", "U2", "U3"]);
+    expect(requests.at(-1)).toMatchObject({ path: "/api/conversations.members", params: { channel: "G1" } });
+
+    handler = (_req, res) => json(res, 200, { ok: true, members: ["U1"], response_metadata: { next_cursor: "more" } });
+    await expect(client().groupDmMembers("G1")).rejects.toBeInstanceOf(SlackApiError);
+  });
 });
 
 describe("errors", () => {
@@ -319,6 +328,8 @@ describe("actions over the Web API", () => {
       }
     };
     const { result } = await runAction(searchMessages, { client: client(), tenantVerifiedDomains: [] }, { query: "x" });
-    expect(result).toMatchObject({ withheld: 2, matches: [{ channel: { id: "C1" } }] });
+    expect(result).toMatchObject({ matches: [{ channel: { id: "C1" } }] });
+    expect((result as { matches: unknown[] }).matches).toHaveLength(1);
+    expect(result).not.toHaveProperty("withheld");
   });
 });

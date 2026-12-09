@@ -338,8 +338,6 @@ export const searchIssues = defineJiraAction({
     .strict(),
   result: z.object({
     issues: z.array(issueSummarySchema.extend({ description: z.string(), descriptionTruncated: z.boolean() })),
-    // Scoped searches only: hits from another project (a JQL clause that reached outside it), left out.
-    withheld: z.number().int().min(0),
     nextPageToken: z.string().optional(),
   }),
   scopes: [JIRA_SCOPES.read],
@@ -383,6 +381,8 @@ export const searchIssues = defineJiraAction({
       maxResults: args.maxResults,
       ...(args.nextPageToken ? { nextPageToken: args.nextPageToken } : {}),
     });
+    // Hits from another project (a JQL clause that reached outside it) are left out, and not counted:
+    // a count would tell the agent what matched in a project it may not search.
     const wanted = project?.key.toUpperCase();
     const shown = wanted ? found.issues.filter((issue) => issue.project.key.toUpperCase() === wanted) : found.issues;
     return {
@@ -390,7 +390,6 @@ export const searchIssues = defineJiraAction({
         const description = truncate(issue.description, MAX_SEARCH_DESCRIPTION_LENGTH);
         return { ...summarize(issue), description: description.text, descriptionTruncated: description.truncated };
       }),
-      withheld: found.issues.length - shown.length,
       ...(found.nextPageToken ? { nextPageToken: found.nextPageToken } : {}),
     };
   },
