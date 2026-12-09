@@ -286,3 +286,130 @@ describe("list conditions keep their entries", () => {
     expect(forwardNote([after], "Acme")).toBe(blockedByNewRow ? "deny" : acmeOnly);
   });
 });
+
+// Facts declared alsoChecks (a Dropbox move's source and destination folder) and emptyMeansAll (a
+// Jira search's project, "" when searching every project) compile so a row reads the way an admin
+// means it, and never weaker than the row alone.
+describe("rows on alsoChecks and emptyMeansAll facts (real engine)", () => {
+  const evaluate = (c: GridCell, derived: Record<string, unknown>) => {
+    const document = compileGridCell(c);
+    const rows: StoredPolicyRow[] = [
+      {
+        id: "row-0",
+        tenantId: TENANT,
+        agentId: null,
+        toolId: c.actionId,
+        version: 1,
+        policyIdentifier: document.policy_id,
+        name: document.name,
+        policyJson: document,
+      },
+    ];
+    return evaluatePolicies(toLoadedPolicies(rows), {
+      tenantId: TENANT,
+      agentId: AGENT,
+      toolId: c.actionId,
+      phase: "request",
+      payload: { args: {}, derived },
+    }).decision.effect;
+  };
+  const move = (from: string, to: string) => ({
+    top_folder: from,
+    to_top_folder: to,
+    path: `${from}/a`,
+    to_path: `${to}/a`,
+  });
+  const search = (project: string) => ({ project_key: project, searches_all_projects: project === "" });
+
+  it("an Only-these-folders row on a move refuses a move out of the folders, not only one from outside them", () => {
+    const onlyWork = cell(
+      "*",
+      "ALLOW",
+      [{ field: "derived.top_folder", operator: "not_in", value: ["/work"], effect: "BLOCK" }],
+      "dropbox.move_file",
+    );
+    expect(evaluate(onlyWork, move("/work", "/work"))).toBe("allow");
+    // The source is /work, but the file would land in /public.
+    expect(evaluate(onlyWork, move("/work", "/public"))).toBe("deny");
+    expect(evaluate(onlyWork, move("/private", "/work"))).toBe("deny");
+  });
+
+  it("a Block row naming a folder blocks a move into it as well as out of it", () => {
+    const neverPrivate = cell(
+      "*",
+      "ALLOW",
+      [{ field: "derived.top_folder", operator: "in", value: ["/private"], effect: "BLOCK" }],
+      "dropbox.move_file",
+    );
+    expect(evaluate(neverPrivate, move("/work", "/private"))).toBe("deny");
+    expect(evaluate(neverPrivate, move("/private", "/work"))).toBe("deny");
+    expect(evaluate(neverPrivate, move("/work", "/team"))).toBe("allow");
+  });
+
+  it("an Allow row on a move needs both folders to match", () => {
+    const allowWork = cell(
+      "*",
+      "BLOCK",
+      [{ field: "derived.top_folder", operator: "in", value: ["/work"], effect: "ALLOW" }],
+      "dropbox.move_file",
+    );
+    expect(evaluate(allowWork, move("/work", "/work"))).toBe("allow");
+    expect(evaluate(allowWork, move("/work", "/public"))).toBe("deny");
+    expect(evaluate(allowWork, move("/public", "/work"))).toBe("deny");
+  });
+
+  it("a Block row on a project also blocks a search of every project, which can return it", () => {
+    const noSec = cell(
+      "*",
+      "ALLOW",
+      [{ field: "derived.project_key", operator: "in", value: ["SEC"], effect: "BLOCK" }],
+      "jira.search_issues",
+    );
+    expect(evaluate(noSec, search("SEC"))).toBe("deny");
+    expect(evaluate(noSec, search(""))).toBe("deny");
+    expect(evaluate(noSec, search("ENG"))).toBe("allow");
+  });
+
+  it("an Ask row on a project asks before a search of every project", () => {
+    const askSec = cell(
+      "*",
+      "ALLOW",
+      [{ field: "derived.project_key", operator: "equals", value: "SEC", effect: "ASK" }],
+      "jira.search_issues",
+    );
+    expect(evaluate(askSec, search(""))).toBe("require_approval");
+    expect(evaluate(askSec, search("ENG"))).toBe("allow");
+  });
+
+  it("an Allow row on a project never allows a search of every project", () => {
+    const allowEng = cell(
+      "*",
+      "BLOCK",
+      [{ field: "derived.project_key", operator: "in", value: ["ENG"], effect: "ALLOW" }],
+      "jira.search_issues",
+    );
+    expect(evaluate(allowEng, search("ENG"))).toBe("allow");
+    expect(evaluate(allowEng, search(""))).toBe("deny");
+    // "Allow anything but SEC" does not allow searching every project, SEC included.
+    const allowButSec = cell(
+      "*",
+      "BLOCK",
+      [{ field: "derived.project_key", operator: "not_in", value: ["SEC"], effect: "ALLOW" }],
+      "jira.search_issues",
+    );
+    expect(evaluate(allowButSec, search("ENG"))).toBe("allow");
+    expect(evaluate(allowButSec, search(""))).toBe("deny");
+  });
+
+  it("leaves a row on an ordinary fact as one rule", () => {
+    const document = compileGridCell(
+      cell(
+        "*",
+        "ALLOW",
+        [{ field: "derived.project_key", operator: "in", value: ["SEC"], effect: "BLOCK" }],
+        "jira.create_issue",
+      ),
+    );
+    expect(document.rules).toHaveLength(1);
+  });
+});

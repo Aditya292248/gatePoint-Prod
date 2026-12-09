@@ -377,7 +377,18 @@ export const dropboxMoveFile = defineDropboxAction({
     };
   },
   facts: {
-    ...locationFactDeclarations("what is moved"),
+    // A rule on the folder (or path) of what is moved holds for where it moves to as well, so "Only
+    // these folders" keeps a file from leaving them as well as from coming in from elsewhere.
+    path: {
+      ...locationFactDeclarations("what is moved").path,
+      label: "Path of what is moved or its new path, in lower case (e.g. /work/q4/plan.md)",
+      alsoChecks: "to_path",
+    },
+    top_folder: {
+      ...locationFactDeclarations("what is moved").top_folder,
+      label: "Top-level folder it is moved from or into, in lower case (e.g. /work; / for the Dropbox root)",
+      alsoChecks: "to_top_folder",
+    },
     is_folder: IS_FOLDER_FACT,
     to_path: { kind: "text", label: "New path, in lower case (e.g. /work/archive/plan.md)", format: "lower_case" },
     to_top_folder: {

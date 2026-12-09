@@ -8,14 +8,18 @@
 //   link.
 // - "Only these folders" denies a file outside /Work however the agent spells the path, and the rules
 //   API refuses a folder entry in another case (it would never match the lowercase fact).
+// - On a move, "Only these folders" denies moving a file out of /Work (to /Public) and moving one
+//   into /Work from elsewhere, and neither move happens.
 import { randomBytes, randomUUID } from "crypto";
 import type { Express } from "express";
 import {
+  DROPBOX_DEMO_CONTRACT_PATH,
   DROPBOX_DEMO_PERSONAL_PATH,
   DROPBOX_DEMO_PLAN_PATH,
   DROPBOX_DEMO_PRESS_KIT_PATH,
   DROPBOX_SCOPES,
   dropboxGetFile,
+  dropboxMoveFile,
   dropboxShareLink,
   FakeDropboxClient,
   presetCondition,
@@ -127,6 +131,31 @@ describe.skipIf(!databaseUrl)("Dropbox presets govern executeAction (real databa
       expect(await run(agentId, "dropbox.get_file", { path: DROPBOX_DEMO_PERSONAL_PATH })).toMatchObject({
         status: "denied",
       });
+    });
+
+    it("on a move, denies leaving /Work and coming into it, and allows a move within it", async () => {
+      const agentId = await agentWith("dropbox.move_file", [
+        presetCondition(dropboxMoveFile, "only_folders", { values: ["/Work"] }),
+      ]);
+      expect(
+        await run(agentId, "dropbox.move_file", {
+          fromPath: DROPBOX_DEMO_CONTRACT_PATH,
+          toPath: "/Public/contract.txt",
+        }),
+      ).toMatchObject({ status: "denied" });
+      expect(
+        await run(agentId, "dropbox.move_file", {
+          fromPath: DROPBOX_DEMO_PERSONAL_PATH,
+          toPath: "/Work/Taxes 2025.txt",
+        }),
+      ).toMatchObject({ status: "denied" });
+      expect(fake()?.writes ?? []).toEqual([]);
+      expect(
+        await run(agentId, "dropbox.move_file", {
+          fromPath: DROPBOX_DEMO_PLAN_PATH,
+          toPath: "/Work/Archive/Q4 plan.md",
+        }),
+      ).toMatchObject({ status: "succeeded" });
     });
 
     it("refuses a folder entry in another case, which would never match", async () => {

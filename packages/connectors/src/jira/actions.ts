@@ -356,6 +356,8 @@ export const searchIssues = defineJiraAction({
       kind: "text",
       label: "Project searched (key; empty when searching every project)",
       format: "upper_case",
+      // A rule on SEC also covers a search of every project, which can return SEC issues.
+      emptyMeansAll: true,
     },
     searches_all_projects: {
       kind: "boolean",

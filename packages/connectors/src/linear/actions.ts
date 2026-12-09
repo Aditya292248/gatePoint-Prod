@@ -429,6 +429,8 @@ export const searchIssues = defineLinearAction({
       kind: "text",
       label: "Team searched (key; empty when searching every team)",
       format: "upper_case",
+      // A rule on a team also covers a search of every team, which can return its issues.
+      emptyMeansAll: true,
     },
     searches_all_teams: {
       kind: "boolean",

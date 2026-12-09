@@ -54,6 +54,14 @@ export interface FactDeclaration {
   // since the request explains (factDriftExplained); any other difference is a real change upstream
   // and needs a fresh approval (facts_changed). Without it, any difference does.
   countsDownEveryMs?: number;
+  // For a text fact that is "" when the call is not narrowed to one value (a search of every
+  // project): such a call can reach any value, so a Block or Ask rule naming values of the fact also
+  // applies to it, and an Allow rule never does (see compileGridCell in the gateway).
+  emptyMeansAll?: true;
+  // Another fact of the same action, of the same kind and format, that a rule on this one must hold
+  // for too: a move's source folder and the folder it moves into. A Block or Ask rule applies when
+  // either matches, an Allow rule only when both do.
+  alsoChecks?: string;
 }
 
 // Clock difference between the request and the check that factDriftExplained tolerates.
