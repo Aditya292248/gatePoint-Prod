@@ -9,7 +9,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runAction } from "../types.js";
 import { createIssue, searchIssues } from "./actions.js";
 import { adfToText, textToAdf } from "./adf.js";
-import { JiraApiError, JiraRestClient, pickJiraSite } from "./client.js";
+import {
+  INTERNAL_COMMENT_PROPERTY,
+  JiraApiError,
+  jiraCloudIdOf,
+  jiraConnectionAccountId,
+  JiraRestClient,
+  pickJiraSite,
+} from "./client.js";
 
 interface Recorded {
   method: string;
@@ -123,6 +130,23 @@ describe("the Jira site", () => {
     ).toEqual({ cloudId: "c1", url: "https://acme.atlassian.net", name: "acme" });
   });
 
+  it("stays on the site a connection was made for, and refuses once the grant drops it", async () => {
+    const site = "0f1e2d3c-4b5a-4697-8877-665544332211";
+    const resources = [
+      { id: site, url: "https://acme.atlassian.net", scopes: ["read:jira-work"] },
+      { id: "9a8b7c6d-5e4f-4321-8765-0123456789ab", url: "https://other.atlassian.net", scopes: ["read:jira-work"] },
+    ];
+    // Two sites in the grant: the pinned one, not a refusal.
+    expect(pickJiraSite(resources, site)).toMatchObject({ cloudId: site, url: "https://acme.atlassian.net" });
+    // The grant now covers only another site: refused, never that other site.
+    expect(() => pickJiraSite(resources.slice(1), site)).toThrow(/no longer grants access/);
+
+    const accountId = jiraConnectionAccountId(site, "557058:f58131cb-b67d-43c7-b30d-6b58d40bd077");
+    expect(jiraCloudIdOf(accountId)).toBe(site);
+    // An account id with no site in it names none.
+    expect(jiraCloudIdOf("557058:f58131cb-b67d-43c7-b30d-6b58d40bd077")).toBeNull();
+  });
+
   it("refuses a grant with no Jira site, or several, instead of guessing", async () => {
     expect(() => pickJiraSite([])).toThrow(/not granted access to a Jira site/);
     expect(() =>
@@ -228,7 +252,8 @@ describe("requests", () => {
       .filter((r) => r.url.startsWith(JIRA))
       .map((r) => [r.method, r.url.slice(JIRA.length), r.body]);
     expect(jira).toEqual([
-      ["POST", "/issue/ENG-1/comment", { body: textToAdf("Hello") }],
+      // An internal note, so a service desk issue's customer is not emailed it.
+      ["POST", "/issue/ENG-1/comment", { body: textToAdf("Hello"), properties: [INTERNAL_COMMENT_PROPERTY] }],
       ["GET", "/issue/ENG-1/transitions", null],
       ["POST", "/issue/ENG-1/transitions", { transition: { id: "31" } }],
       ["PUT", "/issue/ENG-1/assignee", { accountId: "acc-2" }],

@@ -8,7 +8,7 @@ import {
   searchIssues,
   transitionIssue,
 } from "./actions.js";
-import { createJiraClient, JiraApiError, type JiraClient } from "./client.js";
+import { createJiraClient, JiraApiError, jiraCloudIdOf, type JiraClient } from "./client.js";
 import { FakeJiraClient } from "./fake.js";
 
 export const jiraConnector: ConnectorManifest<JiraClient> = {
@@ -31,7 +31,12 @@ export const jiraConnector: ConnectorManifest<JiraClient> = {
   status: "beta",
   fake: () => new FakeJiraClient(),
   client: {
-    create: ({ getAccessToken }) => createJiraClient({ getAccessToken: () => getAccessToken() }),
+    // The connection's account id names the site it was made for; the client acts on no other.
+    create: ({ getAccessToken, accountId }) =>
+      createJiraClient({
+        getAccessToken: () => getAccessToken(),
+        ...(accountId ? { pinnedCloudId: async () => jiraCloudIdOf(await accountId()) } : {}),
+      }),
     errorKind: apiErrorKind(JiraApiError),
   },
 };

@@ -16,7 +16,7 @@
  * - the token names no site: the account and site are read from accessible-resources and the site's
  *   /myself, which the connector's own client also uses for every call (JiraRestClient).
  */
-import { JiraApiError, JiraRestClient, ATLASSIAN_API_BASE_URL } from "@gatepoint/connectors";
+import { ATLASSIAN_API_BASE_URL, JiraApiError, jiraConnectionAccountId, JiraRestClient } from "@gatepoint/connectors";
 
 import { getConfig } from "../config";
 import { providerCredentials } from "../providers/credentials";
@@ -79,9 +79,13 @@ export function atlassianDefinition(
       const api = new JiraRestClient({ getAccessToken: () => tokens.accessToken, baseUrl: endpoints.apiBaseUrl });
       try {
         // site() refuses a grant with no Jira site, or several (Gatepoint acts on one).
-        await api.site();
+        const site = await api.site();
         const user = await api.myself();
-        return { externalAccountId: user.accountId, externalEmail: user.email || user.displayName || user.accountId };
+        return {
+          // The site too, so the connection stays on the site it was made for (jiraCloudIdOf).
+          externalAccountId: jiraConnectionAccountId(site.cloudId, user.accountId),
+          externalEmail: user.email || user.displayName || user.accountId,
+        };
       } catch (error) {
         throw new OAuth2AuthorizationError(
           "account_lookup_failed",

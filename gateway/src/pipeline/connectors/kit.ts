@@ -13,6 +13,7 @@ import type { ConnectorManifest, UpstreamErrorKind } from "@gatepoint/connectors
 
 import { providerEntry } from "../../connections/providers";
 import type { Logger } from "../../lib/logger";
+import { prisma } from "../../prisma";
 import {
   defineConnector,
   type ConnectionRef,
@@ -89,6 +90,13 @@ export function kitRegistration(manifest: ConnectorManifest): RegisteredConnecto
           const token = await accessToken(ref, { log, forceRefresh: forceRefresh || options?.forceRefresh });
           forceRefresh = false;
           return token;
+        },
+        async accountId() {
+          const connection = await prisma.connection.findFirstOrThrow({
+            where: { id: ref.connectionId, tenantId: ref.tenantId },
+            select: { externalAccountId: true },
+          });
+          return connection.externalAccountId;
         },
       });
       return retryOnceOnUnauthorized(

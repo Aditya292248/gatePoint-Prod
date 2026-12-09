@@ -9,7 +9,9 @@ import { z } from "zod";
 import { parseMailbox } from "../gmail/recipients.js";
 import {
   defineAction,
+  type ActionContext,
   type ActionDefinition,
+  type ActionTarget,
   type ConditionPreset,
   type DeriveContext,
   type DerivedFacts,
@@ -189,6 +191,18 @@ function issueUpstream(viewer: JiraUser, issue: JiraIssue): JiraIssueUpstream {
       statusCategory: issue.status.category,
     },
   };
+}
+
+// The issue policy decided on, by the key Jira gave it (a moved issue's old key resolves to its new one).
+// execute acts on this key, and an approval whose issue now has another key is not run.
+function issueTarget(actionId: string, ctx: DeriveContext): ActionTarget {
+  return { issue: parseUpstream(issueUpstreamSchema, actionId, ctx).issue.key };
+}
+
+function targetIssue(ctx: ActionContext<JiraClient>, actionId: string): string {
+  const key = ctx.target?.issue;
+  if (!key) throw new Error(`${actionId}: execute needs the issue policy decided on (use runAction)`);
+  return key;
 }
 
 async function lookupIssue(client: JiraClient, key: string): Promise<JiraIssueUpstream> {
@@ -427,13 +441,14 @@ export const getIssue = defineJiraAction({
   scopes: [JIRA_SCOPES.read, JIRA_SCOPES.readUser],
   lookup: (ctx, args) => lookupIssue(ctx.client, args.issue),
   derive: (_args, ctx) => issueFacts(parseUpstream(issueUpstreamSchema, "jira.get_issue", ctx)),
+  target: (_args, ctx) => issueTarget("jira.get_issue", ctx),
   facts: ISSUE_FACTS,
   conditionArgs: {},
   presets: PRESETS,
   example: { issue: "ENG-1" },
   wording: JIRA_WORDING.getIssue,
-  async execute(ctx, args) {
-    const issue = await ctx.client.getIssue(args.issue);
+  async execute(ctx) {
+    const issue = await ctx.client.getIssue(targetIssue(ctx, "jira.get_issue"));
     const description = truncate(issue.description, MAX_DESCRIPTION_LENGTH);
     return {
       ...summarize(issue),
@@ -550,20 +565,22 @@ export const commentIssue = defineJiraAction({
   riskTier: "WRITE",
   title: "Comment on an issue",
   description:
-    'Add a plain-text comment to a Jira issue, by key (e.g. "ENG-42"). Everyone who can see the issue sees it.',
+    'Add a plain-text comment to a Jira issue, by key (e.g. "ENG-42"). Everyone on the site who can see the ' +
+    "issue sees it; on a service desk issue it is an internal note, not a reply to the customer.",
   annotations: { readOnlyHint: false, destructiveHint: false },
   args: z.object({ issue: issueKeySchema, body: z.string().trim().min(1).max(MAX_BODY_LENGTH) }).strict(),
   result: z.object({ issue: z.string(), commentId: z.string(), url: z.string() }),
   scopes: [JIRA_SCOPES.read, JIRA_SCOPES.write, JIRA_SCOPES.readUser],
   lookup: (ctx, args) => lookupIssue(ctx.client, args.issue),
   derive: (_args, ctx) => issueFacts(parseUpstream(issueUpstreamSchema, "jira.comment_issue", ctx)),
+  target: (_args, ctx) => issueTarget("jira.comment_issue", ctx),
   facts: ISSUE_FACTS,
   conditionArgs: { body: "Comment" },
   presets: PRESETS,
   example: { issue: "ENG-1", body: "Reproduced on Safari 18; the click handler never fires." },
   wording: JIRA_WORDING.commentIssue,
   async execute(ctx, args) {
-    const issue = await ctx.client.getIssue(args.issue);
+    const issue = await ctx.client.getIssue(targetIssue(ctx, "jira.comment_issue"));
     const comment = await ctx.client.addComment(issue.key, args.body);
     const url = await ctx.client.browseUrl(issue.key);
     return {
@@ -629,14 +646,16 @@ export const transitionIssue = defineJiraAction({
       askReason: "when it closes the issue",
     },
   },
+  target: (_args, ctx) => issueTarget("jira.transition_issue", ctx),
   conditionArgs: { status: "New status (name)" },
   presets: PRESETS,
   example: { issue: "ENG-1", status: "In Progress" },
   wording: JIRA_WORDING.transitionIssue,
   async execute(ctx, args) {
-    const transition = resolveTransition(await ctx.client.transitions(args.issue), args.status);
-    await ctx.client.transitionIssue(args.issue, transition.id);
-    const issue = await ctx.client.getIssue(args.issue);
+    const key = targetIssue(ctx, "jira.transition_issue");
+    const transition = resolveTransition(await ctx.client.transitions(key), args.status);
+    await ctx.client.transitionIssue(key, transition.id);
+    const issue = await ctx.client.getIssue(key);
     return { key: issue.key, status: issue.status.name, statusCategory: issue.status.category };
   },
 });
@@ -686,12 +705,13 @@ export const assignIssue = defineJiraAction({
     ...ASSIGNEE_FACT,
     unassigns: { kind: "boolean", label: "It leaves the issue unassigned", falseLabel: "It assigns someone" },
   },
+  target: (_args, ctx) => issueTarget("jira.assign_issue", ctx),
   conditionArgs: {},
   presets: PRESETS,
   example: { issue: "ENG-1", assignee: "me" },
   wording: JIRA_WORDING.assignIssue,
   async execute(ctx, args) {
-    const issue = await ctx.client.getIssue(args.issue);
+    const issue = await ctx.client.getIssue(targetIssue(ctx, "jira.assign_issue"));
     const assignee = args.assignee === null ? null : await resolveAssignee(ctx.client, args.assignee);
     await ctx.client.assignIssue(issue.key, assignee?.accountId ?? null);
     return { key: issue.key, assignee: assignee ? assignee.displayName || assignee.email : null };
@@ -720,13 +740,14 @@ export const deleteIssue = defineJiraAction({
   scopes: [JIRA_SCOPES.read, JIRA_SCOPES.write, JIRA_SCOPES.readUser],
   lookup: (ctx, args) => lookupIssue(ctx.client, args.issue),
   derive: (_args, ctx) => issueFacts(parseUpstream(issueUpstreamSchema, "jira.delete_issue", ctx)),
+  target: (_args, ctx) => issueTarget("jira.delete_issue", ctx),
   facts: ISSUE_FACTS,
   conditionArgs: {},
   presets: PRESETS,
   example: { issue: "ENG-2" },
   wording: JIRA_WORDING.deleteIssue,
   async execute(ctx, args) {
-    const issue = await ctx.client.getIssue(args.issue);
+    const issue = await ctx.client.getIssue(targetIssue(ctx, "jira.delete_issue"));
     await ctx.client.deleteIssue(issue.key, { deleteSubtasks: args.deleteSubtasks });
     return { key: issue.key, deleted: true as const };
   },

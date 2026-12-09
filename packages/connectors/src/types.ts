@@ -277,6 +277,9 @@ export interface ConnectorClientOptions {
   // A current access token for the connection, from the gateway's credential vault. forceRefresh:
   // the upstream refused the last one, so fetch a new one rather than the cached token.
   getAccessToken(options?: { forceRefresh?: boolean }): Promise<string>;
+  // The connection's account id at the provider (Connection.externalAccountId), for a client that
+  // must stay on what the connection was made for (Jira: its site).
+  accountId?(): Promise<string>;
 }
 
 // What an error a connector's client threw means for the call. "unauthorized" is a 401: the gateway

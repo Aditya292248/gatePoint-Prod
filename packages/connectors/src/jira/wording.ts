@@ -1,10 +1,14 @@
 // How the dashboard words Jira's actions: the reviewer's sentence for a held call, its warnings, and the
 // rule preview's line. Descriptions, comment bodies and JQL text beyond a short quote are never put into
 // any of them.
-import type { ActionWording, ApprovalFlag, DerivedFacts } from "../types.js";
+import type { ActionTarget, ActionWording, ApprovalFlag, DerivedFacts } from "../types.js";
 import { displayText, quotedText } from "../wording.js";
 
 const text = (value: unknown, max = 40) => displayText(value, max);
+
+// The issue by the key Jira resolved it to (the recorded target), else as the agent wrote it.
+const issueRef = (args: Readonly<Record<string, unknown>>, target: ActionTarget | null) =>
+  text(target?.issue ?? args.issue, 30);
 
 // "in ENG · bug · assigns someone outside your organization": facts only, never issue text.
 function factsLine(doing: string, derived: DerivedFacts): string {
@@ -42,7 +46,7 @@ export const JIRA_WORDING = {
   getIssue: {
     phrase: "read a Jira issue",
     noun: "Jira read",
-    summary: (args) => `Read issue ${text(args.issue, 30)}`,
+    summary: (args, target) => `Read issue ${issueRef(args, target)}`,
     preview: (derived) => factsLine("Read an issue", derived),
   },
   createIssue: {
@@ -58,31 +62,31 @@ export const JIRA_WORDING = {
   commentIssue: {
     phrase: "comment on a Jira issue",
     noun: "Jira comment",
-    summary: (args) => `Comment on issue ${text(args.issue, 30)}`,
+    summary: (args, target) => `Comment on issue ${issueRef(args, target)}`,
     preview: (derived) => factsLine("Comment on an issue", derived),
   },
   transitionIssue: {
     phrase: "change a Jira issue's status",
     noun: "Jira status change",
-    summary: (args) => `Move issue ${text(args.issue, 30)} to ${quotedText(args.status, 40)}`,
+    summary: (args, target) => `Move issue ${issueRef(args, target)} to ${quotedText(args.status, 40)}`,
     preview: (derived) => factsLine("Change an issue's status", derived),
     flags: (derived) => (derived.closes_issue === true ? [{ code: "closes_issue", label: "Closes the issue" }] : []),
   },
   assignIssue: {
     phrase: "assign a Jira issue",
     noun: "Jira assign",
-    summary: (args) =>
+    summary: (args, target) =>
       args.assignee === null
-        ? `Unassign issue ${text(args.issue, 30)}`
-        : `Assign issue ${text(args.issue, 30)} to ${assigneeText(args.assignee)}`,
+        ? `Unassign issue ${issueRef(args, target)}`
+        : `Assign issue ${issueRef(args, target)} to ${assigneeText(args.assignee)}`,
     preview: (derived) => factsLine(derived.unassigns === true ? "Unassign an issue" : "Assign an issue", derived),
     flags: assigneeFlags,
   },
   deleteIssue: {
     phrase: "delete a Jira issue",
     noun: "Jira delete",
-    summary: (args) =>
-      `Permanently delete issue ${text(args.issue, 30)}${args.deleteSubtasks === true ? " and its sub-tasks" : ""}`,
+    summary: (args, target) =>
+      `Permanently delete issue ${issueRef(args, target)}${args.deleteSubtasks === true ? " and its sub-tasks" : ""}`,
     preview: (derived) => factsLine("Delete an issue", derived),
     flags: () => [{ code: "permanent_delete", label: "Cannot be undone" }],
   },

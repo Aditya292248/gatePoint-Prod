@@ -24,11 +24,18 @@ function json(res: ServerResponse, status: number, body: unknown) {
 
 beforeEach(async () => {
   urls = [];
-  resources = [{ id: "cloud-1", url: "https://acme.atlassian.net", name: "acme", scopes: ["read:jira-work"] }];
+  resources = [
+    {
+      id: "0f1e2d3c-4b5a-4697-8877-665544332211",
+      url: "https://acme.atlassian.net",
+      name: "acme",
+      scopes: ["read:jira-work"],
+    },
+  ];
   server = createServer((req, res) => {
     urls.push(`${req.method} ${req.url} ${req.headers.authorization}`);
     if (req.url === "/oauth/token/accessible-resources") return json(res, 200, resources);
-    if (req.url === "/ex/jira/cloud-1/rest/api/3/myself") {
+    if (req.url === "/ex/jira/0f1e2d3c-4b5a-4697-8877-665544332211/rest/api/3/myself") {
       return json(res, 200, {
         accountId: "5b10ac8d82e05b22cc7d4ef5",
         displayName: "Alice",
@@ -78,14 +85,14 @@ describe("Atlassian provider", () => {
     expect(CLIENT).not.toHaveProperty("revokeUrl");
   });
 
-  it("identifies the account from the one Jira site the grant covers", async () => {
+  it("identifies the account, and the one Jira site the grant covers, which the connection stays on", async () => {
     await expect(definition().identifyAccount(tokens, CLIENT)).resolves.toEqual({
-      externalAccountId: "5b10ac8d82e05b22cc7d4ef5",
+      externalAccountId: "0f1e2d3c-4b5a-4697-8877-665544332211:5b10ac8d82e05b22cc7d4ef5",
       externalEmail: "alice@acme.com",
     });
     expect(urls).toEqual([
       "GET /oauth/token/accessible-resources Bearer atl-access",
-      "GET /ex/jira/cloud-1/rest/api/3/myself Bearer atl-access",
+      "GET /ex/jira/0f1e2d3c-4b5a-4697-8877-665544332211/rest/api/3/myself Bearer atl-access",
     ]);
   });
 

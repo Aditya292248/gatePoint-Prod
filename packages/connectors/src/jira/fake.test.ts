@@ -17,6 +17,24 @@ import { JIRA_DEMO_INJECTION_ISSUE, JIRA_DEMO_TENANT_DOMAINS } from "./seed.js";
 
 const ctx = (client: FakeJiraClient) => ({ client, tenantVerifiedDomains: JIRA_DEMO_TENANT_DOMAINS });
 
+describe("the issue policy decided on", () => {
+  it("is the key Jira resolved, and execute acts on it rather than on the agent's spelling", async () => {
+    const fake = new FakeJiraClient();
+    const { facts, target } = await runAction(commentIssue, ctx(fake), { issue: "eng-1", body: "Seen it" });
+    expect(target).toEqual({ issue: "ENG-1" });
+    expect(facts).toMatchObject({ project_key: "ENG" });
+    expect(fake.writes).toMatchObject([{ kind: "comment", key: "ENG-1" }]);
+  });
+
+  it("refuses to run without one, rather than look the issue up again", async () => {
+    const fake = new FakeJiraClient();
+    await expect(commentIssue.execute({ ...ctx(fake) }, { issue: "ENG-1", body: "x" })).rejects.toThrow(
+      "execute needs the issue policy decided on",
+    );
+    expect(fake.writes).toEqual([]);
+  });
+});
+
 describe("FakeJiraClient", () => {
   it("answers a subset of JQL and refuses the rest", async () => {
     const fake = new FakeJiraClient();

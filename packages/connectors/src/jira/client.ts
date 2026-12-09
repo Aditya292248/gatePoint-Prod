@@ -183,6 +183,9 @@ const ISSUE_FIELDS = [
 export interface JiraRestClientOptions {
   // Returns the user's Atlassian access token; called once per request, so a refreshed token is used.
   getAccessToken: () => string | Promise<string>;
+  // The site this connection was made for (jiraCloudIdOf), so the client never acts on another one.
+  // Without it, or when it returns null, the client uses the grant's one Jira site.
+  pinnedCloudId?: () => Promise<string | null>;
   // Defaults to https://api.atlassian.com. A local test server in tests.
   baseUrl?: string;
   // Per request, including reading the body. Defaults to 15 seconds.
@@ -203,7 +206,23 @@ const accessibleResourcesJson = z.array(
 // granted this app; an entry without a Jira scope is another product's (Confluence), and one site can
 // appear once per product. Zero or several Jira sites is refused: picking one would mean acting on a
 // site nobody chose.
-export function pickJiraSite(resources: z.infer<typeof accessibleResourcesJson>): JiraSite {
+// A connection's externalAccountId is "<cloudId>:<accountId>": the Jira site it was made for, then the
+// Atlassian account (whose own id may contain ":"). Pinning the site keeps a connection on the site its
+// rules were written for when the grant later covers another one.
+export function jiraConnectionAccountId(cloudId: string, accountId: string): string {
+  return `${cloudId}:${accountId}`;
+}
+
+const CLOUD_ID = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):./i;
+
+/** The site a connection's externalAccountId names, or null when it names none. */
+export function jiraCloudIdOf(externalAccountId: string): string | null {
+  return CLOUD_ID.exec(externalAccountId)?.[1]?.toLowerCase() ?? null;
+}
+
+// The Jira site a grant covers. With `pinned`, that site and no other, or a 409 when the grant no
+// longer covers it; without, the grant's one Jira site.
+export function pickJiraSite(resources: z.infer<typeof accessibleResourcesJson>, pinned?: string | null): JiraSite {
   const jira = new Map<string, JiraSite>();
   for (const resource of resources) {
     if (!(resource.scopes ?? []).some((scope) => scope.includes("jira"))) continue;
@@ -214,6 +233,14 @@ export function pickJiraSite(resources: z.infer<typeof accessibleResourcesJson>)
     });
   }
   const sites = [...jira.values()];
+  if (pinned) {
+    const site = sites.find((candidate) => candidate.cloudId.toLowerCase() === pinned.toLowerCase());
+    if (site) return site;
+    throw new JiraApiError(
+      409,
+      "This Atlassian account no longer grants access to the Jira site this connection was made for; reconnect Jira.",
+    );
+  }
   if (sites.length === 1) return sites[0];
   if (sites.length === 0) throw new JiraApiError(409, "This Atlassian account has not granted access to a Jira site");
   throw new JiraApiError(
@@ -317,6 +344,9 @@ function toIssue(json: z.infer<typeof issueJson>): JiraIssue {
 
 const enc = encodeURIComponent;
 
+// Jira Service Management's property for an internal (agent-only) comment.
+export const INTERNAL_COMMENT_PROPERTY = { key: "sd.public.comment", value: { internal: true } } as const;
+
 export class JiraRestClient implements JiraClient {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
@@ -332,8 +362,11 @@ export class JiraRestClient implements JiraClient {
 
   // The Jira site this grant covers. A failed lookup is not remembered, so the next call tries again.
   site(): Promise<JiraSite> {
-    this.sitePromise ??= this.request("GET", "/oauth/token/accessible-resources", accessibleResourcesJson)
-      .then(pickJiraSite)
+    this.sitePromise ??= Promise.all([
+      this.request("GET", "/oauth/token/accessible-resources", accessibleResourcesJson),
+      this.options.pinnedCloudId?.() ?? null,
+    ])
+      .then(([resources, pinned]) => pickJiraSite(resources, pinned))
       .catch((error: unknown) => {
         this.sitePromise = undefined;
         throw error;
@@ -450,9 +483,12 @@ export class JiraRestClient implements JiraClient {
     return { id: json.id, key: json.key };
   }
 
+  // Always an internal note: on a Jira Service Management issue a comment without this property is
+  // public and emailed to the customer, which no fact tells policy about. Other projects ignore it.
   async addComment(issueKey: string, body: string) {
     const json = await this.jira("POST", `/issue/${enc(issueKey)}/comment`, z.object({ id: z.string() }), {
       body: textToAdf(body),
+      properties: [INTERNAL_COMMENT_PROPERTY],
     });
     return { id: json.id };
   }
