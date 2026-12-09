@@ -9,8 +9,8 @@
  *   access_token, refresh_token and expires_in (30 minutes) but no `scope`, so the granted scopes are
  *   the ones asked for;
  * - which account signed in comes from GET /oauth/v1/access-tokens/<token> (hub_id, user_id, user);
- * - the revoke endpoint is a DELETE (/oauth/v1/refresh-tokens/<token>), which the helper's POST revoke
- *   cannot send, so disconnecting forgets the token here only; the user removes the app in HubSpot.
+ * - disconnect revokes the refresh token with a DELETE to /oauth/v1/refresh-tokens/<token> (HubSpot's
+ *   refresh tokens never expire, so one left valid would outlive the connection).
  *
  * Credentials come from HUBSPOT_CLIENT_ID and HUBSPOT_CLIENT_SECRET, or from the dashboard's Gateway
  * setup (HUBSPOT_SETUP), read on every request so a save applies at once.
@@ -18,7 +18,13 @@
 import { z } from "zod";
 
 import { providerCredentials } from "../providers/credentials";
-import { createOAuth2Provider, OAuth2AuthorizationError, type OAuth2Account, type OAuth2ClientConfig } from "./oauth2";
+import {
+  createOAuth2Provider,
+  OAuth2AuthorizationError,
+  revokeRequest,
+  type OAuth2Account,
+  type OAuth2ClientConfig,
+} from "./oauth2";
 
 /** Connection.connectorId of a HubSpot connection. */
 export const HUBSPOT_PROVIDER_ID = "hubspot";
@@ -30,7 +36,18 @@ export const HUBSPOT_ENDPOINTS = Object.freeze({
   tokenUrl: "https://api.hubapi.com/oauth/v1/token",
   // The access token's metadata: which account and user it is for.
   tokenInfoUrl: "https://api.hubapi.com/oauth/v1/access-tokens",
+  // DELETE <this>/<refresh token> revokes it.
+  refreshTokensUrl: "https://api.hubapi.com/oauth/v1/refresh-tokens",
 });
+
+/** Revokes a HubSpot refresh token (and so the app's access through it). True when HubSpot accepted it. */
+export function revokeHubSpotToken(
+  refreshToken: string,
+  options: { refreshTokensUrl?: string; fetch?: typeof fetch } = {},
+): Promise<boolean> {
+  const url = `${options.refreshTokensUrl ?? HUBSPOT_ENDPOINTS.refreshTokensUrl}/${encodeURIComponent(refreshToken)}`;
+  return revokeRequest(url, { method: "DELETE" }, options.fetch);
+}
 
 const HTTP_TIMEOUT_MS = 10_000;
 
@@ -105,6 +122,7 @@ export const hubspotProvider = createOAuth2Provider({
   clientAuth: "body",
   identifyAccount: (tokens) => identifyHubSpotAccount(tokens.accessToken),
   refreshToken: "required",
+  revokeToken: { with: "refresh_token", revoke: (token) => revokeHubSpotToken(token) },
 });
 
 /** The scopes "Connect HubSpot" asks for. */

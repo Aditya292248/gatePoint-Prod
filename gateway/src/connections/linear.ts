@@ -8,8 +8,8 @@
  * - the token response may report `scope` as a list rather than a string, so it is read here;
  * - newer applications get a refresh token next to a short-lived access token; older ones get a
  *   long-lived access token only, which is kept and used until Linear refuses it ("optional");
- * - revoking takes the token as a Bearer header, which the helper's revoke does not send, so
- *   disconnecting forgets the token here only (people remove the app under Linear's Settings > Security);
+ * - disconnect revokes with a fresh access token as a Bearer header to /oauth/revoke (people can also
+ *   remove the app under Linear's Settings > Security);
  * - which user and workspace signed in comes from the GraphQL API (viewer, organization).
  *
  * Credentials come from LINEAR_CLIENT_ID and LINEAR_CLIENT_SECRET, or the dashboard's Gateway setup
@@ -22,6 +22,7 @@ import { providerCredentials } from "../providers/credentials";
 import {
   createOAuth2Provider,
   OAuth2AuthorizationError,
+  revokeRequest,
   type OAuth2Account,
   type OAuth2ClientConfig,
   type OAuth2ProviderDefinition,
@@ -35,12 +36,14 @@ export const LINEAR_CALLBACK_PATH = "/v1/connections/linear/callback";
 export interface LinearEndpoints {
   authUrl: string;
   tokenUrl: string;
+  revokeUrl: string;
   graphqlUrl: string;
 }
 
 export const LINEAR_ENDPOINTS: LinearEndpoints = Object.freeze({
   authUrl: "https://linear.app/oauth/authorize",
   tokenUrl: "https://api.linear.app/oauth/token",
+  revokeUrl: "https://api.linear.app/oauth/revoke",
   graphqlUrl: LINEAR_GRAPHQL_URL,
 });
 
@@ -75,7 +78,8 @@ export function parseLinearTokens(body: unknown): OAuth2TokenSet | undefined {
   const parsed = linearTokenSchema.safeParse(body);
   if (!parsed.success) return undefined;
   const { access_token, refresh_token, expires_in, scope } = parsed.data;
-  const scopes = scope === undefined ? undefined : (Array.isArray(scope) ? scope : scope.split(/[\s,]+/)).filter(Boolean);
+  const scopes =
+    scope === undefined ? undefined : (Array.isArray(scope) ? scope : scope.split(/[\s,]+/)).filter(Boolean);
   return {
     accessToken: access_token,
     ...(refresh_token ? { refreshToken: refresh_token } : {}),
@@ -145,6 +149,11 @@ export function linearDefinition(
     parseTokens: parseLinearTokens,
     identifyAccount: (tokens) => identifyLinearAccount(tokens.accessToken, { graphqlUrl: endpoints.graphqlUrl }),
     refreshToken: "optional",
+    revokeToken: {
+      with: "access_token",
+      revoke: (token) =>
+        revokeRequest(endpoints.revokeUrl, { method: "POST", headers: { Authorization: `Bearer ${token}` } }),
+    },
   };
 }
 

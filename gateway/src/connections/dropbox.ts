@@ -12,15 +12,15 @@
  * DROPBOX_APP_SECRET (providers/setup.ts, providers/credentials.ts). The callback is
  * <PUBLIC_BASE_URL>/v1/connections/dropbox/callback, registered as a redirect URI of the app.
  *
- * Disconnect forgets the token here but does not call Dropbox's /2/auth/token/revoke: that endpoint
- * takes the access token as a Bearer header, not the RFC 7009 form the helper sends. The user can also
- * remove the app at dropbox.com/account/connected_apps.
+ * Disconnect calls Dropbox's /2/auth/token/revoke with a fresh access token as a Bearer header, which
+ * disables the refresh token behind it too. The user can also remove the app at
+ * dropbox.com/account/connected_apps.
  */
 import { z } from "zod";
 
 import type { Config } from "../config";
 import { providerCredentials } from "../providers/credentials";
-import { createOAuth2Provider, OAuth2AuthorizationError, type OAuth2ClientConfig } from "./oauth2";
+import { createOAuth2Provider, OAuth2AuthorizationError, revokeRequest, type OAuth2ClientConfig } from "./oauth2";
 
 /** Connection.connectorId of a Dropbox connection. */
 export const DROPBOX_PROVIDER_ID = "dropbox";
@@ -102,6 +102,15 @@ async function currentAccount(accessToken: string, expectedAccountId: unknown) {
   return { externalAccountId: parsed.data.account_id, externalEmail: parsed.data.email.toLowerCase() };
 }
 
+/** Revokes a Dropbox access token and the refresh token it came from. True when Dropbox accepted it. */
+export function revokeDropboxToken(accessToken: string, fetchImpl?: typeof fetch): Promise<boolean> {
+  return revokeRequest(
+    `${endpoints().apiUrl}/2/auth/token/revoke`,
+    { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } },
+    fetchImpl,
+  );
+}
+
 export const dropboxProvider = createOAuth2Provider({
   id: DROPBOX_PROVIDER_ID,
   name: "Dropbox",
@@ -115,4 +124,5 @@ export const dropboxProvider = createOAuth2Provider({
   authorizeParams: { token_access_type: "offline" },
   identifyAccount: (tokens) => currentAccount(tokens.accessToken, tokens.body.account_id),
   refreshToken: "required",
+  revokeToken: { with: "access_token", revoke: (token) => revokeDropboxToken(token) },
 });

@@ -12,18 +12,21 @@ import {
   hubspotClient,
   hubspotProvider,
   identifyHubSpotAccount,
+  revokeHubSpotToken,
 } from "./hubspot";
 import { OAuth2AuthorizationError } from "./oauth2";
 import { PROVIDER_SETUPS, providerSetup } from "../providers/setup";
 
 let reply: { status: number; body: unknown } = { status: 200, body: {} };
 const requested: string[] = [];
+const methods: string[] = [];
 let server: Server;
 let tokenInfoUrl = "";
 
 beforeAll(async () => {
   server = createServer((req, res) => {
     requested.push(req.url ?? "");
+    methods.push(req.method ?? "");
     res.writeHead(reply.status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(reply.body));
   });
@@ -88,6 +91,26 @@ describe("identifyHubSpotAccount", () => {
 
   it("points at HubSpot's metadata endpoint by default", () => {
     expect(HUBSPOT_ENDPOINTS.tokenInfoUrl).toBe("https://api.hubapi.com/oauth/v1/access-tokens");
+  });
+});
+
+describe("revokeHubSpotToken", () => {
+  const refreshTokensUrl = () => tokenInfoUrl.replace("/access-tokens", "/refresh-tokens");
+
+  it("DELETEs the refresh token, so disconnecting ends the app's access", async () => {
+    reply = { status: 204, body: null };
+    requested.length = 0;
+    methods.length = 0;
+    expect(await revokeHubSpotToken("rt/1+2", { refreshTokensUrl: refreshTokensUrl() })).toBe(true);
+    expect(requested).toEqual(["/oauth/v1/refresh-tokens/rt%2F1%2B2"]);
+    expect(methods).toEqual(["DELETE"]);
+    expect(hubspotProvider.definition.revokeToken?.with).toBe("refresh_token");
+    expect(HUBSPOT_ENDPOINTS.refreshTokensUrl).toBe("https://api.hubapi.com/oauth/v1/refresh-tokens");
+  });
+
+  it("NEGATIVE: reports a refusal as not revoked", async () => {
+    reply = { status: 404, body: { status: "error" } };
+    expect(await revokeHubSpotToken("gone", { refreshTokensUrl: refreshTokensUrl() })).toBe(false);
   });
 });
 

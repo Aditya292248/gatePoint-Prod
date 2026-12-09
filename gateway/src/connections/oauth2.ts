@@ -124,6 +124,22 @@ export interface OAuth2ProviderDefinition {
    * used until the provider refuses it.
    */
   refreshToken: "required" | "optional";
+  /**
+   * Revokes a connection's grant on disconnect, for a provider whose revoke endpoint is not the RFC
+   * 7009 form revokeUrl sends (a DELETE, or the token as a Bearer header). `with` says which token it
+   * needs: for "access_token" the helper first trades the vaulted refresh token for a fresh one.
+   * Returns whether the provider accepted it. Best effort: a failure is logged and disconnect goes on.
+   */
+  revokeToken?: {
+    with: "access_token" | "refresh_token";
+    revoke(token: string, client: OAuth2ClientConfig): Promise<boolean>;
+  };
+}
+
+/** A fetch for a provider's own revoke endpoint, with the helper's timeout; true for a 2xx answer. */
+export async function revokeRequest(url: string, init: RequestInit, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
+  return response.ok;
 }
 
 export type OAuth2AuthorizationErrorCode =
@@ -659,8 +675,45 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     return { connection, created: true };
   }
 
-  async function revokeUpstream(client: OAuth2ClientConfig, token: string, log: Logger): Promise<boolean> {
-    if (!client.revokeUrl) return false;
+  // The token a definition's own revokeToken needs: the refresh token, or a fresh access token traded
+  // for it (the vaulted access token, for a provider without refresh tokens).
+  async function tokenToRevoke(
+    client: OAuth2ClientConfig,
+    stored: { accessToken?: string; refreshToken?: string },
+    needs: "access_token" | "refresh_token",
+  ): Promise<string | undefined> {
+    if (needs === "refresh_token") return stored.refreshToken;
+    if (!stored.refreshToken) return stored.accessToken;
+    const { status, body } = await post(
+      client.tokenUrl,
+      { grant_type: "refresh_token", refresh_token: stored.refreshToken },
+      client,
+      true,
+    );
+    return status === 200 ? parseTokens(body)?.accessToken : undefined;
+  }
+
+  async function revokeUpstream(
+    client: OAuth2ClientConfig,
+    stored: { accessToken?: string; refreshToken?: string },
+    log: Logger,
+  ): Promise<boolean> {
+    const own = definition.revokeToken;
+    if (own) {
+      try {
+        const token = await tokenToRevoke(client, stored, own.with);
+        if (token && (await own.revoke(token, client))) return true;
+        log.warn(`${definition.name} token revocation was refused`);
+      } catch (error) {
+        log.warn(
+          { err: error instanceof Error ? error.message : String(error) },
+          `${definition.name} token revocation failed`,
+        );
+      }
+      return false;
+    }
+    const token = stored.refreshToken ?? stored.accessToken;
+    if (!client.revokeUrl || !token) return false;
     try {
       const { status } = await post(client.revokeUrl, { token }, client, definition.clientAuth === "basic");
       if (status === 200) return true;
@@ -709,8 +762,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     const client = clientOrNull();
     try {
       const stored = vaultedTokenSchema.safeParse(await getCredential(ref));
-      const token = stored.success ? (stored.data.refreshToken ?? stored.data.accessToken) : undefined;
-      if (token && client) upstreamRevoked = await revokeUpstream(client, token, child);
+      if (stored.success && client) upstreamRevoked = await revokeUpstream(client, stored.data, child);
     } catch (error) {
       // An undecryptable credential is deleted below all the same.
       child.warn(

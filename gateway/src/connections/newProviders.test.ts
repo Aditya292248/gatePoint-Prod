@@ -184,6 +184,32 @@ describe("Linear", () => {
   it("joins scopes with commas", () => {
     expect(linearDefinition()).toMatchObject({ id: "linear", scopeSeparator: ",", pkce: true });
   });
+
+  it("revokes on disconnect with a fresh access token as a Bearer header", async () => {
+    const definition = linearDefinition({
+      authUrl: `${base}/authorize`,
+      tokenUrl: `${base}/token`,
+      revokeUrl: `${base}/oauth/revoke`,
+      graphqlUrl: `${base}/graphql`,
+    });
+    expect(definition.revokeToken?.with).toBe("access_token");
+    reply = { status: 200, body: {} };
+    requests.length = 0;
+    expect(
+      await definition.revokeToken!.revoke(
+        "token-3",
+        linearClient({ clientId: "id", clientSecret: "secret" }, "https://gw.example", undefined, {})!,
+      ),
+    ).toBe(true);
+    expect(requests).toEqual([{ url: "/oauth/revoke", auth: "Bearer token-3", body: "" }]);
+    reply = { status: 400, body: { error: "invalid_token" } };
+    expect(
+      await definition.revokeToken!.revoke(
+        "gone",
+        linearClient({ clientId: "id", clientSecret: "secret" }, "https://gw.example", undefined, {})!,
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("registry and Gateway setup", () => {

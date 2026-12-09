@@ -20,6 +20,7 @@ interface Recorded {
 
 const recorded: Recorded[] = [];
 let tokenResponse: () => { status: number; body: unknown } = () => ({ status: 500, body: {} });
+let revokeResponse: () => { status: number; body: unknown } = () => ({ status: 200, body: null });
 let account: () => { status: number; body: unknown } = () => ({
   status: 200,
   body: { account_id: "dbid:priya", email: "Priya@Acme.com", email_verified: true, name: { display_name: "Priya" } },
@@ -30,7 +31,12 @@ const server: Server = createServer(async (req, res) => {
   for await (const chunk of req) chunks.push(chunk as Buffer);
   const text = Buffer.concat(chunks).toString("utf8");
   recorded.push({ path: req.url ?? "", headers: req.headers, form: Object.fromEntries(new URLSearchParams(text)) });
-  const { status, body } = req.url === "/2/users/get_current_account" ? account() : tokenResponse();
+  const { status, body } =
+    req.url === "/2/users/get_current_account"
+      ? account()
+      : req.url === "/2/auth/token/revoke"
+        ? revokeResponse()
+        : tokenResponse();
   res.writeHead(status, { "Content-Type": "application/json" });
   res.end(JSON.stringify(body));
 });
@@ -47,6 +53,7 @@ const { dropboxProvider } = await import("./dropbox");
 const { OAuth2AuthorizationError } = await import("./oauth2");
 const { connectAvailable, providerEntry } = await import("./providers");
 const { getConfig } = await import("../config");
+const { createLogger } = await import("../lib/logger");
 
 const TOKENS = {
   access_token: "sl.access-1",
@@ -152,6 +159,40 @@ describe.skipIf(!databaseUrl)("Dropbox on the OAuth 2.0 helper (real database, l
     recorded.length = 0;
     expect((await dropboxProvider.getAccessToken(ref, { forceRefresh: true })).accessToken).toBe("sl.access-3");
     expect(recorded[0].form).toMatchObject({ refresh_token: "dropbox-refresh-1" });
+  });
+
+  it("revokes the grant at Dropbox on disconnect, with a fresh access token, and deletes the credential", async () => {
+    const completed = await connect(t.userIds.viewer);
+    tokenResponse = () => ({
+      status: 200,
+      body: { access_token: "sl.access-revoke", token_type: "bearer", expires_in: 14400 },
+    });
+    recorded.length = 0;
+    const result = await providerEntry("dropbox")!.revoke(completed.connection, createLogger({ level: "silent" }), {
+      revokedByUserId: t.userIds.viewer,
+    });
+    expect(result).toEqual({ upstreamRevoked: true });
+    expect(recorded.map((r) => r.path)).toEqual(["/oauth2/token", "/2/auth/token/revoke"]);
+    expect(recorded[1].headers.authorization).toBe("Bearer sl.access-revoke");
+    await expect(
+      prisma.connection.findUniqueOrThrow({ where: { id: completed.connection.id } }),
+    ).resolves.toMatchObject({ status: "REVOKED" });
+  });
+
+  it("NEGATIVE: still disconnects when Dropbox refuses the revoke", async () => {
+    const completed = await connect(t.userIds.viewer);
+    revokeResponse = () => ({ status: 401, body: { error_summary: "invalid_access_token/" } });
+    try {
+      const result = await providerEntry("dropbox")!.revoke(completed.connection, createLogger({ level: "silent" }), {
+        revokedByUserId: null,
+      });
+      expect(result).toEqual({ upstreamRevoked: false });
+      await expect(
+        prisma.connection.findUniqueOrThrow({ where: { id: completed.connection.id } }),
+      ).resolves.toMatchObject({ status: "REVOKED" });
+    } finally {
+      revokeResponse = () => ({ status: 200, body: null });
+    }
   });
 
   it("NEGATIVE: refuses a connect without a refresh token, and stores nothing", async () => {

@@ -142,4 +142,3 @@ export function microsoftDefinition(
 }
 
 export const microsoftProvider = createOAuth2Provider(microsoftDefinition());
-
