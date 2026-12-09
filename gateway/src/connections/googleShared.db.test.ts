@@ -97,22 +97,13 @@ describe.skipIf(!databaseUrl)("one Google connection for Gmail and Calendar (rea
       orderBy: { createdAt: "asc" },
     });
 
-  it("asks for every Google connector's scopes without ?connector, and only one connector's with it", async () => {
-    const all = (await start()).searchParams;
-    expect(all.get("scope")!.split(" ")).toEqual([
-      "openid",
-      "email",
-      "https://www.googleapis.com/auth/calendar.events",
-      "https://www.googleapis.com/auth/calendar.events.readonly",
-      "https://www.googleapis.com/auth/drive",
-      "https://www.googleapis.com/auth/drive.readonly",
-      "https://www.googleapis.com/auth/gmail.compose",
-      "https://www.googleapis.com/auth/gmail.readonly",
-      "https://www.googleapis.com/auth/gmail.send",
-      "https://www.googleapis.com/auth/spreadsheets",
-      "https://www.googleapis.com/auth/spreadsheets.readonly",
-    ]);
-    expect(all.get("include_granted_scopes")).toBe("true");
+  it("refuses a start that names no connector, and asks for only the named connector's scopes", async () => {
+    // Google serves four connectors; a bare link must not open a consent screen for all of them,
+    // full Drive access included.
+    const bare = await request(app).get("/v1/connections/google/start").set(as());
+    expect(bare.status).toBe(400);
+    expect(bare.body).toMatchObject({ error: { code: "connector_required" } });
+    expect(await prisma.oAuthState.count({ where: { tenantId: t.tenantId, connectorId: "google" } })).toBe(0);
 
     const calendar = (await start({ connector: "calendar" })).searchParams;
     expect(calendar.get("scope")!.split(" ")).toEqual(["openid", "email", EVENTS, EVENTS_READONLY]);

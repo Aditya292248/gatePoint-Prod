@@ -4343,14 +4343,9 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
           "nextPageToken": {
             "type": "string",
           },
-          "withheld": {
-            "minimum": 0,
-            "type": "integer",
-          },
         },
         "required": [
           "issues",
-          "withheld",
         ],
         "type": "object",
       },
@@ -5021,14 +5016,9 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
           "nextCursor": {
             "type": "string",
           },
-          "withheld": {
-            "minimum": 0,
-            "type": "integer",
-          },
         },
         "required": [
           "issues",
-          "withheld",
         ],
         "type": "object",
       },
@@ -8016,6 +8006,9 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
       {
         "additionalProperties": false,
         "properties": {
+          "hasMore": {
+            "type": "boolean",
+          },
           "matches": {
             "items": {
               "additionalProperties": false,
@@ -8071,24 +8064,11 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
           "page": {
             "type": "integer",
           },
-          "pages": {
-            "type": "integer",
-          },
-          "total": {
-            "minimum": 0,
-            "type": "integer",
-          },
-          "withheld": {
-            "minimum": 0,
-            "type": "integer",
-          },
         },
         "required": [
           "matches",
-          "withheld",
-          "total",
           "page",
-          "pages",
+          "hasMore",
         ],
         "type": "object",
       },

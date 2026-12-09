@@ -398,6 +398,19 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     if (returnPath === undefined) {
       throw new HttpError(400, "invalid_return_to", "return_to must be a relative path in the web app.");
     }
+    // A provider that serves several connectors (Google: Gmail, Calendar, Drive, Sheets) is connected
+    // one connector at a time, so a bare link cannot ask for all of them at once (full Drive access
+    // included) and land the user on a consent screen for more than they meant to connect.
+    if (input.connectorId === undefined) {
+      const served = await connectorsFor();
+      if (served.length > 1) {
+        throw new HttpError(
+          400,
+          "connector_required",
+          `${definition.name} serves ${served.map((manifest) => manifest.id).join(", ")}: name one with ?connector=.`,
+        );
+      }
+    }
     const scopes = await scopesFor(input.connectorId);
     const state = randomBytes(32).toString("base64url");
     // 64 characters, inside RFC 7636's 43-128. Stored even without PKCE (the column is required).

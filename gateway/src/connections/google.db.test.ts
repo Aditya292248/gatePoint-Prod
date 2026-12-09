@@ -70,8 +70,12 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
     google.clearGoogleAccessTokenCache();
   });
 
+  // ?connector=gmail unless a case names another, as the dashboard's Connect button always sends one.
   async function start(token: string, query: Record<string, string> = {}): Promise<URL> {
-    const response = await request(app).get("/v1/connections/google/start").query(query).set(as(token));
+    const response = await request(app)
+      .get("/v1/connections/google/start")
+      .query({ connector: "gmail", ...query })
+      .set(as(token));
     expect(response.status, JSON.stringify(response.body)).toBe(302);
     return new URL(response.headers.location);
   }
