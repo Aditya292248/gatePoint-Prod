@@ -835,13 +835,23 @@ const hostnameOf = (value: string): string | null => {
   }
 };
 
+const isLocalHostname = (hostname: string): boolean =>
+  hostname === "localhost" ||
+  hostname.endsWith(".localhost") ||
+  hostname === "127.0.0.1" ||
+  hostname === "[::1]" ||
+  hostname === "::1";
+
+/** The variables that move a connect callback; Google's sign-in callback follows its connect one. */
+const CONNECT_CALLBACK_OVERRIDES = ["GOOGLE_REDIRECT_URI", "GITHUB_REDIRECT_URI", "SLACK_REDIRECT_URI"] as const;
+
 /**
- * A warning for boot when provider callbacks would land on another host than the web UI: callbacks
- * follow PUBLIC_BASE_URL unless overridden, and Connect's (and Sign in with Google's) need the
- * browser's session cookies, which are set on the host the web UI is served from. Typical cause: a
- * stack that set PUBLIC_BASE_URL to a tunnel for MCP clients but is used from localhost, which until
- * callbacks followed PUBLIC_BASE_URL sent Google http://localhost/... by default. Null when every
- * callback without an override is on the web UI's host.
+ * A warning for boot in the one setup that moving callbacks off localhost breaks: PUBLIC_BASE_URL is a
+ * public host (a tunnel for MCP clients) while the web UI is used on localhost, so the browser's
+ * Gatepoint session is on localhost and a callback on the public host cannot see it. Until callbacks
+ * followed PUBLIC_BASE_URL, Google's defaulted to localhost. Two public hosts (a web UI and an API on
+ * their own domains) are a deployment choice the gateway cannot judge, so they get no warning. Null
+ * when there is nothing to say, or every connect callback is overridden.
  */
 export function callbackHostWarning(
   source: NodeJS.ProcessEnv,
@@ -850,16 +860,13 @@ export function callbackHostWarning(
 ): string | null {
   const web = hostnameOf(webAppUrl);
   const callbacks = hostnameOf(publicBaseUrl);
-  if (!web || !callbacks || web === callbacks) return null;
-  const following = Object.values(CALLBACK_OVERRIDES)
-    .flatMap((byPath) => Object.values(byPath))
-    .filter((name) => !optional(source[name]));
+  if (!web || !callbacks || !isLocalHostname(web) || isLocalHostname(callbacks)) return null;
+  const following = CONNECT_CALLBACK_OVERRIDES.filter((name) => !optional(source[name]));
   if (!following.length) return null;
   return (
-    `Provider callbacks go to PUBLIC_BASE_URL (${callbacks}), but the web UI is on ${web} (WEB_APP_URL): ` +
-    `Connect account and Sign in with Google need the browser's Gatepoint session, which usually lives on the web ` +
-    `UI's host. Use one host for both, or set ` +
-    `${following.join(", ")} to callback URLs on ${web}.`
+    `Provider callbacks go to PUBLIC_BASE_URL (${callbacks}), but the web UI is on ${web}: Connect account and ` +
+    `Sign in with Google need the browser's Gatepoint session, which is on ${web}. Open the web UI through ` +
+    `${callbacks}, or set ${following.join(", ")} (for the providers you use) to callback URLs on ${web}.`
   );
 }
 

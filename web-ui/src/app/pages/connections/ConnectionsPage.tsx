@@ -812,8 +812,11 @@ const ConnectionsPage: React.FC = () => {
       // A setup problem (a callback URL or client the provider refuses): the fix goes with the message.
       if (tool && SETUP_ERROR_CODES.has(callback.code)) {
         notice.fixFor = tool;
-        const canFix = !!setting && setting.source !== 'env';
-        notice.text += ` ${setupErrorNextStep(callback.code, provider, canFix, setting?.callbackUrls.length ?? 0)}`;
+        notice.text += ` ${setupErrorNextStep(
+          callback.code,
+          provider,
+          setting ? { source: setting.source, callbackUrls: setting.callbackUrls.length } : null,
+        )}`;
       }
     }
   }

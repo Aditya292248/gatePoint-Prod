@@ -160,14 +160,17 @@ export type OAuth2ConnectionErrorCode =
   | "credential_missing"
   | "invalid_grant"
   | "client_rejected"
+  | "client_changed"
   | "token_refresh_failed";
 
 /**
  * getAccessToken() could not produce an access token. `invalid_grant` (the user revoked access, or
  * the refresh token expired) and `credential_missing` also mark the Connection ERROR;
  * `token_refresh_failed` is treated as transient and changes nothing. `client_rejected` (the provider
- * refuses the gateway's app credentials: edited to another app, or the app was deleted) changes
- * nothing either: the connection works again once an instance admin fixes the setup.
+ * does not know the gateway's client, or its secret is wrong) changes nothing either: the connection
+ * works again once an instance admin fixes the setup. `client_changed` (the client is valid but the
+ * refresh token was issued to another one: the setup moved to another app) marks the Connection ERROR,
+ * since only reconnecting through the new app fixes it.
  */
 export class OAuth2ConnectionError extends Error {
   constructor(
@@ -186,6 +189,7 @@ const BROKEN_CONNECTION_CODES: ReadonlySet<OAuth2ConnectionErrorCode> = new Set(
   "credential_missing",
   "connection_inactive",
   "connection_not_found",
+  "client_changed",
 ]);
 
 /** Whether a token error means the user must reconnect (rather than try again later). */
@@ -841,6 +845,16 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       );
     }
 
+    if (oauthError?.error === "unauthorized_client") {
+      // The client is valid (saving checks it with the provider) but this token is not its own.
+      await markConnectionError(connection, "unauthorized_client");
+      log.warn({ status }, `${definition.name} refused a token issued to another app; connection marked ERROR`);
+      throw new OAuth2ConnectionError(
+        "client_changed",
+        `${definition.name} refused this connection's token: it was issued to another ${definition.name} app than the one this gateway now uses. The user must reconnect.`,
+        id,
+      );
+    }
     if (setupErrorOf(oauthError?.error) === "invalid_client") {
       log.warn({ status, oauthError: oauthError?.error }, `${definition.name} refused the gateway's app credentials`);
       throw new OAuth2ConnectionError(

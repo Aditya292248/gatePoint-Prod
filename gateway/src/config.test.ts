@@ -290,15 +290,17 @@ describe("loadConfig", () => {
       expect(loadConfig(sameOrigin).google?.signInRedirectUri).toBe("https://gp.example.com/v1/portal/google/callback");
     });
 
-    it("warns at boot when callbacks would land on another host than the web UI, and not otherwise", () => {
+    it("warns at boot when callbacks go to a public host while the web UI is on localhost, and not otherwise", () => {
       const warning = callbackHostWarning({}, "https://tunnel.example.com", "http://localhost:5173");
       expect(warning).toContain("tunnel.example.com");
       expect(warning).toContain("GOOGLE_REDIRECT_URI");
-      // Negative cases: one host (ports do not matter to cookies), or every callback overridden.
+      expect(warning).not.toContain("GOOGLE_SIGNIN_REDIRECT_URI");
+      // Negative cases: one host (ports do not matter to cookies); a web UI and an API on their own
+      // public domains; every connect callback overridden (Google's sign-in one follows its connect one).
       expect(callbackHostWarning({}, "http://localhost:3000", "http://localhost:5173")).toBeNull();
+      expect(callbackHostWarning({}, "https://api.example.com", "https://app.example.com")).toBeNull();
       const overridden = {
         GOOGLE_REDIRECT_URI: "http://localhost:3000/v1/connections/google/callback",
-        GOOGLE_SIGNIN_REDIRECT_URI: "http://localhost:3000/v1/portal/google/callback",
         GITHUB_REDIRECT_URI: "http://localhost:3000/v1/connections/github/callback",
         SLACK_REDIRECT_URI: "http://localhost:3000/v1/dashboard/slack/callback",
       };

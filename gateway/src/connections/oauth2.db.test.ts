@@ -251,6 +251,27 @@ describe.skipIf(!databaseUrl)(
       });
     });
 
+    it("marks a token issued to another app (the setup moved to a new app) ERROR, so the user reconnects", async () => {
+      const { completed } = await connect(t.userIds.admin, {
+        access_token: "notion-access-8",
+        refresh_token: "notion-refresh-8",
+        workspace_id: "ws-8",
+        workspace_name: "Acme sales",
+      });
+      const ref = { tenantId: t.tenantId, connectionId: completed.connection.id };
+      tokenResponse = () => ({
+        status: 400,
+        body: { error: "unauthorized_client", error_description: "Unauthorized" },
+      });
+      await expect(provider.getAccessToken(ref, { forceRefresh: true })).rejects.toMatchObject({
+        code: "client_changed",
+      });
+      expect(await prisma.connection.findUniqueOrThrow({ where: { id: ref.connectionId } })).toMatchObject({
+        status: "ERROR",
+        lastError: "unauthorized_client",
+      });
+    });
+
     it("NEGATIVE: a token endpoint that refuses the client names it invalid_client, and nothing is stored", async () => {
       const before = await prisma.connection.count({ where: { tenantId: t.tenantId } });
       tokenResponse = () => ({ status: 401, body: { error: "invalid_client" } });

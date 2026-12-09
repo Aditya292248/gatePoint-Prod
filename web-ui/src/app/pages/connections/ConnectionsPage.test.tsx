@@ -1684,6 +1684,23 @@ describe('Recovering from a provider app that is set up wrong', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(step);
   });
 
+  it('tells an instance admin to fix credentials the environment sets in the environment, not to ask anyone', async () => {
+    const envGoogle = providerWire(
+      'google',
+      'env',
+      { clientId: 'env-client.apps.googleusercontent.com', clientSecret: { set: true } },
+      { connect: { connected: true, last_attempt_unfinished_at: null } },
+    );
+    renderPage({
+      path: '/connections/gmail?error=invalid_client&connector=gmail',
+      admin: true,
+      providers: [envGoogle],
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("This server's environment sets Google: correct the values there and restart");
+    expect(alert).not.toHaveTextContent('Ask whoever runs this Gatepoint server');
+  });
+
   it.each(['redirect_uri_mismatch', 'invalid_client'])(
     'tells a member to ask whoever runs the server about ?error=%s, never to use setup they cannot open (negative case)',
     async (code) => {
