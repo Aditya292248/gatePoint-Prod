@@ -74,10 +74,11 @@ const CONNECT_ERRORS: Record<string, (tool: string, provider: string) => string>
     `The Gatepoint app wasn't installed on any GitHub account, so nothing was connected. Start again with Connect ${tool} and install it on the repositories agents may use.`,
   install_requested: () =>
     'The install is waiting for an owner of that GitHub organization to approve it. Connect again once they have.',
+  // What to do next depends on who reads it: setupErrorNextStep.
   redirect_uri_mismatch: (_tool, provider) =>
-    `${provider} refused the callback URL Gatepoint sent: it isn't registered on the ${provider} app. Register Gatepoint's callback URL in ${provider}'s settings, then connect again.`,
+    `${provider} refused the callback URL Gatepoint sent: it isn't registered on the ${provider} app.`,
   invalid_client: (_tool, provider) =>
-    `${provider} doesn't recognize the app credentials saved in Gatepoint (the client ID or secret is wrong, or the app was deleted). Check them in Edit setup, then connect again.`,
+    `${provider} doesn't recognize the app credentials saved in Gatepoint (the client ID or secret is wrong, the app was deleted, or it isn't allowed this kind of sign-in).`,
 };
 
 /**
@@ -85,6 +86,22 @@ const CONNECT_ERRORS: Record<string, (tool: string, provider: string) => string>
  * the page shows the fix (the callback URLs to register, the provider's settings, Edit setup) with them.
  */
 export const SETUP_ERROR_CODES: ReadonlySet<string> = new Set(['redirect_uri_mismatch', 'invalid_client']);
+
+/**
+ * The next step after a setup error, for who is reading: an instance admin fixes it with what the
+ * page shows next to the message (the callback URLs, Edit setup); anyone else asks them.
+ */
+export const setupErrorNextStep = (
+  code: string,
+  provider: string,
+  canEditSetup: boolean,
+  callbackUrls: number,
+): string =>
+  !canEditSetup
+    ? 'Ask whoever runs this Gatepoint server to check its setup.'
+    : code === 'redirect_uri_mismatch'
+      ? `Register ${callbackUrls > 1 ? 'the callback URLs below' : 'the callback URL below'} at ${provider}, then connect again.`
+      : 'Check them in Edit setup, then connect again.';
 
 /** The banner for a connect that left for the provider and never came back to Gatepoint. */
 export const unfinishedConnectMessage = (provider: string, callbackUrls: number): string =>

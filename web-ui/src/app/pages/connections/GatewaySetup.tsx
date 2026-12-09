@@ -15,7 +15,7 @@
 //   user's saved Gatepoint login into them (Chrome put the workspace name in GitHub's App ID and the account
 //   password in its Client secret). Secrets ask for a new password, which Chrome never fills with a saved one;
 //   every field and the form carry the opt-outs 1Password, LastPass and Dashlane read.
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { ExternalLink, KeyRound } from 'lucide-react';
 import { Button, useToast } from '../../../ui';
 import { lastUsedText } from '../../data/relativeTime';
@@ -34,6 +34,8 @@ import {
 /** Where a provider stands: not set up, set up (connected or not yet), or its last connect never came back. */
 function statusOf(provider: ProviderSettings): { tone: StatusTone; label: string } {
   if (!provider.configured) return { tone: 'block', label: 'Not set up' };
+  // An older gateway says nothing about connecting.
+  if (!provider.connect) return { tone: 'done', label: 'Set up' };
   if (provider.connect.lastAttemptUnfinishedAt) return { tone: 'wait', label: "Last connect attempt didn't finish" };
   return provider.connect.connected
     ? { tone: 'done', label: 'Set up — connected' }
@@ -78,7 +80,8 @@ const ProviderForm: React.FC<{
   provider: ProviderSettings;
   vaultConfigured: boolean;
   onSaved: () => void;
-}> = ({ provider, vaultConfigured, onSaved }) => {
+  onRemoved: () => void;
+}> = ({ provider, vaultConfigured, onSaved, onRemoved }) => {
   const { toast } = useToast();
   // The same provider's form can be on the page twice (Gateway setup and a tool's setup dialog).
   const formId = useId();
@@ -91,6 +94,15 @@ const ProviderForm: React.FC<{
   const [busy, setBusy] = useState<'save' | 'clear' | null>(null);
   // Remove provider asks once more: Connect stops for everyone until it is set up again.
   const [confirmRemove, setConfirmRemove] = useState(false);
+  // Focus follows the confirm step: to its Cancel when it opens, back to Remove provider when it closes.
+  const removeRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const confirmShown = useRef(false);
+  useEffect(() => {
+    if (confirmRemove) cancelRef.current?.focus();
+    else if (confirmShown.current) removeRef.current?.focus();
+    confirmShown.current = confirmRemove;
+  }, [confirmRemove]);
   const [error, setError] = useState<string | null>(null);
   // The fields the provider refused on the last save, marked invalid and pointed at the message.
   const [refused, setRefused] = useState<string[]>([]);
@@ -125,7 +137,7 @@ const ProviderForm: React.FC<{
     try {
       await clearProviderSettings(provider.id);
       toast({ title: `${provider.name} removed`, description: 'Its saved setup is gone.', tone: 'success' });
-      onSaved();
+      onRemoved();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not remove them. Try again.');
     } finally {
@@ -200,6 +212,7 @@ const ProviderForm: React.FC<{
         </Button>
         {provider.source === 'dashboard' && !confirmRemove ? (
           <Button
+            ref={removeRef}
             type="button"
             variant="secondary"
             size="sm"
@@ -213,12 +226,12 @@ const ProviderForm: React.FC<{
       {provider.source === 'dashboard' && confirmRemove ? (
         <div role="group" aria-label={`Remove ${provider.name}`} className="flex flex-wrap items-center gap-2">
           <p className="text-gp-fg-1">
-            Remove {provider.name}&apos;s saved setup? No one can connect through {provider.name} until it is set up
-            again.
+            Remove {provider.name}&apos;s saved setup? No one can connect through {provider.name}, and accounts already
+            connected through it stop working, until it is set up again.
           </p>
           <Button
             type="button"
-            variant="primary"
+            variant="danger"
             size="sm"
             loading={busy === 'clear'}
             disabled={busy !== null}
@@ -227,6 +240,7 @@ const ProviderForm: React.FC<{
             Remove {provider.name}
           </Button>
           <Button
+            ref={cancelRef}
             type="button"
             variant="ghost"
             size="sm"
@@ -248,9 +262,11 @@ export const ProviderSetup: React.FC<{
   /** The tools that connect through this provider. */
   tools: Tool[];
   onSaved: () => void;
+  /** After Remove provider; onSaved when left out. */
+  onRemoved?: () => void;
   /** Leave out the name and status row, for a dialog whose title already names the provider. */
   bare?: boolean;
-}> = ({ provider, vaultConfigured, tools, onSaved, bare = false }) => {
+}> = ({ provider, vaultConfigured, tools, onSaved, onRemoved, bare = false }) => {
   const status = statusOf(provider);
   return (
     <section
@@ -293,11 +309,13 @@ export const ProviderSetup: React.FC<{
           <EnvironmentValues provider={provider} />
         ) : (
           <ProviderForm
-            // A fresh form after each save, so it shows what the gateway now holds.
-            key={`${provider.source}:${JSON.stringify(provider.values)}:${JSON.stringify(provider.secretsSet)}`}
+            // A fresh form after each save (a replaced secret changes only updatedAt), so it shows what the
+            // gateway now holds and no typed secret lingers.
+            key={`${provider.source}:${provider.updatedAt}:${JSON.stringify(provider.values)}:${JSON.stringify(provider.secretsSet)}`}
             provider={provider}
             vaultConfigured={vaultConfigured}
             onSaved={onSaved}
+            onRemoved={onRemoved ?? onSaved}
           />
         )}
       </div>

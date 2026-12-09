@@ -31,8 +31,11 @@ export interface ProviderSettings {
   secretsSet: Record<string, boolean>;
   /** When the dashboard's values were last saved (ISO), or null when it holds none. */
   updatedAt: string | null;
-  /** Whether connecting through this provider has worked, and whether the newest attempt never came back. */
-  connect: { connected: boolean; lastAttemptUnfinishedAt: string | null };
+  /**
+   * Whether connecting through this provider has worked since its setup was saved, and whether the
+   * newest attempt never came back; null from a gateway that does not report it (nothing is known).
+   */
+  connect: { connected: boolean; lastAttemptUnfinishedAt: string | null } | null;
 }
 
 export interface ProviderSettingsList {
@@ -77,11 +80,13 @@ function fromWire(provider: WireProvider): ProviderSettings {
     values,
     secretsSet,
     updatedAt: provider.updated_at ?? null,
-    // A gateway from before connect status: nothing known, so nothing is claimed.
-    connect: {
-      connected: provider.connect?.connected ?? false,
-      lastAttemptUnfinishedAt: provider.connect?.last_attempt_unfinished_at ?? null,
-    },
+    // A gateway from before connect status: nothing known, so nothing is claimed (and no pre-flight).
+    connect: provider.connect
+      ? {
+          connected: provider.connect.connected === true,
+          lastAttemptUnfinishedAt: provider.connect.last_attempt_unfinished_at ?? null,
+        }
+      : null,
   };
 }
 
