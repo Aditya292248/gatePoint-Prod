@@ -21,7 +21,7 @@ const AgentsPage = lazy(() => import('./app/pages/agents/AgentsPage'));
 const SettingsPage = lazy(() => import('./app/pages/settings/SettingsPage'));
 
 /** Sends an old address to the page that replaced it, keeping the query (the gateway's Slack callback adds one). */
-function Moved({ to }) {
+function Moved({ to }: { to: string }) {
   const { search } = useLocation();
   return <Navigate to={`${to}${search}`} replace />;
 }
