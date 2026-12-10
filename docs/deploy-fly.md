@@ -279,7 +279,7 @@ It's the production setup with these differences:
 
 - **Its own apps:** `gatepoint-staging` (web, [deploy/fly/staging-web/fly.toml](../deploy/fly/staging-web/fly.toml)) and `gatepoint-staging-gateway` (private, [deploy/fly/staging-gateway/fly.toml](../deploy/fly/staging-gateway/fly.toml)). `pnpm test:repo` fails if they drift from the production files in anything else.
 - **Its own database and secrets.** Nothing is shared with production.
-- **Both apps stop when idle** and start on the next request. The first page after a quiet spell takes several seconds, or answers `502` once: reload. A held approval can be cut short by a stop.
+- **The web app stops when idle** and starts on the next request, in about a second. The gateway stays on, as in production: a stopped one would need about 20 s to start (its `prisma migrate deploy` waits for the paused database), longer than Fly's proxy waits. It runs with 512 MB, half of production's.
 - **No volume**: all three bootstrap secrets are Fly secrets.
 - **A password in front of the site.** The browser asks for user `staging` and the web app's `GATEPOINT_SITE_PASSWORD` before it shows the web UI or lets it call `/v1`. Behind it, sign-up is open: create an account with any email and password. The endpoints MCP clients and health checks call (`/mcp`, the OAuth endpoints, `/readyz`, `/llms.txt`) skip the password; they have their own auth, or nothing to protect. Production sets no password, so it has no gate.
 - **The `fly.dev` address**, with no custom domain. Cookies and OAuth work there because the staging gateway's URLs name it. Google sign-in and provider connections need their own OAuth clients registered with `https://gatepoint-staging.fly.dev/...` callbacks.
@@ -326,7 +326,7 @@ It's the production setup with these differences:
    fly tokens create deploy -a gatepoint-staging -x 8760h
    ```
 
-   Add them as repository secrets `FLY_STAGING_GATEWAY_TOKEN` and `FLY_STAGING_WEB_TOKEN` (**Settings → Secrets and variables → Actions**, or `gh secret set FLY_STAGING_GATEWAY_TOKEN`). They expire after a year.
+   Add them as repository secrets `FLY_STAGING_GATEWAY_TOKEN` and `FLY_STAGING_WEB_TOKEN` (**Settings → Secrets and variables → Actions**, or `gh secret set FLY_STAGING_GATEWAY_TOKEN`). They expire after a year. Anyone who can push a branch can run the workflow, and a workflow file on that branch can read both tokens. That only reaches the staging apps, but give write access accordingly.
 
 ### Run it
 

@@ -526,7 +526,7 @@ describe("deploy/fly: the staging apps", () => {
   const stagingWeb = flyConfig("staging-web");
   const stagingOrigin = `https://${stagingWeb.app}.fly.dev`;
   const workflow = read(".github/workflows/deploy-staging.yml");
-  // Stops when idle and starts on the next request.
+  // The web app stops when idle and starts on the next request (nginx starts in under a second).
   const autoStop = { auto_stop_machines: "stop", auto_start_machines: true, min_machines_running: 0 };
 
   it("never shares an app with production", () => {
@@ -534,14 +534,14 @@ describe("deploy/fly: the staging apps", () => {
     assert.equal(new Set(names).size, 4, names.join(", "));
   });
 
-  it("the staging gateway is production's, except its name, its fly.dev origin, auto-stop and no volume", () => {
+  it("the staging gateway is production's, except its name, its fly.dev origin, its memory and no volume", () => {
     const productionOrigin = new URL(gateway.env.PUBLIC_BASE_URL).origin;
     const expected = structuredClone(gateway);
     expected.app = stagingGateway.app;
     for (const [name, value] of Object.entries(expected.env)) {
       expected.env[name] = value.replaceAll(productionOrigin, stagingOrigin);
     }
-    expected.services = expected.services.map((service) => ({ ...service, ...autoStop }));
+    expected.vm = expected.vm.map((vm) => ({ ...vm, memory: "512mb" }));
     delete expected.mounts;
     assert.deepEqual(stagingGateway, expected);
     assert.equal(stagingGateway.env.PUBLIC_BASE_URL, stagingOrigin);

@@ -44,8 +44,8 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_STAGING_WEB_TOKEN }}
 
-      # /readyz goes through the web app's nginx to the gateway, which checks the database. Both apps stop when
-      # idle, so the first answer can take a while.
+      # /readyz goes through the web app's nginx to the gateway, which checks the database. The new machines can
+      # take a moment to answer.
       - name: Check that staging answers
         id: smoke
         run: |
@@ -63,6 +63,7 @@ jobs:
       # The web app's GATEPOINT_SITE_PASSWORD secret puts the site behind a password. Without the password, the
       # UI must answer 401.
       - name: Check that the password gate is on
+        id: gate
         run: |
           code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$STAGING_URL/")
           if [ "$code" != 401 ]; then
@@ -76,12 +77,16 @@ jobs:
           REF: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
           SMOKE: ${{ steps.smoke.outcome }}
+          GATE: ${{ steps.gate.outcome }}
         run: |
           {
             echo "## Staging"
             echo
-            if [ "$SMOKE" = success ]; then
+            if [ "$SMOKE" = success ] && [ "$GATE" = success ]; then
               echo "**$STAGING_URL** is running \`$REF\` (\`${SHA:0:7}\`)."
+            elif [ "$SMOKE" = success ]; then
+              echo "$STAGING_URL is running \`$REF\` (\`${SHA:0:7}\`), but it is **not behind its password**."
+              echo "Set GATEPOINT_SITE_PASSWORD on the staging web app."
             else
               echo "The deploy of \`$REF\` (\`${SHA:0:7}\`) did not finish, or $STAGING_URL/readyz did not answer."
               echo "Staging may still be running the previous branch, or be half updated."

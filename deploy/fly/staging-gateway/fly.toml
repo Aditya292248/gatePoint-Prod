@@ -35,12 +35,12 @@ kill_timeout = "15s"
 [[services]]
   internal_port = 3000
   protocol = "tcp"
-  # staging: stops when idle, to save money, and starts on the next request (which then waits for the image's
-  # `prisma migrate deploy` and the database to wake). A held approval or a sweeper can be cut short by a stop;
-  # production stays always on for that reason.
-  auto_stop_machines = "stop"
+  # Always on, as in production. A stopped gateway needs about 20 s to start (the image's `prisma migrate deploy`
+  # waits for the paused staging database to wake), and Fly's proxy gives up after about 8 s, so the first
+  # request after idle would get a 502. Held approvals and the sweepers also need a running machine.
+  auto_stop_machines = false
   auto_start_machines = true
-  min_machines_running = 0
+  min_machines_running = 1
 
   [[services.ports]]
     port = 3000
@@ -58,4 +58,5 @@ kill_timeout = "15s"
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "1gb"
+  # staging: half of production's, to save money. The gateway uses about 230 MB.
+  memory = "512mb"

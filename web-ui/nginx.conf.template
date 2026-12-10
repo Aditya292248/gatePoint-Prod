@@ -41,6 +41,8 @@ server {
     # `auth_basic off` below marks what MCP clients, agents and health checks call: staging's password
     # gate (docker-entrypoint.d/40-gatepoint-site-password.sh) leaves those alone, since they have their
     # own auth or nothing to protect. Without the gate, as in production and compose, it changes nothing.
+    # Anything a third party calls under /v1 (Slack events, for one, once the gateway serves them at
+    # /v1/slack/) needs its own location with `auth_basic off`, or the gate refuses it on staging.
 
     location /v1/ {
         if ($gp_root_header) { return 403; }
