@@ -46,17 +46,17 @@ function walk(value: unknown, limits: WalkLimits, depth: number, key?: string): 
 
   if (Array.isArray(value)) {
     // Strings in an array are hidden by the array's own key (attachments: [{ contentBase64 }] or note: ["…"]).
-    const kept = value.slice(0, limits.maxArrayItems).map((entry) => walk(entry, limits, depth + 1, key));
+    const kept = value.slice(0, limits.maxItems).map((entry) => walk(entry, limits, depth + 1, key));
     const more = value.length - kept.length;
     return more > 0 ? [...kept, `[${more} more item${more === 1 ? "" : "s"} not shown]`] : kept;
   }
 
   const entries = Object.entries(value as Record<string, unknown>);
   const result: Record<string, unknown> = {};
-  for (const [name, entry] of entries.slice(0, limits.maxObjectKeys)) {
-    result[clean(name, { ...limits, maxStringChars: limits.maxKeyChars })] = walk(entry, limits, depth + 1, name);
+  for (const [name, entry] of entries.slice(0, limits.maxItems)) {
+    result[clean(name, limits)] = walk(entry, limits, depth + 1, name);
   }
-  const more = entries.length - limits.maxObjectKeys;
+  const more = entries.length - limits.maxItems;
   if (more > 0) result["…"] = `[${more} more field${more === 1 ? "" : "s"} not shown]`;
   return result;
 }
@@ -83,15 +83,8 @@ export function detailValue(value: unknown): DisplayValue {
 /** A one-line preview of a value for a table cell, at most preview.maxChars long; null for no value. */
 export function previewOf(value: unknown, maxChars: number = LOGS_CONFIG.preview.maxChars): string | null {
   if (value === null || value === undefined) return null;
-  // Strings are bounded before stringifying, so a huge value never becomes a huge string here.
-  const redacted = redactForDisplay(value, {
-    ...LOGS_CONFIG.detail,
-    maxStringChars: maxChars,
-    maxDepth: 4,
-    maxArrayItems: 10,
-    maxObjectKeys: 20,
-    oneLine: true,
-  });
+  // The drawer's bounds with short strings, so a huge value never becomes a huge string here.
+  const redacted = redactForDisplay(value, { ...LOGS_CONFIG.detail, maxStringChars: maxChars, oneLine: true });
   const text = typeof redacted === "string" ? redacted : JSON.stringify(redacted);
   return displayText(text ?? "", maxChars);
 }

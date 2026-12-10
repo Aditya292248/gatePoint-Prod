@@ -365,7 +365,6 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
       ["blocked", ["blocked", "withheld"]],
       ["failed", ["failed"]],
       ["outcome_unknown", ["unknown"]],
-      ["redacted", []],
     ])("filters status %s to exactly its rows", async (status, names) => {
       const rows = (await allPages(100, { status })).flat();
       expect(rows.map((row) => row.id).sort()).toEqual(names.map((name) => ids[name]).sort());
@@ -389,14 +388,13 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
 
       const window = (await allPages(100, { from: at(14.5).toISOString(), to: at(11.5).toISOString() })).flat();
       expect(window.map((row) => row.id)).toEqual([ids.failed, ids.unknown, ids.approved]);
-
-      const prompts = await list(a.tokens.viewer, { type: "prompt" });
-      expect(prompts.body).toEqual({ entries: [], nextCursor: null });
     });
 
     it("refuses unknown filters, statuses, connectors and a reversed range with 400", async () => {
       for (const query of [
         { status: "exploded" },
+        { status: "redacted" },
+        { type: "prompt" },
         { connector_id: "nope" },
         { sort: "agent" },
         { anything: "x" },
@@ -440,7 +438,6 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
         to: ["billing@evil-payments.com"],
         note: `[text, ${secretNote.length} characters, not shown]`,
       });
-      expect(entry.timing.requestedAt).toBe(entry.at);
       expect(entry.timing.approvalWaitMs).toBeGreaterThanOrEqual(0);
       expect(entry.events.map((event: { kind: string; line: string }) => [event.kind, event.line])).toEqual([
         ["call.requested", "Claude · Priya asked to forward an email to billing@evil-payments.com"],

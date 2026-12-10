@@ -20,10 +20,10 @@ export type LogActorKind = "user" | "agent" | "llm";
  * allowed: ran without asking. asked: waiting for a person. approved / denied / expired: a person was
  * asked and said yes, said no, or nobody answered in time. blocked: a rule refused it (before it ran,
  * or withheld its result). failed: it ran and failed. outcome_unknown: the gateway stopped while it
- * ran. redacted: reserved for guardrail events whose content was redacted.
+ * ran. A guardrail source adds its own (such as "redacted") here and in whereForStatus.
  */
 export type LogStatus =
-  "allowed" | "asked" | "approved" | "denied" | "expired" | "blocked" | "failed" | "outcome_unknown" | "redacted";
+  "allowed" | "asked" | "approved" | "denied" | "expired" | "blocked" | "failed" | "outcome_unknown";
 
 export const LOG_STATUSES: readonly LogStatus[] = [
   "allowed",
@@ -34,7 +34,6 @@ export const LOG_STATUSES: readonly LogStatus[] = [
   "blocked",
   "failed",
   "outcome_unknown",
-  "redacted",
 ];
 
 /** A detector that fired on the row, such as an email address or an API key. None yet. */
@@ -101,8 +100,8 @@ export interface LogDetail extends LogEntry {
     decidedBy: string | null;
     decidedVia: "dashboard" | "slack" | "system" | null;
   } | null;
+  /** `at` is when it was requested. */
   timing: {
-    requestedAt: string;
     startedAt: string | null;
     completedAt: string | null;
     durationMs: number | null;

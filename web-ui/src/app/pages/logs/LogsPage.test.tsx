@@ -70,7 +70,6 @@ const DETAIL: LogDetail = {
     decidedVia: 'dashboard',
   },
   timing: {
-    requestedAt: '2026-12-10T12:00:56.000Z',
     startedAt: null,
     completedAt: '2026-12-10T12:02:00.000Z',
     durationMs: null,

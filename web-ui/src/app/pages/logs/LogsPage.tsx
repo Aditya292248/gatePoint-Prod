@@ -32,7 +32,6 @@ import {
   LOG_COLUMNS,
   LOG_STATUS,
   LOG_TYPE_LABEL,
-  STATUS_FILTERS,
   formatDuration,
   formatTimestamp,
   type LogColumn,
@@ -416,9 +415,9 @@ const LogsPage: React.FC = () => {
             onChange={(event) => setFilter({ status: (event.target.value || undefined) as LogStatus | undefined })}
           >
             <option value="">All statuses</option>
-            {STATUS_FILTERS.map((status) => (
+            {(Object.keys(LOG_STATUS) as LogStatus[]).map((status) => (
               <option key={status} value={status}>
-                {LOG_STATUS[status].filterLabel}
+                {LOG_STATUS[status].label}
               </option>
             ))}
           </Select>

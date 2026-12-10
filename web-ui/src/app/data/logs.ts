@@ -3,11 +3,11 @@
 import { gatewayRequest } from './api';
 
 /** Where a row comes from. Only tool calls today; guardrail events (prompts, local tools) come later. */
-export type LogSource = 'tool_call' | (string & NonNullable<unknown>);
+export type LogSource = 'tool_call';
 export type LogType = 'tool_call' | 'prompt' | 'tool_result' | 'local_tool';
 export type LogActorKind = 'user' | 'agent' | 'llm';
 export type LogStatus =
-  'allowed' | 'asked' | 'approved' | 'denied' | 'expired' | 'blocked' | 'failed' | 'outcome_unknown' | 'redacted';
+  'allowed' | 'asked' | 'approved' | 'denied' | 'expired' | 'blocked' | 'failed' | 'outcome_unknown';
 
 /** A detector that fired on the row; shown as a chip. None are sent yet. */
 export interface LogFinding {
@@ -50,8 +50,8 @@ export interface LogDetail extends LogEntry {
     decidedBy: string | null;
     decidedVia: 'dashboard' | 'slack' | 'system' | null;
   } | null;
+  /** `at` is when it was requested. */
   timing: {
-    requestedAt: string;
     startedAt: string | null;
     completedAt: string | null;
     durationMs: number | null;

@@ -17,14 +17,10 @@ export const LOGS_CONFIG = {
   detail: {
     /** Longest string value kept; a longer one is cut and ends with an ellipsis. */
     maxStringChars: 2000,
-    /** Longest object key kept. */
-    maxKeyChars: 120,
     /** Deeper values are replaced by a marker. */
     maxDepth: 8,
-    /** Items kept per array; the rest are counted in a marker. */
-    maxArrayItems: 50,
-    /** Fields kept per object; the rest are counted in a marker. */
-    maxObjectKeys: 60,
+    /** Items kept per array and fields kept per object; the rest are counted in a marker. */
+    maxItems: 50,
     /** Longest JSON text of the whole value; past it the value is sent as cut text. */
     maxTotalChars: 32_000,
   },
@@ -35,8 +31,6 @@ export const LOGS_CONFIG = {
 /** Bounds for one redaction walk (logs/preview.ts). */
 export interface DisplayLimits {
   maxStringChars: number;
-  maxKeyChars: number;
   maxDepth: number;
-  maxArrayItems: number;
-  maxObjectKeys: number;
+  maxItems: number;
 }

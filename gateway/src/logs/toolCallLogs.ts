@@ -60,7 +60,7 @@ const APPROVAL_SELECT = {
 type ApprovalRow = Pick<Approval, keyof typeof APPROVAL_SELECT>;
 
 // Not args: a held call keeps them in full, attachments included. The input preview reads the
-// bounded copy in evaluatedPayload.args; only rows without one (from the removed /v1/call) load args.
+// bounded copy in evaluatedPayload.args, which every connector action has.
 const LIST_SELECT = {
   id: true,
   agentId: true,
@@ -146,9 +146,6 @@ export function whereForStatus(status: LogStatus): Prisma.ToolCallWhereInput {
       return { AND: [{ status: { in: ran }, approvals: { some: approvedByPerson } }, notWithheld] };
     case "allowed":
       return { AND: [{ status: { in: ran }, approvals: { none: approvedByPerson } }, notWithheld] };
-    case "redacted":
-      // Only guardrail events will have it.
-      return { id: { in: [] } };
   }
 }
 
@@ -304,19 +301,6 @@ function toEntry(call: CallRow, args: unknown, names: Names): LogEntry {
   };
 }
 
-/** The args of rows that have no bounded copy (rows from the removed /v1/call). */
-async function loadLegacyArgs(tenantId: string, rows: CallRow[]): Promise<Map<string, unknown>> {
-  const ids = rows.filter((row) => storedArgs(row) === undefined).map((row) => row.id);
-  if (ids.length === 0) return new Map();
-  const calls = await prisma.toolCall.findMany({
-    where: { tenantId, id: { in: ids } },
-    select: { id: true, args: true },
-  });
-  return new Map(calls.map((call) => [call.id, call.args]));
-}
-
-const argsOf = (row: CallRow, legacy: Map<string, unknown>) => storedArgs(row) ?? legacy.get(row.id) ?? null;
-
 export interface LogPage {
   entries: LogEntry[];
   /** The last row's position when there is a next page. */
@@ -340,16 +324,13 @@ export async function listToolCallLogs(options: {
     select: LIST_SELECT,
   });
   const page = rows.slice(0, limit);
-  const [names, legacy] = await Promise.all([
-    loadNames(
-      tenantId,
-      page.map((row) => row.agentId),
-      page.flatMap((row) => (row.userId ? [row.userId] : [])),
-    ),
-    loadLegacyArgs(tenantId, page),
-  ]);
+  const names = await loadNames(
+    tenantId,
+    page.map((row) => row.agentId),
+    page.flatMap((row) => (row.userId ? [row.userId] : [])),
+  );
   return {
-    entries: page.map((row) => toEntry(row, argsOf(row, legacy), names)),
+    entries: page.map((row) => toEntry(row, storedArgs(row) ?? null, names)),
     next: rows.length > limit ? positionOf(sort, page[page.length - 1]) : null,
   };
 }
@@ -449,7 +430,6 @@ export async function getToolCallLog(tenantId: string, id: string, now = new Dat
         }
       : null,
     timing: {
-      requestedAt: call.createdAt.toISOString(),
       startedAt: call.startedAt?.toISOString() ?? null,
       completedAt: call.completedAt?.toISOString() ?? null,
       durationMs: call.durationMs,

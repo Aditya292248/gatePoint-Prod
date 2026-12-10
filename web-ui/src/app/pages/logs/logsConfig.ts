@@ -38,29 +38,17 @@ export const LOG_COLUMNS: readonly LogColumn[] = [
   },
 ];
 
-export const LOG_STATUS: Record<LogStatus, { label: string; tone: StatusTone; filterLabel: string }> = {
-  allowed: { label: 'Allowed', tone: 'done', filterLabel: 'Allowed' },
-  asked: { label: 'Asked · waiting', tone: 'wait', filterLabel: 'Asked, waiting' },
-  approved: { label: 'Asked → approved', tone: 'done', filterLabel: 'Asked, then approved' },
-  denied: { label: 'Asked → denied', tone: 'block', filterLabel: 'Asked, then denied' },
-  expired: { label: 'Asked → expired', tone: 'neutral', filterLabel: 'Asked, then expired' },
-  blocked: { label: 'Blocked', tone: 'block', filterLabel: 'Blocked' },
-  failed: { label: 'Failed', tone: 'block', filterLabel: 'Failed' },
-  outcome_unknown: { label: 'Outcome unknown', tone: 'block', filterLabel: 'Outcome unknown' },
-  redacted: { label: 'Redacted', tone: 'info', filterLabel: 'Redacted' },
+/** Each status's words and tone, in the order the status filter lists them. */
+export const LOG_STATUS: Record<LogStatus, { label: string; tone: StatusTone }> = {
+  allowed: { label: 'Allowed', tone: 'done' },
+  asked: { label: 'Asked · waiting', tone: 'wait' },
+  approved: { label: 'Asked → approved', tone: 'done' },
+  denied: { label: 'Asked → denied', tone: 'block' },
+  expired: { label: 'Asked → expired', tone: 'neutral' },
+  blocked: { label: 'Blocked', tone: 'block' },
+  failed: { label: 'Failed', tone: 'block' },
+  outcome_unknown: { label: 'Outcome unknown', tone: 'block' },
 };
-
-/** The statuses the filter offers ("redacted" joins when guardrail events do). */
-export const STATUS_FILTERS: readonly LogStatus[] = [
-  'allowed',
-  'asked',
-  'approved',
-  'denied',
-  'expired',
-  'blocked',
-  'failed',
-  'outcome_unknown',
-];
 
 export const LOG_TYPE_LABEL: Record<LogType, string> = {
   tool_call: 'Tool call',
