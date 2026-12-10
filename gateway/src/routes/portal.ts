@@ -15,7 +15,12 @@ import { tenantIdValidator, tenantNameValidator } from "../lib/schemas";
 import { safeReturnPath } from "../lib/returnPath";
 import { ROOT_ADMIN_TOKEN_HEADER } from "../utils/rootScope";
 import { BCRYPT_COST } from "../utils/security";
-import { createPortalAccount, uniqueViolationOf } from "../portal/accounts";
+import { createInvitedPortalAccount, createPortalAccount, uniqueViolationOf } from "../portal/accounts";
+import {
+  WORKSPACE_INVITE_FIELD_MAX_LENGTH,
+  WorkspaceInviteInvalidError,
+  findUsableWorkspaceInvite,
+} from "../portal/workspaceInvites";
 import { SignupNotAllowedError, auditRefusedSignup, isSignupAllowed } from "../portal/signupGate";
 import {
   INVITATION_FIELD_MAX_LENGTH,
@@ -56,10 +61,12 @@ type MembershipWithTenant = Prisma.TenantMembershipGetPayload<{
 
 const portalSignupSchema = z
   .object({
+    // Required, unless the account joins a workspace through `workspace_invite`.
     tenant_name: z
       .string()
       .min(3, "Tenant name must be at least 3 characters")
-      .max(128, "Tenant name must be at most 128 characters"),
+      .max(128, "Tenant name must be at most 128 characters")
+      .optional(),
     email: z.string().email("A valid email address is required"),
     password: z
       .string()
@@ -73,9 +80,17 @@ const portalSignupSchema = z
     // A sign-up invitation's secret (portal/signupInvitations.ts): needed when SIGNUP_ALLOWED_EMAILS
     // is set, ignored otherwise.
     invitation: z.string().max(INVITATION_FIELD_MAX_LENGTH).optional(),
+    // A workspace invitation's secret (portal/workspaceInvites.ts): the account joins that workspace
+    // with the invited role instead of creating its own.
+    workspace_invite: z.string().max(WORKSPACE_INVITE_FIELD_MAX_LENGTH).optional(),
     return_to: returnToValidator,
   })
-  .strict("Unknown fields are not allowed");
+  .strict("Unknown fields are not allowed")
+  .superRefine((body, ctx) => {
+    if (body.workspace_invite === undefined && body.tenant_name === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tenant_name"], message: "Tenant name is required" });
+    }
+  });
 
 const portalLoginSchema = z
   .object({
@@ -122,22 +137,21 @@ router.post(
       }
     }
 
+    // A workspace invitation only works for its own address; checked before the existing-user
+    // lookup for the same reason as the sign-up invitation above.
+    if (payload.workspace_invite !== undefined) {
+      const invite = await findUsableWorkspaceInvite(prisma, payload.workspace_invite);
+      if (!invite || invite.email !== email) throw new WorkspaceInviteInvalidError();
+    }
+
     const existingUser = await prisma.portalUser.findUnique({ where: { email } });
     if (existingUser) {
       throw new HttpError(409, "user_exists", "An account with this email already exists. Please sign in instead.");
     }
 
     const passwordHash = await bcrypt.hash(payload.password, BCRYPT_COST);
-
-    const { tenant, user } = await createPortalAccount(
-      {
-        tenantName: payload.tenant_name,
-        email,
-        passwordHash,
-        displayName: payload.name ?? null,
-      },
-      invitation === undefined ? undefined : { kind: "invitation", secret: invitation },
-    ).catch(async (error: unknown) => {
+    const ownership = invitation === undefined ? undefined : ({ kind: "invitation", secret: invitation } as const);
+    const refusedClaim = async (error: unknown): Promise<never> => {
       // The invitation passed the check above but was used, revoked or expired before the claim.
       if (error instanceof InvitationInvalidError) {
         await auditRefusedSignup(email, "password", extractAuditContext(req), INVITATION_INVALID);
@@ -151,7 +165,42 @@ router.post(
         default:
           throw error;
       }
-    });
+    };
+
+    if (payload.workspace_invite !== undefined) {
+      const joined = await createInvitedPortalAccount(
+        { email, passwordHash, displayName: payload.name ?? null },
+        payload.workspace_invite,
+        ownership,
+      ).catch(refusedClaim);
+      const session = await createPortalSession({
+        tenantId: joined.tenant.id,
+        userId: joined.user.id,
+        role: joined.role,
+      });
+      setPortalSessionCookies(req, res, session, getConfig().cookieSecure);
+      res.status(201).json({
+        tenant_id: joined.tenant.id,
+        tenant_name: joined.tenant.name,
+        user_id: joined.user.id,
+        email,
+        role: joined.role,
+        expires_at: session.expiresAt.toISOString(),
+        ...(payload.return_to ? { return_to: payload.return_to } : {}),
+      });
+      return;
+    }
+
+    const { tenant, user } = await createPortalAccount(
+      {
+        // Set: the schema requires it without a workspace invitation.
+        tenantName: payload.tenant_name!,
+        email,
+        passwordHash,
+        displayName: payload.name ?? null,
+      },
+      ownership,
+    ).catch(refusedClaim);
 
     const session = await createPortalSession({
       tenantId: tenant.id,

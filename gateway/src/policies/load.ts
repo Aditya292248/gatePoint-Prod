@@ -4,12 +4,22 @@ import { toLoadedPolicies, type LoadedPolicy } from "@gatepoint/policy";
 
 import { prisma } from "../prisma";
 
-export async function loadActivePolicies(tenantId: string, agentId: string, toolId: string): Promise<LoadedPolicy[]> {
+// `userId` is the person the agent acts for: their person row and self settings load too. Without
+// it only policies for every person load (the engine ignores person-scoped ones then anyway).
+const personFilter = (userId: string | undefined) =>
+  userId === undefined ? { userId: null } : { OR: [{ userId: null }, { userId }] };
+
+export async function loadActivePolicies(
+  tenantId: string,
+  agentId: string,
+  toolId: string,
+  userId?: string,
+): Promise<LoadedPolicy[]> {
   const rows = await prisma.policy.findMany({
     where: {
       tenantId,
       isEnabled: true,
-      AND: [{ OR: [{ agentId: null }, { agentId }] }, { OR: [{ toolId: null }, { toolId }] }],
+      AND: [{ OR: [{ agentId: null }, { agentId }] }, { OR: [{ toolId: null }, { toolId }] }, personFilter(userId)],
     },
     orderBy: [{ createdAt: "desc" }],
   });
@@ -17,10 +27,10 @@ export async function loadActivePolicies(tenantId: string, agentId: string, tool
   return toLoadedPolicies(rows);
 }
 
-/** Every enabled policy for one agent (agent-specific or tenant-wide), across all tools. */
-export async function loadAgentPolicies(tenantId: string, agentId: string): Promise<LoadedPolicy[]> {
+/** Every enabled policy for one agent (agent-specific or tenant-wide) and its person, across all tools. */
+export async function loadAgentPolicies(tenantId: string, agentId: string, userId?: string): Promise<LoadedPolicy[]> {
   const rows = await prisma.policy.findMany({
-    where: { tenantId, isEnabled: true, OR: [{ agentId: null }, { agentId }] },
+    where: { tenantId, isEnabled: true, AND: [{ OR: [{ agentId: null }, { agentId }] }, personFilter(userId)] },
     orderBy: [{ createdAt: "desc" }],
   });
   return toLoadedPolicies(rows);

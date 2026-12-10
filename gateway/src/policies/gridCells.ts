@@ -15,9 +15,23 @@ import {
 import { HttpError } from "../lib/errors";
 import { connectorRegistry } from "../pipeline/connectors";
 import { disablePolicyVersion, latestEnabledPolicyQuery, savePolicyVersion } from "../utils/policyUpdate";
-import { compileGridCell, gridPolicyIdentifier, isGridPolicyIdentifier, type GridCell } from "./compileGrid";
+import {
+  compileGridCell,
+  gridPolicyIdentifier,
+  isGridPolicyIdentifier,
+  isPersonLayerPolicyIdentifier,
+  type GridCell,
+} from "./compileGrid";
 
 type Db = Prisma.TransactionClient;
+
+/** The workspace grid's cells (its "*" row and its agents' rows), not a person's or a self setting. */
+export const ORG_CELLS = { layer: "ADMIN", subjectType: "ORG", subjectId: GRID_ANY_AGENT } as const;
+
+/** The unique key of a workspace grid cell (agentKey "*" or an agent id). */
+export function orgCellKey(key: { tenantId: string; agentKey: string; actionId: string }) {
+  return { cellKey: { ...ORG_CELLS, tenantId: key.tenantId, agentKey: key.agentKey, actionId: key.actionId } };
+}
 
 /** updatedByUserId of cells the gateway wrote itself (risk-tier defaults). */
 export const GRID_SYSTEM_USER = "system";
@@ -105,7 +119,7 @@ export async function saveGridCell(db: Db, cell: GridCell, userId: string): Prom
   const policyIdentifier = gridPolicyIdentifier(cell.agentKey, cell.actionId);
   const key = { tenantId: cell.tenantId, agentKey: cell.agentKey, actionId: cell.actionId };
 
-  const existing = await db.ruleGridCell.findUnique({ where: { tenantId_agentKey_actionId: key } });
+  const existing = await db.ruleGridCell.findUnique({ where: orgCellKey(key) });
   const current = await db.policy.findFirst(latestEnabledPolicyQuery(cell.tenantId, policyIdentifier));
 
   if (isCustomCell(existing, current)) {
@@ -127,7 +141,7 @@ export async function saveGridCell(db: Db, cell: GridCell, userId: string): Prom
     updatedByUserId: userId,
   };
   const row = await db.ruleGridCell.upsert({
-    where: { tenantId_agentKey_actionId: key },
+    where: orgCellKey(key),
     create: { ...key, ...data },
     update: data,
   });
@@ -161,7 +175,7 @@ export async function clearGridCell(
   }
 
   const policyIdentifier = gridPolicyIdentifier(key.agentKey, key.actionId);
-  const existing = await db.ruleGridCell.findUnique({ where: { tenantId_agentKey_actionId: key } });
+  const existing = await db.ruleGridCell.findUnique({ where: orgCellKey(key) });
   const current = await db.policy.findFirst(latestEnabledPolicyQuery(key.tenantId, policyIdentifier));
 
   if (isCustomCell(existing, current)) {
@@ -229,13 +243,20 @@ export async function removeCustomPolicy(
   if (!current) {
     throw new HttpError(404, "policy_not_found", "No enabled policy with this id in this workspace.");
   }
+  if (isPersonLayerPolicyIdentifier(policyIdentifier)) {
+    throw new HttpError(
+      409,
+      "not_custom",
+      `${policyIdentifier} is a person's permission, not a custom rule. Change it in their permissions instead.`,
+    );
+  }
   const conflict = () => new HttpError(409, "conflict", "This policy was changed concurrently. Reload and try again.");
   // The decision log marks the entry, so a removal never reads like an ordinary grid save.
   const removedBy = { userId, reason: "custom_removed" as const };
 
   const parsed = parseGridPolicyIdentifier(policyIdentifier);
   const cell = parsed
-    ? await db.ruleGridCell.findFirst({ where: { tenantId, compiledPolicyIdentifier: policyIdentifier } })
+    ? await db.ruleGridCell.findFirst({ where: { tenantId, ...ORG_CELLS, compiledPolicyIdentifier: policyIdentifier } })
     : null;
   if (parsed && !isCustomCell(cell, current)) {
     throw new HttpError(
@@ -273,7 +294,7 @@ export async function removeCustomPolicy(
     updatedByUserId: userId,
   };
   const row = await db.ruleGridCell.upsert({
-    where: { tenantId_agentKey_actionId: { tenantId, ...key } },
+    where: orgCellKey({ tenantId, ...key }),
     create: { tenantId, ...key, ...data },
     update: data,
   });
@@ -296,7 +317,7 @@ export async function removeCustomPolicy(
  */
 export async function seedGridDefaults(db: Db, tenantId: string): Promise<number> {
   const existing = await db.ruleGridCell.findMany({
-    where: { tenantId, agentKey: GRID_ANY_AGENT },
+    where: { tenantId, ...ORG_CELLS, agentKey: GRID_ANY_AGENT },
     select: { actionId: true },
   });
   const seeded = new Set(existing.map((cell) => cell.actionId));
@@ -374,7 +395,7 @@ export async function retireAgentPolicies(
   tenantId: string,
   agentId: string,
 ): Promise<{ cellsDeleted: number; policiesDisabled: number }> {
-  const cells = await db.ruleGridCell.deleteMany({ where: { tenantId, agentKey: agentId } });
+  const cells = await db.ruleGridCell.deleteMany({ where: { tenantId, ...ORG_CELLS, agentKey: agentId } });
   const policies = await db.policy.updateMany({
     where: { tenantId, agentId, isEnabled: true },
     data: { isEnabled: false },

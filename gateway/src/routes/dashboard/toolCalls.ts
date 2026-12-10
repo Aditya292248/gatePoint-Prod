@@ -79,17 +79,19 @@ function decisionRoute(decision: ApprovalDecision) {
 
 // Approving does not run the call here: the agent's held MCP request (or its
 // gatepoint_await_approval) claims and runs it, exactly once (approvals/execute.ts).
+// Any member may reach these: decide() lets a reviewer decide an admin-imposed Ask (never their
+// own) and only the person decide their own self-imposed Ask.
 router.post(
   "/v1/dashboard/tool-calls/:callId/approve",
   authenticateRootAdmin,
-  requireTenantRole("REVIEWER"),
+  requireTenantRole("VIEWER"),
   decisionRoute("approved"),
 );
 
 router.post(
   "/v1/dashboard/tool-calls/:callId/deny",
   authenticateRootAdmin,
-  requireTenantRole("REVIEWER"),
+  requireTenantRole("VIEWER"),
   decisionRoute("denied"),
 );
 

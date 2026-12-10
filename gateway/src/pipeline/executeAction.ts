@@ -53,6 +53,7 @@ import {
   ApprovalKind,
   ApprovalStatus,
   ConnectionStatus,
+  PermissionLayer,
   Prisma,
   ToolCallStatus,
   type Connection,
@@ -196,6 +197,9 @@ function decisionMetadata(evaluation: EvaluationResult) {
     policyIdentifier: decision.policy?.identifier ?? null,
     policyVersion: decision.policy?.version ?? null,
     ruleId: decision.rule?.id ?? null,
+    // Which layer decided: the workspace default, the person's row, the agent's row, or the
+    // person's own (self) setting. Null when no policy applied.
+    layer: decision.layer ?? null,
   };
 }
 
@@ -348,15 +352,19 @@ export async function executeAction(
 
   const tenant = await prisma.tenant.findUnique({ where: { id: input.tenantId }, select: { verifiedDomains: true } });
   const tenantVerifiedDomains = tenant?.verifiedDomains ?? [];
-  const policies = await loadActivePolicies(input.tenantId, input.agentId, action.id);
+  const policies = await loadActivePolicies(input.tenantId, input.agentId, action.id, input.userId);
 
   // Facts come from the validated args, tenant settings and (through the action's lookup) the
   // upstream API, never from the agent. A call no rule could let through is denied whatever the
   // facts, so it does not cost an upstream read (or fail on one).
   const hardBlocked =
     action.lookup !== undefined &&
-    summarizeRequestPolicies(policies, { tenantId: input.tenantId, agentId: input.agentId, toolId: action.id })
-      .hardBlocked;
+    summarizeRequestPolicies(policies, {
+      tenantId: input.tenantId,
+      agentId: input.agentId,
+      userId: input.userId,
+      toolId: action.id,
+    }).hardBlocked;
   let derived: DerivedFacts = {};
   // The concrete target those facts describe (the branch an omitted one resolved to), for an action
   // that has one. Recorded with the decision and handed to execute, which resolves nothing again.
@@ -399,6 +407,7 @@ export async function executeAction(
   const evaluation = evaluatePolicies(policies, {
     tenantId: input.tenantId,
     agentId: input.agentId,
+    userId: input.userId,
     toolId: action.id,
     phase: "request",
     payload: requestPayload,
@@ -529,6 +538,8 @@ export async function executeAction(
               argsHash: base.argsHash,
               expiresAt: new Date(Date.now() + getConfig().approvals.expiryMs),
               reason,
+              // A self-imposed Ask (the person's own setting) is theirs to confirm; any other goes to a reviewer.
+              imposedBy: evaluation.decision.layer === "self" ? PermissionLayer.SELF : PermissionLayer.ADMIN,
             },
           },
         },
@@ -544,6 +555,7 @@ export async function executeAction(
           approvalKind: ApprovalKind.PRE_EXECUTION,
           actionId: action.id,
           argsHash: base.argsHash,
+          imposedBy: evaluation.decision.layer === "self" ? "self" : "admin",
         },
       });
       return { kind: "held" as const, toolCall: created };
@@ -718,7 +730,7 @@ export async function runUpstream(options: {
   target?: ActionTarget;
   connection: Pick<Connection, "id" | "tenantId">;
   tenantVerifiedDomains: readonly string[];
-  requestPayload: Record<string, unknown> & { agent_id: string };
+  requestPayload: Record<string, unknown> & { agent_id: string; user_id?: string | null };
   /** The policies the request phase was evaluated with; their response rules apply now. */
   policies: LoadedPolicy[];
   /** Overrides the CONNECTOR_MODE client of these connectors, by connector id (tests). */
@@ -774,6 +786,7 @@ export async function runUpstream(options: {
   const evaluation = evaluatePolicies(options.policies, {
     tenantId: connection.tenantId,
     agentId: options.requestPayload.agent_id,
+    userId: options.requestPayload.user_id ?? undefined,
     toolId: action.id,
     phase: "response",
     payload: responsePayload,

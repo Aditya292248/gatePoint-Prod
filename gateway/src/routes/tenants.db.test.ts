@@ -48,7 +48,7 @@ describe.skipIf(!databaseUrl)("tenants without API keys (real database)", () => 
   });
 
   it.each(["admin", "reviewer", "viewer"] as const)(
-    "returns only the tenant's id and name and the caller's %s role from GET /v1/dashboard/tenant",
+    "returns only the tenant's id and name and the caller's %s role and user id from GET /v1/dashboard/tenant",
     async (role) => {
       const response = await request(app).get("/v1/dashboard/tenant").set("X-Root-Admin-Token", seeded.tokens[role]);
 
@@ -56,6 +56,7 @@ describe.skipIf(!databaseUrl)("tenants without API keys (real database)", () => 
       expect(response.body).toEqual({
         tenant: { id: seeded.tenantId, name: seeded.tenantName },
         role: role.toUpperCase(),
+        user_id: seeded.userIds[role],
       });
     },
   );

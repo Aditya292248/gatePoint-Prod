@@ -73,6 +73,12 @@ enum MembershipRole {
   VIEWER
 }
 
+// Who set a permission: the workspace's admins, or the member for themselves (restrict-only).
+enum PermissionLayer {
+  ADMIN
+  SELF
+}
+
 model Tenant {
   id         String     @id
   name       String     @unique
@@ -101,6 +107,7 @@ model Tenant {
   oauthAuthCodes OAuthAuthCode[]
   oauthTokens OAuthToken[]
   slackInstallation SlackInstallation?
+  workspaceInvites WorkspaceInvite[]
 }
 
 model Agent {
@@ -143,10 +150,18 @@ model Policy {
   version           Int
   isEnabled         Boolean  @default(true)
   policyJson        Json
+  // The person the policy applies to (any of their agents); null for every person. Set only by the
+  // permission grid's person rows and the self layer (policies/layerCells.ts), never from policyJson.
+  userId            String?
+  // ADMIN policies decide a call as they always have. SELF policies are a member's own restrictions:
+  // the engine evaluates them as a separate layer and the stricter of the two layers wins, so a
+  // SELF policy can never allow what the ADMIN layer does not (@gatepoint/policy evaluatePolicies).
+  layer             PermissionLayer @default(ADMIN)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
   @@index([tenantId])
+  @@index([tenantId, userId])
   @@index([tenantId, agentId])
   @@index([tenantId, toolId])
   @@index([tenantId, policyIdentifier])
@@ -178,6 +193,9 @@ model Approval {
   decidedByUserId String?
   decidedVia      ApprovalDecidedVia?
   decidedAt       DateTime?
+  // Which layer asked. ADMIN: a reviewer decides, never the person whose call it is. SELF: the
+  // member asked to confirm their own calls, so only that member decides (approvals/decide.ts).
+  imposedBy       PermissionLayer @default(ADMIN)
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -626,15 +644,30 @@ enum GridEffect {
   BLOCK
 }
 
-// One cell of the agents x actions permission grid. Saving a cell compiles it into the policy
-// grid:<agentKey>:<actionId> (gateway/src/policies/compileGrid.ts) and versions that policy in the
-// same transaction. agentKey is an agent id or "*" (every agent): a sentinel instead of a nullable
-// column, so the unique key also covers the wildcard row. `custom` means the compiled policy was
-// edited as JSON; the grid then leaves the cell alone. No relation to Tenant, to keep this block
-// self-contained; tenantId is always filtered on, and @@unique leads with it.
+// What a grid cell is about: the whole workspace (its "*" row and its agents' rows) or one person.
+enum GridSubjectType {
+  ORG
+  USER
+}
+
+// One cell of the permission grid. Saving a cell compiles it into a policy and versions that policy
+// in the same transaction (gateway/src/policies/compileGrid.ts). Three kinds, by (layer, subjectType):
+// - ADMIN, ORG: the agents x actions grid. agentKey is an agent id or "*" (every agent), compiled to
+//   grid:<agentKey>:<actionId>; subjectId is "*".
+// - ADMIN, USER: an admin's setting for one person (subjectId, a PortalUser id) on every agent of
+//   theirs; agentKey is "*". Compiled to person:<userId>:<actionId>.
+// - SELF, USER: the member's own, stricter setting (restrict-only); agentKey is "*". Compiled to the
+//   SELF-layer policy self:<userId>:<actionId>.
+// A CHECK in the migration keeps those shapes. "*" sentinels instead of nullable columns, so the
+// unique key also covers the wildcard rows. `custom` means the compiled policy was edited as JSON;
+// the grid then leaves the cell alone. No relation to Tenant, to keep this block self-contained;
+// tenantId is always filtered on, and @@unique leads with it.
 model RuleGridCell {
   id                       String     @id @default(cuid())
   tenantId                 String
+  layer                    PermissionLayer @default(ADMIN)
+  subjectType              GridSubjectType @default(ORG)
+  subjectId                String     @default("*")
   agentKey                 String
   // A connector action id, e.g. "gmail.forward".
   actionId                 String
@@ -647,7 +680,38 @@ model RuleGridCell {
   updatedByUserId          String
   updatedAt                DateTime   @updatedAt
 
-  @@unique([tenantId, agentKey, actionId])
+  @@unique([tenantId, layer, subjectType, subjectId, agentKey, actionId], name: "cellKey")
+}
+
+// ---- Workspace invitations ----------------------------------------------------------------------
+
+// An admin's invitation for one address to join their workspace with a role. The link carries the
+// secret in its URL fragment and only sha256(secret) is stored. Single use (acceptedAt), expiring,
+// revocable; resending issues a new secret (the old link stops working) and a new expiry. Accepting
+// joins this tenant instead of creating a new one (portal/workspaceInvites.ts); a new account made
+// from an invitation still passes the sign-up allow-list. invitedByUserId and acceptedByUserId are
+// plain ids, so the record outlives either account.
+model WorkspaceInvite {
+  id               String         @id @default(cuid())
+  tenantId         String
+  tenant           Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  // The only address that can accept it (normalized, lower case).
+  email            String
+  role             MembershipRole
+  tokenHash        String         @unique
+  invitedByUserId  String
+  createdAt        DateTime       @default(now())
+  // When the current secret was issued (created or last resent).
+  sentAt           DateTime       @default(now())
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  acceptedByUserId String?
+  revokedAt        DateTime?
+
+  @@index([tenantId])
+  @@index([email])
+  // Raw-SQL partial unique index "WorkspaceInvite_open_key" (one open invitation per tenant and
+  // address) lives in migration 20261209120000; keep it out of generated DROPs.
 }
 
 // ---- Sign-up invitations (SIGNUP_ALLOWED_EMAILS) --------------------------------------------------

@@ -11,6 +11,7 @@ handlers. `index.ts` mounts the modules below in this order.
 | `health.ts`                | `/health`, `/healthz`, `/readyz`                                                                | Load balancers, Docker          |
 | `portal.ts`                | `/v1/portal/signup`, `/login`, `/logout`                                                        | Web UI (sign-in and sign-out)   |
 | `portalGoogle.ts`          | `/v1/portal/google/start`, `/callback` (302 redirects)                                          | Browser (Sign in with Google)   |
+| `portalInvites.ts`         | `/v1/portal/invites/lookup`, `/accept` (workspace invitations)                                  | Web UI (join page)              |
 | `tenants.ts`               | `POST /v1/tenants`                                                                              | Operators (root admin token)    |
 | `dashboard/tenant.ts`      | `GET /v1/dashboard/tenant`                                                                      | Web UI (portal auth)            |
 | `dashboard/pats.ts`        | `/v1/dashboard/personal-access-tokens`                                                          | Web UI (portal auth)            |
@@ -24,6 +25,8 @@ handlers. `index.ts` mounts the modules below in this order.
 | `dashboard/slack.ts`       | `/v1/dashboard/slack`, `/slack/install`, `/slack/callback`, `/slack/channels`, `/slack/channel` | Web UI (portal auth)            |
 | `dashboard/audit.ts`       | `GET /v1/dashboard/audit` (decision log), `/audit/verify`                                       | Web UI (portal auth)            |
 | `dashboard/onboarding.ts`  | `GET /v1/dashboard/onboarding` (first-run checklist, `/mcp` URL)                                | Web UI (signed-in session)      |
+| `dashboard/members.ts`     | `/v1/dashboard/members[/:userId]`, `/invites[/:inviteId[/resend]]`                              | Web UI (portal auth)            |
+| `dashboard/people.ts`      | `/v1/dashboard/people/:userId/permissions`, `/rules/:actionId`, `/self-rules/:actionId`         | Web UI (portal auth)            |
 | `connections/oauth2.ts`    | `/v1/connections/<provider>/start`, `/callback` (302 redirects)                                 | Browser (signed-in session)     |
 | `connections/github.ts`    | `/v1/connections/github/start`, `/callback` (302 redirects)                                     | Browser (signed-in session)     |
 | `oauth/consent.ts`         | `/v1/oauth/consent/:requestId` (GET details, POST approve or deny)                              | Consent screen (session)        |

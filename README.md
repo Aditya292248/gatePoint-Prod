@@ -319,6 +319,12 @@ Each entry is an exact address or a whole domain (`@acme.com`, which does not in
 
 The list only gates creating accounts. People who already have an account keep signing in after you take them off the list; removing someone is a separate admin action. The root-admin `POST /v1/tenants` route, which only an operator holding `ROOT_ADMIN_TOKEN` can call, is not affected.
 
+### Invite your team and set their permissions
+
+Admins invite people from **People** (an email and a role); the gateway sends no email, so it shows the invitation link once for you to send. The link works once, for that address, for 7 days, and an admin can resend (a new link) or revoke it. Accepting joins your workspace instead of creating a new one: a new account signs up from the link (the sign-up allow-list still applies, and on a gateway with one a password account still needs an operator's sign-up invitation), and an existing account signs in and accepts. Removing a member ends their sessions and tokens, revokes their agents' access and denies their requests still waiting for approval.
+
+Permissions have layers. An admin sets the workspace default, then optionally a setting for a person (all of their agents), then one for an agent; the most specific admin setting wins. Each member can then make any action **stricter** for themselves on **My permissions** (Allow → Ask or Block, Ask → Block, and conditions such as "Ask me before it sends outside my organization"), never looser: the gateway refuses a looser setting, and evaluates the member's own settings as a separate layer where the stricter layer wins, so a setting saved before an admin tightened can never loosen anything. A member confirms their own self-imposed Ask; an admin-imposed Ask goes to a reviewer, who cannot be the person whose call it is unless they are an admin. The decision log records which layer decided (`default`, `person`, `agent` or `self`).
+
 ## How it works
 
 ### Agents

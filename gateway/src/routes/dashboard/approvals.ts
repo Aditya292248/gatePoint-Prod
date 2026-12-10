@@ -4,9 +4,18 @@
 // content (approvals/summary.ts). Approving and denying go through
 // POST /v1/dashboard/tool-calls/:callId/approve | deny (toolCalls.ts), which call decide().
 import express from "express";
-import { ApprovalDecidedVia, ApprovalStatus, type Approval, type Prisma, type ToolCallStatus } from "@prisma/client";
+import {
+  ApprovalDecidedVia,
+  ApprovalStatus,
+  PermissionLayer,
+  type Approval,
+  type MembershipRole,
+  type Prisma,
+  type ToolCallStatus,
+} from "@prisma/client";
 import { z } from "zod";
 
+import { decisionRefusal } from "../../approvals/decide";
 import { inboxApprovalsWhere, pendingApprovalsWhere } from "../../approvals/pending";
 import {
   argsForReview,
@@ -132,6 +141,15 @@ interface InboxItem {
   decided_by: { user_id: string; email: string | null } | null;
   decided_via: "dashboard" | "slack" | "system" | null;
   outcome: string;
+  /** "admin": a reviewer decides; "self": the person asked to confirm their own call, so only they decide. */
+  imposed_by: "admin" | "self";
+  /** Whether this caller may approve or deny it (decide() checks the same). */
+  can_decide: boolean;
+}
+
+interface Decider {
+  role: MembershipRole;
+  userId: string | null;
 }
 
 /** The policy that asked for approval, from ToolCall.meta.decision (executeAction). */
@@ -157,7 +175,13 @@ async function loadMissingArgs(tenantId: string, rows: InboxRow[]): Promise<Map<
 const reviewedArgs = (row: InboxRow, missingArgs: Map<string, unknown>) =>
   row.argsRedacted ?? (row.toolCall ? missingArgs.get(row.toolCall.id) : undefined) ?? {};
 
-function toItem(row: InboxRow, people: People, missingArgs: Map<string, unknown>, now: Date): InboxItem {
+function toItem(
+  row: InboxRow,
+  people: People,
+  missingArgs: Map<string, unknown>,
+  now: Date,
+  decider: Decider,
+): InboxItem {
   const call = row.toolCall!;
   const actionId = call.actionId ?? row.toolId;
   const { title, summary, flags } = summarizeAction(
@@ -186,8 +210,15 @@ function toItem(row: InboxRow, people: People, missingArgs: Map<string, unknown>
       : null,
     decided_via: row.decidedVia ? DECIDED_VIA[row.decidedVia] : null,
     outcome: outcome(call.status),
+    imposed_by: row.imposedBy === PermissionLayer.SELF ? "self" : "admin",
+    can_decide: decisionRefusal({ imposedBy: row.imposedBy, requesterUserId: call.userId }, decider) === null,
   };
 }
+
+const deciderOf = (tenant: ReturnType<typeof tenantOf>): Decider => ({
+  role: tenant.role,
+  userId: tenant.actor.kind === "root" ? null : tenant.actor.userId,
+});
 
 const router = express.Router();
 
@@ -214,7 +245,7 @@ router.get(
     res.json({
       can_decide: hasTenantRole(tenant.role, "REVIEWER"),
       pending_count: pendingCount,
-      approvals: rows.map((row) => toItem(row, people, missingArgs, now)),
+      approvals: rows.map((row) => toItem(row, people, missingArgs, now, deciderOf(tenant))),
     });
   }),
 );
@@ -238,7 +269,7 @@ router.get(
     res.json({
       can_decide: hasTenantRole(tenant.role, "REVIEWER"),
       approval: {
-        ...toItem(row, people, missingArgs, now),
+        ...toItem(row, people, missingArgs, now, deciderOf(tenant)),
         args: argsForReview(reviewedArgs(row, missingArgs)),
         args_hash: row.argsHash,
         derived: storedDerivedFacts(row.toolCall?.evaluatedPayload) ?? {},

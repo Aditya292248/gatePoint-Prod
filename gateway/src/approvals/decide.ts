@@ -2,8 +2,14 @@
  * decide(): a reviewer approves or denies a pending approval. The one place this happens, for
  * every channel.
  *
+ * Who decides depends on the layer that asked (Approval.imposedBy):
+ *   - ADMIN (the workspace's rules): a REVIEWER or higher, and not the person whose call it is
+ *     unless they are an ADMIN (who could change the rule itself).
+ *   - SELF (the person's own "confirm before it runs"): only that person, whatever their role.
+ * Checked here, not only by the route, because Slack has no route guard.
+ *
  * In one transaction:
- *   1. REVIEWER or higher, checked here as well as by the route, because Slack has no route guard.
+ *   1. The decider may decide this approval (above).
  *   2. Approval PENDING -> APPROVED | DENIED, guarded on status = PENDING and expiresAt > now.
  *      Two reviewers racing both run this UPDATE; Postgres serializes them on the row lock and
  *      the second sees 0 rows, so exactly one decision wins and the other gets 409. The sweeper
@@ -21,6 +27,7 @@ import {
   ApprovalKind,
   ApprovalStatus,
   MembershipRole,
+  PermissionLayer,
   ToolCallStatus,
   type Approval,
   type ToolCall,
@@ -63,10 +70,40 @@ export const APPROVAL_EXPIRED = {
 
 const notFound = () => new HttpError(404, "approval_not_found", "Approval not found for this tenant.");
 
-export async function decide(input: DecideInput): Promise<DecideResult> {
-  if (!hasTenantRole(input.reviewer.role, "REVIEWER")) {
-    throw new HttpError(403, "insufficient_role", "This action requires the REVIEWER role or higher.");
+/**
+ * Why `decider` may not decide an approval imposed by `imposedBy` on `requesterUserId`'s call, or
+ * null when they may. Shared with the inbox, which shows each approval's Approve button by it.
+ */
+export function decisionRefusal(
+  approval: { imposedBy: PermissionLayer; requesterUserId: string | null },
+  decider: { role: MembershipRole; userId: string | null },
+): HttpError | null {
+  if (approval.imposedBy === PermissionLayer.SELF) {
+    if (decider.userId === null || decider.userId !== approval.requesterUserId) {
+      return new HttpError(
+        403,
+        "self_confirmation_only",
+        "This call asked its own person to confirm it (their own setting), so only they can decide it.",
+      );
+    }
+    return null;
   }
+  if (!hasTenantRole(decider.role, "REVIEWER")) {
+    return new HttpError(403, "insufficient_role", "This action requires the REVIEWER role or higher.");
+  }
+  // An ADMIN sets the rules and could loosen this one, so keeping them from deciding their own
+  // call would protect nothing (and a one-person workspace could never approve anything).
+  if (decider.userId !== null && decider.userId === approval.requesterUserId && decider.role !== MembershipRole.ADMIN) {
+    return new HttpError(
+      403,
+      "own_request",
+      "You cannot approve or deny your own request when your admin asked for review; another reviewer decides it.",
+    );
+  }
+  return null;
+}
+
+export async function decide(input: DecideInput): Promise<DecideResult> {
   const decidedBy = decidedByUserId(input.reviewer.actor);
   const approved = input.decision === "approved";
 
@@ -74,9 +111,20 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
     const now = new Date();
     const current = await tx.approval.findFirst({
       where: { id: input.approvalId, tenantId: input.tenantId },
-      include: { toolCall: { select: { status: true, actionId: true } } },
+      include: { toolCall: { select: { status: true, actionId: true, userId: true } } },
     });
-    if (!current) throw notFound();
+    // Without REVIEWER, only the person of a self-imposed approval may see whether it exists.
+    if (!current) {
+      if (!hasTenantRole(input.reviewer.role, "REVIEWER")) {
+        throw new HttpError(403, "insufficient_role", "This action requires the REVIEWER role or higher.");
+      }
+      throw notFound();
+    }
+    const refusal = decisionRefusal(
+      { imposedBy: current.imposedBy, requesterUserId: current.toolCall?.userId ?? null },
+      { role: input.reviewer.role, userId: decidedBy },
+    );
+    if (refusal) throw refusal;
     // Approvals from the removed /v1/call path (and post-execution ones) have nothing to run.
     if (current.kind !== ApprovalKind.PRE_EXECUTION || !current.toolCallId || !current.toolCall?.actionId) {
       throw new HttpError(409, "not_decidable", "This approval can no longer be decided.");
@@ -137,6 +185,7 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
         decidedVia: input.via,
         actorKind: input.reviewer.actor.kind,
         decidedByUserId: decidedBy,
+        imposedBy: current.imposedBy === PermissionLayer.SELF ? "self" : "admin",
         argsHash: current.argsHash,
       },
     });
