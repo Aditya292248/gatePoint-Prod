@@ -14,9 +14,9 @@ handlers. `index.ts` mounts the modules below in this order.
 | `tenants.ts`               | `POST /v1/tenants`                                                                              | Operators (root admin token)    |
 | `dashboard/tenant.ts`      | `GET /v1/dashboard/tenant`                                                                      | Web UI (portal auth)            |
 | `dashboard/pats.ts`        | `/v1/dashboard/personal-access-tokens`                                                          | Web UI (portal auth)            |
-| `dashboard/agents.ts`      | `/v1/dashboard/agents`, `/agents/:agentId/tool-calls`                                           | Web UI (portal auth)            |
+| `dashboard/agents.ts`      | `/v1/dashboard/agents`, `/agents/:agentId` (DELETE)                                             | Web UI (portal auth)            |
 | `dashboard/agentGrants.ts` | `/v1/dashboard/agents/:agentId/grants`, `/grants/:grantId` (DELETE)                             | Web UI (portal auth)            |
-| `dashboard/toolCalls.ts`   | read status, `/v1/dashboard/tool-calls/:callId/approve`, `/deny`                                | Web UI (portal auth)            |
+| `dashboard/toolCalls.ts`   | `/v1/dashboard/tool-calls/:callId/approve`, `/deny`                                             | Web UI (portal auth)            |
 | `dashboard/approvals.ts`   | `/v1/dashboard/approvals` (inbox list), `/approvals/:approvalId`                                | Web UI (portal auth)            |
 | `dashboard/policies.ts`    | `GET /v1/dashboard/policies`, `/policies/:policyId` (DELETE)                                    | Web UI (portal auth)            |
 | `dashboard/rules.ts`       | `/v1/dashboard/rules`, `/rules/:agentKey[/:actionId]` (PATCH; PUT, DELETE)                      | Web UI (portal auth)            |
@@ -24,7 +24,6 @@ handlers. `index.ts` mounts the modules below in this order.
 | `dashboard/slack.ts`       | `/v1/dashboard/slack`, `/slack/install`, `/slack/callback`, `/slack/channels`, `/slack/channel` | Web UI (portal auth)            |
 | `dashboard/audit.ts`       | `GET /v1/dashboard/audit` (decision log), `/audit/verify`                                       | Web UI (portal auth)            |
 | `dashboard/onboarding.ts`  | `GET /v1/dashboard/onboarding` (first-run checklist, `/mcp` URL)                                | Web UI (signed-in session)      |
-| `dashboard/home.ts`        | `GET /v1/dashboard/home` (24-hour decision counts, agent activity)                              | Web UI (portal auth)            |
 | `connections/oauth2.ts`    | `/v1/connections/<provider>/start`, `/callback` (302 redirects)                                 | Browser (signed-in session)     |
 | `connections/github.ts`    | `/v1/connections/github/start`, `/callback` (302 redirects)                                     | Browser (signed-in session)     |
 | `oauth/consent.ts`         | `/v1/oauth/consent/:requestId` (GET details, POST approve or deny)                              | Consent screen (session)        |

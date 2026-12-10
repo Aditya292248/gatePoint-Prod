@@ -1,7 +1,6 @@
-// /v1/dashboard/agents and an agent's tool-call list
+// /v1/dashboard/agents: list, create and delete agents
 import express from "express";
 import { randomUUID } from "crypto";
-import { ToolCallStatus } from "@prisma/client";
 import { z } from "zod";
 
 import { HttpError } from "../../lib/errors";
@@ -21,35 +20,6 @@ const dashboardCreateAgentSchema = z
       .optional(),
   })
   .strict("Unknown fields are not allowed");
-
-function getAgentColor(agentId: string): string {
-  const colors = [
-    "from-blue-600 to-blue-800",
-    "from-purple-600 to-purple-800",
-    "from-green-600 to-green-800",
-    "from-orange-600 to-orange-800",
-    "from-pink-600 to-pink-800",
-    "from-indigo-600 to-indigo-800",
-  ];
-
-  let hash = 0;
-  for (let i = 0; i < agentId.length; i++) {
-    hash = ((hash << 5) - hash + agentId.charCodeAt(i)) & 0xffffffff;
-  }
-
-  return colors[Math.abs(hash) % colors.length];
-}
-
-function formatTimestamp(date: Date): string {
-  return date.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
 
 const router = express.Router();
 
@@ -72,7 +42,6 @@ router.post(
           id: agentId,
           tenantId: tenant.id,
           name: agentName,
-          slug: null,
         },
       });
 
@@ -91,12 +60,7 @@ router.post(
         agent: {
           id: createdAgent.id,
           name: createdAgent.name ?? createdAgent.id,
-          status: "active",
-          pendingCount: 0,
-          color: getAgentColor(createdAgent.id),
-          tenantId: createdAgent.tenantId,
           createdAt: createdAgent.createdAt.toISOString(),
-          registeredAt: createdAgent.registeredAt ? createdAgent.registeredAt.toISOString() : null,
         },
       });
     } catch (error) {
@@ -182,123 +146,17 @@ router.get(
     const tenantScope = tenantOf(req).id;
     const agents = await prisma.agent.findMany({
       where: { tenantId: tenantScope },
-      include: {
-        _count: {
-          select: {
-            toolCalls: {
-              where: {
-                status: "PENDING",
-              },
-            },
-          },
-        },
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
+      select: { id: true, name: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
     });
 
     const formattedAgents = agents.map((agent) => ({
       id: agent.id,
       name: agent.name || agent.id,
-      status: "active",
-      pendingCount: agent._count.toolCalls,
-      color: getAgentColor(agent.id),
-      tenantId: agent.tenantId,
       createdAt: agent.createdAt.toISOString(),
-      registeredAt: agent.registeredAt ? agent.registeredAt.toISOString() : null,
     }));
 
     res.json({ agents: formattedAgents });
-  }),
-);
-
-router.get(
-  "/v1/dashboard/agents/:agentId/tool-calls",
-  authenticateRootAdmin,
-  requireTenantRole("VIEWER"),
-  asyncHandler(async (req, res) => {
-    const { agentId } = req.params;
-    const tenantScope = tenantOf(req).id;
-
-    const agent = await prisma.agent.findFirst({
-      where: { id: agentId, tenantId: tenantScope },
-      select: { id: true },
-    });
-
-    if (!agent) {
-      throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
-    }
-
-    const [recentCalls, pendingCalls] = await Promise.all([
-      prisma.toolCall.findMany({
-        where: {
-          agentId: agentId,
-          tenantId: tenantScope,
-        },
-        orderBy: {
-          createdAt: "desc",
-        },
-        take: 50, // Baseline recent history
-      }),
-      prisma.toolCall.findMany({
-        where: {
-          agentId: agentId,
-          status: ToolCallStatus.PENDING,
-          tenantId: tenantScope,
-        },
-        orderBy: {
-          createdAt: "desc",
-        },
-        take: 200,
-      }),
-    ]);
-
-    const toolCalls = Array.from(
-      new Map([...recentCalls, ...pendingCalls].map((call) => [call.id, call])).values(),
-    ).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-
-    const toolGroups = toolCalls.reduce(
-      (acc, call) => {
-        if (!acc[call.toolId]) {
-          acc[call.toolId] = {
-            toolId: call.toolId,
-            calls: [],
-            pendingCount: 0,
-            totalCount: 0,
-            unreadCount: 0,
-          };
-        }
-
-        const isRead = call.readAt !== null;
-
-        acc[call.toolId].calls.push({
-          id: call.id,
-          intent: call.intent || `Call to ${call.toolId}`,
-          timestamp: formatTimestamp(call.createdAt),
-          status: call.status.toLowerCase(),
-          args: call.args,
-          meta: call.meta,
-          response: call.response,
-          errorMessage: call.errorMessage,
-          read: isRead,
-        });
-
-        acc[call.toolId].totalCount++;
-        if (call.status === "PENDING") {
-          acc[call.toolId].pendingCount++;
-        }
-
-        if (!isRead) {
-          acc[call.toolId].unreadCount++;
-        }
-
-        return acc;
-      },
-      {} as Record<string, any>,
-    );
-
-    res.json({ toolGroups });
   }),
 );
 

@@ -30,12 +30,7 @@ const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const wireAgent = (id: string, name: string) => ({
   id,
   name,
-  status: 'active',
-  pendingCount: 0,
-  color: 'from-blue-600 to-blue-800',
-  tenantId: 't1',
   createdAt: ago(10 * 86400_000),
-  registeredAt: null,
 });
 
 const wireGrant = (over: Record<string, unknown> = {}) => ({

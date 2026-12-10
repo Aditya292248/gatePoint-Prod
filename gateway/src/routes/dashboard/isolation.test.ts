@@ -51,8 +51,6 @@ type Probe = { query?: Record<string, string>; body?: unknown };
 // the request reaches the tenant check instead of stopping at a 400.
 const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
   "POST /v1/dashboard/agents": () => ({ body: { name: "isolation probe" } }),
-  "POST /v1/dashboard/agents/:agentId/read-status": () => ({ body: { read: true } }),
-  "POST /v1/dashboard/tool-calls/:callId/read-status": () => ({ body: { read: true } }),
   "GET /v1/dashboard/policies": (a) => ({ query: { agent_id: a.agentId } }),
   "PUT /v1/dashboard/rules/:agentKey/:actionId": () => ({ body: { effect: "ALLOW" } }),
   "POST /v1/dashboard/rules/:agentKey/:actionId/preview": () => ({ body: { effect: "ALLOW" } }),
@@ -108,7 +106,6 @@ const NO_TENANT_RESOURCE = new Set([
   // The caller's own onboarding state; takes no resource ID.
   "GET /v1/dashboard/onboarding",
   // Tenant B's own 24-hour counts and agents; takes no resource ID.
-  "GET /v1/dashboard/home",
 ]);
 
 // Browser navigations that answer 302 into tenant B's own flow (Slack's install screen, or the
