@@ -516,3 +516,55 @@ describe("deploy/fly: Gatepoint on Fly.io", () => {
     assert.ok(allowList !== -1 && firstDeploy !== -1 && allowList < firstDeploy);
   });
 });
+
+describe("deploy/fly: the staging apps", () => {
+  // Plain objects, so deepEqual compares values and not the TOML parser's object prototypes.
+  const flyConfig = (app) => JSON.parse(JSON.stringify(parseToml(read(`deploy/fly/${app}/fly.toml`))));
+  const gateway = flyConfig("gateway");
+  const web = flyConfig("web");
+  const stagingGateway = flyConfig("staging-gateway");
+  const stagingWeb = flyConfig("staging-web");
+  const stagingOrigin = `https://${stagingWeb.app}.fly.dev`;
+  const workflow = read(".github/workflows/deploy-staging.yml");
+  // Stops when idle and starts on the next request.
+  const autoStop = { auto_stop_machines: "stop", auto_start_machines: true, min_machines_running: 0 };
+
+  it("never shares an app with production", () => {
+    const names = [gateway.app, web.app, stagingGateway.app, stagingWeb.app];
+    assert.equal(new Set(names).size, 4, names.join(", "));
+  });
+
+  it("the staging gateway is production's, except its name, its fly.dev origin, auto-stop and no volume", () => {
+    const productionOrigin = new URL(gateway.env.PUBLIC_BASE_URL).origin;
+    const expected = structuredClone(gateway);
+    expected.app = stagingGateway.app;
+    for (const [name, value] of Object.entries(expected.env)) {
+      expected.env[name] = value.replaceAll(productionOrigin, stagingOrigin);
+    }
+    expected.services = expected.services.map((service) => ({ ...service, ...autoStop }));
+    delete expected.mounts;
+    assert.deepEqual(stagingGateway, expected);
+    assert.equal(stagingGateway.env.PUBLIC_BASE_URL, stagingOrigin);
+  });
+
+  it("the staging web app is production's, except its name, its upstream and auto-stop", () => {
+    const expected = structuredClone(web);
+    expected.app = stagingWeb.app;
+    expected.env.GATEPOINT_GATEWAY_UPSTREAM = `${stagingGateway.app}.flycast:${stagingGateway.services[0].ports[0].port}`;
+    expected.http_service = { ...expected.http_service, ...autoStop };
+    assert.deepEqual(stagingWeb, expected);
+  });
+
+  it("the workflow deploys the gateway, then the web app, and checks the staging URL", () => {
+    const gatewayDeploy = workflow.indexOf(
+      "--config deploy/fly/staging-gateway/fly.toml --remote-only --no-public-ips",
+    );
+    const webDeploy = workflow.indexOf("--config deploy/fly/staging-web/fly.toml --remote-only");
+    assert.ok(gatewayDeploy !== -1 && webDeploy !== -1 && gatewayDeploy < webDeploy);
+    assert.match(workflow, /^ {2}workflow_dispatch:$/m);
+    assert.match(workflow, /^ {2}group: staging$/m);
+    assert.ok(workflow.includes(`STAGING_URL: ${stagingOrigin}\n`));
+    assert.ok(workflow.includes(`url: ${stagingOrigin}\n`));
+    assert.doesNotMatch(workflow, /deploy\/fly\/(gateway|web)\//, "staging never deploys the production configs");
+  });
+});

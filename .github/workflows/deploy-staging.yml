@@ -1,0 +1,81 @@
+# Deploys the branch picked under Actions > Deploy staging > Run workflow to https://gatepoint-staging.fly.dev.
+# There is one staging slot: each run replaces whatever branch was there. docs/deploy-fly.md#staging has the
+# one-time setup (the two staging apps, their database and secrets, and the two deploy tokens below).
+name: Deploy staging
+run-name: Deploy ${{ github.ref_name }} to staging
+
+on:
+  workflow_dispatch:
+
+# One deploy at a time. A second run waits for the first instead of cancelling it mid-migration.
+concurrency:
+  group: staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # Must equal PUBLIC_BASE_URL in deploy/fly/staging-gateway/fly.toml (pnpm test:repo checks it).
+  STAGING_URL: https://gatepoint-staging.fly.dev
+
+jobs:
+  deploy:
+    name: Deploy to staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: staging
+      url: https://gatepoint-staging.fly.dev
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: superfly/flyctl-actions/setup-flyctl@v1
+
+      # The gateway first: its release command migrates the staging database before the new web app calls it.
+      # Each app has its own deploy token, which can deploy that one app and nothing else.
+      - name: Deploy the gateway
+        run: flyctl deploy . --config deploy/fly/staging-gateway/fly.toml --remote-only --no-public-ips
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_STAGING_GATEWAY_TOKEN }}
+
+      - name: Deploy the web app
+        run: flyctl deploy . --config deploy/fly/staging-web/fly.toml --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_STAGING_WEB_TOKEN }}
+
+      # /readyz goes through the web app's nginx to the gateway, which checks the database. Both apps stop when
+      # idle, so the first answer can take a while.
+      - name: Check that staging answers
+        id: smoke
+        run: |
+          for attempt in $(seq 1 18); do
+            if curl -fsS --max-time 20 "$STAGING_URL/readyz"; then
+              echo
+              exit 0
+            fi
+            echo "Not ready yet (attempt $attempt of 18)."
+            sleep 10
+          done
+          echo "::error::$STAGING_URL/readyz did not answer after 3 minutes."
+          exit 1
+
+      - name: Summary
+        if: always()
+        env:
+          REF: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          SMOKE: ${{ steps.smoke.outcome }}
+        run: |
+          {
+            echo "## Staging"
+            echo
+            if [ "$SMOKE" = success ]; then
+              echo "**$STAGING_URL** is running \`$REF\` (\`${SHA:0:7}\`)."
+            else
+              echo "The deploy of \`$REF\` (\`${SHA:0:7}\`) did not finish, or $STAGING_URL/readyz did not answer."
+              echo "Staging may still be running the previous branch, or be half updated."
+            fi
+            echo
+            echo "Each run replaces whatever branch was on staging."
+          } >> "$GITHUB_STEP_SUMMARY"

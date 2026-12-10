@@ -268,3 +268,88 @@ The volume ties the gateway to one machine in one region, so a deploy replaces i
 - **The release command fails.** `prisma migrate deploy` can't reach the database (check `DATABASE_URL` and the database's region and network), or a migration failed. Nothing was replaced, so the old gateway is still serving.
 - **Approvals take about 10 s to reach a held call.** `DATABASE_LISTEN_URL` goes through a transaction-mode pooler. Use a direct URL (step 3).
 - **OAuth says `redirect_uri_mismatch`.** The URL registered at the provider differs from step 10, often `http` instead of `https`, or the `fly.dev` host instead of your domain.
+
+## Staging
+
+A second, separate copy for trying a branch before you merge it: **https://gatepoint-staging.fly.dev**. In GitHub, open **Actions → Deploy staging → Run workflow**, pick the branch, and run it. When the run finishes, its summary has the link.
+
+**There is one staging slot. Each run replaces whatever branch was on staging,** and its migrations stay in the staging database. A branch with a migration that `main` doesn't have can leave the database ahead of the next branch you deploy. If that breaks a later deploy, reset the database (below).
+
+It's the production setup with these differences:
+
+- **Its own apps:** `gatepoint-staging` (web, [deploy/fly/staging-web/fly.toml](../deploy/fly/staging-web/fly.toml)) and `gatepoint-staging-gateway` (private, [deploy/fly/staging-gateway/fly.toml](../deploy/fly/staging-gateway/fly.toml)). `pnpm test:repo` fails if they drift from the production files in anything else.
+- **Its own database and secrets.** Nothing is shared with production.
+- **Both apps stop when idle** and start on the next request. The first page after a quiet spell takes several seconds, or answers `502` once: reload. A held approval can be cut short by a stop.
+- **No volume**: all three bootstrap secrets are Fly secrets.
+- **The `fly.dev` address**, with no custom domain. Cookies and OAuth work there because the staging gateway's URLs name it. Google sign-in and provider connections need their own OAuth clients registered with `https://gatepoint-staging.fly.dev/...` callbacks.
+
+### One-time setup
+
+1. **The apps, and the gateway's private address:**
+
+   ```bash
+   fly apps create gatepoint-staging-gateway
+   fly apps create gatepoint-staging
+   fly ips allocate-v6 --private -a gatepoint-staging-gateway
+   ```
+
+2. **The database: a Fly Managed Postgres cluster on the Developer plan**, the smallest. It pauses while nothing is connected, so `?connect_timeout=60` gives it time to wake.
+
+   ```bash
+   fly mpg create --name gatepoint-staging-db --region iad --plan dev-256
+   ```
+
+   Take the **direct** connection string from `fly mpg status <cluster id>` and append `?connect_timeout=60`. Use it for both database variables in the next step.
+
+   A second database in the production cluster would cost nothing more, but it would share production's server and memory, and an unmerged branch's migrations would run there. A self-run Postgres machine would cost less, but it needs its own config, and its backups would be yours.
+
+3. **The secrets.** Generate new ones; never copy production's.
+
+   ```bash
+   fly secrets set --stage -a gatepoint-staging-gateway \
+     ROOT_ADMIN_TOKEN="$(openssl rand -hex 32)" \
+     VAULT_KEK_V1="$(openssl rand -base64 32)" \
+     GW_CA_ED25519_PRIVATE_B64="$(openssl rand -base64 32)" \
+     DATABASE_URL='postgresql://...direct...?connect_timeout=60' \
+     DATABASE_LISTEN_URL='postgresql://...direct...?connect_timeout=60' \
+     SIGNUP_ALLOWED_EMAILS='you@example.com' \
+     OPENAI_API_KEY='placeholder'
+   ```
+
+   With `SIGNUP_ALLOWED_EMAILS` set, password sign-up needs an invitation (Gatepoint sends no email). After the first deploy, create one with:
+
+   ```bash
+   fly ssh console -a gatepoint-staging-gateway -C "sh -c 'cd /app && tsx dist/cli/signupInvite.js create you@example.com'"
+   ```
+
+   and open the link it prints. Leaving the list empty lets anyone who finds the URL sign up, and the first account owns the instance.
+
+4. **Two deploy tokens, one per app.** Each can deploy only its own app, never production's.
+
+   ```bash
+   fly tokens create deploy -a gatepoint-staging-gateway -x 8760h
+   fly tokens create deploy -a gatepoint-staging -x 8760h
+   ```
+
+   Add them as repository secrets `FLY_STAGING_GATEWAY_TOKEN` and `FLY_STAGING_WEB_TOKEN` (**Settings → Secrets and variables → Actions**, or `gh secret set FLY_STAGING_GATEWAY_TOKEN`). They expire after a year.
+
+### Run it
+
+**Actions → Deploy staging → Run workflow**, pick the branch, **Run workflow**. It deploys the gateway (the release command migrates the staging database), then the web app, then waits for `https://gatepoint-staging.fly.dev/readyz`. Only one run happens at a time; a second waits for the first.
+
+By hand, from the repository root:
+
+```bash
+fly deploy . --config deploy/fly/staging-gateway/fly.toml --no-public-ips
+fly deploy . --config deploy/fly/staging-web/fly.toml
+```
+
+### Reset the database
+
+To start staging from an empty database (after a branch's migration, or to test sign-up as the first user again), drop and recreate it, then run the workflow:
+
+```bash
+fly mpg proxy <cluster id>   # in a second terminal, then connect with psql through localhost
+```
+
+`DROP SCHEMA public CASCADE; CREATE SCHEMA public;` empties it. The next deploy's release command rebuilds every table.
