@@ -72,7 +72,7 @@ function generateRootAdminToken() {
   console.log("- Use it only for tenant creation");
   console.log("- Consider rotating it periodically");
   console.log("");
-  console.log("🚀 Ready to test! Run: npm run dev");
+  console.log("🚀 Ready to test! Run: pnpm dev");
   console.log("");
 }
 
