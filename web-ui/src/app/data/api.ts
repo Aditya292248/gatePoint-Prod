@@ -176,6 +176,7 @@ const TOOL_ICONS: ReadonlySet<string> = new Set<IconName>([
   'file-text',
   'table',
   'list',
+  'database',
   'plug',
 ]);
 const toolIcon = (icon: string | undefined): IconName =>

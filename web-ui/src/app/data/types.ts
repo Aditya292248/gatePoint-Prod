@@ -13,6 +13,7 @@ export type IconName =
   | 'file-text'
   | 'table'
   | 'list'
+  | 'database'
   | 'plug'
   | 'message-circle'
   | 'terminal'
