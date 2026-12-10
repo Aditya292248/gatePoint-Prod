@@ -1,7 +1,11 @@
 # The web UI, plus a same-origin proxy to the gateway for everything the browser and MCP
 # clients need (/v1, /mcp and the OAuth endpoints). With the web bundle built with
 # VITE_API_URL=/ (the docker compose default), the browser only ever talks to this origin, so
-# one public URL (the cloudflared tunnel) serves the consent screen, the API and /mcp.
+# one public URL (a tunnel, Caddy, or Fly's edge) serves the consent screen, the API and /mcp.
+#
+# A template: at start, the nginx image's entrypoint renders it into /etc/nginx/conf.d/default.conf
+# with envsubst. Only GATEPOINT_* variables are substituted (NGINX_ENVSUBST_FILTER in the Dockerfile),
+# so nginx's own variables ($host, $scheme, ...) pass through untouched.
 
 # cloudflared (and any TLS proxy in front) says the original scheme; keep it, or use ours.
 map $http_x_forwarded_proto $gp_forwarded_proto {
@@ -9,8 +13,10 @@ map $http_x_forwarded_proto $gp_forwarded_proto {
     ""      $scheme;
 }
 
+# Where the gateway is: the compose service (gateway:3000, the Dockerfile's default) or, on Fly.io,
+# the gateway app's Flycast name (deploy/fly/web/fly.toml). Resolved once, when nginx starts.
 upstream gatepoint_gateway {
-    server gateway:3000;
+    server ${GATEPOINT_GATEWAY_UPSTREAM};
     keepalive 16;
 }
 

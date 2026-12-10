@@ -1,12 +1,14 @@
 // Keeps production packaging honest: env.mjs --prod refuses what must never run on a public server and
-// never prints a secret, and docker-compose.prod.yml / deploy/Caddyfile keep their promises (one public
-// entry point, forced production values, a pinned Caddy). CI also validates the merged compose files
+// never prints a secret, docker-compose.prod.yml / deploy/Caddyfile keep their promises (one public
+// entry point, forced production values, a pinned Caddy), and the Fly.io apps in deploy/fly/ keep theirs
+// (an always-on, private gateway behind the web app's nginx). CI also validates the merged compose files
 // with `docker compose config` (.github/workflows/ci.yml).
 import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { parse as parseToml } from "smol-toml";
 import { GENERATED_SECRETS, PROD_GENERATED_SECRETS, checkProd, parseDomain, parseEnv, prodUrls, run } from "./env.mjs";
 import { ROOT } from "./paths.mjs";
 
@@ -299,5 +301,214 @@ describe("docker-compose.prod.yml and deploy/Caddyfile", () => {
 
   it("the base file's TRUST_PROXY covers the compose network Caddy is on", () => {
     assert.match(read("docker-compose.yml"), /TRUST_PROXY: "loopback, linklocal, uniquelocal"/);
+  });
+});
+
+describe("deploy/fly: Gatepoint on Fly.io", () => {
+  const flyConfig = (app) => parseToml(read(`deploy/fly/${app}/fly.toml`));
+  const gateway = flyConfig("gateway");
+  const web = flyConfig("web");
+  const SECRET_NAMES = [
+    "DATABASE_URL",
+    "DATABASE_LISTEN_URL",
+    "ROOT_ADMIN_TOKEN",
+    "VAULT_KEK_V1",
+    "GW_CA_ED25519_PRIVATE_B64",
+    "OPENAI_API_KEY",
+  ];
+
+  /**
+   * Throws unless every way into the gateway keeps a machine running: Fly's proxy only counts incoming
+   * connections, so auto-stop would stop a gateway in the middle of a held approval, with its sweepers
+   * and its Postgres LISTEN connection.
+   */
+  function assertAlwaysOn(config) {
+    const services = [...(config.services ?? []), ...(config.http_service ? [config.http_service] : [])];
+    assert.ok(services.length > 0, "the gateway has no service");
+    for (const service of services) {
+      assert.ok(
+        service.auto_stop_machines === false || service.auto_stop_machines === "off",
+        `auto_stop_machines is ${JSON.stringify(service.auto_stop_machines)}: the gateway must never be stopped`,
+      );
+      assert.ok((service.min_machines_running ?? 0) >= 1, "min_machines_running must be at least 1");
+    }
+  }
+
+  /** What the nginx image's entrypoint does with a template: envsubst over the variables the filter matches. */
+  function renderTemplate(template, env, filter) {
+    return template.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (whole, braced, bare) => {
+      const name = braced ?? bare;
+      return new RegExp(filter).test(name) && name in env ? env[name] : whole;
+    });
+  }
+
+  /** The ENV values the web image sets (web-ui/Dockerfile's runtime stage). */
+  function webImageEnv() {
+    const dockerfile = read("web-ui/Dockerfile").replace(/\\\n\s*/g, " ");
+    const runtime = dockerfile.slice(dockerfile.lastIndexOf("FROM nginx"));
+    return Object.fromEntries(
+      [...runtime.matchAll(/^ENV (.+)$/gm)].flatMap((m) => [...m[1].matchAll(/(\w+)=(\S+)/g)].map((p) => [p[1], p[2]])),
+    );
+  }
+
+  it("builds each app from its own Dockerfile, with the repository root as the build context", () => {
+    // flyctl resolves [build] dockerfile relative to fly.toml; the context is the directory given to deploy.
+    assert.equal(
+      path.resolve(ROOT, "deploy/fly/gateway", gateway.build.dockerfile),
+      path.join(ROOT, "gateway/Dockerfile"),
+    );
+    assert.equal(path.resolve(ROOT, "deploy/fly/web", web.build.dockerfile), path.join(ROOT, "web-ui/Dockerfile"));
+    // "/" makes the browser call the API on the web app's own origin, which nginx proxies.
+    assert.equal(web.build.args.VITE_API_URL, "/");
+    assert.equal(gateway.primary_region, web.primary_region, "keep both apps in one region");
+  });
+
+  it("gateway: migrations run as the release command, before any machine is updated", () => {
+    assert.equal(gateway.deploy.release_command, "prisma migrate deploy");
+  });
+
+  it("gateway: always on, with one machine running at least", () => {
+    assertAlwaysOn(gateway);
+  });
+
+  it("the always-on check refuses a gateway Fly may stop or scale to zero", () => {
+    const withService = (overrides) => ({
+      services: [{ ...gateway.services[0], ...overrides }],
+    });
+    for (const autoStop of [true, "stop", "suspend", undefined]) {
+      assert.throws(() => assertAlwaysOn(withService({ auto_stop_machines: autoStop })), /auto_stop_machines/);
+    }
+    assert.throws(() => assertAlwaysOn(withService({ min_machines_running: 0 })), /min_machines_running/);
+    assert.throws(
+      () => assertAlwaysOn({ ...gateway, http_service: { auto_stop_machines: true, min_machines_running: 1 } }),
+      /auto_stop_machines/,
+    );
+    assert.throws(() => assertAlwaysOn({}), /no service/);
+  });
+
+  it("gateway: health-checked on /readyz, which also checks the database", () => {
+    const [check] = gateway.services[0].http_checks;
+    assert.equal(check.path, "/readyz");
+    assert.equal(gateway.services[0].http_checks.length, 1);
+  });
+
+  it("gateway: one raw TCP service, so Fly's proxy leaves nginx's forwarding headers alone", () => {
+    assert.equal(gateway.http_service, undefined, "an http_service would rewrite X-Forwarded-*");
+    assert.equal(gateway.services.length, 1);
+    const [service] = gateway.services;
+    assert.equal(service.protocol, "tcp");
+    assert.equal(service.internal_port, Number(gateway.env.PORT));
+    assert.deepEqual(
+      service.ports.map((p) => p.handlers ?? []),
+      [[]],
+      "no handlers: TLS and HTTP handlers belong to the web app",
+    );
+  });
+
+  it("gateway: keeps /data on a volume, and waits out the gateway's own shutdown timeout", () => {
+    assert.equal(gateway.mounts.destination, "/data");
+    assert.match(gateway.mounts.source, /^[a-z0-9_]+$/);
+    assert.equal(gateway.kill_signal, "SIGTERM");
+    assert.ok(Number.parseInt(gateway.kill_timeout, 10) > 10, "kill_timeout must exceed SHUTDOWN_TIMEOUT_MS (10 s)");
+  });
+
+  it("gateway: forces the production values, derives every URL from one https origin, and holds no secret", () => {
+    const env = gateway.env;
+    assert.equal(env.CONNECTOR_MODE, "real");
+    assert.equal(env.DEMO_MODE, "false");
+    assert.equal(env.GOOGLE_SIGNIN_FAKE, "false");
+    assert.equal(env.COOKIE_SECURE, "true");
+    assert.equal(env.TRUST_PROXY, "loopback, linklocal, uniquelocal");
+    const origin = new URL(env.PUBLIC_BASE_URL);
+    assert.equal(origin.protocol, "https:");
+    assert.equal(origin.href, `${origin.origin}/`, "PUBLIC_BASE_URL is an origin, with no path");
+    assert.equal(env.WEB_APP_URL, origin.origin);
+    assert.equal(env.CORS_ORIGINS, origin.origin);
+    assert.equal(env.GOOGLE_REDIRECT_URI, `${origin.origin}/v1/connections/google/callback`);
+    assert.equal(env.GOOGLE_SIGNIN_REDIRECT_URI, `${origin.origin}/v1/portal/google/callback`);
+    for (const name of SECRET_NAMES) assert.equal(name in env, false, `${name} belongs in fly secrets`);
+    // An explicit GATEPOINT_DATA_DIR skips the mount check, so a missing volume would lose the secrets.
+    assert.equal("GATEPOINT_DATA_DIR" in env, false);
+  });
+
+  it("web: the public app, on https, proxying to the gateway app's Flycast address and service port", () => {
+    assert.equal(web.http_service.internal_port, 80);
+    assert.equal(web.http_service.force_https, true);
+    assert.equal(web.mounts, undefined);
+    assert.equal(
+      web.env.GATEPOINT_GATEWAY_UPSTREAM,
+      `${gateway.app}.flycast:${gateway.services[0].ports[0].port}`,
+      "rename both apps together",
+    );
+    for (const name of SECRET_NAMES) assert.equal(name in web.env, false);
+  });
+
+  it("nginx renders the compose upstream by default and the Fly upstream when the app sets it", () => {
+    const template = read("web-ui/nginx.conf.template");
+    const image = webImageEnv();
+    assert.equal(image.GATEPOINT_GATEWAY_UPSTREAM, "gateway:3000", "compose's gateway service stays the default");
+    assert.equal(image.NGINX_ENVSUBST_FILTER, "^GATEPOINT_");
+    assert.match(
+      read("web-ui/Dockerfile"),
+      /^COPY web-ui\/nginx\.conf\.template \/etc\/nginx\/templates\/default\.conf\.template$/m,
+    );
+
+    const env = { HOSTNAME: "machine", HOME: "/root", ...image };
+    const compose = renderTemplate(template, env, image.NGINX_ENVSUBST_FILTER);
+    const fly = renderTemplate(
+      template,
+      { ...env, GATEPOINT_GATEWAY_UPSTREAM: web.env.GATEPOINT_GATEWAY_UPSTREAM },
+      image.NGINX_ENVSUBST_FILTER,
+    );
+    assert.match(compose, /upstream gatepoint_gateway \{\n\s+server gateway:3000;/);
+    assert.match(fly, /upstream gatepoint_gateway \{\n\s+server gatepoint-gateway\.flycast:3000;/);
+    for (const rendered of [compose, fly]) {
+      assert.doesNotMatch(rendered, /\$\{?GATEPOINT_/, "a GATEPOINT_ variable was left unrendered");
+      // nginx's own variables are not environment variables and must survive envsubst.
+      for (const own of ["$host", "$scheme", "$proxy_add_x_forwarded_for", "$http_x_root_admin_token", "$uri"]) {
+        assert.ok(rendered.includes(own), `${own} was substituted`);
+      }
+    }
+    // The only thing the template substitutes is the upstream; the rest of the proxy is the same everywhere.
+    assert.deepEqual(
+      [...new Set([...template.matchAll(/\$\{?(GATEPOINT_\w+)/g)].map((m) => m[1]))],
+      ["GATEPOINT_GATEWAY_UPSTREAM"],
+    );
+    const upstreamLine = /(upstream gatepoint_gateway \{\n\s+server )[^;]+;/;
+    assert.equal(compose.replace(upstreamLine, "$1X;"), fly.replace(upstreamLine, "$1X;"));
+  });
+
+  it("compose builds the same web image and leaves the upstream at its default", () => {
+    const base = read("docker-compose.yml");
+    assert.doesNotMatch(base, /GATEPOINT_GATEWAY_UPSTREAM/);
+    assert.doesNotMatch(read("docker-compose.prod.yml"), /GATEPOINT_GATEWAY_UPSTREAM/);
+    assert.match(base, /^ {2}gateway:\n/m, "the default upstream names the compose service `gateway`");
+    assert.match(base, /^ {6}PORT: "3000"$/m);
+  });
+
+  it("docs/deploy-fly.md lists the callback of every provider the gateway connects, and the MCP URL", () => {
+    const guide = read("docs/deploy-fly.md");
+    const routes = read("gateway/src/routes/routeTable.test.ts");
+    const callbacks = [
+      ...new Set(
+        [...routes.matchAll(/GET (\/v1\/(?:connections\/[a-z]+|portal\/google|dashboard\/slack)\/callback) /g)].map(
+          (m) => m[1],
+        ),
+      ),
+    ];
+    assert.ok(callbacks.length >= 11, `expected every provider's callback, found ${callbacks.join(", ")}`);
+    const missing = callbacks.filter((callback) => !guide.includes(`https://gatepoint.example.com${callback}`));
+    assert.deepEqual(missing, [], `docs/deploy-fly.md does not list ${missing.join(", ")}`);
+    assert.ok(guide.includes("https://gatepoint.example.com/mcp"));
+    for (const command of ["--config deploy/fly/gateway/fly.toml", "--config deploy/fly/web/fly.toml"]) {
+      assert.ok(guide.includes(command), `the guide never deploys with ${command}`);
+    }
+  });
+
+  it("docs/deploy-fly.md has SIGNUP_ALLOWED_EMAILS set before the first deploy", () => {
+    const guide = read("docs/deploy-fly.md");
+    const allowList = guide.indexOf("SIGNUP_ALLOWED_EMAILS=");
+    const firstDeploy = guide.indexOf("fly deploy . --config deploy/fly/gateway/fly.toml");
+    assert.ok(allowList !== -1 && firstDeploy !== -1 && allowList < firstDeploy);
   });
 });
