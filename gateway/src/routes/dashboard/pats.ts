@@ -6,7 +6,7 @@ import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { generateApiKey, hashApiKey } from "../../utils/security";
 import { membershipIdFor } from "../../utils/membership";
-import { revokePersonalAccessToken } from "../../utils/personalAccessToken";
+import { PAT_PREFIX_LENGTH, revokePersonalAccessToken } from "../../utils/personalAccessToken";
 import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "../../services/auditLog";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
@@ -79,7 +79,7 @@ router.post(
 
     const personalAccessToken = generateApiKey();
     const tokenHash = await hashApiKey(personalAccessToken);
-    const tokenPrefix = personalAccessToken.slice(0, 8);
+    const tokenPrefix = personalAccessToken.slice(0, PAT_PREFIX_LENGTH);
     const expiresAt = new Date(Date.now() + expiresInMinutes * 60 * 1000);
     const auditContext = extractAuditContext(req);
 

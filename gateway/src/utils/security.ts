@@ -14,12 +14,7 @@ export async function hashApiKey(apiKey: string): Promise<string> {
 
 export async function verifyApiKey(apiKey: string, hash: string): Promise<boolean> {
   try {
-    const isValid = await bcrypt.compare(apiKey, hash);
-
-    const dummyHash = await bcrypt.hash("dummy", BCRYPT_COST);
-    await bcrypt.compare("dummy", dummyHash);
-
-    return isValid;
+    return await bcrypt.compare(apiKey, hash);
   } catch {
     return false;
   }
