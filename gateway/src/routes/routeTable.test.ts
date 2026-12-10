@@ -123,6 +123,8 @@ describe("route table", () => {
         "GET /v1/connections/notion/callback [requireOAuthClient, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/connections/linear/start [requireOAuthClient, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/connections/linear/callback [requireOAuthClient, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "GET /v1/connections/supabase/start [requireOAuthClient, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
+        "GET /v1/connections/supabase/callback [requireOAuthClient, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/connections/github/start [requireGitHubApp, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/connections/github/callback [requireGitHubApp, authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "GET /v1/oauth/consent/:requestId [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",

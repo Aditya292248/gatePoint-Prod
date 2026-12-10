@@ -36,6 +36,7 @@ describe("connector registry", () => {
       "jira",
       "dropbox",
       "hubspot",
+      "supabase",
     ]);
     expect(connectorRegistry.connector("gmail")).toBe(gmailRegistration);
     expect(connectorRegistry.connector("github")).toBe(githubRegistration);

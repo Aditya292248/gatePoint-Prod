@@ -49,6 +49,10 @@ Each action (`ActionDefinition`):
   approval (`facts_changed`).
 - `target`, when the args leave part of what is acted on to upstream state (an omitted branch).
 - `presets`: optional named condition rows for the builder.
+- `defaultCell`: optional, for an action whose risk depends on its facts (Supabase's `run_query`, a
+  SELECT or a DROP TABLE): the All agents cell every workspace is seeded with, as an effect plus
+  condition rows. The rows are ordinary grid rows an admin can change; the conformance suite checks
+  they fit the action's fields. Without it, the cell is the risk tier's effect with no rows.
 - `example`: arguments that run against the fake.
 - `wording`: `summary(args, target)` for the approval card, `preview(facts)` for the rule preview,
   `flags(facts)` for warnings, `phrase`/`noun`/`quotedArg` for the Activity page. Pass every agent
@@ -57,7 +61,9 @@ Each action (`ActionDefinition`):
 
 The manifest: `id`, `name`, `description`, `verbLabels`, `icon`, `untrustedContent`,
 `connect: { provider, path }`, `fake()`, and `client: { create, errorKind: apiErrorKind(XApiError) }`.
-The gateway gives `create` an access-token getter. It refreshes the token and retries a request once
+The gateway gives `create` an access-token getter, and the provider's `settings` from its
+configuration when the registry entry has `clientSettings` (Supabase's API address and result
+limits); `fake(settings)` gets the same. It refreshes the token and retries a request once
 after a 401.
 
 ## Tests

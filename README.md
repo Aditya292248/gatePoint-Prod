@@ -187,6 +187,8 @@ The flow is a browser navigation, not an API call: while signed in to the web UI
 
 Users connect their own GitHub account through a GitHub App that you create once per Gatepoint server: [docs/setup/GITHUB_APP.md](docs/setup/GITHUB_APP.md) walks through creating it, the permissions to give it (Contents, Issues and Pull requests read and write; no Workflows) and where its four values go (**Connections → Gateway setup → GitHub**, or the `GITHUB_APP_*` settings). Each person installs the app on the repositories they pick; the gateway keeps their user token in the vault and makes the GitHub calls itself. With `CONNECTOR_MODE=fake`, **Connect GitHub** needs no GitHub App: it connects two in-memory demo repositories, `acme/web` (private) and `acme/docs` (public).
 
+Agents can also query Supabase through Gatepoint: people connect a Supabase organization through an OAuth app you create once ([docs/setup/SUPABASE.md](docs/setup/SUPABASE.md)), and the gateway parses every query with PostgreSQL's own parser before it runs. Reads run, writes ask first, and schema changes or deleting every row are blocked, until you change the rules. Never give an agent a Supabase `service_role` key: it bypasses Row Level Security.
+
 The tools, with the workspace defaults every agent starts from (by risk tier: reads Allow, writes Ask, destructive Block):
 
 | Tool                         | What it does                                                             | Default |

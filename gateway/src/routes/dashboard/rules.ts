@@ -32,6 +32,7 @@ import { connectorRegistry } from "../../pipeline/connectors";
 import { gridPolicyIdentifier, isGridPolicyIdentifier } from "../../policies/compileGrid";
 import {
   POLICY_TO_GRID_EFFECT,
+  gridDefaultConditions,
   gridDefaultEffect,
   assertConditionsFitAction,
   clearGridCell,
@@ -216,6 +217,8 @@ router.get(
         scopes: [...action.scopes],
         // What the "*" cell is seeded with (gridDefaultEffect).
         default_effect: gridDefaultEffect(action),
+        // The condition rows the "*" cell is seeded with (gridDefaultConditions); usually none.
+        default_conditions: gridDefaultConditions(action),
         args: Object.keys((actionInputSchema(action).properties as Record<string, unknown> | undefined) ?? {}),
         // What a condition row may test on this action, with the operators PUT accepts for each.
         condition_fields: conditionFields(action).map((field) => ({

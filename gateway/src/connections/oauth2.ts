@@ -105,6 +105,12 @@ export interface OAuth2ProviderDefinition {
    */
   scopeParam?: string;
   scopeSeparator?: string;
+  /**
+   * false: no scope parameter on the authorization URL, for a provider whose app is given its scopes
+   * in the provider's own settings (Supabase, which deprecated the parameter). The connectors' scopes
+   * are still what the callback checks the granted ones against. Default true.
+   */
+  scopesInAuthorizeUrl?: boolean;
   /** Reads the token response. Default: RFC 6749 §5.1 (access_token, refresh_token, expires_in, scope). */
   parseTokens?(body: unknown): OAuth2TokenSet | undefined;
   /**
@@ -442,7 +448,9 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       client_id: client.clientId,
       redirect_uri: client.redirectUri,
       response_type: "code",
-      ...(scopes.length ? { [definition.scopeParam ?? "scope"]: scopes.join(definition.scopeSeparator ?? " ") } : {}),
+      ...(scopes.length && definition.scopesInAuthorizeUrl !== false
+        ? { [definition.scopeParam ?? "scope"]: scopes.join(definition.scopeSeparator ?? " ") }
+        : {}),
       ...definition.authorizeParams,
       state,
       ...(definition.pkce

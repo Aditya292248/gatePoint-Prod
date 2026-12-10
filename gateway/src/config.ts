@@ -65,6 +65,9 @@ const envSchema = z.object({
   // APPROVAL_{HOLD,POLL,EXPIRY}_MS and DATABASE_LISTEN_URL are parsed by parseApprovals below
   // into `approvals`; DATABASE_LISTEN_URL is not part of `env` because it carries a password.
   // APPROVAL_CAP_PER_{AGENT,TENANT} are parsed by parseApprovalCap below into `approvalCap`.
+  // SUPABASE_API_URL and SUPABASE_{MAX_ROWS,MAX_RESULT_BYTES,MAX_RESPONSE_BYTES,TIMEOUT_MS} are parsed
+  // by parseSupabase below into `supabase`; SUPABASE_CLIENT_ID and SUPABASE_CLIENT_SECRET are read
+  // through providers/credentials.ts.
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -457,6 +460,8 @@ export interface Config {
   /** Approval cap: how many approvals may be pending at once, per agent and per tenant. */
   readonly approvalCap: ApprovalCapConfig;
   readonly demo: DemoConfig;
+  /** Where the Supabase connector reaches Supabase, and how much of a query's answer it returns. */
+  readonly supabase: SupabaseConfig;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -584,6 +589,7 @@ const PROVIDER_VARIABLE_PAIRS = [
   ["HUBSPOT_CLIENT_ID", "HUBSPOT_CLIENT_SECRET"],
   ["ATLASSIAN_CLIENT_ID", "ATLASSIAN_CLIENT_SECRET"],
   ["DROPBOX_APP_KEY", "DROPBOX_APP_SECRET"],
+  ["SUPABASE_CLIENT_ID", "SUPABASE_CLIENT_SECRET"],
 ] as const;
 
 function checkProviderVariablePairs(source: NodeJS.ProcessEnv, issues: string[]): void {
@@ -866,6 +872,60 @@ export function providerConfigFromCredentials<K extends CredentialProviderId>(
   return { config: (issues.length ? null : config) as Config[K], issues };
 }
 
+export const SUPABASE_DEFAULTS = Object.freeze({
+  apiUrl: "https://api.supabase.com",
+  maxRows: 1_000,
+  maxResultBytes: 1_048_576,
+  maxResponseBytes: 16_777_216,
+  timeoutMs: 30_000,
+});
+
+/** The Supabase Management API's address, and the limits on what one query returns. */
+export interface SupabaseConfig {
+  /** SUPABASE_API_URL: the Management API (OAuth endpoints are under it at /v1/oauth). */
+  readonly apiUrl: string;
+  /** SUPABASE_MAX_ROWS: the most rows run_query returns (1 to 100000). */
+  readonly maxRows: number;
+  /** SUPABASE_MAX_RESULT_BYTES: the most bytes of rows, as JSON, run_query returns. */
+  readonly maxResultBytes: number;
+  /** SUPABASE_MAX_RESPONSE_BYTES: the most bytes read from one Supabase answer before it is refused. */
+  readonly maxResponseBytes: number;
+  /** SUPABASE_TIMEOUT_MS: how long one Supabase request may take. */
+  readonly timeoutMs: number;
+}
+
+/** Reads SUPABASE_API_URL (https only in production) and the SUPABASE_* limits. */
+function parseSupabase(source: NodeJS.ProcessEnv, issues: string[]): SupabaseConfig {
+  const whole = (name: string, fallback: number, max: number): number => {
+    const value = optional(source[name]);
+    if (value === undefined) return fallback;
+    const number = Number(value);
+    if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number < 1 || number > max) {
+      issues.push(`${name} must be a whole number from 1 to ${max}.`);
+      return fallback;
+    }
+    return number;
+  };
+  const apiUrl = parseHttpUrl(
+    "SUPABASE_API_URL",
+    optional(source.SUPABASE_API_URL) ?? SUPABASE_DEFAULTS.apiUrl,
+    source.NODE_ENV === "production",
+    issues,
+  );
+  const maxResultBytes = whole("SUPABASE_MAX_RESULT_BYTES", SUPABASE_DEFAULTS.maxResultBytes, 67_108_864);
+  const maxResponseBytes = whole("SUPABASE_MAX_RESPONSE_BYTES", SUPABASE_DEFAULTS.maxResponseBytes, 268_435_456);
+  if (maxResponseBytes < maxResultBytes) {
+    issues.push("SUPABASE_MAX_RESPONSE_BYTES must be at least SUPABASE_MAX_RESULT_BYTES.");
+  }
+  return Object.freeze({
+    apiUrl,
+    maxRows: whole("SUPABASE_MAX_ROWS", SUPABASE_DEFAULTS.maxRows, 100_000),
+    maxResultBytes,
+    maxResponseBytes,
+    timeoutMs: whole("SUPABASE_TIMEOUT_MS", SUPABASE_DEFAULTS.timeoutMs, 300_000),
+  });
+}
+
 /** Reads CONNECTOR_MODE (default "real") and GMAIL_API_URL (https only in production). */
 function parseConnectors(source: NodeJS.ProcessEnv, issues: string[]): ConnectorsConfig {
   const rawMode = optional(source.CONNECTOR_MODE)?.toLowerCase() ?? "real";
@@ -1097,6 +1157,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   );
   const approvalCap = parseApprovalCap(source, issues);
 
+  const supabase = parseSupabase(source, issues);
+
   const webAppUrl = (() => {
     const value = optional(raw.WEB_APP_URL);
     if (value) {
@@ -1136,6 +1198,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     caSigningKey,
     approvalCap,
     demo,
+    supabase,
   });
 }
 
