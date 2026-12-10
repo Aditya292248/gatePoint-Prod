@@ -41,6 +41,8 @@ const routeKey = (route: Pick<RouteEntry, "method" | "path">) => `${route.method
 const PARAM_VALUES: Record<string, (a: SeededTenant) => string> = {
   agentId: (a) => a.agentId,
   callId: (a) => a.toolCallIds[0],
+  // A Logs page row is a tool call (routes/dashboard/logs.ts).
+  logId: (a) => a.toolCallIds[0],
   approvalId: (a) => a.approvalIds[0],
   policyId: (a) => a.policyIdentifier,
   tokenId: (a) => a.patId,
@@ -74,6 +76,7 @@ const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
   "GET /v1/dashboard/audit": (a) => ({
     query: { agent_id: a.agentId, tool_call_id: a.toolCallIds[0], kind: "call.requested,approval.decided" },
   }),
+  "GET /v1/dashboard/logs": (a) => ({ query: { agent_id: a.agentId, user_id: a.userIds.reviewer } }),
   // A genuine, signed checkpoint of tenant A's chain: B's verify must answer wrong_tenant.
   "POST /v1/dashboard/audit/checkpoint/verify": (a) => ({
     body: signCheckpoint(caKey, { tenantId: a.tenantId, seq: 0n, hash: "0".repeat(64) }),
@@ -106,6 +109,10 @@ const NO_TENANT_RESOURCE = new Set([
   "GET /v1/dashboard/approvals",
   // Tenant B's own decision log, filtered by agent and tool call; tenant A's ids match nothing.
   "GET /v1/dashboard/audit",
+  // Tenant B's own tool calls, filtered by agent and person; tenant A's ids match nothing.
+  "GET /v1/dashboard/logs",
+  // The agents, people and connectors of tenant B's own calls; takes no resource ID.
+  "GET /v1/dashboard/logs/filters",
   // Verifies tenant B's own chain; takes no resource ID.
   "GET /v1/dashboard/audit/verify",
   // Checkpoint of tenant B's own chain, B's own verify (A's checkpoint is rejected as another
