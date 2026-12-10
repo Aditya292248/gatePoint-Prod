@@ -38,6 +38,7 @@ import { prisma } from "../prisma";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
 import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
 import { sha256Hex, pkceChallenge } from "../lib/hash";
+import { constantTimeCompare } from "../utils/security";
 
 /** How long a "connect" click stays valid: the user has this long to finish the consent screen. */
 export { OAUTH_STATE_TTL_MS };
@@ -237,11 +238,16 @@ export interface OAuth2Provider {
   scopesFor(connectorId?: string): Promise<string[]>;
   /** Starts a connect for a signed-in user; returns the provider's authorization URL. */
   start(input: { tenantId: string; userId: string; returnPath?: string; connectorId?: string }): Promise<string>;
-  /** Finishes a connect from the callback's query. Throws OAuth2AuthorizationError with nothing stored. */
+  /**
+   * Finishes a connect from the callback's query. `boundState` is the state the browser that
+   * started it holds (a cookie set by /start); without a match nothing is stored. Throws
+   * OAuth2AuthorizationError with nothing stored.
+   */
   complete(input: {
     tenantId: string;
     userId: string;
     query: OAuth2CallbackQuery;
+    boundState: string | undefined;
     log?: Logger;
   }): Promise<CompletedAuthorization>;
   /** An access token for an ACTIVE connection in the tenant. Throws OAuth2ConnectionError. */
@@ -457,6 +463,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     state: string | undefined,
     tenantId: string,
     userId: string,
+    boundState: string | undefined,
   ): Promise<{ codeVerifier: string; returnPath: string | null; connectorId: string | null }> {
     if (!state || state.length > 256) {
       throw new OAuth2AuthorizationError("invalid_state", "The OAuth state is missing.");
@@ -478,6 +485,11 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     ) {
       throw new OAuth2AuthorizationError("invalid_state", "The OAuth state was issued to a different session.");
     }
+    // A connect link opened in another browser (sent to someone, or forged) carries a state its
+    // browser never got from /start, so it cannot be completed there.
+    if (!boundState || !constantTimeCompare(boundState, state)) {
+      throw new OAuth2AuthorizationError("invalid_state", "The connection was not started in this browser.");
+    }
     // Checked again here: the column is only ever written by start().
     const returnPath = row.returnPath === null ? null : (safeReturnPath(row.returnPath) ?? null);
     const connectorId = row.connectorId === id ? null : row.connectorId;
@@ -494,6 +506,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     tenantId: string;
     userId: string;
     query: OAuth2CallbackQuery;
+    boundState: string | undefined;
     log?: Logger;
   }): Promise<CompletedAuthorization> {
     const client = requireClient();
@@ -501,7 +514,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     const firstConnectorId = async () => (await providerConnectors(id))[0]?.id ?? id;
     let state: Awaited<ReturnType<typeof consumeState>>;
     try {
-      state = await consumeState(input.query.state, input.tenantId, input.userId);
+      state = await consumeState(input.query.state, input.tenantId, input.userId, input.boundState);
     } catch (error) {
       // Not this session's state (or an expired one): the error names the provider's first connector.
       if (error instanceof OAuth2AuthorizationError) error.connectorId ??= await firstConnectorId();

@@ -10,7 +10,9 @@ import type { Request } from "express";
 
 import { getConfig } from "../../config";
 import { HttpError } from "../../lib/errors";
+import { OAUTH_STATE_TTL_MS } from "../../lib/stateSweep";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
+import { buildPortalCookieOptions, isSecureCookieRequest } from "../../utils/sessionCookie";
 
 // Any member can connect their own account; the connection belongs to the signed-in user,
 // so the root token and PATs (no browser, or no consent screen) are refused.
@@ -51,4 +53,25 @@ export function vaultNotConfigured(): HttpError {
     "vault_not_configured",
     "The credential vault has no key, so connections cannot be stored: set VAULT_KEK_V1.",
   );
+}
+
+/**
+ * The cookie /start sets to the flow's state, HttpOnly and scoped to the callback path, so the
+ * callback can refuse a state that did not come from this browser.
+ */
+export function stateCookieOptions(req: Request, callbackPath: string) {
+  return {
+    ...buildPortalCookieOptions({
+      httpOnly: true,
+      secure: isSecureCookieRequest(req, getConfig().cookieSecure),
+      expiresAt: new Date(Date.now() + OAUTH_STATE_TTL_MS),
+    }),
+    path: callbackPath,
+  };
+}
+
+/** The same cookie's options for clearing it (no expiry). */
+export function clearStateCookieOptions(req: Request, callbackPath: string) {
+  const { maxAge: _maxAge, expires: _expires, ...options } = stateCookieOptions(req, callbackPath);
+  return options;
 }

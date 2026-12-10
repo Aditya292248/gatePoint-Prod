@@ -18,6 +18,8 @@ import { FakeGoogle, type IssueCodeOptions } from "../test/fakeGoogle";
 const CLIENT_ID = "test-client.apps.googleusercontent.com";
 const CLIENT_SECRET = "test-client-secret";
 const REDIRECT_URI = "http://localhost:3000/v1/connections/google/callback";
+// routes/connections/oauth2.ts CONNECT_STATE_COOKIE: the state /start leaves in the browser.
+const CONNECT_STATE_COOKIE = "gp_connect_oauth";
 const WEB_APP_URL = "http://web.test";
 const GMAIL_READONLY = "https://www.googleapis.com/auth/gmail.readonly";
 const GMAIL_COMPOSE = "https://www.googleapis.com/auth/gmail.compose";
@@ -80,8 +82,10 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
     return new URL(response.headers.location);
   }
 
-  function callback(token: string, params: Record<string, string>) {
-    return request(app).get("/v1/connections/google/callback").query(params).set(as(token));
+  /** The callback in the browser that started the flow: it holds the state cookie /start set. */
+  function callback(token: string, params: Record<string, string>, boundState: string | null = params.state ?? null) {
+    const call = request(app).get("/v1/connections/google/callback").query(params).set(as(token));
+    return boundState === null ? call : call.set("Cookie", `${CONNECT_STATE_COOKIE}=${boundState}`);
   }
 
   function consent(authUrl: URL, options: Partial<IssueCodeOptions> = {}): string {
@@ -285,6 +289,44 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
       expect(response.headers.location).toBe(errorRedirect("invalid_state"));
       expect(fake.requestsTo("/token")).toHaveLength(exchangesBefore);
       await expectNoNewRows(before);
+    });
+
+    it("rejects a valid state from another browser (no state cookie, or another flow's), storing nothing", async () => {
+      const before = await tenantRows();
+      const exchangesBefore = fake.requestsTo("/token").length;
+      const authUrl = await start(t.tokens.viewer);
+      const state = authUrl.searchParams.get("state")!;
+      const code = consent(authUrl);
+      const other = (await start(t.tokens.viewer)).searchParams.get("state")!;
+
+      const withoutCookie = await callback(t.tokens.viewer, { code, state }, null);
+      expect(withoutCookie.headers.location).toBe(errorRedirect("invalid_state"));
+
+      const second = await start(t.tokens.viewer);
+      const secondState = second.searchParams.get("state")!;
+      const wrongCookie = await callback(t.tokens.viewer, { code: consent(second), state: secondState }, other);
+      expect(wrongCookie.headers.location).toBe(errorRedirect("invalid_state"));
+
+      expect(fake.requestsTo("/token")).toHaveLength(exchangesBefore);
+      await expectNoNewRows(before);
+    });
+
+    it("sets the state cookie on /start: HttpOnly, scoped to the callback path, cleared by the callback", async () => {
+      const started = await request(app)
+        .get("/v1/connections/google/start")
+        .query({ connector: "gmail" })
+        .set(as(t.tokens.viewer));
+      const state = new URL(started.headers.location).searchParams.get("state")!;
+      const cookie = ([] as string[])
+        .concat(started.headers["set-cookie"] ?? [])
+        .find((line) => line.startsWith(`${CONNECT_STATE_COOKIE}=`));
+      expect(cookie).toContain(`${CONNECT_STATE_COOKIE}=${state}`);
+      expect(cookie).toMatch(/HttpOnly/i);
+      expect(cookie).toContain("Path=/v1/connections/google/callback");
+
+      const done = await callback(t.tokens.viewer, { code: "fake-code-unused", state });
+      const cleared = ([] as string[]).concat(done.headers["set-cookie"] ?? []);
+      expect(cleared.some((line) => line.startsWith(`${CONNECT_STATE_COOKIE}=;`))).toBe(true);
     });
 
     it("rejects a missing state", async () => {

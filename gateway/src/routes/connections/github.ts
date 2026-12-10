@@ -13,7 +13,6 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { GITHUB_CALLBACK_PATH, getConfig } from "../../config";
 import {
   GITHUB_CONNECTOR_ID,
-  GITHUB_STATE_TTL_MS,
   GitHubAuthorizationError,
   completeGitHubAuthorization,
   requireGitHubConfig,
@@ -24,8 +23,17 @@ import { asyncHandler } from "../../lib/asyncHandler";
 import { tenantOf } from "../../middleware/requireTenantRole";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { AUDIT_EVENTS, extractAuditContext, logAuditEventAsync } from "../../services/auditLog";
-import { buildPortalCookieOptions, isSecureCookieRequest, readCookie } from "../../utils/sessionCookie";
-import { returnToParam, signedInUser, stringParam, userIdOf, vaultNotConfigured, webAppRedirect } from "./shared";
+import { readCookie } from "../../utils/sessionCookie";
+import {
+  clearStateCookieOptions,
+  returnToParam,
+  signedInUser,
+  stateCookieOptions,
+  stringParam,
+  userIdOf,
+  vaultNotConfigured,
+  webAppRedirect,
+} from "./shared";
 
 export const GITHUB_STATE_COOKIE = "gp_github_oauth";
 
@@ -47,17 +55,6 @@ function requireGitHubApp(_req: Request, _res: Response, next: NextFunction): vo
   }
 }
 
-function stateCookieOptions(req: Request) {
-  return {
-    ...buildPortalCookieOptions({
-      httpOnly: true,
-      secure: isSecureCookieRequest(req, getConfig().cookieSecure),
-      expiresAt: new Date(Date.now() + GITHUB_STATE_TTL_MS),
-    }),
-    path: GITHUB_CALLBACK_PATH,
-  };
-}
-
 router.get(
   "/v1/connections/github/start",
   requireGitHubApp,
@@ -70,7 +67,7 @@ router.get(
       returnPath: returnToParam(req.query.return_to),
     });
     res.set("Cache-Control", "no-store");
-    res.cookie(GITHUB_STATE_COOKIE, state, stateCookieOptions(req));
+    res.cookie(GITHUB_STATE_COOKIE, state, stateCookieOptions(req, GITHUB_CALLBACK_PATH));
     res.redirect(302, url);
   }),
 );
@@ -92,8 +89,7 @@ router.get(
     const boundState = readCookie(req, GITHUB_STATE_COOKIE);
     res.set("Cache-Control", "no-store");
     // One attempt per cookie, whatever the outcome (the install step sets a new one).
-    const { maxAge: _maxAge, expires: _expires, ...clearOptions } = stateCookieOptions(req);
-    res.clearCookie(GITHUB_STATE_COOKIE, clearOptions);
+    res.clearCookie(GITHUB_STATE_COOKIE, clearStateCookieOptions(req, GITHUB_CALLBACK_PATH));
 
     if (!query.state && query.setupAction === "update") {
       // The user changed the app's repositories on GitHub, which sends them here without a state.
@@ -111,7 +107,7 @@ router.get(
         log: req.log,
       });
       if (result.kind === "install") {
-        res.cookie(GITHUB_STATE_COOKIE, result.state, stateCookieOptions(req));
+        res.cookie(GITHUB_STATE_COOKIE, result.state, stateCookieOptions(req, GITHUB_CALLBACK_PATH));
         res.redirect(302, result.url);
         return;
       }

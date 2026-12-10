@@ -140,7 +140,8 @@ export function microsoftDefinition(
     identityScopes: ["offline_access", "User.Read"],
     pkce: true,
     clientAuth: "body",
-    identifyAccount: (tokens) => identifyMicrosoftAccount(tokens.accessToken, { graphUrl: (endpoints ?? configuredEndpoints()).graphUrl }),
+    identifyAccount: (tokens) =>
+      identifyMicrosoftAccount(tokens.accessToken, { graphUrl: (endpoints ?? configuredEndpoints()).graphUrl }),
     grantedScopes: (tokens, requested) => microsoftGrantedScopes(tokens.scope, requested),
     refreshToken: "required",
   };

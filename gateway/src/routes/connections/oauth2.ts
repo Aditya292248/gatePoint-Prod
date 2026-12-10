@@ -13,7 +13,21 @@ import { HttpError } from "../../lib/errors";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { tenantOf } from "../../middleware/requireTenantRole";
 import { AUDIT_EVENTS, extractAuditContext, logAuditEventAsync } from "../../services/auditLog";
-import { returnToParam, signedInUser, stringParam, userIdOf, vaultNotConfigured, webAppRedirect } from "./shared";
+import { connectCallbackPath } from "../../providers/callbackPaths";
+import { readCookie } from "../../utils/sessionCookie";
+import {
+  clearStateCookieOptions,
+  returnToParam,
+  signedInUser,
+  stateCookieOptions,
+  stringParam,
+  userIdOf,
+  vaultNotConfigured,
+  webAppRedirect,
+} from "./shared";
+
+/** Holds the state of a connect flow in the browser that started it (path-scoped per provider). */
+export const CONNECT_STATE_COOKIE = "gp_connect_oauth";
 
 /**
  * 503 before anything else when a connection could not be completed: no client
@@ -46,6 +60,7 @@ function connectorParam(value: unknown): string | undefined {
 function providerRoutes(provider: OAuth2Provider): express.Router {
   const router = express.Router();
   const base = `/v1/connections/${provider.id}`;
+  const callbackPath = connectCallbackPath(provider.id);
 
   router.get(
     `${base}/start`,
@@ -59,13 +74,16 @@ function providerRoutes(provider: OAuth2Provider): express.Router {
         returnPath: returnToParam(req.query.return_to),
         connectorId: connectorParam(req.query.connector),
       });
+      const state = new URL(url).searchParams.get("state");
+      if (!state) throw new Error(`${provider.definition.name}'s authorization URL has no state.`);
       res.set("Cache-Control", "no-store");
+      res.cookie(CONNECT_STATE_COOKIE, state, stateCookieOptions(req, callbackPath));
       res.redirect(302, url);
     }),
   );
 
   router.get(
-    `${base}/callback`,
+    callbackPath,
     requireOAuth(provider),
     authenticateRootAdmin,
     signedInUser,
@@ -77,13 +95,17 @@ function providerRoutes(provider: OAuth2Provider): express.Router {
         state: stringParam(req.query.state),
         error: stringParam(req.query.error),
       };
+      const boundState = readCookie(req, CONNECT_STATE_COOKIE);
       res.set("Cache-Control", "no-store");
+      // One attempt per cookie, whatever the outcome.
+      res.clearCookie(CONNECT_STATE_COOKIE, clearStateCookieOptions(req, callbackPath));
 
       try {
         const { connection, created, returnPath, connectorId } = await provider.complete({
           tenantId: tenant.id,
           userId,
           query,
+          boundState,
           log: req.log,
         });
         logAuditEventAsync(

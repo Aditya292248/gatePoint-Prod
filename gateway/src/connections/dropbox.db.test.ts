@@ -94,6 +94,7 @@ describe.skipIf(!databaseUrl)("Dropbox on the OAuth 2.0 helper (real database, l
       tenantId: t.tenantId,
       userId,
       query: { code: "the-code", state: url.searchParams.get("state")! },
+      boundState: url.searchParams.get("state")!,
     });
   }
 
