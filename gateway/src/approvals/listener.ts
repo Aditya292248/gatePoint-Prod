@@ -17,12 +17,18 @@
  * LISTEN is an optimization, never required: waiters poll every APPROVAL_POLL_MS while the
  * listener is not connected (or not configured), and re-read now and then even when it is.
  */
+import type { Prisma } from "@prisma/client";
 import pg from "pg";
 
 import { getConfig } from "../config";
 import type { Logger } from "../lib/logger";
 
 export const APPROVAL_CHANNEL = "gatepoint_approval";
+
+/** The NOTIFY that wakes calls held on `approvalId`; run it inside the transaction that changes it. */
+export function notifyApproval(db: Pick<Prisma.TransactionClient, "$executeRaw">, approvalId: string) {
+  return db.$executeRaw`SELECT pg_notify(${APPROVAL_CHANNEL}, ${approvalId})`;
+}
 
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 30_000;

@@ -60,7 +60,7 @@ import {
 } from "@prisma/client";
 import { canonicalize } from "json-canonicalize";
 
-import { APPROVAL_CHANNEL } from "../approvals/listener";
+import { notifyApproval } from "../approvals/listener";
 import { appendDecision, appendDecisionBestEffort, CHAIN_TX_OPTIONS } from "../audit/chain";
 import { connectionKeysOf } from "../connections/keys";
 import { connectionKeyOf } from "../connections/match";
@@ -657,7 +657,7 @@ export async function recordOutcome(options: {
       where: { id: connectionId, tenantId: input.tenantId },
       data: { lastUsedAt: new Date() },
     }),
-    ...(options.approvalId ? [prisma.$executeRaw`SELECT pg_notify(${APPROVAL_CHANNEL}, ${options.approvalId})`] : []),
+    ...(options.approvalId ? [notifyApproval(prisma, options.approvalId)] : []),
   ]);
   // After the outcome is saved, and never fatal: the action already ran.
   await appendDecisionBestEffort(

@@ -31,7 +31,7 @@ import { HttpError } from "../lib/errors";
 import { hasTenantRole, type TenantActor } from "../middleware/requireTenantRole";
 import { prisma } from "../prisma";
 import { decidedByUserId } from "../utils/decision";
-import { APPROVAL_CHANNEL } from "./listener";
+import { notifyApproval } from "./listener";
 
 export type ApprovalDecision = "approved" | "denied";
 export type DecisionChannel = "dashboard" | "slack";
@@ -140,7 +140,7 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
         argsHash: current.argsHash,
       },
     });
-    await tx.$executeRaw`SELECT pg_notify(${APPROVAL_CHANNEL}, ${current.id})`;
+    await notifyApproval(tx, current.id);
 
     return {
       approval: await tx.approval.findUniqueOrThrow({ where: { id: current.id } }),
