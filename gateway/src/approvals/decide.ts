@@ -3,8 +3,9 @@
  * every channel.
  *
  * Who decides depends on the layer that asked (Approval.imposedBy):
- *   - ADMIN (the workspace's rules): a REVIEWER or higher, and not the person whose call it is
- *     unless they are an ADMIN (who could change the rule itself).
+ *   - ADMIN (the workspace's rules): a REVIEWER or higher, and not the person whose call it is.
+ *     The one exception is an ADMIN when nobody else in the workspace could review (a one-person
+ *     workspace would otherwise never approve anything); the decision log marks it selfApproved.
  *   - SELF (the person's own "confirm before it runs"): only that person, whatever their role.
  * Checked here, not only by the route, because Slack has no route guard.
  *
@@ -30,6 +31,7 @@ import {
   PermissionLayer,
   ToolCallStatus,
   type Approval,
+  type Prisma,
   type ToolCall,
 } from "@prisma/client";
 
@@ -73,10 +75,12 @@ const notFound = () => new HttpError(404, "approval_not_found", "Approval not fo
 /**
  * Why `decider` may not decide an approval imposed by `imposedBy` on `requesterUserId`'s call, or
  * null when they may. Shared with the inbox, which shows each approval's Approve button by it.
+ * `anotherReviewer`: whether a REVIEWER or ADMIN other than the decider is in the workspace.
  */
 export function decisionRefusal(
   approval: { imposedBy: PermissionLayer; requesterUserId: string | null },
   decider: { role: MembershipRole; userId: string | null },
+  anotherReviewer: boolean,
 ): HttpError | null {
   if (approval.imposedBy === PermissionLayer.SELF) {
     if (decider.userId === null || decider.userId !== approval.requesterUserId) {
@@ -91,9 +95,10 @@ export function decisionRefusal(
   if (!hasTenantRole(decider.role, "REVIEWER")) {
     return new HttpError(403, "insufficient_role", "This action requires the REVIEWER role or higher.");
   }
-  // An ADMIN sets the rules and could loosen this one, so keeping them from deciding their own
-  // call would protect nothing (and a one-person workspace could never approve anything).
-  if (decider.userId !== null && decider.userId === approval.requesterUserId && decider.role !== MembershipRole.ADMIN) {
+  // Someone else reviews an admin-imposed Ask. Only an ADMIN with nobody else to review may decide
+  // their own: otherwise a one-person workspace could never approve anything.
+  const ownCall = decider.userId !== null && decider.userId === approval.requesterUserId;
+  if (ownCall && !(decider.role === MembershipRole.ADMIN && !anotherReviewer)) {
     return new HttpError(
       403,
       "own_request",
@@ -101,6 +106,22 @@ export function decisionRefusal(
     );
   }
   return null;
+}
+
+/** Whether a REVIEWER or ADMIN other than `userId` is in the workspace. */
+export async function hasAnotherReviewer(
+  db: Pick<Prisma.TransactionClient, "tenantMembership">,
+  tenantId: string,
+  userId: string | null,
+): Promise<boolean> {
+  const count = await db.tenantMembership.count({
+    where: {
+      tenantId,
+      role: { in: [MembershipRole.REVIEWER, MembershipRole.ADMIN] },
+      ...(userId ? { NOT: { userId } } : {}),
+    },
+  });
+  return count > 0;
 }
 
 export async function decide(input: DecideInput): Promise<DecideResult> {
@@ -120,9 +141,14 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
       }
       throw notFound();
     }
+    const requesterUserId = current.toolCall?.userId ?? null;
+    const selfApproved = decidedBy !== null && decidedBy === requesterUserId;
     const refusal = decisionRefusal(
-      { imposedBy: current.imposedBy, requesterUserId: current.toolCall?.userId ?? null },
+      { imposedBy: current.imposedBy, requesterUserId },
       { role: input.reviewer.role, userId: decidedBy },
+      selfApproved && current.imposedBy === PermissionLayer.ADMIN
+        ? await hasAnotherReviewer(tx, input.tenantId, decidedBy)
+        : true,
     );
     if (refusal) throw refusal;
     // Approvals from the removed /v1/call path (and post-execution ones) have nothing to run.
@@ -186,6 +212,8 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
         actorKind: input.reviewer.actor.kind,
         decidedByUserId: decidedBy,
         imposedBy: current.imposedBy === PermissionLayer.SELF ? "self" : "admin",
+        // The person whose call it was decided it (their own self-imposed Ask, or a lone admin's).
+        ...(selfApproved ? { selfApproved: true } : {}),
         argsHash: current.argsHash,
       },
     });

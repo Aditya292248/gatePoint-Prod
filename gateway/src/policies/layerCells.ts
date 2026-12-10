@@ -225,7 +225,7 @@ export async function describePersonPermissions(
         ],
       },
     }),
-    // The person's agents: the ones they granted access (any grant, live or revoked, still names them).
+    // The person's agents: the ones they have a live grant for.
     db.agent.findMany({
       where: { tenantId, userGrants: { some: { userId, revokedAt: null } } },
       select: { id: true, name: true },

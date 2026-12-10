@@ -15,7 +15,7 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 
-import { decisionRefusal } from "../../approvals/decide";
+import { decisionRefusal, hasAnotherReviewer } from "../../approvals/decide";
 import { inboxApprovalsWhere, pendingApprovalsWhere } from "../../approvals/pending";
 import {
   argsForReview,
@@ -150,6 +150,8 @@ interface InboxItem {
 interface Decider {
   role: MembershipRole;
   userId: string | null;
+  /** Whether a REVIEWER or ADMIN other than this caller is in the workspace (see decisionRefusal). */
+  anotherReviewer: boolean;
 }
 
 /** The policy that asked for approval, from ToolCall.meta.decision (executeAction). */
@@ -211,14 +213,16 @@ function toItem(
     decided_via: row.decidedVia ? DECIDED_VIA[row.decidedVia] : null,
     outcome: outcome(call.status),
     imposed_by: row.imposedBy === PermissionLayer.SELF ? "self" : "admin",
-    can_decide: decisionRefusal({ imposedBy: row.imposedBy, requesterUserId: call.userId }, decider) === null,
+    can_decide:
+      decisionRefusal({ imposedBy: row.imposedBy, requesterUserId: call.userId }, decider, decider.anotherReviewer) ===
+      null,
   };
 }
 
-const deciderOf = (tenant: ReturnType<typeof tenantOf>): Decider => ({
-  role: tenant.role,
-  userId: tenant.actor.kind === "root" ? null : tenant.actor.userId,
-});
+async function deciderOf(tenant: ReturnType<typeof tenantOf>): Promise<Decider> {
+  const userId = tenant.actor.kind === "root" ? null : tenant.actor.userId;
+  return { role: tenant.role, userId, anotherReviewer: await hasAnotherReviewer(prisma, tenant.id, userId) };
+}
 
 const router = express.Router();
 
@@ -240,12 +244,16 @@ router.get(
       }),
       prisma.approval.count({ where: pendingApprovalsWhere(tenant.id, now) }),
     ]);
-    const [people, missingArgs] = await Promise.all([loadPeople(tenant.id, rows), loadMissingArgs(tenant.id, rows)]);
+    const [people, missingArgs, decider] = await Promise.all([
+      loadPeople(tenant.id, rows),
+      loadMissingArgs(tenant.id, rows),
+      deciderOf(tenant),
+    ]);
 
     res.json({
       can_decide: hasTenantRole(tenant.role, "REVIEWER"),
       pending_count: pendingCount,
-      approvals: rows.map((row) => toItem(row, people, missingArgs, now, deciderOf(tenant))),
+      approvals: rows.map((row) => toItem(row, people, missingArgs, now, decider)),
     });
   }),
 );
@@ -264,12 +272,16 @@ router.get(
     if (!row) {
       throw new HttpError(404, "approval_not_found", "Approval not found for this tenant.");
     }
-    const [people, missingArgs] = await Promise.all([loadPeople(tenant.id, [row]), loadMissingArgs(tenant.id, [row])]);
+    const [people, missingArgs, decider] = await Promise.all([
+      loadPeople(tenant.id, [row]),
+      loadMissingArgs(tenant.id, [row]),
+      deciderOf(tenant),
+    ]);
 
     res.json({
       can_decide: hasTenantRole(tenant.role, "REVIEWER"),
       approval: {
-        ...toItem(row, people, missingArgs, now, deciderOf(tenant)),
+        ...toItem(row, people, missingArgs, now, decider),
         args: argsForReview(reviewedArgs(row, missingArgs)),
         args_hash: row.argsHash,
         derived: storedDerivedFacts(row.toolCall?.evaluatedPayload) ?? {},

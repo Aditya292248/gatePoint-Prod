@@ -294,7 +294,11 @@ describe.skipIf(!databaseUrl)("approvals: hold, decide and execute once (real da
 
     const held = forward(client);
     const { toolCallId } = await pendingApproval(agentId);
-    const responses = await Promise.all([approve(toolCallId, t.tokens.reviewer), approve(toolCallId, t.tokens.admin)]);
+    // The REVIEWER twice: the call is the ADMIN's own, which they may not decide while a reviewer can.
+    const responses = await Promise.all([
+      approve(toolCallId, t.tokens.reviewer),
+      approve(toolCallId, t.tokens.reviewer),
+    ]);
     expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
     expect(responses.find((response) => response.status === 409)!.body.error.code).toBe("already_decided");
 

@@ -61,9 +61,11 @@ const JoinWorkspacePage: React.FC = () => {
 
   useEffect(() => {
     if (!secret) return;
-    lookupInvite(secret).then(setInvite, (e: unknown) =>
-      setError(e instanceof Error ? e.message : 'This invitation link does not work.'),
-    );
+    lookupInvite(secret).then(setInvite, (e: unknown) => {
+      // A used, expired or revoked link never works again: forget it for this tab.
+      remember(undefined);
+      setError(e instanceof Error ? e.message : 'This invitation link does not work.');
+    });
   }, [secret]);
 
   const joined = (workspace: JoinedWorkspace) => {

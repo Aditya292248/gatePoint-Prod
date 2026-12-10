@@ -76,11 +76,6 @@ export function selfPolicyIdentifier(userId: string, actionId: string): string {
   return `self:${userId}:${actionId}`;
 }
 
-/** Whether a policy id belongs to a person row or a self setting (the grid's, never hand-written). */
-export function isPersonLayerPolicyIdentifier(policyIdentifier: string): boolean {
-  return policyIdentifier.startsWith("person:") || policyIdentifier.startsWith("self:");
-}
-
 /** The policy a cell compiles to. */
 export function cellPolicyIdentifier(cell: Pick<GridCell, "agentKey" | "actionId" | "person">): string {
   if (!cell.person) return gridPolicyIdentifier(cell.agentKey, cell.actionId);

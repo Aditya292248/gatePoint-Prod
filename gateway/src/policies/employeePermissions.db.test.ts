@@ -312,5 +312,54 @@ describe.skipIf(!databaseUrl)("employee permission layers (real database, fake G
       expect(JSON.stringify(response.body)).toContain("own_request");
       expect((await approve(t.toolCallIds[0], t.tokens.admin)).status).toBe(200);
     });
+
+    it("an admin cannot approve their own admin-imposed Ask while someone else can review it", async () => {
+      // The other workspace's seeded call, made for its ADMIN; it has a REVIEWER too.
+      await prisma.toolCall.update({ where: { id: other.toolCallIds[0] }, data: { userId: other.userIds.admin } });
+      const own = await approve(other.toolCallIds[0], other.tokens.admin);
+      expect(own.status).toBe(403);
+      expect(JSON.stringify(own.body)).toContain("own_request");
+      const inbox = await request(app).get("/v1/dashboard/approvals").set(as(other.tokens.admin)).expect(200);
+      expect(inbox.body.approvals[0]).toMatchObject({ imposed_by: "admin", can_decide: false });
+
+      // Once nobody else could review (a one-person workspace), the admin decides it, and the
+      // decision log says it was their own.
+      await prisma.portalUser.deleteMany({ where: { id: { in: [other.userIds.reviewer, other.userIds.viewer] } } });
+      const alone = await approve(other.toolCallIds[0], other.tokens.admin);
+      expect(alone.status, JSON.stringify(alone.body)).toBe(200);
+      const decided = await prisma.decisionLog.findFirstOrThrow({
+        where: {
+          tenantId: other.tenantId,
+          kind: "approval.decided",
+          payload: { path: ["toolCallId"], equals: other.toolCallIds[0] },
+        },
+      });
+      expect(decided.payload).toMatchObject({ decision: "approved", imposedBy: "admin", selfApproved: true });
+    });
+  });
+
+  // ---- who can read the layers ----
+
+  it("lists a person's rows and own settings only to admins and that person", async () => {
+    await putPerson({ effect: "ASK" }).expect(200);
+    expect((await putSelf({ effect: "BLOCK" })).status).toBe(200);
+    const ids = async (token: string) =>
+      (
+        (await request(app).get("/v1/dashboard/policies").set(as(token)).expect(200)).body.policies as Array<{
+          policy_id: string;
+        }>
+      ).map((policy) => policy.policy_id);
+    const personal = (list: string[]) => list.filter((id) => /^(person|self):/.test(id)).sort();
+
+    // Another member sees the workspace's policies but none of the employee's (negative case).
+    const byReviewer = await ids(t.tokens.reviewer);
+    expect(byReviewer.some((id) => id.startsWith("grid:"))).toBe(true);
+    expect(personal(byReviewer)).toEqual([]);
+    expect(personal(await ids(t.tokens.viewer))).toEqual(
+      [`person:${employee}:${ACTION}`, `self:${employee}:${ACTION}`].sort(),
+    );
+    expect(personal(await ids(t.tokens.admin))).toEqual(
+      [`person:${employee}:${ACTION}`, `self:${employee}:${ACTION}`].sort(),
+    );
   });
 });

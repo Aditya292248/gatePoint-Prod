@@ -15,13 +15,7 @@ import {
 import { HttpError } from "../lib/errors";
 import { connectorRegistry } from "../pipeline/connectors";
 import { disablePolicyVersion, latestEnabledPolicyQuery, savePolicyVersion } from "../utils/policyUpdate";
-import {
-  compileGridCell,
-  gridPolicyIdentifier,
-  isGridPolicyIdentifier,
-  isPersonLayerPolicyIdentifier,
-  type GridCell,
-} from "./compileGrid";
+import { compileGridCell, gridPolicyIdentifier, isGridPolicyIdentifier, type GridCell } from "./compileGrid";
 
 type Db = Prisma.TransactionClient;
 
@@ -243,7 +237,8 @@ export async function removeCustomPolicy(
   if (!current) {
     throw new HttpError(404, "policy_not_found", "No enabled policy with this id in this workspace.");
   }
-  if (isPersonLayerPolicyIdentifier(policyIdentifier)) {
+  // A person's row or own setting is the grid's (it carries the person on the row), never hand-written.
+  if (current.userId !== null || current.layer !== "ADMIN") {
     throw new HttpError(
       409,
       "not_custom",
