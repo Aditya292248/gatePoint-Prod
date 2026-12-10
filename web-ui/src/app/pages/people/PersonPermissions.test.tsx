@@ -1,4 +1,5 @@
-// My permissions and an admin's view of a person, against a stubbed gateway. The person's own control
+// My permissions and an admin's view of a person, against a stubbed gateway. First a grid of apps
+// with their logos; choosing one shows that app's actions only. The person's own control
 // offers only the admin's level or stricter: looser choices are disabled and say "Your admin allows
 // up to ...". Negative cases: a disabled looser choice sends nothing; the admin view has no own-setting
 // control; a member who is not an admin does not get the person-row control.
@@ -117,7 +118,7 @@ describe('My permissions', () => {
       'GET /v1/dashboard/rules': () => json(200, catalog),
       [`GET /v1/dashboard/people/${ME}/permissions`]: () => json(200, permissions()),
     });
-    renderAt('/my-permissions');
+    renderAt('/my-permissions?app=gmail');
 
     const forward = await rowOf('Forward an email');
     const allow = within(forward).getByRole('radio', { name: /^Allow/ });
@@ -149,7 +150,7 @@ describe('My permissions', () => {
       [`GET /v1/dashboard/people/${ME}/permissions`]: () =>
         json(200, permissions({}, [action('gmail.forward', ['BLOCK', 'default'])])),
     });
-    renderAt('/my-permissions');
+    renderAt('/my-permissions?app=gmail');
     const forward = await rowOf('Forward an email');
     expect(within(forward).getByRole('radio', { name: /^Allow/ })).toBeDisabled();
     expect(within(forward).getByRole('radio', { name: /^Ask/ })).toBeDisabled();
@@ -164,7 +165,7 @@ describe('My permissions', () => {
       [`GET /v1/dashboard/people/${ME}/permissions`]: () => json(200, permissions()),
       [`PUT /v1/dashboard/people/${ME}/self-rules/gmail.forward`]: () => json(200, { setting: {} }),
     });
-    renderAt('/my-permissions');
+    renderAt('/my-permissions?app=gmail');
     const forward = await rowOf('Forward an email');
 
     await userEvent.click(within(forward).getByRole('radio', { name: /^Allow/ }));
@@ -184,13 +185,50 @@ describe('My permissions', () => {
         json(200, permissions({}, [action('gmail.forward', ['ALLOW', 'default'])])),
       [`PUT /v1/dashboard/people/${ME}/self-rules/gmail.forward`]: () => json(200, { setting: {} }),
     });
-    renderAt('/my-permissions');
+    renderAt('/my-permissions?app=gmail');
     const forward = await rowOf('Forward an email');
     await userEvent.click(within(forward).getByRole('checkbox', { name: /outside my organization/ }));
     expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
       effect: 'ALLOW',
       conditions: [{ field: 'derived.external_recipients', operator: 'equals', value: true, effect: 'ASK' }],
     });
+  });
+});
+
+describe('choosing an app', () => {
+  it('lists each app with its logo and how its actions end, and opens one app at a time', async () => {
+    stubFetch({
+      'GET /v1/dashboard/tenant': () => json(200, { tenant: { id: 't', name: 'Acme' }, role: 'VIEWER', user_id: ME }),
+      'GET /v1/dashboard/rules': () => json(200, catalog),
+      [`GET /v1/dashboard/people/${ME}/permissions`]: () =>
+        json(
+          200,
+          permissions({}, [
+            action('gmail.forward', ['ASK', 'person'], { person: { effect: 'ASK', conditions: [] } }),
+            action('gmail.search_messages', ['ALLOW', 'default']),
+          ]),
+        ),
+    });
+    renderAt('/my-permissions');
+
+    const apps = await screen.findByRole('list', { name: 'Apps' });
+    const gmail = within(apps).getByRole('button', { name: /Gmail/ });
+    expect(gmail.querySelector('[data-logo="gmail"]')).not.toBeNull();
+    // Search email ends in Allow, Forward in Ask (set for this person).
+    expect(gmail).toHaveTextContent('1 Allow');
+    expect(gmail).toHaveTextContent('1 Ask');
+    expect(gmail).toHaveTextContent('1 set for you');
+    // No action table until an app is chosen (negative case).
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+
+    await userEvent.click(gmail);
+    expect(await screen.findByRole('heading', { name: 'Gmail' })).toBeInTheDocument();
+    expect(screen.getByText('Forward an email')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Apps' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /All apps/ }));
+    expect(await screen.findByRole('list', { name: 'Apps' })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 });
 
@@ -217,9 +255,10 @@ describe("an admin's view of a person", () => {
         ),
       'PUT /v1/dashboard/people/user-sam/rules/gmail.forward': () => json(200, { setting: {} }),
     });
-    renderAt('/workspace/people/user-sam');
+    renderAt('/workspace/people/user-sam?app=gmail');
 
-    expect(await screen.findByRole('heading', { name: 'Permissions for Sam' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Gmail' })).toBeInTheDocument();
+    expect(screen.getByText('Permissions for Sam')).toBeInTheDocument();
     const forward = await rowOf('Forward an email');
     expect(within(forward).queryByRole('radio')).not.toBeInTheDocument();
     expect(within(forward).getByText('Their own setting')).toBeInTheDocument();

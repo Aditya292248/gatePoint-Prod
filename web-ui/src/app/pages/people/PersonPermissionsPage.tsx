@@ -1,12 +1,16 @@
-// One person's effective permissions, action by action: what the admin allows them (the workspace
-// default, or a setting for this person), their own stricter setting, and the decision with the
-// layer it came from. Two routes:
+// One person's effective permissions. First a grid of apps (each tool's logo, how its actions end for
+// this person and how many are set specially); choosing one (?app=<tool id>) shows that app's
+// actions: what the admin allows (the workspace default, or a setting for this person), their own
+// stricter setting, and the decision with the layer it came from. Two routes:
 // - /my-permissions: the signed-in member. They may make any action stricter for themselves (never
 //   looser: looser choices are disabled, "Your admin allows up to ..."), and ask to confirm a send
 //   outside their organization. The gateway enforces the same limit.
 // - /workspace/people/:userId: an admin's view of a member, where the admin sets that person's row.
 import React, { useCallback, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import BrandMark from '../../ui/BrandMark';
+import { connectorIcon } from '../connections/connectors';
 import PageHead from '../../shell/PageHead';
 import { LoadError, Panel, Select } from '../../ui/kit';
 import { cellSub, cellTitle, cx, table, tableScroll, td, th } from '../../ui/styles';
@@ -154,8 +158,62 @@ interface Loaded {
   catalog: PermissionsData;
 }
 
+/** How many of an app's actions end in each decision for this person. */
+function tally(actions: ActionPermission[]) {
+  const counts: Record<Effect, number> = { ALLOW: 0, ASK: 0, BLOCK: 0 };
+  for (const action of actions) counts[action.effective.effect] += 1;
+  return {
+    counts,
+    person: actions.filter((action) => action.person !== null).length,
+    self: actions.filter((action) => action.self !== null).length,
+  };
+}
+
+const dot: Record<Effect, string> = { ALLOW: 'bg-gp-allow-dot', ASK: 'bg-gp-ask-dot', BLOCK: 'bg-gp-block-dot' };
+
+/** One app on the picker: its logo and name, how its actions end, and how many are set specially. */
+const AppTile: React.FC<{
+  tool: PermissionsData['tools'][number];
+  actions: ActionPermission[];
+  mine: boolean;
+  onOpen: () => void;
+}> = ({ tool, actions, mine, onOpen }) => {
+  const { counts, person, self } = tally(actions);
+  const special = [
+    person > 0 ? `${person} set for ${mine ? 'you' : 'this person'}` : null,
+    self > 0 ? `${self} ${mine ? 'of your own' : 'of their own'}` : null,
+  ].filter(Boolean);
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="group flex w-full min-w-0 items-start gap-3 rounded-lg border border-gp-line bg-gp-card p-4 text-left transition-colors hover:border-gp-fg-1/25 hover:bg-gp-fg-1/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gp-focus/40"
+    >
+      <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center justify-between gap-2">
+          <span className="truncate font-semibold text-gp-fg-1">{tool.name}</span>
+          <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-gp-fg-3 group-hover:text-gp-fg-2" />
+        </span>
+        <span className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-gp-fg-2">
+          {(['ALLOW', 'ASK', 'BLOCK'] as const)
+            .filter((effect) => counts[effect] > 0)
+            .map((effect) => (
+              <span key={effect} className="inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className={cx('h-2 w-2 rounded-full', dot[effect])} />
+                {counts[effect]} {EFFECT_LABELS[effect]}
+              </span>
+            ))}
+        </span>
+        {special.length > 0 ? <span className="mt-1 block text-[13px] text-gp-link">{special.join(' · ')}</span> : null}
+      </span>
+    </button>
+  );
+};
+
 export const PersonPermissionsView: React.FC<{ userId: string; mine: boolean }> = ({ userId, mine }) => {
   const toast = useToast();
+  const [params, setParams] = useSearchParams();
   const load = useCallback(async (): Promise<Loaded> => {
     const [permissions, catalog] = await Promise.all([fetchPersonPermissions(userId), fetchPermissions()]);
     return { permissions, catalog };
@@ -183,115 +241,155 @@ export const PersonPermissionsView: React.FC<{ userId: string; mine: boolean }> 
   const person = permissions.person;
   const byAction = new Map(permissions.actions.map((action) => [action.actionId, action]));
   const agentName = new Map(permissions.agents.map((agent) => [agent.id, agent.name ?? 'Unnamed agent']));
+  const apps = catalog.tools
+    .map((tool) => ({ tool, metas: catalog.actions.filter((a) => a.toolId === tool.id && byAction.has(a.id)) }))
+    .filter((app) => app.metas.length > 0);
+  const open = apps.find((app) => app.tool.id === params.get('app'));
+  const who = person.name || person.email;
+  const openApp = (id: string | null) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set('app', id);
+    else next.delete('app');
+    setParams(next);
+  };
 
+  if (!open) {
+    return (
+      <>
+        <PageHead
+          title={mine ? 'My permissions' : `Permissions for ${who}`}
+          lede={
+            mine
+              ? 'Choose an app to see what your agents may do there. You can make any action stricter for yourself, never looser than your admin allows.'
+              : 'Choose an app to see what this person’s agents may do there, and set it for them. Their own settings can only make an action stricter.'
+          }
+        />
+        <ul aria-label="Apps" className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
+          {apps.map(({ tool, metas }) => (
+            <li key={tool.id} className="flex">
+              <AppTile
+                tool={tool}
+                actions={metas.map((meta) => byAction.get(meta.id)!)}
+                mine={mine}
+                onOpen={() => openApp(tool.id)}
+              />
+            </li>
+          ))}
+        </ul>
+      </>
+    );
+  }
+
+  const { tool, metas: actions } = open;
   return (
     <>
-      <PageHead
-        title={mine ? 'My permissions' : `Permissions for ${person.name || person.email}`}
-        lede={
-          mine
-            ? 'What your agents may do. You can make any action stricter for yourself, never looser than your admin allows.'
-            : 'What this person’s agents may do, and which setting decides it. Their own settings can only make an action stricter.'
-        }
-      />
-      {catalog.tools.map((tool) => {
-        const actions = catalog.actions.filter((action) => action.toolId === tool.id && byAction.has(action.id));
-        if (actions.length === 0) return null;
-        return (
-          <Panel key={tool.id} title={tool.name} headingId={`perm-${tool.id}`}>
-            <div className={tableScroll}>
-              <table className={cx(table, 'table-fixed')}>
-                <thead>
-                  <tr>
-                    <th className={cx(th, 'w-[26%]')}>Action</th>
-                    <th className={cx(th, 'w-[18%]')}>Admin allows</th>
-                    {permissions.canEditAdmin ? <th className={cx(th, 'w-[20%]')}>Setting for this person</th> : null}
-                    <th className={th}>{mine ? 'Your setting' : 'Their own setting'}</th>
-                    <th className={cx(th, 'w-[18%]')}>Decision</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {actions.map((meta) => {
-                    const action = byAction.get(meta.id)!;
-                    const hasOutsideFact = meta.conditionFields.some((field) => field.field === ASK_OUTSIDE.field);
-                    return (
-                      <tr key={meta.id}>
-                        <td className={td}>
-                          <span className={cellTitle}>{meta.title}</span>
-                          {action.agents.length > 0 ? (
+      <button
+        type="button"
+        onClick={() => openApp(null)}
+        className="-mb-2 inline-flex w-fit items-center gap-1 rounded-sm text-sm text-gp-fg-2 hover:text-gp-fg-1"
+      >
+        <ChevronLeft aria-hidden="true" className="h-4 w-4" /> All apps
+      </button>
+      <div className="flex items-center gap-4">
+        <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} size="lg" />
+        <PageHead
+          eyebrow={mine ? 'My permissions' : `Permissions for ${who}`}
+          title={tool.name}
+          lede={tool.description ?? undefined}
+        />
+      </div>
+      <Panel aria-label={`${tool.name} permissions`}>
+        <div className={tableScroll}>
+          <table className={cx(table, 'table-fixed')}>
+            <thead>
+              <tr>
+                <th className={cx(th, 'w-[26%]')}>Action</th>
+                <th className={cx(th, 'w-[18%]')}>Admin allows</th>
+                {permissions.canEditAdmin ? <th className={cx(th, 'w-[20%]')}>Setting for this person</th> : null}
+                <th className={th}>{mine ? 'Your setting' : 'Their own setting'}</th>
+                <th className={cx(th, 'w-[18%]')}>Decision</th>
+              </tr>
+            </thead>
+            <tbody>
+              {actions.map((meta) => {
+                const action = byAction.get(meta.id)!;
+                const hasOutsideFact = meta.conditionFields.some((field) => field.field === ASK_OUTSIDE.field);
+                return (
+                  <tr key={meta.id}>
+                    <td className={td}>
+                      <span className={cellTitle}>{meta.title}</span>
+                      {action.agents.length > 0 ? (
+                        <span className={cellSub}>
+                          {action.agents
+                            .map(
+                              (agent) =>
+                                `${agentName.get(agent.agentId) ?? 'An agent'}: ${EFFECT_LABELS[agent.effect]}`,
+                            )
+                            .join(' · ')}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className={td}>
+                      <LayerLine value={action.admin} />
+                    </td>
+                    {permissions.canEditAdmin ? (
+                      <td className={td}>
+                        <AdminControl
+                          action={action}
+                          title={meta.title}
+                          busy={busy === meta.id}
+                          onChange={(effect) =>
+                            void run(meta.id, () =>
+                              effect === null
+                                ? clearPersonRule(userId, meta.id)
+                                : savePersonRule(userId, meta.id, effect),
+                            )
+                          }
+                        />
+                      </td>
+                    ) : null}
+                    <td className={td}>
+                      {permissions.canEditSelf ? (
+                        <SelfControl
+                          action={action}
+                          title={meta.title}
+                          hasOutsideFact={hasOutsideFact}
+                          busy={busy === meta.id}
+                          onChange={(effect, conditions) =>
+                            void run(meta.id, () =>
+                              effect === 'ALLOW' && conditions.length === 0
+                                ? action.self
+                                  ? clearSelfRule(userId, meta.id)
+                                  : Promise.resolve()
+                                : saveSelfRule(userId, meta.id, effect, conditions),
+                            )
+                          }
+                        />
+                      ) : action.self ? (
+                        <>
+                          <span className={cellTitle}>{EFFECT_LABELS[action.self.effect]}</span>
+                          {action.self.conditions.length > 0 ? (
                             <span className={cellSub}>
-                              {action.agents
-                                .map(
-                                  (agent) =>
-                                    `${agentName.get(agent.agentId) ?? 'An agent'}: ${EFFECT_LABELS[agent.effect]}`,
-                                )
-                                .join(' · ')}
+                              {isAskOutside(action.self.conditions)
+                                ? 'Asks before sending outside the organization'
+                                : `${action.self.conditions.length} condition${action.self.conditions.length === 1 ? '' : 's'}`}
                             </span>
                           ) : null}
-                        </td>
-                        <td className={td}>
-                          <LayerLine value={action.admin} />
-                        </td>
-                        {permissions.canEditAdmin ? (
-                          <td className={td}>
-                            <AdminControl
-                              action={action}
-                              title={meta.title}
-                              busy={busy === meta.id}
-                              onChange={(effect) =>
-                                void run(meta.id, () =>
-                                  effect === null
-                                    ? clearPersonRule(userId, meta.id)
-                                    : savePersonRule(userId, meta.id, effect),
-                                )
-                              }
-                            />
-                          </td>
-                        ) : null}
-                        <td className={td}>
-                          {permissions.canEditSelf ? (
-                            <SelfControl
-                              action={action}
-                              title={meta.title}
-                              hasOutsideFact={hasOutsideFact}
-                              busy={busy === meta.id}
-                              onChange={(effect, conditions) =>
-                                void run(meta.id, () =>
-                                  effect === 'ALLOW' && conditions.length === 0
-                                    ? action.self
-                                      ? clearSelfRule(userId, meta.id)
-                                      : Promise.resolve()
-                                    : saveSelfRule(userId, meta.id, effect, conditions),
-                                )
-                              }
-                            />
-                          ) : action.self ? (
-                            <>
-                              <span className={cellTitle}>{EFFECT_LABELS[action.self.effect]}</span>
-                              {action.self.conditions.length > 0 ? (
-                                <span className={cellSub}>
-                                  {isAskOutside(action.self.conditions)
-                                    ? 'Asks before sending outside the organization'
-                                    : `${action.self.conditions.length} condition${action.self.conditions.length === 1 ? '' : 's'}`}
-                                </span>
-                              ) : null}
-                            </>
-                          ) : (
-                            <span className="text-gp-fg-2">None</span>
-                          )}
-                        </td>
-                        <td className={td}>
-                          <LayerLine value={action.effective} self={mine} />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </Panel>
-        );
-      })}
+                        </>
+                      ) : (
+                        <span className="text-gp-fg-2">None</span>
+                      )}
+                    </td>
+                    <td className={td}>
+                      <LayerLine value={action.effective} self={mine} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
     </>
   );
 };
