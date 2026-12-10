@@ -21,6 +21,7 @@ import linear from '../../assets/logos/linear.svg';
 import notion from '../../assets/logos/notion.svg';
 import openai from '../../assets/logos/openai.svg';
 import sheets from '../../assets/logos/sheets.svg';
+import slack from '../../assets/logos/slack.png';
 import { cx } from './styles';
 
 const LOGOS: Record<string, string> = {
@@ -29,6 +30,7 @@ const LOGOS: Record<string, string> = {
   drive,
   sheets,
   github,
+  slack,
   notion,
   linear,
   jira,

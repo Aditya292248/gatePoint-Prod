@@ -84,6 +84,14 @@ async function applyBulk(expected?: string[]) {
 
 const wire = (decision: 'ALLOW' | 'ASK' | 'BLOCK', conditions: unknown[] = []) => ({ effect: decision, conditions });
 
+/** The two-connector grid with GitHub's id and name replaced, to show a connector the fixture lacks. */
+function withGithubAs(id: string, name: string): Response {
+  const response = rulesResponse({ withGithub: true });
+  response.connectors[1] = { ...response.connectors[1], id, name };
+  for (const action of response.actions) if (action.connector_id === 'github') action.connector_id = id;
+  return response;
+}
+
 beforeAll(() => {
   MotionGlobalConfig.skipAnimations = true;
 });
@@ -622,12 +630,17 @@ describe('PermissionsPage states and filters', () => {
     expect(panel.querySelector('[data-logo="gmail"] img')).not.toBeNull();
   });
 
+  it("shows Slack's logo", async () => {
+    setup(withGithubAs('slack', 'Slack'));
+    renderPage();
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByRole('img', { name: 'Slack' })).toHaveAttribute('src');
+  });
+
   it('shows the line icon, not a broken image, for a connector with no logo', async () => {
-    const response = rulesResponse({ withGithub: true });
-    // GitHub renamed to a connector the dashboard has no logo for.
-    response.connectors[1] = { ...response.connectors[1], id: 'acme-crm', name: 'Acme CRM' };
-    for (const action of response.actions) if (action.connector_id === 'github') action.connector_id = 'acme-crm';
-    setup(response);
+    // A connector the dashboard has no logo for.
+    setup(withGithubAs('acme-crm', 'Acme CRM'));
     renderPage();
 
     const table = await screen.findByRole('table');
