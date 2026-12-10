@@ -15,6 +15,7 @@ const OverviewPage = lazy(() => import('./app/pages/overview/OverviewPage'));
 const PermissionsPage = lazy(() => import('./app/pages/permissions/PermissionsPage'));
 const ApprovalsPage = lazy(() => import('./app/pages/approvals/ApprovalsPage'));
 const ActivityPage = lazy(() => import('./app/pages/activity/ActivityPage'));
+const LogsPage = lazy(() => import('./app/pages/logs/LogsPage'));
 const ConnectPage = lazy(() => import('./app/pages/connect/ConnectPage'));
 const ConnectionsPage = lazy(() => import('./app/pages/connections/ConnectionsPage'));
 const AgentsPage = lazy(() => import('./app/pages/agents/AgentsPage'));
@@ -52,6 +53,7 @@ export function AppRoutes() {
           <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/approvals/:approvalId" element={<ApprovalsPage />} />
           <Route path="/activity" element={<ActivityPage />} />
+          <Route path="/logs" element={<LogsPage />} />
           <Route path="/workspace/settings" element={<SettingsPage />} />
         </Route>
         {/* Screens from the old dashboard, and where their replacements live. */}
