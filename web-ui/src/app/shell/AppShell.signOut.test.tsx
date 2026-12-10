@@ -1,5 +1,5 @@
 // Signing out from the account menu against a stubbed gateway: the app says "signed out" (clears what it
-// knows and goes to the sign-in page) only once the gateway confirms the session is revoked.
+// knows and goes to the landing page, not the sign-in page) only once the gateway confirms the session is revoked.
 //
 // Negative cases: a logout that fails (a 500, a refused CSRF check, a network error) shows an error with a
 // retry and leaves the user signed in, and a reload still shows the signed-in app because the cookies are
@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import RequireAuth from '../../components/auth/RequireAuth';
 import { AuthProvider, useAuth } from '../../context/AuthContext';
 import { pendingResponse } from '../../test/approvalsFixture';
 import { apiError, json, stubFetch } from '../../test/fetchStub';
@@ -26,7 +27,14 @@ function renderApp() {
       <MemoryRouter initialEntries={['/activity']}>
         <AuthState />
         <Routes>
-          <Route element={<AppShell />}>
+          <Route path="/" element={<p>the landing page</p>} />
+          <Route
+            element={
+              <RequireAuth>
+                <AppShell />
+              </RequireAuth>
+            }
+          >
             <Route path="/activity" element={<p>the page</p>} />
           </Route>
           <Route path="/dashboard" element={<p>the sign-in page</p>} />
@@ -73,12 +81,13 @@ afterEach(() => {
 });
 
 describe('signing out from the account menu', () => {
-  it('signs out and goes to the sign-in page once the gateway confirms', async () => {
+  it('signs out and goes to the landing page, not the sign-in page, once the gateway confirms', async () => {
     const { calls } = stubGateway(logoutWorks);
     renderApp();
     await clickSignOut();
 
-    expect(await screen.findByText('the sign-in page')).toBeInTheDocument();
+    expect(await screen.findByText('the landing page')).toBeInTheDocument();
+    expect(screen.queryByText('the sign-in page')).not.toBeInTheDocument();
     expect(screen.getByText('signed out')).toBeInTheDocument();
     expect(window.localStorage.getItem('gatepoint.portalEmail')).toBeNull();
     const logout = calls.find((call) => call.path === '/v1/portal/logout');
@@ -94,7 +103,7 @@ describe('signing out from the account menu', () => {
     renderApp();
     await clickSignOut();
 
-    expect(await screen.findByText('the sign-in page')).toBeInTheDocument();
+    expect(await screen.findByText('the landing page')).toBeInTheDocument();
     expect(screen.getByText('signed out')).toBeInTheDocument();
   });
 
@@ -138,7 +147,7 @@ describe('signing out from the account menu', () => {
     gateway.routes['POST /v1/portal/logout'] = logoutWorks;
     await user.click(screen.getByRole('button', { name: 'Account menu' }));
     await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
-    expect(await screen.findByText('the sign-in page')).toBeInTheDocument();
+    expect(await screen.findByText('the landing page')).toBeInTheDocument();
     expect(screen.getByText('signed out')).toBeInTheDocument();
 
     // Reload again: the cookies are gone, so the app is signed out.
@@ -157,7 +166,7 @@ describe('signing out from the account menu', () => {
     gateway.routes['POST /v1/portal/logout'] = logoutWorks;
     await user.click(retry);
 
-    expect(await screen.findByText('the sign-in page')).toBeInTheDocument();
+    expect(await screen.findByText('the landing page')).toBeInTheDocument();
     expect(screen.getByText('signed out')).toBeInTheDocument();
     expect(gateway.calls.filter((call) => call.path === '/v1/portal/logout')).toHaveLength(2);
   });
