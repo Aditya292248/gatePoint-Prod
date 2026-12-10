@@ -1,4 +1,5 @@
-// Opaque keyset cursors for the audit feeds (GET /v1/dashboard/audit, GET /v1/audit-logs).
+// Opaque keyset cursors for the audit feeds (GET /v1/dashboard/audit, GET /v1/audit-logs) and the
+// Logs page (GET /v1/dashboard/logs).
 //
 // A cursor is `<payload>.<signature>`, both base64url:
 //   payload    JSON { v: 1, p: position }: where the next page starts (strictly before this entry,
@@ -18,12 +19,17 @@ import { z } from "zod";
 
 import { HttpError } from "./errors";
 
-export type PageCursorFeed = "decision-log" | "audit-log";
+export type PageCursorFeed = "decision-log" | "audit-log" | "logs";
 
-/** Where each feed's next page starts: strictly before this entry, newest first. */
+/**
+ * Where each feed's next page starts: strictly before this entry, newest first. The logs feed pages
+ * in the order its filters name (sort and order are filters, so a cursor keeps them): k is the last
+ * row's sort key (an ISO time, a duration in ms, or null for a call without one).
+ */
 export interface PageCursorPosition {
   "decision-log": { seq: string };
   "audit-log": { at: string; id: string };
+  logs: { k: string | null; id: string };
 }
 
 /** The filters a page was read with: a cursor only pages the same filters. */
@@ -49,6 +55,13 @@ const positionSchemas: { [F in PageCursorFeed]: z.ZodType<PageCursorPosition[F]>
       at: z.string().datetime({ precision: 3 }),
       // AuditLog ids are cuids: lowercase letters and digits.
       id: z.string().regex(/^[a-z0-9]{1,64}$/),
+    })
+    .strict(),
+  logs: z
+    .object({
+      k: z.union([z.string().datetime({ precision: 3 }), z.string().regex(/^(0|[1-9]\d{0,9})$/), z.null()]),
+      // ToolCall ids: cuids, or the ids older rows and tests were created with.
+      id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
     })
     .strict(),
 };
