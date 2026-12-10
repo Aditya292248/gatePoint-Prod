@@ -174,7 +174,18 @@ export interface ActionDefinition<
   // How the dashboard words this action (approvals, activity, rule preview). Every field has a
   // default built from the title, so a connector without wording still reads sensibly.
   wording?: ActionWording;
+  // The All agents cell every workspace starts with, for an action whose risk depends on its facts
+  // (a SQL query is a read or a DROP TABLE): its effect and condition rows, saved like any rows an
+  // admin adds, so they can be changed on the Permissions page. Without it the cell is the risk
+  // tier's effect with no rows (defaultEffectFor). The conformance suite checks the rows fit the
+  // action's fields.
+  defaultCell?: DefaultGridCell;
   execute(ctx: ActionContext<TClient>, args: z.output<TArgs>): Promise<z.input<TResult>>;
+}
+
+export interface DefaultGridCell {
+  effect: GridEffect;
+  conditions: readonly GridCondition[];
 }
 
 // How the dashboard words one action. Everything an agent sent is untrusted: pass each argument
@@ -221,6 +232,7 @@ export const CONNECT_PROVIDERS = [
   "atlassian",
   "dropbox",
   "hubspot",
+  "supabase",
 ] as const;
 export type ConnectProvider = (typeof CONNECT_PROVIDERS)[number];
 
@@ -251,8 +263,8 @@ export interface ConnectorManifest<TClient = unknown> {
   untrustedContent?: string;
   // A fresh in-process stand-in seeded with demo data: CONNECTOR_MODE=fake, tests, and the
   // conformance suite, which runs every action's `example` against it. Required for every exported
-  // connector.
-  fake?(): TClient;
+  // connector. `settings` as ConnectorClientOptions.settings, so the fake keeps the same limits.
+  fake?(settings?: Readonly<Record<string, string | number>>): TClient;
   // The real upstream client, for a gateway that runs this connector without a hand-written adapter.
   client?: ConnectorClientKit<TClient>;
 }
@@ -269,6 +281,7 @@ export const CONNECTOR_ICONS = [
   "file-text",
   "table",
   "list",
+  "database",
   "plug",
 ] as const;
 export type ConnectorIcon = (typeof CONNECTOR_ICONS)[number];
@@ -280,6 +293,9 @@ export interface ConnectorClientOptions {
   // The connection's account id at the provider (Connection.externalAccountId), for a client that
   // must stay on what the connection was made for (Jira: its site).
   accountId?(): Promise<string>;
+  // The gateway's settings for this connector's provider (an API address, result limits), by name,
+  // from its configuration; a client keeps its own defaults for anything missing.
+  settings?: Readonly<Record<string, string | number>>;
 }
 
 // What an error a connector's client threw means for the call. "unauthorized" is a 401: the gateway
