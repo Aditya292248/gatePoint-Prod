@@ -1,3 +1,4 @@
+import { GITHUB_API_BASE_URL, SLACK_API_URL as PACKAGE_SLACK_API_URL } from "@gatepoint/connectors";
 import { randomBytes } from "crypto";
 import { describe, expect, it } from "vitest";
 
@@ -319,6 +320,14 @@ describe("loadConfig", () => {
       });
     });
 
+    it("takes SLACK_API_URL from the environment, else the package's SLACK_API_URL", () => {
+      const env = { ...VALID_ENV, ...slack, PUBLIC_BASE_URL: "https://gp.example.com" };
+      expect(loadConfig(env).slack?.apiUrl).toBe(PACKAGE_SLACK_API_URL);
+      expect(loadConfig({ ...env, SLACK_API_URL: "https://slack.example.com/api" }).slack?.apiUrl).toBe(
+        "https://slack.example.com/api",
+      );
+    });
+
     it("requires the client id, client secret and signing secret together", () => {
       const { SLACK_SIGNING_SECRET: _omitted, ...partial } = slack;
       expect(configError({ ...VALID_ENV, ...partial }).issues).toEqual([
@@ -382,6 +391,14 @@ describe("loadConfig", () => {
         webUrl: "https://github.com",
         apiUrl: "https://api.github.com",
       });
+    });
+
+    it("takes GITHUB_API_URL from the environment, else the package's GITHUB_API_BASE_URL", () => {
+      const env = { ...VALID_ENV, ...githubApp, PUBLIC_BASE_URL: "https://gp.example.com" };
+      expect(loadConfig(env).github?.apiUrl).toBe(GITHUB_API_BASE_URL);
+      expect(loadConfig({ ...env, GITHUB_API_URL: "https://ghe.example.com/api/v3" }).github?.apiUrl).toBe(
+        "https://ghe.example.com/api/v3",
+      );
     });
 
     it("requires all four GITHUB_APP_* variables together", () => {
