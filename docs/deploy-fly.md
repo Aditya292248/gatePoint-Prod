@@ -45,13 +45,13 @@ The two files in this repository hold the values gatepoint.dev itself runs with 
 - **`deploy/fly/gateway/fly.toml`:**
   - `app`;
   - `primary_region` (`fly platform regions` lists them; pick one near your users and your database);
-  - every `https://gatepoint.example.com`, which becomes `https://gatepoint.<your domain>`: in `PUBLIC_BASE_URL`, `WEB_APP_URL`, `CORS_ORIGINS`, `GOOGLE_REDIRECT_URI` and `GOOGLE_SIGNIN_REDIRECT_URI`.
+  - every `https://gatepoint.dev`, which becomes `https://gatepoint.<your domain>`: in `PUBLIC_BASE_URL`, `WEB_APP_URL`, `CORS_ORIGINS`, `GOOGLE_REDIRECT_URI` and `GOOGLE_SIGNIN_REDIRECT_URI`.
 - **`deploy/fly/web/fly.toml`:**
   - `app`;
   - `primary_region` (the same region);
   - `GATEPOINT_GATEWAY_UPSTREAM`, set to `<your gateway app>.flycast:3000`.
 
-`pnpm test:repo` checks that the two files still agree with each other. The rest of this guide uses `gatepoint-gateway`, `gatepoint-web`, `iad` and `gatepoint.example.com`; substitute yours.
+`pnpm test:repo` checks that the two files still agree with each other. The `app` values must equal the names you create in step 2. The rest of this guide uses the placeholders `gatepoint-gateway`, `gatepoint-web`, `iad` and `gatepoint.example.com`; substitute your own names and domain.
 
 ## 2. Create the apps
 
@@ -230,7 +230,7 @@ Before you invite anyone:
 - [ ] **No public default secrets.**
   - `ROOT_ADMIN_TOKEN`, `VAULT_KEK_V1` and `GW_CA_ED25519_PRIVATE_B64` are your own random values, set as Fly secrets and saved in a password manager.
   - The database password came from your provider, not `change-me`.
-  - Neither fly.toml holds a secret (`pnpm test:repo` checks this).
+  - Neither fly.toml holds a secret (`pnpm test:repo` checks that the known secret names aren't set there; anything else is up to you).
 - [ ] **The gateway has no public IP** (`fly ips list -a gatepoint-gateway`). The root admin token then only works from inside Fly's network: nginx refuses the header. To use it:
 
   ```bash
