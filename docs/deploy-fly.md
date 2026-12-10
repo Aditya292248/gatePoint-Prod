@@ -40,7 +40,7 @@ internet --443--> Fly edge (TLS, your certificate)
 
 ## 1. Choose names and edit the two fly.toml files
 
-Fly app names are global, so `gatepoint-gateway` and `gatepoint-web` may be taken. Choose your own, then edit:
+The two files in this repository hold the values gatepoint.dev itself runs with (apps `gatepoint-prod-gateway` and `gatepoint-prod`, domain `https://gatepoint.dev`). Fly app names are global, so for your own deployment choose your own names, then edit:
 
 - **`deploy/fly/gateway/fly.toml`:**
   - `app`;

@@ -6,10 +6,10 @@
 # Deploy from the repository root, after the gateway app has its Flycast address:
 #   fly deploy . --config deploy/fly/web/fly.toml
 #
-# Before the first deploy, edit `app` (Fly app names are global). If you renamed the gateway app, change
-# GATEPOINT_GATEWAY_UPSTREAM to match.
+# These are the values gatepoint.dev runs with. For your own deployment, change `app` (Fly app names are
+# global), and if you renamed the gateway app, change GATEPOINT_GATEWAY_UPSTREAM to match.
 
-app = "gatepoint-web"
+app = "gatepoint-prod"
 primary_region = "iad"
 
 [build]
@@ -24,7 +24,7 @@ primary_region = "iad"
   # The gateway app's Flycast name and its service port (deploy/fly/gateway/fly.toml). nginx resolves it
   # once at start. A Flycast address stays the same across gateway deploys and resolves even while the
   # gateway is restarting, unlike <app>.internal, whose addresses change with every new machine.
-  GATEPOINT_GATEWAY_UPSTREAM = "gatepoint-gateway.flycast:3000"
+  GATEPOINT_GATEWAY_UPSTREAM = "gatepoint-prod-gateway.flycast:3000"
 
 [http_service]
   internal_port = 80

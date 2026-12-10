@@ -5,10 +5,11 @@
 # Deploy from the repository root, so the build can read the pnpm workspace:
 #   fly deploy . --config deploy/fly/gateway/fly.toml --no-public-ips
 #
-# Before the first deploy, edit `app` (Fly app names are global) and every https://gatepoint.example.com
-# below. Secrets (DATABASE_URL, the vault key, ...) never go in this file: `fly secrets set`.
+# These are the values gatepoint.dev runs with (apps gatepoint-prod-gateway and gatepoint-prod). For your
+# own deployment, change `app` (Fly app names are global) and every https://gatepoint.dev below.
+# Secrets (DATABASE_URL, the vault key, ...) never go in this file: `fly secrets set`.
 
-app = "gatepoint-gateway"
+app = "gatepoint-prod-gateway"
 primary_region = "iad"
 # The gateway drains on SIGTERM for up to SHUTDOWN_TIMEOUT_MS (10 s by default). Fly must wait longer
 # before killing it.
@@ -36,12 +37,12 @@ kill_timeout = "15s"
   # client, which Fly's edge put in X-Forwarded-For, and lets req.secure follow X-Forwarded-Proto.
   TRUST_PROXY = "loopback, linklocal, uniquelocal"
   # Your custom domain, on the web app (`fly certs add`). One origin serves the UI, the API and /mcp.
-  PUBLIC_BASE_URL = "https://gatepoint.example.com"
-  WEB_APP_URL = "https://gatepoint.example.com"
-  CORS_ORIGINS = "https://gatepoint.example.com"
+  PUBLIC_BASE_URL = "https://gatepoint.dev"
+  WEB_APP_URL = "https://gatepoint.dev"
+  CORS_ORIGINS = "https://gatepoint.dev"
   # Register both at Google (docs/deploy-fly.md lists every provider's callback).
-  GOOGLE_REDIRECT_URI = "https://gatepoint.example.com/v1/connections/google/callback"
-  GOOGLE_SIGNIN_REDIRECT_URI = "https://gatepoint.example.com/v1/portal/google/callback"
+  GOOGLE_REDIRECT_URI = "https://gatepoint.dev/v1/connections/google/callback"
+  GOOGLE_SIGNIN_REDIRECT_URI = "https://gatepoint.dev/v1/portal/google/callback"
 
 # Raw TCP, with no HTTP handlers: Fly's proxy passes the bytes through, so the Host, X-Forwarded-For and
 # X-Forwarded-Proto headers nginx set reach the gateway unchanged. With `--no-public-ips` and a private

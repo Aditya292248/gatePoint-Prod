@@ -461,7 +461,11 @@ describe("deploy/fly: Gatepoint on Fly.io", () => {
       image.NGINX_ENVSUBST_FILTER,
     );
     assert.match(compose, /upstream gatepoint_gateway \{\n\s+server gateway:3000;/);
-    assert.match(fly, /upstream gatepoint_gateway \{\n\s+server gatepoint-gateway\.flycast:3000;/);
+    assert.match(web.env.GATEPOINT_GATEWAY_UPSTREAM, /^[a-z0-9-]+\.flycast:3000$/);
+    assert.ok(
+      fly.includes(`upstream gatepoint_gateway {\n    server ${web.env.GATEPOINT_GATEWAY_UPSTREAM};`),
+      "the Fly render points nginx at the gateway's Flycast name",
+    );
     for (const rendered of [compose, fly]) {
       assert.doesNotMatch(rendered, /\$\{?GATEPOINT_/, "a GATEPOINT_ variable was left unrendered");
       // nginx's own variables are not environment variables and must survive envsubst.
