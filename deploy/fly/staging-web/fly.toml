@@ -1,0 +1,45 @@
+# The staging web app, https://gatepoint-staging.fly.dev: a copy of deploy/fly/web/fly.toml, deployed by
+# .github/workflows/deploy-staging.yml after the staging gateway. Keep it in step with the production file:
+# `pnpm test:repo` fails if they differ in anything but the lines marked "staging" below.
+# docs/deploy-fly.md#staging has the one-time setup.
+#
+# By hand, from the repository root:
+#   fly deploy . --config deploy/fly/staging-web/fly.toml --ha=false
+
+# staging
+app = "gatepoint-staging"
+primary_region = "iad"
+
+[build]
+  dockerfile = "../../../web-ui/Dockerfile"
+
+  [build.args]
+    VITE_API_URL = "/"
+
+[env]
+  # staging: the staging gateway's Flycast name.
+  GATEPOINT_GATEWAY_UPSTREAM = "gatepoint-staging-gateway.flycast:3000"
+
+[http_service]
+  internal_port = 80
+  force_https = true
+  # staging: stops when idle and starts on the next request, to save money.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 400
+    hard_limit = 500
+
+  [[http_service.checks]]
+    path = "/llms.txt"
+    method = "GET"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

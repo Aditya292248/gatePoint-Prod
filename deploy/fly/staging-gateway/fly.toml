@@ -1,0 +1,62 @@
+# The staging gateway: a copy of deploy/fly/gateway/fly.toml for https://gatepoint-staging.fly.dev, deployed by
+# .github/workflows/deploy-staging.yml from whichever branch the run picks. Keep it in step with the production
+# file: `pnpm test:repo` fails if they differ in anything but the lines marked "staging" below.
+# docs/deploy-fly.md#staging has the one-time setup.
+#
+# By hand, from the repository root:
+#   fly deploy . --config deploy/fly/staging-gateway/fly.toml --no-public-ips --ha=false
+
+# staging: its own app, database and secrets. Never point it at production's.
+app = "gatepoint-staging-gateway"
+primary_region = "iad"
+kill_signal = "SIGTERM"
+kill_timeout = "15s"
+
+[build]
+  dockerfile = "../../../gateway/Dockerfile"
+
+[deploy]
+  release_command = "prisma migrate deploy"
+
+[env]
+  PORT = "3000"
+  CONNECTOR_MODE = "real"
+  DEMO_MODE = "false"
+  GOOGLE_SIGNIN_FAKE = "false"
+  COOKIE_SECURE = "true"
+  TRUST_PROXY = "loopback, linklocal, uniquelocal"
+  # staging: the web app's fly.dev address, so it works where gatepoint.dev is blocked.
+  PUBLIC_BASE_URL = "https://gatepoint-staging.fly.dev"
+  WEB_APP_URL = "https://gatepoint-staging.fly.dev"
+  CORS_ORIGINS = "https://gatepoint-staging.fly.dev"
+  GOOGLE_REDIRECT_URI = "https://gatepoint-staging.fly.dev/v1/connections/google/callback"
+  GOOGLE_SIGNIN_REDIRECT_URI = "https://gatepoint-staging.fly.dev/v1/portal/google/callback"
+
+[[services]]
+  internal_port = 3000
+  protocol = "tcp"
+  # Always on, as in production. A stopped gateway needs about 20 s to start (the image's `prisma migrate deploy`
+  # waits for the paused staging database to wake), and Fly's proxy gives up after about 8 s, so the first
+  # request after idle would get a 502. Held approvals and the sweepers also need a running machine.
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 3000
+
+  [[services.http_checks]]
+    path = "/readyz"
+    method = "GET"
+    protocol = "http"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "30s"
+
+# staging: no /data volume. All three bootstrap secrets are Fly secrets, so the gateway never writes there, and
+# without a volume the machine isn't tied to one host.
+
+[[vm]]
+  size = "shared-cpu-1x"
+  # staging: half of production's, to save money. The gateway uses about 230 MB.
+  memory = "512mb"
