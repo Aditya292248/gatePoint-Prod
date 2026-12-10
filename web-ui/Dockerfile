@@ -16,6 +16,11 @@ COPY web-ui web-ui
 RUN pnpm --filter @gatepoint/web build
 
 FROM nginx:alpine
-COPY web-ui/nginx.conf /etc/nginx/conf.d/default.conf
+# The image's entrypoint renders /etc/nginx/templates/*.template into /etc/nginx/conf.d/ with envsubst
+# on every start, substituting only the variables the filter matches. The default upstream is the
+# compose service; Fly.io sets the gateway app's Flycast name instead (deploy/fly/web/fly.toml).
+ENV GATEPOINT_GATEWAY_UPSTREAM=gateway:3000 \
+    NGINX_ENVSUBST_FILTER=^GATEPOINT_
+COPY web-ui/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /repo/web-ui/dist /usr/share/nginx/html
 EXPOSE 80

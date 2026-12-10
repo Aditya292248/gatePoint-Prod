@@ -6,6 +6,20 @@ Read [What "dev-grade" means](#what-dev-grade-means-for-a-pilot) before you invi
 
 Want to show Gatepoint to people with one link and a simulated inbox instead of real Gmail? That is the hosted demo, a separate deployment on its own server: [docs/demo.md](demo.md).
 
+### A VPS with Caddy, or Fly.io?
+
+Both give you one stable `https://gatepoint.<your domain>` origin, with the same images and the same nginx in front of the gateway.
+
+- **This guide: a VPS with Caddy.**
+  - You get one server and one bill, with Postgres in a container next to the gateway.
+  - Backups, OS updates and firewall rules are yours.
+  - You need a public IP with ports 80 and 443 open, or the Cloudflare tunnel described below.
+- **[docs/deploy-fly.md](deploy-fly.md): Fly.io.**
+  - No server to patch, and no ports to open. Fly's edge holds the certificate, and the gateway has only a private address.
+  - It's two apps (web and gateway, which stays always on) plus a database you pick: Fly Postgres, Neon or Supabase.
+  - The bootstrap secrets go in `fly secrets`, not in a volume.
+  - You pay for two always-on machines and the database, and `fly deploy` replaces `docker compose up`.
+
 ## What you get
 
 ```

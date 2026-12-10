@@ -1,0 +1,87 @@
+# The Gatepoint gateway on Fly.io: the API, /mcp and the OAuth endpoints. It has no public address.
+# The web app's nginx is its only client, over Fly's private network (Flycast), the same way the
+# compose stack's nginx reaches gateway:3000. docs/deploy-fly.md is the step-by-step guide.
+#
+# Deploy from the repository root, so the build can read the pnpm workspace:
+#   fly deploy . --config deploy/fly/gateway/fly.toml --no-public-ips
+#
+# These are the values gatepoint.dev runs with (apps gatepoint-prod-gateway and gatepoint-prod). For your
+# own deployment, change `app` (Fly app names are global) and every https://gatepoint-prod.fly.dev below.
+# Secrets (DATABASE_URL, the vault key, ...) never go in this file: `fly secrets set`.
+
+app = "gatepoint-prod-gateway"
+primary_region = "iad"
+# The gateway drains on SIGTERM for up to SHUTDOWN_TIMEOUT_MS (10 s by default). Fly must wait longer
+# before killing it.
+kill_signal = "SIGTERM"
+kill_timeout = "15s"
+
+[build]
+  # Relative to this file. The build context is the directory given to `fly deploy` (the repository root).
+  dockerfile = "../../../gateway/Dockerfile"
+
+[deploy]
+  # Runs once per deploy in a temporary machine with the new image and the app's secrets, before any
+  # machine is updated. A failed migration stops the deploy, and the running gateway keeps serving.
+  release_command = "prisma migrate deploy"
+
+[env]
+  PORT = "3000"
+  # Forced production values, the same ones docker-compose.prod.yml forces.
+  CONNECTOR_MODE = "real"
+  DEMO_MODE = "false"
+  GOOGLE_SIGNIN_FAKE = "false"
+  COOKIE_SECURE = "true"
+  # Every hop in front of the gateway is on Fly's private ranges: Fly's proxy (172.16.0.0/12) and the
+  # web machine over 6PN/Flycast (fdaa::/16, inside fc00::/7). Trusting those makes req.ip the real
+  # client, which Fly's edge put in X-Forwarded-For, and lets req.secure follow X-Forwarded-Proto.
+  TRUST_PROXY = "loopback, linklocal, uniquelocal"
+  # The origin that serves the UI, the API and /mcp (it is also the OAuth issuer). For now gatepoint.dev
+  # runs on the web app's fly.dev address, because some networks (a university's among them) block the
+  # new gatepoint.dev domain. To move to a custom domain (`fly certs add`), change all five values below.
+  PUBLIC_BASE_URL = "https://gatepoint-prod.fly.dev"
+  WEB_APP_URL = "https://gatepoint-prod.fly.dev"
+  CORS_ORIGINS = "https://gatepoint-prod.fly.dev"
+  # Register both at Google (docs/deploy-fly.md lists every provider's callback).
+  GOOGLE_REDIRECT_URI = "https://gatepoint-prod.fly.dev/v1/connections/google/callback"
+  GOOGLE_SIGNIN_REDIRECT_URI = "https://gatepoint-prod.fly.dev/v1/portal/google/callback"
+
+# Raw TCP, with no HTTP handlers: Fly's proxy passes the bytes through, so the Host, X-Forwarded-For and
+# X-Forwarded-Proto headers nginx set reach the gateway unchanged. With `--no-public-ips` and a private
+# (Flycast) address, the only way in is <app>.flycast:3000 from inside the organization's network.
+[[services]]
+  internal_port = 3000
+  protocol = "tcp"
+  # Always on. A held approval waits up to 45 s inside one request, the approval and OAuth sweepers
+  # run on timers, and one Postgres LISTEN connection wakes held calls. A stopped machine has none of
+  # these. Fly's proxy only counts incoming connections, so with auto-stop it would stop a gateway whose
+  # timers and LISTEN connection are still working, and nothing would answer until the next request.
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 3000
+
+  # /readyz also checks the database (/health and /healthz only check the process).
+  [[services.http_checks]]
+    path = "/readyz"
+    method = "GET"
+    protocol = "http"
+    interval = "15s"
+    timeout = "5s"
+    # The image runs `prisma migrate deploy` again before it starts listening.
+    grace_period = "30s"
+
+# Room for /data/secrets.json, used only for a secret `fly secrets set` didn't set. Set all three
+# (ROOT_ADMIN_TOKEN, VAULT_KEK_V1, GW_CA_ED25519_PRIVATE_B64) and the gateway writes nothing here: the
+# environment wins, and a lost volume can then never orphan the vault. Fly gives the mount point to the
+# image's user (node), so the gateway can write here when it does need to.
+[mounts]
+  source = "gatepoint_data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"

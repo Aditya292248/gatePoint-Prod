@@ -1,0 +1,55 @@
+# The Gatepoint web app on Fly.io: nginx serves the web UI and proxies /v1, /mcp, /.well-known and the
+# OAuth endpoints to the gateway app over Fly's private network, so one public origin
+# (https://gatepoint.<your domain>, `fly certs add`) serves everything, as in the compose stack.
+# docs/deploy-fly.md is the step-by-step guide.
+#
+# Deploy from the repository root, after the gateway app has its Flycast address:
+#   fly deploy . --config deploy/fly/web/fly.toml
+#
+# These are the values gatepoint.dev runs with. For your own deployment, change `app` (Fly app names are
+# global), and if you renamed the gateway app, change GATEPOINT_GATEWAY_UPSTREAM to match.
+
+app = "gatepoint-prod"
+primary_region = "iad"
+
+[build]
+  # Relative to this file. The build context is the directory given to `fly deploy` (the repository root).
+  dockerfile = "../../../web-ui/Dockerfile"
+
+  [build.args]
+    # The browser calls the API on this same origin; nginx proxies it to the gateway.
+    VITE_API_URL = "/"
+
+[env]
+  # The gateway app's Flycast name and its service port (deploy/fly/gateway/fly.toml). nginx resolves it
+  # once at start. A Flycast address stays the same across gateway deploys and resolves even while the
+  # gateway is restarting, unlike <app>.internal, whose addresses change with every new machine.
+  GATEPOINT_GATEWAY_UPSTREAM = "gatepoint-prod-gateway.flycast:3000"
+
+[http_service]
+  internal_port = 80
+  force_https = true
+  # Kept on, so a claude.ai connector never waits for a cold start, and a held call or an MCP stream is
+  # never cut by a stop.
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+  # Count requests, not connections: MCP streams and held approvals stay open for a long time, and Fly's
+  # default limit of 25 connections per machine would queue everyone else behind them.
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 400
+    hard_limit = 500
+
+  # A static file, so the web app's health doesn't depend on the gateway's.
+  [[http_service.checks]]
+    path = "/llms.txt"
+    method = "GET"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
