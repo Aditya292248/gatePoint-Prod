@@ -1,15 +1,17 @@
 // Signing out from the account menu against a stubbed gateway: the app says "signed out" (clears what it
-// knows and goes to the sign-in page) only once the gateway confirms the session is revoked.
+// knows and does a full load of the landing page, not the sign-in page) only once the gateway confirms the
+// session is revoked.
 //
 // Negative cases: a logout that fails (a 500, a refused CSRF check, a network error) shows an error with a
 // retry and leaves the user signed in, and a reload still shows the signed-in app because the cookies are
 // still there; a retry that works then signs out, and a reload after that is signed out. A logout that
 // works the first time still signs out; a 401 (the server has no live session) counts as signed out.
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import RequireAuth from '../../components/auth/RequireAuth';
 import { AuthProvider, useAuth } from '../../context/AuthContext';
 import { pendingResponse } from '../../test/approvalsFixture';
 import { apiError, json, stubFetch } from '../../test/fetchStub';
@@ -26,7 +28,13 @@ function renderApp() {
       <MemoryRouter initialEntries={['/activity']}>
         <AuthState />
         <Routes>
-          <Route element={<AppShell />}>
+          <Route
+            element={
+              <RequireAuth>
+                <AppShell />
+              </RequireAuth>
+            }
+          >
             <Route path="/activity" element={<p>the page</p>} />
           </Route>
           <Route path="/dashboard" element={<p>the sign-in page</p>} />
@@ -61,7 +69,12 @@ async function clickSignOut() {
   return user;
 }
 
+// jsdom cannot load a page, so the full load is recorded instead.
+let replace: ReturnType<typeof vi.fn>;
+
 beforeEach(() => {
+  replace = vi.fn();
+  vi.stubGlobal('location', { ...window.location, replace });
   document.cookie = 'gp_csrf=csrf-token; path=/';
   window.localStorage.setItem('gatepoint.portalEmail', 'jo.park@globex.test');
   window.localStorage.setItem('gatepoint.portalUserName', 'Jo Park');
@@ -73,12 +86,14 @@ afterEach(() => {
 });
 
 describe('signing out from the account menu', () => {
-  it('signs out and goes to the sign-in page once the gateway confirms', async () => {
+  it('signs out and loads the landing page, not the sign-in page, once the gateway confirms', async () => {
     const { calls } = stubGateway(logoutWorks);
     renderApp();
     await clickSignOut();
 
-    expect(await screen.findByText('the sign-in page')).toBeInTheDocument();
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    expect(replace.mock.calls).toEqual([['/']]);
+    expect(replace).not.toHaveBeenCalledWith('/dashboard');
     expect(screen.getByText('signed out')).toBeInTheDocument();
     expect(window.localStorage.getItem('gatepoint.portalEmail')).toBeNull();
     const logout = calls.find((call) => call.path === '/v1/portal/logout');
@@ -94,7 +109,7 @@ describe('signing out from the account menu', () => {
     renderApp();
     await clickSignOut();
 
-    expect(await screen.findByText('the sign-in page')).toBeInTheDocument();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/'));
     expect(screen.getByText('signed out')).toBeInTheDocument();
   });
 
@@ -115,6 +130,7 @@ describe('signing out from the account menu', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not sign out.*still signed in/i);
     expect(screen.getByRole('menuitem', { name: 'Try again' })).toBeEnabled();
     expect(screen.getByText('signed in')).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
     expect(screen.queryByText('the sign-in page')).not.toBeInTheDocument();
     expect(screen.getByText('the page')).toBeInTheDocument();
     expect(window.localStorage.getItem('gatepoint.portalEmail')).toBe('jo.park@globex.test');
@@ -138,7 +154,7 @@ describe('signing out from the account menu', () => {
     gateway.routes['POST /v1/portal/logout'] = logoutWorks;
     await user.click(screen.getByRole('button', { name: 'Account menu' }));
     await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
-    expect(await screen.findByText('the sign-in page')).toBeInTheDocument();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/'));
     expect(screen.getByText('signed out')).toBeInTheDocument();
 
     // Reload again: the cookies are gone, so the app is signed out.
@@ -157,7 +173,7 @@ describe('signing out from the account menu', () => {
     gateway.routes['POST /v1/portal/logout'] = logoutWorks;
     await user.click(retry);
 
-    expect(await screen.findByText('the sign-in page')).toBeInTheDocument();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/'));
     expect(screen.getByText('signed out')).toBeInTheDocument();
     expect(gateway.calls.filter((call) => call.path === '/v1/portal/logout')).toHaveLength(2);
   });
