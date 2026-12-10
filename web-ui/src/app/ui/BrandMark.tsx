@@ -20,7 +20,9 @@ import jira from '../../assets/logos/jira.svg';
 import linear from '../../assets/logos/linear.svg';
 import notion from '../../assets/logos/notion.svg';
 import openai from '../../assets/logos/openai.svg';
+import outlook from '../../assets/logos/outlook.png';
 import sheets from '../../assets/logos/sheets.svg';
+import slack from '../../assets/logos/slack.png';
 import { cx } from './styles';
 
 const LOGOS: Record<string, string> = {
@@ -29,6 +31,10 @@ const LOGOS: Record<string, string> = {
   drive,
   sheets,
   github,
+  slack,
+  // Outlook's mark for both Outlook connectors.
+  outlook_mail: outlook,
+  outlook_calendar: outlook,
   notion,
   linear,
   jira,
@@ -54,20 +60,25 @@ const SIZES = {
   lg: { tile: 'h-14 w-14 rounded-xl', mark: 'h-8 w-8', icon: '[&_svg]:h-6 [&_svg]:w-6' },
 };
 
-/** A tool's or client's logo on a tile. Decorative: the name next to it says what it is. */
+/**
+ * A tool's or client's logo on a tile. Decorative by default: the name next to it says what it is.
+ * With a label, a logo is announced by that name (its alt text); the line-icon fallback stays hidden.
+ */
 const BrandMark: React.FC<{
   id: string;
+  /** The tool's name, as the logo's alt text. Omit where it would repeat an accessible name (a dialog title). */
+  label?: string;
   /** The line icon to draw when there is no logo for this id. */
   fallback?: LucideIcon;
   size?: keyof typeof SIZES;
   className?: string;
-}> = ({ id, fallback = Bot, size = 'md', className }) => {
+}> = ({ id, label, fallback = Bot, size = 'md', className }) => {
   const src = logoOf(id);
   const appIcon = APP_ICONS.has(id);
   const s = SIZES[size];
   return (
     <span
-      aria-hidden="true"
+      aria-hidden={src && label ? undefined : true}
       data-logo={src ? id : undefined}
       className={cx(
         'grid shrink-0 place-items-center',
@@ -81,7 +92,12 @@ const BrandMark: React.FC<{
       )}
     >
       {src ? (
-        <img src={src} alt="" className={appIcon ? 'h-full w-full' : cx(s.mark, 'object-contain')} draggable={false} />
+        <img
+          src={src}
+          alt={label ?? ''}
+          className={appIcon ? 'h-full w-full' : cx(s.mark, 'object-contain')}
+          draggable={false}
+        />
       ) : (
         React.createElement(fallback)
       )}
