@@ -2,6 +2,7 @@
 // implementation of it. The gateway builds a GitHubRestClient from the user's vaulted GitHub App token;
 // FakeGitHubClient (fake.ts) stands in for it in tests and the demo.
 import { z } from "zod";
+import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH, DEFAULT_USER_AGENT } from "../http.js";
 
 // GitHub App permissions ("<permission>:<access>"), listed per action the way Gmail lists OAuth scopes.
 // `metadata:read` is granted to every GitHub App; it is listed where an action reads repository details.
@@ -108,9 +109,7 @@ export class GitHubApiError extends Error {
 // ---- REST implementation ----------------------------------------------------------------------
 
 export const GITHUB_API_BASE_URL = "https://api.github.com";
-const DEFAULT_TIMEOUT_MS = 15_000;
 const API_VERSION = "2022-11-28";
-const MAX_ERROR_MESSAGE_LENGTH = 300;
 
 export interface GitHubRestClientOptions {
   // Returns the user's GitHub App access token; called once per request, so a refreshed token is used.
@@ -191,7 +190,7 @@ export class GitHubRestClient implements GitHubClient {
     this.baseUrl = (options.baseUrl ?? GITHUB_API_BASE_URL).replace(/\/+$/, "");
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetch ?? fetch;
-    this.userAgent = options.userAgent ?? "gatepoint-gateway";
+    this.userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
   }
 
   // One API call: JSON in, parsed JSON out (null for 204). Every failure becomes a GitHubApiError.

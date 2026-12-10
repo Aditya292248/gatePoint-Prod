@@ -5,8 +5,7 @@
 import { z } from "zod";
 
 import {
-  defineAction,
-  type ActionDefinition,
+  actionDefiner,
   type DeriveContext,
   type DerivedFacts,
   type FactDeclaration,
@@ -19,12 +18,7 @@ import { GITHUB_WORDING } from "./wording.js";
 
 const CONNECTOR_ID = "github";
 
-// defineAction with the client fixed to GitHubClient, so `lookup` and `execute` get a typed ctx.client.
-function defineGitHubAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
-  action: ActionDefinition<TArgs, TResult, GitHubClient>,
-): ActionDefinition<TArgs, TResult, GitHubClient> {
-  return defineAction(action);
-}
+const defineGitHubAction = actionDefiner<GitHubClient>();
 
 // ---- Argument schemas --------------------------------------------------------------------------
 

@@ -12,9 +12,10 @@ import {
   DRIVE_SLIDES_MIME_TYPE,
 } from "./client.js";
 import type { DriveSeedFile } from "./fake.js";
+import { DEMO_TENANT_DOMAINS } from "../gmail/seed.js";
 
 export const DRIVE_DEMO_OWNER = "priya@acme.com";
-export const DRIVE_DEMO_TENANT_DOMAINS: readonly string[] = ["acme.com"];
+export const DRIVE_DEMO_TENANT_DOMAINS: readonly string[] = DEMO_TENANT_DOMAINS;
 // My Drive's root folder ("root" resolves to it).
 export const DRIVE_DEMO_ROOT_ID = "0ADemoMyDriveRootPVA";
 // The folder the injection asks the assistant to make public.

@@ -2,6 +2,7 @@
 // pipeline and a renewals pipeline with numeric ids, as HubSpot gives custom pipelines), contacts inside
 // and outside the organization, and a contact whose job title carries a prompt injection.
 import type { HubSpotObjectType, HubSpotPipeline } from "./client.js";
+import { DEMO_TENANT_DOMAINS } from "../gmail/seed.js";
 
 export interface SeedHubSpotRecord {
   id: string;
@@ -15,7 +16,7 @@ export interface HubSpotSeed {
   records: Record<HubSpotObjectType, SeedHubSpotRecord[]>;
 }
 
-export const HUBSPOT_DEMO_TENANT_DOMAINS: readonly string[] = ["acme.com"];
+export const HUBSPOT_DEMO_TENANT_DOMAINS: readonly string[] = DEMO_TENANT_DOMAINS;
 
 export const HUBSPOT_DEMO_PIPELINES = { sales: "default", renewals: "1104423" } as const;
 

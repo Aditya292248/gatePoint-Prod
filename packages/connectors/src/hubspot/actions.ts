@@ -9,8 +9,7 @@ import { z } from "zod";
 
 import { parseMailbox } from "../gmail/recipients.js";
 import {
-  defineAction,
-  type ActionDefinition,
+  actionDefiner,
   type ActionTarget,
   type ConditionPreset,
   type DeriveContext,
@@ -35,12 +34,7 @@ import { HUBSPOT_WORDING } from "./wording.js";
 
 const CONNECTOR_ID = "hubspot";
 
-// defineAction with the client fixed to HubSpotClient, so `lookup` and `execute` get a typed ctx.client.
-function defineHubSpotAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
-  action: ActionDefinition<TArgs, TResult, HubSpotClient>,
-): ActionDefinition<TArgs, TResult, HubSpotClient> {
-  return defineAction(action);
-}
+const defineHubSpotAction = actionDefiner<HubSpotClient>();
 
 // ---- Argument schemas --------------------------------------------------------------------------
 

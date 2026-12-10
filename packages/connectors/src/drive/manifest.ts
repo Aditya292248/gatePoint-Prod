@@ -16,7 +16,6 @@ export const driveConnector: ConnectorManifest<DriveClient> = {
   connect: { provider: "google", path: "/v1/connections/google/start" },
   icon: "hard-drive",
   untrustedContent: "file contents and names",
-  // Listed in the dashboard and runnable, but not yet tested against the real service.
   status: "beta",
   fake: () => new FakeDriveClient({ files: demoDrive() }),
   client: {

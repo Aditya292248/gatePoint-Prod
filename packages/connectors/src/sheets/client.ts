@@ -2,6 +2,7 @@
 // fetch-based implementation of it. The gateway builds a SheetsRestClient from the user's Google
 // access token; FakeSheetsClient (fake.ts) stands in for it in tests and the demo.
 import { z } from "zod";
+import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
 
 // OAuth scopes, listed per action the way Gmail lists its own. Google classes both as "sensitive"
 // (not "restricted", like Gmail's): the app needs verification but no extra security assessment.
@@ -111,8 +112,6 @@ export class SheetsApiError extends Error {
 // ---- REST implementation ----------------------------------------------------------------------
 
 export const SHEETS_API_BASE_URL = "https://sheets.googleapis.com/v4";
-const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_ERROR_MESSAGE_LENGTH = 300;
 const RATE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"]);
 const SPREADSHEET_FIELDS =
   "spreadsheetId,spreadsheetUrl,properties.title," +

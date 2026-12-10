@@ -5,10 +5,11 @@
 // gateway's rules on linear.update_issue (team, closes_issue, assigns_external_user) and
 // linear.archive_issue are what do. Content is fixed, so the workspace is the same on every run.
 import type { LinearSeed } from "./fake.js";
+import { DEMO_TENANT_DOMAINS } from "../gmail/seed.js";
 
 export const LINEAR_DEMO_WORKSPACE = "acme";
 export const LINEAR_DEMO_VIEWER_EMAIL = "priya@acme.com";
-export const LINEAR_DEMO_TENANT_DOMAINS: readonly string[] = ["acme.com"];
+export const LINEAR_DEMO_TENANT_DOMAINS: readonly string[] = DEMO_TENANT_DOMAINS;
 export const LINEAR_DEMO_ENGINEERING_TEAM = "ENG";
 export const LINEAR_DEMO_SECURITY_TEAM = "SEC";
 // The issue whose comment carries the injection.

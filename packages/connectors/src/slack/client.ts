@@ -6,6 +6,7 @@
 // turns each into a SlackApiError with an HTTP-style status, so the gateway reads it like any other
 // connector's error.
 import { z } from "zod";
+import { DEFAULT_TIMEOUT_MS, DEFAULT_USER_AGENT } from "../http.js";
 
 // Slack user scopes (docs.slack.dev, each method's "Scopes" section). One scope per conversation
 // type for reading and listing: channels (public), groups (private), im (DMs), mpim (group DMs).
@@ -216,7 +217,6 @@ export function slackError(method: string, code: string): SlackApiError {
 // ---- Web API implementation ---------------------------------------------------------------------
 
 export const SLACK_API_URL = "https://slack.com/api";
-const DEFAULT_TIMEOUT_MS = 15_000;
 // Channel names are looked up through conversations.list, at most this many pages of 200.
 const NAME_LOOKUP_PAGES = 10;
 // One page of conversations.members, far more than a group DM can hold.
@@ -378,7 +378,7 @@ export class SlackWebClient implements SlackClient {
     this.apiUrl = (options.apiUrl ?? SLACK_API_URL).replace(/\/+$/, "");
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetch ?? fetch;
-    this.userAgent = options.userAgent ?? "gatepoint-gateway";
+    this.userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
   }
 
   // One Web API call as a form POST with the token as a Bearer header. Every failure, including a 200

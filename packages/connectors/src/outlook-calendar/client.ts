@@ -8,6 +8,7 @@
 import { z } from "zod";
 
 import { allDayDate, instantOfGraphTime, utcString, type EventTime } from "./time.js";
+import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
 
 // Delegated Microsoft Graph permissions, listed per action. Calendars.Read and Calendars.ReadWrite cover
 // the signed-in user's own calendars only (not shared or delegated ones, which are the .Shared
@@ -157,8 +158,6 @@ export class OutlookCalendarApiError extends Error {
 
 // ---- REST implementation ----------------------------------------------------------------------
 
-const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_ERROR_MESSAGE_LENGTH = 300;
 // Times in UTC and bodies as text, so every response has one shape whatever the mailbox's settings.
 // Immutable ids, so an id the agent holds survives the event moving; and the same id kind as Outlook Mail.
 const PREFER = 'IdType="ImmutableId", outlook.timezone="UTC", outlook.body-content-type="text"';

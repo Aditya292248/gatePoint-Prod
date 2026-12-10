@@ -36,7 +36,6 @@ export const dropboxConnector: ConnectorManifest<DropboxClient> = {
   connect: { provider: "dropbox", path: "/v1/connections/dropbox/start" },
   icon: "hard-drive",
   untrustedContent: "file contents and names",
-  // Listed in the dashboard and runnable, but not yet tested against the real service.
   status: "beta",
   fake: () => new FakeDropboxClient({ entries: demoDropbox() }),
   client: {
