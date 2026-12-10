@@ -18,6 +18,7 @@ import {
 import { timeAgo, useNow } from '../pages/approvals/approvalView';
 import { Status } from '../ui/kit';
 import { cx, fieldControl } from '../ui/styles';
+import { asError } from '../data/useResource';
 
 type Load = { status: 'loading' } | { status: 'error'; error: Error } | { status: 'ready'; requests: AgentRequest[] };
 
@@ -63,8 +64,7 @@ const RequestSearch: React.FC<{ open: boolean; onOpenChange: (open: boolean) => 
     const focusTimer = window.setTimeout(() => input.current?.focus(), 0);
     loadSearchable().then(
       (requests) => alive && setLoad({ status: 'ready', requests }),
-      (error: unknown) =>
-        alive && setLoad({ status: 'error', error: error instanceof Error ? error : new Error(String(error)) }),
+      (error: unknown) => alive && setLoad({ status: 'error', error: asError(error) }),
     );
     return () => {
       alive = false;

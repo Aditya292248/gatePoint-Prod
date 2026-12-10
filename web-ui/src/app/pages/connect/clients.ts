@@ -10,7 +10,7 @@
 //   (Plugins > + > Add custom MCP server; Business, Enterprise and Edu on the web; Pro is limited to
 //   read-only servers).
 
-import { GITHUB_URL } from '../../../landing/links';
+import { REPO_URL } from '../../../config';
 
 export type ClientId = 'chatgpt' | 'claude' | 'claude-code';
 /** A client on the Add agent page: one of the guided ones, or any other MCP client. */
@@ -48,7 +48,7 @@ export interface ClientGuide {
 export const CHATGPT_SETTINGS_URL = 'https://chatgpt.com/plugins';
 export const CLAUDE_SETTINGS_URL = 'https://claude.ai/customize/connectors';
 /** The README section on putting a local stack behind a public HTTPS tunnel. */
-export const TUNNEL_DOCS_URL = `${GITHUB_URL}#connect-claude-or-chatgpt-through-a-tunnel`;
+export const TUNNEL_DOCS_URL = `${REPO_URL}#connect-claude-or-chatgpt-through-a-tunnel`;
 
 const LOOPBACK_HOSTS = new Set(['localhost', '0.0.0.0', '[::1]', '[::]']);
 
