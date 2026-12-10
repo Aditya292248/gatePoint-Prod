@@ -1,5 +1,5 @@
 import { createHmac } from "crypto";
-import { env } from "../env";
+import { getConfig } from "../config";
 
 export type WebhookEventType = "approval.approved" | "approval.denied";
 
@@ -22,6 +22,7 @@ export interface WebhookPayload {
  * Sends a webhook notification to the configured webhook URL
  */
 export async function sendWebhook(payload: WebhookPayload): Promise<void> {
+  const { env } = getConfig();
   if (!env.WEBHOOK_URL) {
     console.log("[Webhook] No WEBHOOK_URL configured, skipping notification");
     return;

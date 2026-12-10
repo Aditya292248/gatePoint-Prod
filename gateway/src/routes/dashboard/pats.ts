@@ -12,7 +12,7 @@ import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 
-const PAT_DEFAULT_TTL_MS = 60 * 60 * 1000;
+const PAT_DEFAULT_TTL_MINUTES = 60;
 
 const dashboardCreatePersonalAccessTokenSchema = z
   .object({
@@ -75,7 +75,7 @@ router.post(
 
     const payload = dashboardCreatePersonalAccessTokenSchema.parse(req.body ?? {});
     const label = payload.label?.trim() || "CLI setup token";
-    const expiresInMinutes = payload.expires_in_minutes ?? 60;
+    const expiresInMinutes = payload.expires_in_minutes ?? PAT_DEFAULT_TTL_MINUTES;
 
     const personalAccessToken = generateApiKey();
     const tokenHash = await hashApiKey(personalAccessToken);

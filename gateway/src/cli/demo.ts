@@ -25,7 +25,7 @@ import {
 import { oauthUrlsFrom } from "../oauth/urls";
 import { prisma } from "../prisma";
 import { loadProviderSettings, providerConfig } from "../providers/credentials";
-import { AUDIT_EVENTS, logAuditEvent } from "../services/auditLog";
+import { AUDIT_EVENTS, SYSTEM_AUDIT_TENANT, logAuditEvent } from "../services/auditLog";
 
 const USAGE = `Usage:
   demo invite [--label TEXT] [--redeem-days N] [--demo-hours N]
@@ -182,7 +182,7 @@ export async function run(
       await logAuditEvent(
         AUDIT_EVENTS.DEMO_INVITATION_CREATED,
         {
-          tenantId: "system",
+          tenantId: SYSTEM_AUDIT_TENANT,
           userId: "operator",
           success: true,
           metadata: { invitationId: invitation.id, redeemBy: invitation.redeemBy.toISOString(), demoHours },
@@ -241,7 +241,7 @@ export async function run(
         await logAuditEvent(
           AUDIT_EVENTS.DEMO_INVITATION_RETIRED,
           {
-            tenantId: invitation.tenantId ?? "system",
+            tenantId: invitation.tenantId ?? SYSTEM_AUDIT_TENANT,
             userId: "operator",
             success: true,
             metadata: { invitationId: invitation.id, claimed: Boolean(invitation.claimedAt) },

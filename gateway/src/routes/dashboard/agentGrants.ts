@@ -11,7 +11,7 @@ import { MembershipRole, type AgentUserGrant } from "@prisma/client";
 import { HttpError } from "../../lib/errors";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { generateAgentGrantToken } from "../../mcp/grantTokens";
-import { MCP_PATH } from "../../mcp/router";
+import { MCP_PATH } from "../../mcp/paths";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf, type TenantContext } from "../../middleware/requireTenantRole";
 import { prisma } from "../../prisma";

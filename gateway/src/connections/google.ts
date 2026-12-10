@@ -13,18 +13,9 @@ import { z } from "zod";
 
 import type { Logger } from "../lib/logger";
 import { providerConfig } from "../providers/credentials";
-import {
-  createOAuth2Provider,
-  OAuth2AuthorizationError,
-  OAuth2ConnectionError,
-  type AccessToken,
-  type CompletedAuthorization,
-  type OAuth2AuthorizationErrorCode,
-  type OAuth2CallbackQuery,
-  type OAuth2ConnectionErrorCode,
-} from "./oauth2";
+import { createOAuth2Provider, OAuth2AuthorizationError, OAuth2ConnectionError, type AccessToken } from "./oauth2";
 
-export { ACCESS_TOKEN_EXPIRY_MARGIN_MS, ACCESS_TOKEN_MAX_CACHE_MS, OAUTH_STATE_TTL_MS } from "./oauth2";
+export { OAUTH_STATE_TTL_MS } from "./oauth2";
 
 /** Connection.connectorId of a Google connection: the provider, shared by its connectors. */
 export const GOOGLE_PROVIDER_ID = "google";
@@ -106,29 +97,8 @@ export const googleProvider = createOAuth2Provider({
 /** The scopes "Connect" asks Google for: `openid email` plus every scope of the connectors it serves. */
 export const googleOAuthScopes = (connectorId?: string): Promise<string[]> => googleProvider.scopesFor(connectorId);
 
-export type GoogleAuthorizationErrorCode = OAuth2AuthorizationErrorCode;
-export const GoogleAuthorizationError = OAuth2AuthorizationError;
-export type GoogleAuthorizationError = OAuth2AuthorizationError;
-export type GoogleConnectionErrorCode = OAuth2ConnectionErrorCode;
 export const GoogleConnectionError = OAuth2ConnectionError;
 export type GoogleConnectionError = OAuth2ConnectionError;
-export type GoogleCallbackQuery = OAuth2CallbackQuery;
-export type GoogleAccessToken = AccessToken;
-export type { CompletedAuthorization };
-
-export const startGoogleAuthorization = (input: {
-  tenantId: string;
-  userId: string;
-  returnPath?: string;
-  connectorId?: string;
-}): Promise<string> => googleProvider.start(input);
-
-export const completeGoogleAuthorization = (input: {
-  tenantId: string;
-  userId: string;
-  query: OAuth2CallbackQuery;
-  log?: Logger;
-}): Promise<CompletedAuthorization> => googleProvider.complete(input);
 
 export const getGoogleAccessToken = (
   ref: { tenantId: string; connectionId: string },
@@ -140,7 +110,3 @@ export const forgetGoogleAccessToken = (connectionId: string): void => googlePro
 
 /** Empties the access token cache (tests). */
 export const clearGoogleAccessTokenCache = (): void => googleProvider.clearAccessTokenCache();
-
-/** Disconnects a Google connection (see OAuth2Provider.revoke). */
-export const revokeConnection: typeof googleProvider.revoke = (connection, log, actor) =>
-  googleProvider.revoke(connection, log, actor);

@@ -40,7 +40,7 @@ import {
   verifyProviderValues,
 } from "../../providers/credentials";
 import { providerSetup, type ProviderSetupSpec } from "../../providers/setup";
-import { AUDIT_EVENTS, extractAuditContext, logAuditEvent } from "../../services/auditLog";
+import { AUDIT_EVENTS, SYSTEM_AUDIT_TENANT, extractAuditContext, logAuditEvent } from "../../services/auditLog";
 
 const router = express.Router();
 
@@ -165,7 +165,7 @@ router.put(
     await saveProviderSettings(prisma, id, check.values, userId, req.log);
     await logAuditEvent(
       AUDIT_EVENTS.PROVIDER_SETTINGS_UPDATED,
-      { tenantId: "system", userId, success: true, metadata: { provider: id, verification } },
+      { tenantId: SYSTEM_AUDIT_TENANT, userId, success: true, metadata: { provider: id, verification } },
       extractAuditContext(req),
     );
     res.set("Cache-Control", "no-store");
@@ -183,7 +183,7 @@ router.delete(
     if (await deleteProviderSettings(prisma, id, req.log)) {
       await logAuditEvent(
         AUDIT_EVENTS.PROVIDER_SETTINGS_CLEARED,
-        { tenantId: "system", userId, success: true, metadata: { provider: id } },
+        { tenantId: SYSTEM_AUDIT_TENANT, userId, success: true, metadata: { provider: id } },
         extractAuditContext(req),
       );
     }

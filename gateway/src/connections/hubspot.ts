@@ -124,6 +124,3 @@ export const hubspotProvider = createOAuth2Provider({
   refreshToken: "required",
   revokeToken: { with: "refresh_token", revoke: (token) => revokeHubSpotToken(token) },
 });
-
-/** The scopes "Connect HubSpot" asks for. */
-export const hubspotOAuthScopes = (connectorId?: string): Promise<string[]> => hubspotProvider.scopesFor(connectorId);

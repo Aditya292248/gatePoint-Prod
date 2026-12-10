@@ -4,7 +4,7 @@ import bcrypt from "bcrypt";
 import { Prisma, MembershipRole } from "@prisma/client";
 import { z } from "zod";
 
-import { cookieSecure } from "../env";
+import { getConfig } from "../config";
 import { assertCsrf } from "../middleware/csrf";
 import { SESSION_COOKIE, clearPortalSessionCookies, readCookie, setPortalSessionCookies } from "../utils/sessionCookie";
 import { HttpError } from "../lib/errors";
@@ -13,6 +13,8 @@ import { createPortalSession, findActivePortalSession, revokePortalSession } fro
 import { asyncHandler } from "../lib/asyncHandler";
 import { tenantIdValidator, tenantNameValidator } from "../lib/schemas";
 import { safeReturnPath } from "../lib/returnPath";
+import { ROOT_ADMIN_TOKEN_HEADER } from "../utils/rootScope";
+import { BCRYPT_COST } from "../utils/security";
 import { createPortalAccount, uniqueViolationOf } from "../portal/accounts";
 import { SignupNotAllowedError, auditRefusedSignup, isSignupAllowed } from "../portal/signupGate";
 import {
@@ -125,7 +127,7 @@ router.post(
       throw new HttpError(409, "user_exists", "An account with this email already exists. Please sign in instead.");
     }
 
-    const passwordHash = await bcrypt.hash(payload.password, 12);
+    const passwordHash = await bcrypt.hash(payload.password, BCRYPT_COST);
 
     const { tenant, user } = await createPortalAccount(
       {
@@ -157,7 +159,7 @@ router.post(
       role: MembershipRole.ADMIN,
     });
 
-    setPortalSessionCookies(req, res, session, cookieSecure);
+    setPortalSessionCookies(req, res, session, getConfig().cookieSecure);
 
     res.status(201).json({
       tenant_id: tenant.id,
@@ -279,7 +281,7 @@ router.post(
           }))
         : undefined;
 
-    setPortalSessionCookies(req, res, session, cookieSecure);
+    setPortalSessionCookies(req, res, session, getConfig().cookieSecure);
 
     res.json({
       tenant_id: membership.tenantId,
@@ -297,7 +299,7 @@ router.post(
 router.post(
   "/v1/portal/logout",
   asyncHandler(async (req, res) => {
-    const headerToken = req.header("x-root-admin-token");
+    const headerToken = req.header(ROOT_ADMIN_TOKEN_HEADER);
 
     if (headerToken) {
       const session = await findActivePortalSession(headerToken);
@@ -325,7 +327,7 @@ router.post(
       await revokePortalSession(session.id);
     }
 
-    clearPortalSessionCookies(req, res, cookieSecure);
+    clearPortalSessionCookies(req, res, getConfig().cookieSecure);
     res.status(204).send();
   }),
 );

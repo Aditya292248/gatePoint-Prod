@@ -3,6 +3,9 @@ import { HttpError } from "../lib/errors";
 /** Header a root-token caller uses to name the tenant it is acting on. */
 export const ROOT_TENANT_HEADER = "x-gatepoint-tenant";
 
+/** Header that carries the root admin token (or, from the web UI, a session token). */
+export const ROOT_ADMIN_TOKEN_HEADER = "X-Root-Admin-Token";
+
 /** Matches the 128-character cap on tenant ids used by the API schemas. */
 const MAX_TENANT_ID_LENGTH = 128;
 
