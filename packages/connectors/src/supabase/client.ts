@@ -334,7 +334,7 @@ export function createSupabaseClient(options: SupabaseClientOptions): SupabaseCl
       );
     }
     const text = await readBounded(response, settings.maxResponseBytes);
-    let parsed: unknown = undefined;
+    let parsed: unknown;
     try {
       parsed = text ? JSON.parse(text) : undefined;
     } catch {

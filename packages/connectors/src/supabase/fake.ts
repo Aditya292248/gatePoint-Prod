@@ -56,6 +56,14 @@ export class FakeSupabaseClient implements SupabaseClient {
     return (this.seed.tables[ref] ??= []);
   }
 
+  // Makes a branch the default (production) one, or a preview again: what Supabase's branch list
+  // says changes, as when someone merges or resets branches.
+  setBranchDefault(ref: string, isDefault: boolean): void {
+    for (const branches of Object.values(this.seed.branches)) {
+      for (const branch of branches) if (branch.projectRef === ref) branch.isDefault = isDefault;
+    }
+  }
+
   async listProjects(): Promise<SupabaseProject[]> {
     return structuredClone(this.seed.projects);
   }
