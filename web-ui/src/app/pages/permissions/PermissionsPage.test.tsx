@@ -630,12 +630,16 @@ describe('PermissionsPage states and filters', () => {
     expect(panel.querySelector('[data-logo="gmail"] img')).not.toBeNull();
   });
 
-  it("shows Slack's logo", async () => {
-    setup(withGithubAs('slack', 'Slack'));
+  it.each([
+    ['slack', 'Slack'],
+    ['outlook_mail', 'Outlook Mail'],
+    ['outlook_calendar', 'Outlook Calendar'],
+  ])('shows the logo for %s', async (id, name) => {
+    setup(withGithubAs(id, name));
     renderPage();
 
     const table = await screen.findByRole('table');
-    expect(within(table).getByRole('img', { name: 'Slack' })).toHaveAttribute('src');
+    expect(within(table).getByRole('img', { name })).toHaveAttribute('src');
   });
 
   it('shows the line icon, not a broken image, for a connector with no logo', async () => {

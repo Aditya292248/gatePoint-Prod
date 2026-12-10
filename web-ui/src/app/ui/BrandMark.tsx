@@ -20,6 +20,7 @@ import jira from '../../assets/logos/jira.svg';
 import linear from '../../assets/logos/linear.svg';
 import notion from '../../assets/logos/notion.svg';
 import openai from '../../assets/logos/openai.svg';
+import outlook from '../../assets/logos/outlook.png';
 import sheets from '../../assets/logos/sheets.svg';
 import slack from '../../assets/logos/slack.png';
 import { cx } from './styles';
@@ -31,6 +32,9 @@ const LOGOS: Record<string, string> = {
   sheets,
   github,
   slack,
+  // Outlook's mark for both Outlook connectors.
+  outlook_mail: outlook,
+  outlook_calendar: outlook,
   notion,
   linear,
   jira,
