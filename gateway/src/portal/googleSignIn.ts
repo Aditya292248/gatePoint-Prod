@@ -36,7 +36,7 @@
  * tests and the offline docker compose demo work. Every visitor then shares that one demo
  * account, so it needs its own explicit switch. The state checks still run.
  */
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 import { Prisma, type MembershipRole, type PortalUser } from "@prisma/client";
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
@@ -46,13 +46,15 @@ import { providerConfig } from "../providers/credentials";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
-import { expiredStateSweepCutoff } from "../lib/stateSweep";
+import { expiredStateSweepCutoff, OAUTH_STATE_TTL_MS } from "../lib/stateSweep";
 import { prisma } from "../prisma";
 import type { AuditLogContext } from "../services/auditLog";
 import { normalizeAccountEmail } from "../utils/accountEmail";
 import { createPortalAccount, googleVouchesForAddress } from "./accounts";
 import { SIGNUP_NOT_ALLOWED_MESSAGE, auditRefusedSignup, isSignupAllowed } from "./signupGate";
 import { INVITATION_REQUIRED, signupNeedsInvitation } from "./signupInvitations";
+import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
+import { sha256Hex, pkceChallenge } from "../lib/hash";
 
 export const GOOGLE_SIGNIN_SCOPES = ["openid", "email", "profile"] as const;
 
@@ -61,9 +63,8 @@ export const GOOGLE_INVITATION_REQUIRED_MESSAGE =
   "Google can't confirm this address is still yours (it isn't managed by its domain's Google Workspace). Sign up with the invitation link you were sent.";
 
 /** How long a "Continue with Google" click stays valid. */
-export const SIGNIN_STATE_TTL_MS = 10 * 60 * 1000;
+export const SIGNIN_STATE_TTL_MS = OAUTH_STATE_TTL_MS;
 
-const HTTP_TIMEOUT_MS = 10_000;
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
 const CLOCK_TOLERANCE_SECONDS = 60;
 
@@ -136,8 +137,6 @@ export function googleSignInMode(): GoogleSignInMode {
   );
 }
 
-const hashState = (state: string) => createHash("sha256").update(state).digest("hex");
-
 /**
  * Starts a sign-in: stores the state row and returns where to send the browser (Google's
  * authorization URL, or in fake mode the callback itself, as a relative URL so it stays on the
@@ -154,7 +153,7 @@ export async function startGoogleSignIn(input: { returnPath?: string }): Promise
   const state = randomBytes(32).toString("base64url");
   const nonce = randomBytes(32).toString("base64url");
   const codeVerifier = randomBytes(48).toString("base64url");
-  const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
+  const codeChallenge = pkceChallenge(codeVerifier);
   const now = Date.now();
 
   // Abandoned attempts leave rows behind; sweep them here rather than on a timer. Only rows past the
@@ -162,7 +161,7 @@ export async function startGoogleSignIn(input: { returnPath?: string }): Promise
   await prisma.portalLoginState.deleteMany({ where: { expiresAt: { lt: expiredStateSweepCutoff(now) } } });
   await prisma.portalLoginState.create({
     data: {
-      stateHash: hashState(state),
+      stateHash: sha256Hex(state),
       nonce,
       codeVerifier,
       returnPath,
@@ -213,7 +212,7 @@ async function consumeState(state: string | undefined, boundState: string | unde
     throw new GoogleSignInError("invalid_state", "This sign-in was started in a different browser.");
   }
 
-  const stateHash = hashState(state);
+  const stateHash = sha256Hex(state);
   const row = await prisma.portalLoginState.findUnique({ where: { stateHash } });
   // deleteMany's count tells whether this request removed it; a concurrent replay gets 0.
   const { count } = row ? await prisma.portalLoginState.deleteMany({ where: { stateHash } }) : { count: 0 };
@@ -250,7 +249,7 @@ const keySets = new Map<string, JWTVerifyGetKey>();
 function googleKeys(jwksUrl: string): JWTVerifyGetKey {
   let keys = keySets.get(jwksUrl);
   if (!keys) {
-    keys = createRemoteJWKSet(new URL(jwksUrl), { timeoutDuration: HTTP_TIMEOUT_MS });
+    keys = createRemoteJWKSet(new URL(jwksUrl), { timeoutDuration: OUTBOUND_HTTP_TIMEOUT_MS });
     keySets.set(jwksUrl, keys);
   }
   return keys;
@@ -319,7 +318,7 @@ async function exchangeCode(
         client_id: google.clientId,
         client_secret: google.clientSecret,
       }),
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
     });
     status = response.status;
     body = await response.json().catch(() => null);

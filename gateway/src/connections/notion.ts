@@ -28,10 +28,11 @@ import {
   type OAuth2ClientConfig,
   type OAuth2ProviderDefinition,
 } from "./oauth2";
+import { connectCallbackPath } from "../providers/callbackPaths";
 
 /** Connection.connectorId of a Notion connection. */
 export const NOTION_PROVIDER_ID = "notion";
-export const NOTION_CALLBACK_PATH = "/v1/connections/notion/callback";
+export const NOTION_CALLBACK_PATH = connectCallbackPath("notion");
 
 export const NOTION_ENDPOINTS = Object.freeze({
   authUrl: "https://api.notion.com/v1/oauth/authorize",

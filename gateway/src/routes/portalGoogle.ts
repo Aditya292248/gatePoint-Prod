@@ -13,7 +13,7 @@
 // Without GOOGLE_CLIENT_ID/SECRET (and without GOOGLE_SIGNIN_FAKE=true) both answer 503.
 import express, { type NextFunction, type Request, type Response } from "express";
 
-import { getConfig } from "../config";
+import { getConfig, GOOGLE_SIGNIN_CALLBACK_PATH } from "../config";
 import { asyncHandler } from "../lib/asyncHandler";
 import { HttpError } from "../lib/errors";
 import {
@@ -87,7 +87,7 @@ router.get(
 );
 
 router.get(
-  "/v1/portal/google/callback",
+  GOOGLE_SIGNIN_CALLBACK_PATH,
   requireSignInConfigured,
   asyncHandler(async (req, res) => {
     const boundState = readCookie(req, GOOGLE_SIGNIN_COOKIE);

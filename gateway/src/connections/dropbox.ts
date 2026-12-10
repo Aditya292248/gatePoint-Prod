@@ -16,20 +16,23 @@
  * disables the refresh token behind it too. The user can also remove the app at
  * dropbox.com/account/connected_apps.
  */
+import { DROPBOX_API_BASE_URL } from "@gatepoint/connectors";
 import { z } from "zod";
 
 import type { Config } from "../config";
 import { providerCredentials } from "../providers/credentials";
 import { createOAuth2Provider, OAuth2AuthorizationError, revokeRequest, type OAuth2ClientConfig } from "./oauth2";
+import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
+import { connectCallbackPath } from "../providers/callbackPaths";
 
 /** Connection.connectorId of a Dropbox connection. */
 export const DROPBOX_PROVIDER_ID = "dropbox";
-export const DROPBOX_CALLBACK_PATH = "/v1/connections/dropbox/callback";
+export const DROPBOX_CALLBACK_PATH = connectCallbackPath("dropbox");
 
 export const DROPBOX_ENDPOINT_DEFAULTS = Object.freeze({
   authUrl: "https://www.dropbox.com/oauth2/authorize",
-  tokenUrl: "https://api.dropboxapi.com/oauth2/token",
-  apiUrl: "https://api.dropboxapi.com",
+  tokenUrl: `${DROPBOX_API_BASE_URL}/oauth2/token`,
+  apiUrl: DROPBOX_API_BASE_URL,
 });
 
 /**
@@ -76,8 +79,6 @@ const currentAccountSchema = z.object({
   email_verified: z.boolean().optional(),
 });
 
-const HTTP_TIMEOUT_MS = 10_000;
-
 /** Which Dropbox account signed in: users/get_current_account with the new access token. */
 async function currentAccount(accessToken: string, expectedAccountId: unknown) {
   let body: unknown;
@@ -85,7 +86,7 @@ async function currentAccount(accessToken: string, expectedAccountId: unknown) {
     const response = await fetch(`${endpoints().apiUrl}/2/users/get_current_account`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     body = await response.json();

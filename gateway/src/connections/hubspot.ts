@@ -25,11 +25,13 @@ import {
   type OAuth2Account,
   type OAuth2ClientConfig,
 } from "./oauth2";
+import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
+import { connectCallbackPath } from "../providers/callbackPaths";
 
 /** Connection.connectorId of a HubSpot connection. */
 export const HUBSPOT_PROVIDER_ID = "hubspot";
 
-export const HUBSPOT_CALLBACK_PATH = "/v1/connections/hubspot/callback";
+export const HUBSPOT_CALLBACK_PATH = connectCallbackPath("hubspot");
 
 export const HUBSPOT_ENDPOINTS = Object.freeze({
   authUrl: "https://app.hubspot.com/oauth/authorize",
@@ -48,8 +50,6 @@ export function revokeHubSpotToken(
   const url = `${options.refreshTokensUrl ?? HUBSPOT_ENDPOINTS.refreshTokensUrl}/${encodeURIComponent(refreshToken)}`;
   return revokeRequest(url, { method: "DELETE" }, options.fetch);
 }
-
-const HTTP_TIMEOUT_MS = 10_000;
 
 /**
  * This gateway's HubSpot client from the provider's credentials (environment or dashboard), or null
@@ -93,7 +93,7 @@ export async function identifyHubSpotAccount(
   try {
     const response = await (options.fetch ?? fetch)(url, {
       headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`status ${response.status}`);
     body = await response.json();

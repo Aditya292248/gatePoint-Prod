@@ -8,7 +8,7 @@
  * vault (ownerType "slack_installation", bound to the SlackInstallation row) and records the
  * workspace. The token is never logged, returned or kept anywhere else.
  */
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 import { Prisma, type SlackInstallation } from "@prisma/client";
 import { z } from "zod";
 
@@ -16,11 +16,12 @@ import { getConfig, type SlackConfig } from "../config";
 import { providerConfig } from "../providers/credentials";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
-import { expiredStateSweepCutoff } from "../lib/stateSweep";
+import { expiredStateSweepCutoff, OAUTH_STATE_TTL_MS } from "../lib/stateSweep";
 import { prisma } from "../prisma";
 import { constantTimeCompare } from "../utils/security";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
 import { SlackApiError, slackApi, type SlackApi, type SlackChannel } from "./api";
+import { sha256Hex } from "../lib/hash";
 
 /** OAuthState.connectorId for Slack installs (a Google connect stores its connector or "google"; neither callback accepts the other's). */
 export const SLACK_CONNECTOR_ID = "slack";
@@ -32,7 +33,7 @@ export const SLACK_CONNECTOR_ID = "slack";
 export const SLACK_BOT_SCOPES = Object.freeze(["channels:read", "chat:write"]);
 
 /** How long an install click stays valid. */
-export const SLACK_STATE_TTL_MS = 10 * 60 * 1000;
+export const SLACK_STATE_TTL_MS = OAUTH_STATE_TTL_MS;
 
 /**
  * Approval channel ids. G... ids are legacy private channels, which the app cannot see without
@@ -64,8 +65,6 @@ export class SlackInstallError extends Error {
     this.name = "SlackInstallError";
   }
 }
-
-const hashState = (state: string) => createHash("sha256").update(state).digest("hex");
 
 const credentialRef = (installation: Pick<SlackInstallation, "tenantId" | "id">): CredentialRef => ({
   tenantId: installation.tenantId,
@@ -126,7 +125,7 @@ export async function startSlackInstall(input: { tenantId: string; userId: strin
   await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: expiredStateSweepCutoff(now) } } });
   await prisma.oAuthState.create({
     data: {
-      stateHash: hashState(state),
+      stateHash: sha256Hex(state),
       tenantId: input.tenantId,
       userId: input.userId,
       connectorId: SLACK_CONNECTOR_ID,
@@ -156,7 +155,7 @@ async function consumeState(
     throw new SlackInstallError("invalid_state", "The OAuth state is missing.");
   }
 
-  const rows = await prisma.oAuthState.findMany({ where: { stateHash: hashState(state) }, take: 1 });
+  const rows = await prisma.oAuthState.findMany({ where: { stateHash: sha256Hex(state) }, take: 1 });
   const row = rows[0];
   // deleteMany's count tells whether this request removed it; a concurrent replay gets 0.
   const { count } = row ? await prisma.oAuthState.deleteMany({ where: { stateHash: row.stateHash } }) : { count: 0 };

@@ -28,10 +28,12 @@ import {
   type OAuth2ClientConfig,
   type OAuth2ProviderDefinition,
 } from "./oauth2";
+import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
+import { connectCallbackPath } from "../providers/callbackPaths";
 
 /** Connection.connectorId of a Microsoft connection: the provider, shared by its connectors. */
 export const MICROSOFT_PROVIDER_ID = "microsoft";
-export const MICROSOFT_CALLBACK_PATH = "/v1/connections/microsoft/callback";
+export const MICROSOFT_CALLBACK_PATH = connectCallbackPath("microsoft");
 
 export interface MicrosoftEndpoints {
   authUrl: string;
@@ -93,8 +95,6 @@ const meSchema = z.object({
   displayName: z.string().max(255).nullish(),
 });
 
-const HTTP_TIMEOUT_MS = 10_000;
-
 /** Which Microsoft account an access token is for: Graph's /me. */
 export async function identifyMicrosoftAccount(
   accessToken: string,
@@ -105,7 +105,7 @@ export async function identifyMicrosoftAccount(
   try {
     const response = await (options.fetch ?? fetch)(`${graphUrl}/me?$select=id,mail,userPrincipalName,displayName`, {
       headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     body = await response.json();

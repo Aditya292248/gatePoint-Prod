@@ -1,3 +1,4 @@
+import { GITHUB_API_BASE_URL, SLACK_API_URL } from "@gatepoint/connectors";
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
 import { applyBootstrapSecretsOnce } from "./lib/bootstrapSecrets";
@@ -6,6 +7,14 @@ import { parseCorsOrigins, parsePositiveInt, parseTrustProxy } from "./utils/htt
 import { parseAllowedIps } from "./utils/rootScope";
 import { parseSignupAllowList, type SignupAllowList } from "./utils/signupAllowList";
 import { VAULT_KEY_BYTES, VaultKeyring } from "./vault/keyring";
+import {
+  GITHUB_CALLBACK_PATH,
+  GOOGLE_CALLBACK_PATH,
+  GOOGLE_SIGNIN_CALLBACK_PATH,
+  SLACK_CALLBACK_PATH,
+} from "./providers/callbackPaths";
+
+export { GITHUB_CALLBACK_PATH, GOOGLE_CALLBACK_PATH, GOOGLE_SIGNIN_CALLBACK_PATH, SLACK_CALLBACK_PATH };
 
 /**
  * Gateway configuration: every environment variable the gateway reads at startup,
@@ -68,21 +77,13 @@ export const CORS_CREDENTIALS = true;
 
 export const DEFAULT_PORT = 3000;
 
-export const GOOGLE_CALLBACK_PATH = "/v1/connections/google/callback";
-export const DEFAULT_GOOGLE_REDIRECT_URI = `http://localhost:3000${GOOGLE_CALLBACK_PATH}`;
+export const DEFAULT_GOOGLE_REDIRECT_URI = `http://localhost:${DEFAULT_PORT}${GOOGLE_CALLBACK_PATH}`;
 export const GOOGLE_ENDPOINT_DEFAULTS = Object.freeze({
   authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
   tokenUrl: "https://oauth2.googleapis.com/token",
   revokeUrl: "https://oauth2.googleapis.com/revoke",
   jwksUrl: "https://www.googleapis.com/oauth2/v3/certs",
 });
-/**
- * Path of the "Sign in with Google" callback. GOOGLE_SIGNIN_REDIRECT_URI defaults to this path on
- * the origin of GOOGLE_REDIRECT_URI: both callbacks must land on the host that holds the browser's
- * session cookies (the "Connect Gmail" one needs the session; sign-in needs its binding cookie and
- * sets the session there).
- */
-export const GOOGLE_SIGNIN_CALLBACK_PATH = "/v1/portal/google/callback";
 
 /** Google OAuth client settings, present only when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set. */
 export interface GoogleOAuthConfig {
@@ -244,11 +245,10 @@ function parseApprovalSweeper(source: NodeJS.ProcessEnv, issues: string[]): Appr
 
 // ---- End of approval sweeper ---------------------------------------------------------------------
 
-export const GITHUB_CALLBACK_PATH = "/v1/connections/github/callback";
 export const GITHUB_ENDPOINT_DEFAULTS = Object.freeze({
   // github.com: the authorize and token endpoints (/login/oauth/*) and the app's install page.
   webUrl: "https://github.com",
-  apiUrl: "https://api.github.com",
+  apiUrl: GITHUB_API_BASE_URL,
 });
 
 /**
@@ -274,10 +274,9 @@ export interface GitHubAppConfig {
   readonly apiUrl: string;
 }
 
-export const SLACK_CALLBACK_PATH = "/v1/dashboard/slack/callback";
 export const SLACK_ENDPOINT_DEFAULTS = Object.freeze({
   authorizeUrl: "https://slack.com/oauth/v2/authorize",
-  apiUrl: "https://slack.com/api",
+  apiUrl: SLACK_API_URL,
 });
 
 /**

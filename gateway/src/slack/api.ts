@@ -14,8 +14,8 @@ import { z } from "zod";
 
 import { SLACK_CALLBACK_PATH, getConfig, type SlackConfig } from "../config";
 import { providerConfig } from "../providers/credentials";
+import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
 
-const HTTP_TIMEOUT_MS = 10_000;
 /** conversations.list pages of 200; stop after this many (1000 channels) rather than loop forever. */
 const MAX_CHANNEL_PAGES = 5;
 
@@ -119,7 +119,7 @@ export function createSlackRestApi(config: SlackConfig): SlackApi {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: new URLSearchParams(params),
-        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+        signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
       });
     } catch (error) {
       throw new SlackApiError(

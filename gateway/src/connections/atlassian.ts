@@ -26,10 +26,11 @@ import {
   type OAuth2ClientConfig,
   type OAuth2ProviderDefinition,
 } from "./oauth2";
+import { connectCallbackPath } from "../providers/callbackPaths";
 
 /** Connection.connectorId of an Atlassian connection: the provider, shared by its connectors. */
 export const ATLASSIAN_PROVIDER_ID = "atlassian";
-export const ATLASSIAN_CALLBACK_PATH = "/v1/connections/atlassian/callback";
+export const ATLASSIAN_CALLBACK_PATH = connectCallbackPath("atlassian");
 
 export interface AtlassianEndpoints {
   authUrl: string;
