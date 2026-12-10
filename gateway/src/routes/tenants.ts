@@ -10,6 +10,7 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { tenantIdValidator } from "../lib/schemas";
 import { seedGridDefaults } from "../policies/gridCells";
 import { type PortalRequest, authenticateRootAdmin } from "../middleware/portalAuth";
+import { logger } from "../lib/logger";
 
 const createTenantSchema = z
   .object({
@@ -57,11 +58,7 @@ router.post(
 
     await prisma.$transaction((tx) => insertRootTenant(tx, payload.tenant_id, payload.name));
 
-    console.info("Tenant created:", {
-      tenantId: sanitizeTenantId(payload.tenant_id),
-      name: payload.name,
-      timestamp: new Date().toISOString(),
-    });
+    logger.info({ tenantId: sanitizeTenantId(payload.tenant_id), name: payload.name }, "Tenant created");
 
     res.status(201).json({ tenant_id: payload.tenant_id, name: payload.name });
   }),

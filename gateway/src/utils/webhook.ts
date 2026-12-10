@@ -1,5 +1,6 @@
 import { createHmac } from "crypto";
 import { getConfig } from "../config";
+import { logger } from "../lib/logger";
 
 export type WebhookEventType = "approval.approved" | "approval.denied";
 
@@ -22,7 +23,7 @@ export interface WebhookPayload {
 export async function sendWebhook(payload: WebhookPayload): Promise<void> {
   const { env } = getConfig();
   if (!env.WEBHOOK_URL) {
-    console.log("[Webhook] No WEBHOOK_URL configured, skipping notification");
+    logger.debug("No WEBHOOK_URL configured; webhook skipped");
     return;
   }
 
@@ -39,7 +40,7 @@ export async function sendWebhook(payload: WebhookPayload): Promise<void> {
       headers["X-Webhook-Signature"] = signature;
     }
 
-    console.log(`[Webhook] Sending ${payload.event} notification for tool call ${payload.data.toolCallId}`);
+    logger.info({ event: payload.event, toolCallId: payload.data.toolCallId }, "Sending webhook");
 
     const response = await fetch(env.WEBHOOK_URL, {
       method: "POST",
@@ -49,12 +50,15 @@ export async function sendWebhook(payload: WebhookPayload): Promise<void> {
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => "Unable to read error");
-      console.error(`[Webhook] Failed to send notification: ${response.status} ${response.statusText}`, errorText);
+      logger.error({ event: payload.event, status: response.status, body: errorText }, "Webhook refused");
       return;
     }
 
-    console.log(`[Webhook] Successfully sent ${payload.event} notification`);
+    logger.info({ event: payload.event }, "Webhook sent");
   } catch (error) {
-    console.error("[Webhook] Error sending webhook:", error);
+    logger.error(
+      { event: payload.event, err: error instanceof Error ? error.message : String(error) },
+      "Webhook failed",
+    );
   }
 }

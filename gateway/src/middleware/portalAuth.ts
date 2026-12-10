@@ -22,6 +22,7 @@ import { workspaceAccessEnded } from "../utils/workspaceAccess";
 import { NOT_A_MEMBER_CODE, NOT_A_MEMBER_MESSAGE } from "../utils/membership";
 import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS, SYSTEM_AUDIT_TENANT } from "../services/auditLog";
 import { resolveRootScope, ROOT_ADMIN_TOKEN_HEADER, ROOT_TENANT_HEADER } from "../utils/rootScope";
+import { logger } from "../lib/logger";
 
 type PortalAuthContext =
   // tenantId is null only on cross-tenant routes (see utils/rootScope.ts).
@@ -96,7 +97,10 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       };
 
       void touchPortalSession(session.id).catch((error) => {
-        console.error("Failed to record portal session activity", error);
+        logger.error(
+          { err: error instanceof Error ? error.message : String(error) },
+          "Failed to record portal session activity",
+        );
       });
 
       next();
@@ -174,7 +178,10 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       };
 
       void touchPortalSession(session.id).catch((error) => {
-        console.error("Failed to record portal session activity", error);
+        logger.error(
+          { err: error instanceof Error ? error.message : String(error) },
+          "Failed to record portal session activity",
+        );
       });
 
       next();
@@ -196,7 +203,10 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       };
 
       void touchPersonalAccessToken(pat.id).catch((error) => {
-        console.error("Failed to record personal access token activity", error);
+        logger.error(
+          { err: error instanceof Error ? error.message : String(error) },
+          "Failed to record personal access token activity",
+        );
       });
 
       next();

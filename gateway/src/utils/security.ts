@@ -1,5 +1,6 @@
 import bcrypt from "bcrypt";
 import { randomBytes, timingSafeEqual } from "crypto";
+import { logger } from "../lib/logger";
 
 export const BCRYPT_COST = 12;
 
@@ -37,7 +38,7 @@ export function validateRootAdminToken(token: string): boolean {
   const expectedToken = process.env.ROOT_ADMIN_TOKEN;
 
   if (!expectedToken) {
-    console.warn("ROOT_ADMIN_TOKEN not configured");
+    logger.warn("ROOT_ADMIN_TOKEN not configured");
     return false;
   }
 

@@ -9,6 +9,7 @@ import { sendWebhook } from "../../utils/webhook";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
+import { logger } from "../../lib/logger";
 
 const router = express.Router();
 
@@ -65,8 +66,11 @@ function decisionRoute(decision: ApprovalDecision) {
         meta: toolCall.meta,
         result: toolCall.response,
       },
-    }).catch((err) => {
-      console.error("[Webhook] Failed to send approval webhook:", err);
+    }).catch((error) => {
+      logger.error(
+        { err: error instanceof Error ? error.message : String(error) },
+        "Failed to send the approval webhook",
+      );
     });
 
     res.json({ success: true, toolCall });

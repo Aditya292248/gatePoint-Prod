@@ -1,5 +1,6 @@
 import { Request } from "express";
 import { prisma } from "../prisma";
+import { logger } from "../lib/logger";
 
 /** tenantId of audit rows that belong to no tenant (instance-level events). */
 export const SYSTEM_AUDIT_TENANT = "system";
@@ -83,11 +84,10 @@ export async function logAuditEvent(
     });
   } catch (error) {
     // Audit logging must never break the request it records.
-    console.error("Failed to log audit event:", {
-      eventType,
-      error: error instanceof Error ? error.message : String(error),
-      timestamp: new Date().toISOString(),
-    });
+    logger.error(
+      { eventType, err: error instanceof Error ? error.message : String(error) },
+      "Failed to log audit event",
+    );
   }
 }
 
@@ -135,6 +135,9 @@ function isSensitiveField(fieldName: string): boolean {
 /** logAuditEvent without awaiting it, for events that must not delay the response. */
 export function logAuditEventAsync(eventType: AuditEventType, data: AuditEventData, context: AuditLogContext): void {
   logAuditEvent(eventType, data, context).catch((error) => {
-    console.error("Async audit logging failed:", error);
+    logger.error(
+      { eventType, err: error instanceof Error ? error.message : String(error) },
+      "Async audit logging failed",
+    );
   });
 }
