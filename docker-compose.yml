@@ -1,11 +1,9 @@
 # Local development stack: Postgres, the gateway and the web UI.
 #   docker compose up --build
 # Gateway: http://localhost:3000   Web UI: http://localhost:5173
-# Both ports are published on 127.0.0.1 only, so other machines on your network cannot reach the stack
-# (Docker Engine 28 or newer on Linux; older engines let a machine on the same network segment reach
-# 127.0.0.1 ports, and `node scripts/setup/preflight.mjs` warns about it). Postgres is not published at
-# all. Only the tunnel profile (below) makes the stack reachable from outside.
-# scripts/setup/compose-exposure.mjs and CI keep it that way.
+# Ports are published on 127.0.0.1 only (Docker Engine 28+ on Linux; preflight.mjs warns on older
+# engines) and Postgres is not published, so only the tunnel profile (below) is reachable from
+# outside. scripts/setup/compose-exposure.mjs and CI enforce this.
 # The bind is IPv4: if http://localhost:3000 shows something other than Gatepoint, a dev server holds the
 # port on IPv6 (::1); stop it, or use http://127.0.0.1:3000.
 # No .env is needed: on first start the gateway generates its own root admin token, credential
@@ -50,9 +48,7 @@ services:
     # longer than SHUTDOWN_DRAIN_DELAY_MS + SHUTDOWN_TIMEOUT_MS (0 + 10s by default), or the
     # gateway is killed before its own shutdown timeout can log and exit.
     stop_grace_period: 15s
-    # Loopback only: the dev stack carries placeholder secrets, so it is not reachable from the LAN
-    # (given Docker Engine 28+ on Linux, see the top of this file).
-    # (The tunnel profile does not use this port: cloudflared reaches the web UI over the compose network.)
+    # Loopback only (see the top of this file); the tunnel reaches the web UI over the compose network.
     ports:
       - "127.0.0.1:${GATEPOINT_GATEWAY_PORT:-3000}:3000"
     environment:
@@ -77,9 +73,8 @@ services:
       # (`env.mjs --prod`) sets GATEPOINT_VAULT_KEK_V1 in .env, which wins; left empty (local dev), the
       # gateway uses VAULT_KEK_V1 from /data/secrets.json, generated there on first start.
       VAULT_KEK_V1: ${GATEPOINT_VAULT_KEK_V1:-}
-      # "Sign in with Google" and "Connect Gmail" (optional): a Google OAuth web client. Left
-      # empty, those routes answer 503 (with GOOGLE_SIGNIN_FAKE=true, "Continue with Google" signs
-      # in as a demo user offline instead). See "Sign in with Google" and "Connect Gmail" in the README.
+      # "Sign in with Google" and Google connectors (optional): a Google OAuth web client. Set here,
+      # it overrides Connections → Gateway setup. See "Sign in with Google" in the README.
       GOOGLE_CLIENT_ID: ${GATEPOINT_GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GATEPOINT_GOOGLE_CLIENT_SECRET:-}
       # With the tunnel: <tunnel URL>/v1/connections/google/callback (and register it at Google).
@@ -92,8 +87,8 @@ services:
       # Where MCP clients reach the gateway (OAuth tokens are bound to <this>/mcp). Required
       # with NODE_ENV=production; the tunnel URL for Claude or ChatGPT.
       PUBLIC_BASE_URL: ${GATEPOINT_PUBLIC_BASE_URL:-http://localhost:${GATEPOINT_GATEWAY_PORT:-3000}}
-      # "real" calls Gmail with users' connections; "fake" uses an in-memory demo mailbox
-      # (and an in-process demo Slack workspace for "Connect Slack").
+      # "real" calls the providers' APIs with users' connections; "fake" uses in-memory demo data
+      # for every connector.
       CONNECTOR_MODE: ${GATEPOINT_CONNECTOR_MODE:-real}
       # "true" (offline demos only, never on a reachable stack such as the tunnel): without a Google
       # client, "Continue with Google" signs every visitor in as one shared demo user.
@@ -103,13 +98,13 @@ services:
       # Who may sign up: "priya@acme.com, @acme.com" (addresses and whole domains). Empty means
       # anyone who can reach the stack; set it before exposing the stack (tunnel, public deploy).
       SIGNUP_ALLOWED_EMAILS: ${GATEPOINT_SIGNUP_ALLOWED_EMAILS:-}
-      # Slack approvals (optional): the Slack app's credentials. Left empty in real mode, Slack
-      # shows as not configured. See "Connect Slack" in the README.
+      # Slack approvals (optional): the Slack app's credentials. Set here, they override
+      # Connections → Gateway setup. See "Connect Slack" in the README.
       SLACK_CLIENT_ID: ${GATEPOINT_SLACK_CLIENT_ID:-}
       SLACK_CLIENT_SECRET: ${GATEPOINT_SLACK_CLIENT_SECRET:-}
       SLACK_SIGNING_SECRET: ${GATEPOINT_SLACK_SIGNING_SECRET:-}
-      # Connect GitHub (optional): the GitHub App's settings. Left empty in real mode, GitHub shows
-      # as not configured. The callback is <PUBLIC_BASE_URL>/v1/connections/github/callback.
+      # Connect GitHub (optional): the GitHub App's settings. Set here, they override
+      # Connections → Gateway setup. The callback is <PUBLIC_BASE_URL>/v1/connections/github/callback.
       # See docs/setup/GITHUB_APP.md.
       GITHUB_APP_ID: ${GATEPOINT_GITHUB_APP_ID:-}
       GITHUB_APP_CLIENT_ID: ${GATEPOINT_GITHUB_APP_CLIENT_ID:-}

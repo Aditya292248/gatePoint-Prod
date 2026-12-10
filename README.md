@@ -16,21 +16,17 @@ While the repository is private, that link only works for people with access, an
 
 The agent follows [`docs/setup/AGENT_SETUP.md`](docs/setup/AGENT_SETUP.md): it checks the prerequisites, generates the secrets into `.env` without showing them, starts the Docker stack with a demo mailbox, connects itself over MCP and checks that it can list the tools. It stops and hands over at the steps only you can do, such as creating the Google OAuth client and typing its secret. A running Gatepoint web UI serves the same guide at `<web UI URL>/setup.md` (and an index for agents at `/llms.txt`), so `Set up Gatepoint for me: <url>/setup.md` works too. ChatGPT and claude.ai can't run the setup; they connect to a running Gatepoint by pasting its `/mcp` URL.
 
-## Roadmap
-
-- Gmail and GitHub as the first MCP connectors.
-- Eight prebuilt connectors with checkbox permissions per connector: Read, Create, Update, Send/Share, Delete.
-- Connect ChatGPT or Claude by pasting one gateway URL.
-
 ## Repository layout
 
-| Path                                             | What it is                                                                                                         |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| [`gateway/`](gateway/)                           | Express + Prisma (PostgreSQL) service: agent auth, policy evaluation, approvals, audit logs and the dashboard API. |
-| [`packages/policy/`](packages/policy/)           | Policy engine (`@gatepoint/policy`, private): the policy DSL, its validation and evaluation. No database code.     |
-| [`web-ui/`](web-ui/)                             | React + Vite dashboard for managing agents, policies, approvals and tokens.                                        |
-| [`examples/inbox-agent/`](examples/inbox-agent/) | Demo MCP agent that falls for a prompt injection in a seeded fake mailbox; the gateway blocks the forwards.        |
-| [`WEBHOOK_SETUP.md`](WEBHOOK_SETUP.md)           | Webhook notifications for approval decisions.                                                                      |
+| Path                                           | What it is                                                                                                               |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| [`gateway/`](gateway/)                         | Express + Prisma (PostgreSQL) service: MCP server, OAuth, policy evaluation, approvals, audit log and the dashboard API. |
+| [`packages/policy/`](packages/policy/)         | Policy engine (`@gatepoint/policy`, private): the policy DSL, its validation and evaluation. No database code.           |
+| [`packages/connectors/`](packages/connectors/) | Connector definitions (`@gatepoint/connectors`, private): each connector's tools, upstream client and fake.              |
+| [`web-ui/`](web-ui/)                           | React + Vite dashboard for connections, permissions, agents, approvals and the audit log.                                |
+| [`scripts/setup/`](scripts/setup/)             | Setup helpers the [agent setup guide](docs/setup/AGENT_SETUP.md) runs.                                                   |
+| [`examples/`](examples/)                       | Demo MCP agents (`inbox-agent`, `repo-agent`) that the gateway's rules stop.                                             |
+| [`docs/`](docs/)                               | Deployment, demo, connector, webhook and legacy-database guides.                                                         |
 
 The project was originally called Conduit. Code, headers, environment variables and npm package names now use Gatepoint. See [Migrating from Conduit](#migrating-from-conduit).
 
@@ -62,7 +58,7 @@ Then edit `gateway/.env`:
 | `PORT`                                                       | No            | Defaults to `3000`.                                                                                                                                                                               |
 | `CORS_ORIGINS`                                               | No            | Defaults to `http://localhost:5173` (the web UI dev server).                                                                                                                                      |
 | `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64`     | No            | Ed25519 key (32-byte seed, Base64) that signs decision-log checkpoints; the public key is optional and must match. Unset: the checkpoint routes answer 503.                                       |
-| `WEBHOOK_URL` / `WEBHOOK_SECRET`                             | No            | See [WEBHOOK_SETUP.md](WEBHOOK_SETUP.md).                                                                                                                                                         |
+| `WEBHOOK_URL` / `WEBHOOK_SECRET`                             | No            | See [docs/webhooks.md](docs/webhooks.md).                                                                                                                                                         |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`                  | No            | Google OAuth web client for Google sign-in and "Connect Gmail". Usually set in the dashboard instead ([see below](#provider-credentials-in-the-dashboard-or-the-environment)); set here, it wins. |
 | `GOOGLE_REDIRECT_URI`                                        | No            | Defaults to `http://localhost:3000/v1/connections/google/callback`. Must match the client's redirect URI.                                                                                         |
 | `GOOGLE_SIGNIN_REDIRECT_URI`                                 | No            | Defaults to `/v1/portal/google/callback` on `GOOGLE_REDIRECT_URI`'s host. Also a redirect URI of the client.                                                                                      |
@@ -70,7 +66,7 @@ Then edit `gateway/.env`:
 | `GOOGLE_JWKS_URL`                                            | No            | Google's keys for checking sign-in id_tokens. Override only to point at a stand-in (the tests do).                                                                                                |
 | `WEB_APP_URL`                                                | No            | Web UI base URL (consent screen, return after connecting). Defaults to the first `CORS_ORIGINS` entry.                                                                                            |
 | `PUBLIC_BASE_URL`                                            | In production | Where MCP clients reach the gateway; OAuth tokens are bound to `<this>/mcp`. Defaults to `http://localhost:PORT`.                                                                                 |
-| `CONNECTOR_MODE`                                             | No            | `real` (default) calls Gmail and GitHub with users' connections; `fake` uses an in-memory demo mailbox and demo repositories per connection.                                                      |
+| `CONNECTOR_MODE`                                             | No            | `real` (default) calls the providers' APIs with users' connections; `fake` uses in-memory demo data per connection for every connector.                                                           |
 | `GOOGLE_SIGNIN_FAKE`                                         | No            | `true`: without a Google client, "Continue with Google" signs everyone in as one demo user. Tests and demos only.                                                                                 |
 | `GMAIL_API_URL`                                              | No            | Gmail REST API base URL. Override only to point at a stand-in (the tests do); https in production.                                                                                                |
 | `DATABASE_LISTEN_URL`                                        | No            | Direct or session-mode Postgres URL that wakes calls held for approval (never a transaction-mode pooler).                                                                                         |
@@ -236,7 +232,7 @@ The same Slack app also lets each person connect their own Slack account, so age
 
 ### Connect an agent over MCP
 
-The gateway is an MCP server at `http://localhost:3000/mcp` (streamable HTTP, stateless). An agent authenticates with an agent grant: a token that lets one agent act for one user, with that user's Gmail connection and under the tenant's rules. While signed in to the web UI, create one for an agent (it is shown once; only its hash is stored):
+The gateway is an MCP server at `http://localhost:3000/mcp` (streamable HTTP, stateless). An agent authenticates with an agent grant: a token that lets one agent act for one user, with that user's connections and under the tenant's rules. While signed in to the web UI, create one for an agent (it is shown once; only its hash is stored):
 
 ```bash
 curl -X POST http://localhost:3000/v1/dashboard/agents/<agentId>/grants -H "X-Root-Admin-Token: <your session token>"
