@@ -7,12 +7,17 @@
 // overrides the "*" cell's effect, and the conditions of both still apply.
 //
 // Two kinds of fact change how a row compiles (see FactDeclaration in @gatepoint/connectors):
-// - alsoChecks: a row on a move's source folder holds for the folder it moves into too. A Block or
-//   Ask row becomes one rule per fact (either one matching is enough); an Allow row needs both.
+// - alsoChecks: a row on a move's source folder holds for the folder it moves into too.
 // - emptyMeansAll: the fact is "" when the call is not narrowed (a search of every project), and such
-//   a call can reach any value. A Block or Ask row also matches "" (a block on SEC blocks searching
-//   everywhere); an Allow row never matches "" (allowing ENG does not allow searching everywhere).
-// Both only ever make a decision stricter than the row read alone.
+//   a call can reach any value.
+// How depends on whether the row is stricter than its cell's own effect:
+// - stricter (a Block row, or an Ask row in an Allow cell): it widens. One rule per fact, either one
+//   matching is enough, plus a rule matching "": a block on SEC also blocks searching everywhere.
+// - not stricter (an Allow row, or an Ask row in a Block cell, an exception to the cell): it narrows.
+//   One rule needing every fact to match and none to be "": allowing ENG, or asking before ENG in a
+//   Block cell, says nothing about searching everywhere, which keeps the cell's effect.
+// Within the cell this only ever makes a decision stricter than the row read alone. A "*" cell's
+// widened Ask row also applies over an agent's own Block cell, as the "*" row's own matches already do.
 import type { FactDeclaration } from "@gatepoint/connectors";
 import {
   GRID_ANY_AGENT,
@@ -71,16 +76,19 @@ function factOf(condition: GridCondition, facts: FactDeclarations) {
   return name !== null && Object.hasOwn(facts, name) ? facts[name] : undefined;
 }
 
+const STRICTNESS: Readonly<Record<GridEffect, number>> = { ALLOW: 0, ASK: 1, BLOCK: 2 };
+
 /** The rules one condition row compiles to: usually one, more for an alsoChecks or emptyMeansAll fact. */
-function conditionRules(condition: GridCondition, index: number, facts: FactDeclarations) {
+function conditionRules(condition: GridCondition, index: number, facts: FactDeclarations, cellEffect: GridEffect) {
   const fact = factOf(condition, facts);
-  const allows = condition.effect === "ALLOW";
+  // A Block row can only ever tighten; any other row widens only when it is stricter than the cell.
+  const widens = condition.effect === "BLOCK" || STRICTNESS[condition.effect] > STRICTNESS[cellEffect];
   const base = { phase: "request" as const, effect: GRID_POLICY_EFFECT[condition.effect] };
   const reason = `Grid condition ${index + 1}: ${condition.field} ${condition.operator}`;
   const fields = [condition.field, ...(fact?.alsoChecks ? [`derived.${fact.alsoChecks}`] : [])];
   const narrowed = (field: string) => ({ jsonpath: `$.${field}`, operator: "not_equals" as const, value: "" });
 
-  if (allows) {
+  if (!widens) {
     // One rule: every field matches, and none is the unnarrowed "".
     return [
       {
@@ -94,7 +102,7 @@ function conditionRules(condition: GridCondition, index: number, facts: FactDecl
       },
     ];
   }
-  // Block or Ask: any field matching is enough, and so is an unnarrowed call.
+  // Stricter than the cell: any field matching is enough, and so is an unnarrowed call.
   return [
     ...fields.map((field, n) => ({
       id: n === 0 ? `condition-${index + 1}` : `condition-${index + 1}-${field.slice("derived.".length)}`,
@@ -108,7 +116,7 @@ function conditionRules(condition: GridCondition, index: number, facts: FactDecl
             id: `condition-${index + 1}-unnarrowed`,
             ...base,
             match: [{ jsonpath: `$.${condition.field}`, operator: "equals" as const, value: "" }],
-            reason: `${reason} (the call is not narrowed, so it can reach any value)`,
+            reason: `${reason} (or the call names none, e.g. a search of everything)`,
           },
         ]
       : []),
@@ -131,7 +139,7 @@ export function compileGridCell(
     name: `Grid: ${cell.actionId} for ${agentLabel}`,
     scope: { tenant_id: cell.tenantId, agent_id: cell.agentKey, tool_id: cell.actionId },
     default_effect: GRID_POLICY_EFFECT[cell.effect],
-    rules: cell.conditions.flatMap((condition, index) => conditionRules(condition, index, facts)),
+    rules: cell.conditions.flatMap((condition, index) => conditionRules(condition, index, facts, cell.effect)),
     metadata: { source: "grid" },
   };
 

@@ -425,7 +425,7 @@ export const searchIssues = defineLinearAction({
   facts: {
     team_key: {
       kind: "text",
-      label: "Team searched (key; empty when searching every team)",
+      label: "Team searched (key; a Block or Ask rule naming one also covers searching every team)",
       format: "upper_case",
       // A rule on a team also covers a search of every team, which can return its issues.
       emptyMeansAll: true,

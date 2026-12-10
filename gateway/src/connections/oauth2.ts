@@ -703,7 +703,8 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       client,
       true,
     );
-    return status === 200 ? parseTokens(body)?.accessToken : undefined;
+    // The refresh failed (the grant may already be gone): the vaulted access token, if any, may still work.
+    return (status === 200 ? parseTokens(body)?.accessToken : undefined) ?? stored.accessToken;
   }
 
   async function revokeUpstream(

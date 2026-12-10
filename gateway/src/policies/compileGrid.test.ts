@@ -401,6 +401,74 @@ describe("rows on alsoChecks and emptyMeansAll facts (real engine)", () => {
     expect(evaluate(allowButSec, search(""))).toBe("deny");
   });
 
+  it("an Ask row in a Block cell is an exception, so it never widens past the Block", () => {
+    // The cell blocks searching; the row lets ENG searches through with approval. Searching every
+    // project could reach SEC, so it stays blocked rather than asking.
+    const askEng = cell(
+      "*",
+      "BLOCK",
+      [{ field: "derived.project_key", operator: "in", value: ["ENG"], effect: "ASK" }],
+      "jira.search_issues",
+    );
+    expect(evaluate(askEng, search("ENG"))).toBe("require_approval");
+    expect(evaluate(askEng, search(""))).toBe("deny");
+    expect(evaluate(askEng, search("SEC"))).toBe("deny");
+    // The same on a move: asking before /work moves does not open a move from /private into /work.
+    const askWork = cell(
+      "*",
+      "BLOCK",
+      [{ field: "derived.top_folder", operator: "in", value: ["/work"], effect: "ASK" }],
+      "dropbox.move_file",
+    );
+    expect(evaluate(askWork, move("/work", "/work"))).toBe("require_approval");
+    expect(evaluate(askWork, move("/private", "/work"))).toBe("deny");
+    expect(evaluate(askWork, move("/work", "/private"))).toBe("deny");
+  });
+
+  it("never loosens a cell for any operator, effect or input it compiles (exhaustive, real engine)", () => {
+    const rows: GridCondition[] = (["BLOCK", "ASK", "ALLOW"] as const).flatMap((effect) => [
+      { field: "derived.project_key", operator: "in", value: ["SEC"], effect },
+      { field: "derived.project_key", operator: "not_in", value: ["SEC"], effect },
+      { field: "derived.project_key", operator: "equals", value: "SEC", effect },
+      { field: "derived.project_key", operator: "not_equals", value: "SEC", effect },
+    ]);
+    const strictness = { allow: 0, require_approval: 1, deny: 2 } as const;
+    for (const cellEffect of ["ALLOW", "ASK", "BLOCK"] as const) {
+      for (const row of rows) {
+        const compiled = cell("*", cellEffect, [row], "jira.search_issues");
+        // The same row on an action whose facts carry no flag: the plain one-rule compile.
+        const plain = { ...compiled, conditions: [row] };
+        for (const project of ["SEC", "ENG", ""]) {
+          const widened = evaluate(compiled, search(project));
+          const document = compileGridCell(plain, {});
+          const rowsPlain: StoredPolicyRow[] = [
+            {
+              id: "plain",
+              tenantId: TENANT,
+              agentId: null,
+              toolId: "jira.search_issues",
+              version: 1,
+              policyIdentifier: document.policy_id,
+              name: document.name,
+              policyJson: document,
+            },
+          ];
+          const before = evaluatePolicies(toLoadedPolicies(rowsPlain), {
+            tenantId: TENANT,
+            agentId: AGENT,
+            toolId: "jira.search_issues",
+            phase: "request",
+            payload: { args: {}, derived: search(project) },
+          }).decision.effect;
+          expect(
+            strictness[widened as keyof typeof strictness],
+            `${cellEffect} cell, ${row.operator} ${row.effect}, project "${project}"`,
+          ).toBeGreaterThanOrEqual(strictness[before as keyof typeof strictness]);
+        }
+      }
+    }
+  });
+
   it("leaves a row on an ordinary fact as one rule", () => {
     const document = compileGridCell(
       cell(

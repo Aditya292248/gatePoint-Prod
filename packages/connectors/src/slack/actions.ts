@@ -489,13 +489,13 @@ export const searchMessages = defineSlackAction({
     // search of one DM is "" too, so a rule naming channels also covers searching a DM.
     channel_id: {
       kind: "text",
-      label: "Conversation searched (id; empty for every channel)",
+      label: "Conversation searched (id; a Block or Ask rule naming one also covers searching every channel)",
       format: "upper_case",
       emptyMeansAll: true,
     },
     channel_name: {
       kind: "text",
-      label: "Channel searched (without #; empty for a DM or every channel)",
+      label: "Channel searched (without #; a Block or Ask rule naming one also covers a DM or every channel)",
       format: "lower_case",
       emptyMeansAll: true,
     },

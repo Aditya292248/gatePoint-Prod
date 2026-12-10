@@ -201,7 +201,10 @@ export class FakeSlackClient implements SlackClient {
 
   async groupDmMembers(channelId: string): Promise<string[]> {
     const channel = this.channel("conversations.members", channelId);
-    return [...(this.groupDms.get(channel.id) ?? [this.identity.userId])];
+    // A group DM the seed gives no members is an error, never "nobody outside": fail closed.
+    const members = this.groupDms.get(channel.id);
+    if (!members) throw slackError("conversations.members", "channel_not_found");
+    return [...members];
   }
 }
 
