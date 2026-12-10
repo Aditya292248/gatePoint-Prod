@@ -29,6 +29,7 @@ import {
   type OAuth2ProviderDefinition,
 } from "./oauth2";
 import { connectCallbackPath } from "../providers/callbackPaths";
+import { getConfig } from "../config";
 
 /** Connection.connectorId of a Notion connection. */
 export const NOTION_PROVIDER_ID = "notion";
@@ -44,7 +45,8 @@ export const NOTION_ENDPOINTS = Object.freeze({
 export function notionClient(
   credentials: Readonly<Record<string, string>> | null,
   publicBaseUrl: string,
-  env: NodeJS.ProcessEnv = process.env,
+  /** Overrides NOTION_REDIRECT_URI (tests); null means none. */
+  redirectUri?: string | null,
 ): OAuth2ClientConfig | null {
   const clientId = credentials?.clientId?.trim();
   const clientSecret = credentials?.clientSecret?.trim();
@@ -52,7 +54,9 @@ export function notionClient(
   return {
     clientId,
     clientSecret,
-    redirectUri: env.NOTION_REDIRECT_URI?.trim() || `${publicBaseUrl}${NOTION_CALLBACK_PATH}`,
+    redirectUri:
+      (redirectUri === undefined ? getConfig().connectProviders.redirectUris.notion : redirectUri) ??
+      `${publicBaseUrl}${NOTION_CALLBACK_PATH}`,
     ...NOTION_ENDPOINTS,
   };
 }

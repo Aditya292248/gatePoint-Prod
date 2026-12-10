@@ -60,16 +60,16 @@ describe("clients", () => {
 
   it("use the callback under PUBLIC_BASE_URL", () => {
     const values = { clientId: "id", clientSecret: "secret" };
-    expect(microsoftClient(values, "https://gw.example", microsoftEndpoints(), {})).toMatchObject({
+    expect(microsoftClient(values, "https://gw.example", microsoftEndpoints(), null)).toMatchObject({
       redirectUri: `https://gw.example${MICROSOFT_CALLBACK_PATH}`,
       authUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
       tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
     });
-    expect(notionClient(values, "https://gw.example", {})).toMatchObject({
+    expect(notionClient(values, "https://gw.example", null)).toMatchObject({
       redirectUri: `https://gw.example${NOTION_CALLBACK_PATH}`,
       revokeUrl: "https://api.notion.com/v1/oauth/revoke",
     });
-    expect(linearClient(values, "https://gw.example", undefined, {})).toMatchObject({
+    expect(linearClient(values, "https://gw.example", undefined, null)).toMatchObject({
       redirectUri: `https://gw.example${LINEAR_CALLBACK_PATH}`,
       authUrl: "https://linear.app/oauth/authorize",
     });
@@ -198,7 +198,7 @@ describe("Linear", () => {
     expect(
       await definition.revokeToken!.revoke(
         "token-3",
-        linearClient({ clientId: "id", clientSecret: "secret" }, "https://gw.example", undefined, {})!,
+        linearClient({ clientId: "id", clientSecret: "secret" }, "https://gw.example", undefined, null)!,
       ),
     ).toBe(true);
     expect(requests).toEqual([{ url: "/oauth/revoke", auth: "Bearer token-3", body: "" }]);
@@ -206,7 +206,7 @@ describe("Linear", () => {
     expect(
       await definition.revokeToken!.revoke(
         "gone",
-        linearClient({ clientId: "id", clientSecret: "secret" }, "https://gw.example", undefined, {})!,
+        linearClient({ clientId: "id", clientSecret: "secret" }, "https://gw.example", undefined, null)!,
       ),
     ).toBe(false);
   });

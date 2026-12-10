@@ -1,4 +1,4 @@
-import { GITHUB_API_BASE_URL, SLACK_API_URL } from "@gatepoint/connectors";
+import { DROPBOX_API_BASE_URL, GITHUB_API_BASE_URL, SLACK_API_URL } from "@gatepoint/connectors";
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
 import { applyBootstrapSecretsOnce } from "./lib/bootstrapSecrets";
@@ -423,6 +423,8 @@ export interface Config {
    * (the routes answer 503; sign-in uses a fake identity instead with GOOGLE_SIGNIN_FAKE=true).
    */
   readonly google: GoogleOAuthConfig | null;
+  /** What the connect providers on the generic OAuth 2.0 helper read besides their credentials. */
+  readonly connectProviders: ConnectProvidersConfig;
   /**
    * GOOGLE_SIGNIN_FAKE=true: without a Google client, "Continue with Google" signs every visitor
    * in as one fixed demo user, without calling Google (tests, offline demos). Default false; a
@@ -632,6 +634,51 @@ function parseGoogleOAuth(source: NodeJS.ProcessEnv, issues: string[]): GoogleOA
     tokenUrl: url("GOOGLE_TOKEN_URL", GOOGLE_ENDPOINT_DEFAULTS.tokenUrl),
     revokeUrl: url("GOOGLE_REVOKE_URL", GOOGLE_ENDPOINT_DEFAULTS.revokeUrl),
     jwksUrl: url("GOOGLE_JWKS_URL", GOOGLE_ENDPOINT_DEFAULTS.jwksUrl),
+  });
+}
+
+export const DROPBOX_ENDPOINT_DEFAULTS = Object.freeze({
+  authUrl: "https://www.dropbox.com/oauth2/authorize",
+  tokenUrl: `${DROPBOX_API_BASE_URL}/oauth2/token`,
+  apiUrl: DROPBOX_API_BASE_URL,
+});
+
+/** Providers whose connect callback <PROVIDER>_REDIRECT_URI can override. */
+export const REDIRECT_OVERRIDE_PROVIDERS = ["atlassian", "hubspot", "linear", "microsoft", "notion"] as const;
+export type RedirectOverrideProvider = (typeof REDIRECT_OVERRIDE_PROVIDERS)[number];
+
+export interface ConnectProvidersConfig {
+  /**
+   * <PROVIDER>_REDIRECT_URI, when set: the callback registered with the provider, kept as given
+   * (providers compare it byte for byte). Unset, the provider uses PUBLIC_BASE_URL + its path.
+   */
+  readonly redirectUris: Readonly<Partial<Record<RedirectOverrideProvider, string>>>;
+  /** MICROSOFT_TENANT: "common" (default), "organizations", "consumers", or a tenant id or domain. */
+  readonly microsoftTenant: string;
+  /** Dropbox's endpoints; DROPBOX_{AUTH,TOKEN,API}_URL point them at a stand-in (tests). */
+  readonly dropbox: Readonly<{ authUrl: string; tokenUrl: string; apiUrl: string }>;
+}
+
+function parseConnectProviders(source: NodeJS.ProcessEnv, issues: string[]): ConnectProvidersConfig {
+  const production = source.NODE_ENV === "production";
+  const redirectUris: Partial<Record<RedirectOverrideProvider, string>> = {};
+  for (const provider of REDIRECT_OVERRIDE_PROVIDERS) {
+    const name = `${provider.toUpperCase()}_REDIRECT_URI`;
+    const value = optional(source[name]);
+    if (value === undefined) continue;
+    parseHttpUrl(name, value, false, issues);
+    redirectUris[provider] = value;
+  }
+  const url = (name: string, fallback: string) =>
+    parseHttpUrl(name, optional(source[name]) ?? fallback, production, issues);
+  return Object.freeze({
+    redirectUris: Object.freeze(redirectUris),
+    microsoftTenant: optional(source.MICROSOFT_TENANT) ?? "common",
+    dropbox: Object.freeze({
+      authUrl: url("DROPBOX_AUTH_URL", DROPBOX_ENDPOINT_DEFAULTS.authUrl),
+      tokenUrl: url("DROPBOX_TOKEN_URL", DROPBOX_ENDPOINT_DEFAULTS.tokenUrl),
+      apiUrl: url("DROPBOX_API_URL", DROPBOX_ENDPOINT_DEFAULTS.apiUrl),
+    }),
   });
 }
 
@@ -1019,6 +1066,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   const vault = parseVaultKeyring(source, issues);
 
   const google = parseGoogleOAuth(source, issues);
+  const connectProviders = parseConnectProviders(source, issues);
   checkProviderVariablePairs(source, issues);
 
   const googleSignInFake = (() => {
@@ -1076,6 +1124,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     shutdownDrainDelayMs,
     vault,
     google,
+    connectProviders,
     googleSignInFake,
     signupAllowList,
     webAppUrl,

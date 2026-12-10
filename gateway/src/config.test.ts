@@ -2,7 +2,7 @@ import { GITHUB_API_BASE_URL, SLACK_API_URL as PACKAGE_SLACK_API_URL } from "@ga
 import { randomBytes } from "crypto";
 import { describe, expect, it } from "vitest";
 
-import { ConfigError, loadConfig } from "./config";
+import { ConfigError, DROPBOX_ENDPOINT_DEFAULTS, loadConfig } from "./config";
 
 const VALID_ENV = {
   DATABASE_URL: "postgresql://test:test@localhost:5432/test",
@@ -362,6 +362,41 @@ describe("loadConfig", () => {
       expect(serialized).not.toContain(slack.SLACK_SIGNING_SECRET);
       expect(serialized).toContain(slack.SLACK_CLIENT_ID);
       expect(config.env).not.toHaveProperty("SLACK_CLIENT_SECRET");
+    });
+  });
+
+  describe("connect providers' settings", () => {
+    it("defaults to no redirect overrides, the common Microsoft tenant and Dropbox's endpoints", () => {
+      expect(loadConfig(VALID_ENV).connectProviders).toEqual({
+        redirectUris: {},
+        microsoftTenant: "common",
+        dropbox: DROPBOX_ENDPOINT_DEFAULTS,
+      });
+    });
+
+    it("reads <PROVIDER>_REDIRECT_URI as given, MICROSOFT_TENANT and the DROPBOX_* stand-in URLs", () => {
+      const config = loadConfig({
+        ...VALID_ENV,
+        HUBSPOT_REDIRECT_URI: " http://localhost:3000/cb ",
+        NOTION_REDIRECT_URI: "https://gp.example.com/v1/connections/notion/callback",
+        MICROSOFT_TENANT: "organizations",
+        DROPBOX_API_URL: "http://127.0.0.1:9999/",
+      }).connectProviders;
+      expect(config.redirectUris).toEqual({
+        hubspot: "http://localhost:3000/cb",
+        notion: "https://gp.example.com/v1/connections/notion/callback",
+      });
+      expect(config.microsoftTenant).toBe("organizations");
+      expect(config.dropbox.apiUrl).toBe("http://127.0.0.1:9999");
+    });
+
+    it("refuses a redirect URI that is not an absolute URL, and plain-http Dropbox URLs in production", () => {
+      expect(configError({ ...VALID_ENV, LINEAR_REDIRECT_URI: "/v1/connections/linear/callback" }).issues).toEqual([
+        "LINEAR_REDIRECT_URI must be an absolute URL.",
+      ]);
+      expect(
+        configError({ ...VALID_ENV, ...PRODUCTION, DROPBOX_TOKEN_URL: "http://127.0.0.1:9999/token" }).issues,
+      ).toContain("DROPBOX_TOKEN_URL must use https in production.");
     });
   });
 

@@ -30,6 +30,7 @@ import {
 } from "./oauth2";
 import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
 import { connectCallbackPath } from "../providers/callbackPaths";
+import { getConfig } from "../config";
 
 /** Connection.connectorId of a Linear connection. */
 export const LINEAR_PROVIDER_ID = "linear";
@@ -54,7 +55,8 @@ export function linearClient(
   credentials: Readonly<Record<string, string>> | null,
   publicBaseUrl: string,
   endpoints: LinearEndpoints = LINEAR_ENDPOINTS,
-  env: NodeJS.ProcessEnv = process.env,
+  /** Overrides LINEAR_REDIRECT_URI (tests); null means none. */
+  redirectUri?: string | null,
 ): OAuth2ClientConfig | null {
   const clientId = credentials?.clientId?.trim();
   const clientSecret = credentials?.clientSecret?.trim();
@@ -62,7 +64,9 @@ export function linearClient(
   return {
     clientId,
     clientSecret,
-    redirectUri: env.LINEAR_REDIRECT_URI?.trim() || `${publicBaseUrl}${LINEAR_CALLBACK_PATH}`,
+    redirectUri:
+      (redirectUri === undefined ? getConfig().connectProviders.redirectUris.linear : redirectUri) ??
+      `${publicBaseUrl}${LINEAR_CALLBACK_PATH}`,
     authUrl: endpoints.authUrl,
     tokenUrl: endpoints.tokenUrl,
   };

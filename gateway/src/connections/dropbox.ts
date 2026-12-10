@@ -16,10 +16,9 @@
  * disables the refresh token behind it too. The user can also remove the app at
  * dropbox.com/account/connected_apps.
  */
-import { DROPBOX_API_BASE_URL } from "@gatepoint/connectors";
 import { z } from "zod";
 
-import type { Config } from "../config";
+import { getConfig, type Config } from "../config";
 import { providerCredentials } from "../providers/credentials";
 import { createOAuth2Provider, OAuth2AuthorizationError, revokeRequest, type OAuth2ClientConfig } from "./oauth2";
 import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
@@ -29,24 +28,8 @@ import { connectCallbackPath } from "../providers/callbackPaths";
 export const DROPBOX_PROVIDER_ID = "dropbox";
 export const DROPBOX_CALLBACK_PATH = connectCallbackPath("dropbox");
 
-export const DROPBOX_ENDPOINT_DEFAULTS = Object.freeze({
-  authUrl: "https://www.dropbox.com/oauth2/authorize",
-  tokenUrl: `${DROPBOX_API_BASE_URL}/oauth2/token`,
-  apiUrl: DROPBOX_API_BASE_URL,
-});
-
-/**
- * Where the flow talks to Dropbox. Tests (and staging) point these at a stand-in with
- * DROPBOX_AUTH_URL, DROPBOX_TOKEN_URL and DROPBOX_API_URL; nothing else should set them.
- */
-function endpoints(): { authUrl: string; tokenUrl: string; apiUrl: string } {
-  const env = (name: string) => process.env[name]?.trim() || undefined;
-  return {
-    authUrl: env("DROPBOX_AUTH_URL") ?? DROPBOX_ENDPOINT_DEFAULTS.authUrl,
-    tokenUrl: env("DROPBOX_TOKEN_URL") ?? DROPBOX_ENDPOINT_DEFAULTS.tokenUrl,
-    apiUrl: (env("DROPBOX_API_URL") ?? DROPBOX_ENDPOINT_DEFAULTS.apiUrl).replace(/\/+$/, ""),
-  };
-}
+/** Where the flow talks to Dropbox (config.ts: DROPBOX_{AUTH,TOKEN,API}_URL for a stand-in). */
+const endpoints = () => getConfig().connectProviders.dropbox;
 
 // One client object per set of values, so the helper sees the same client until a save changes it.
 let cachedClient: { key: string; client: OAuth2ClientConfig } | null = null;

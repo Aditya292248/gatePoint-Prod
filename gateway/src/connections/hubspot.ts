@@ -27,6 +27,7 @@ import {
 } from "./oauth2";
 import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
 import { connectCallbackPath } from "../providers/callbackPaths";
+import { getConfig } from "../config";
 
 /** Connection.connectorId of a HubSpot connection. */
 export const HUBSPOT_PROVIDER_ID = "hubspot";
@@ -58,7 +59,8 @@ export function revokeHubSpotToken(
 export function hubspotClient(
   credentials: Readonly<Record<string, string>> | null,
   publicBaseUrl: string,
-  env: NodeJS.ProcessEnv = process.env,
+  /** Overrides HUBSPOT_REDIRECT_URI (tests); null means none. */
+  redirectUri?: string | null,
 ): OAuth2ClientConfig | null {
   const clientId = credentials?.clientId?.trim();
   const clientSecret = credentials?.clientSecret?.trim();
@@ -66,7 +68,9 @@ export function hubspotClient(
   return {
     clientId,
     clientSecret,
-    redirectUri: env.HUBSPOT_REDIRECT_URI?.trim() || `${publicBaseUrl}${HUBSPOT_CALLBACK_PATH}`,
+    redirectUri:
+      (redirectUri === undefined ? getConfig().connectProviders.redirectUris.hubspot : redirectUri) ??
+      `${publicBaseUrl}${HUBSPOT_CALLBACK_PATH}`,
     authUrl: HUBSPOT_ENDPOINTS.authUrl,
     tokenUrl: HUBSPOT_ENDPOINTS.tokenUrl,
   };

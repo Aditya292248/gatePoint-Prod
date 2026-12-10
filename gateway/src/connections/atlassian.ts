@@ -54,7 +54,8 @@ export function atlassianClient(endpoints: AtlassianEndpoints = ATLASSIAN_ENDPOI
     clientSecret: values.clientSecret,
     // Like GOOGLE_REDIRECT_URI: the callback must be on the host that holds the dashboard session.
     redirectUri:
-      process.env.ATLASSIAN_REDIRECT_URI?.trim() || `${getConfig().oauth.publicBaseUrl}${ATLASSIAN_CALLBACK_PATH}`,
+      getConfig().connectProviders.redirectUris.atlassian ??
+      `${getConfig().oauth.publicBaseUrl}${ATLASSIAN_CALLBACK_PATH}`,
     authUrl: endpoints.authUrl,
     tokenUrl: endpoints.tokenUrl,
   };
