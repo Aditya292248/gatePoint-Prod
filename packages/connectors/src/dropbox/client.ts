@@ -6,6 +6,7 @@
 // (download, upload) on content.dropboxapi.com take their arguments as JSON in the Dropbox-API-Arg header
 // and return the result in the Dropbox-API-Result header.
 import { z } from "zod";
+import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
 
 // Dropbox OAuth scopes (an app with "scoped access"). Dropbox grants account_info.read to every app; the
 // gateway asks for it to learn which account connected.
@@ -107,8 +108,6 @@ export class DropboxApiError extends Error {
 
 export const DROPBOX_API_BASE_URL = "https://api.dropboxapi.com";
 export const DROPBOX_CONTENT_BASE_URL = "https://content.dropboxapi.com";
-const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_ERROR_MESSAGE_LENGTH = 300;
 
 export interface DropboxRestClientOptions {
   // Returns the user's Dropbox access token; called once per request, so a refreshed token is used.

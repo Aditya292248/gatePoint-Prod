@@ -12,8 +12,7 @@ import { z } from "zod";
 
 import { parseMailbox, recipientSchema } from "../gmail/recipients.js";
 import {
-  defineAction,
-  type ActionDefinition,
+  actionDefiner,
   type DeriveContext,
   type DerivedFacts,
   type FactDeclaration,
@@ -43,12 +42,7 @@ import { CALENDAR_WORDING } from "./wording.js";
 
 const CONNECTOR_ID = "calendar";
 
-// defineAction with the client fixed to CalendarClient, so `lookup` and `execute` get a typed ctx.client.
-function defineCalendarAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
-  action: ActionDefinition<TArgs, TResult, CalendarClient>,
-): ActionDefinition<TArgs, TResult, CalendarClient> {
-  return defineAction(action);
-}
+const defineCalendarAction = actionDefiner<CalendarClient>();
 
 // ---- Argument schemas --------------------------------------------------------------------------
 

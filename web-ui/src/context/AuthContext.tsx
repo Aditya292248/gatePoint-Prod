@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { authApi } from '../services/authApi';
 import { dashboardApi } from '../services/dashboardApi';
 import { hasPortalSession } from '../utils/adminToken';
+import { PORTAL_STORAGE_KEYS } from '../utils/portalStorage';
 
 const isBrowser = typeof window !== 'undefined';
 
@@ -42,10 +43,10 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const buildInitialUser = (): AuthUser | null => {
-  const email = getLocalStorageValue('gatepoint.portalEmail');
-  const tenantId = getLocalStorageValue('gatepoint.portalTenantId');
-  const tenantName = getLocalStorageValue('gatepoint.portalTenantName');
-  const storedName = getLocalStorageValue('gatepoint.portalUserName');
+  const email = getLocalStorageValue(PORTAL_STORAGE_KEYS.email);
+  const tenantId = getLocalStorageValue(PORTAL_STORAGE_KEYS.tenantId);
+  const tenantName = getLocalStorageValue(PORTAL_STORAGE_KEYS.tenantName);
+  const storedName = getLocalStorageValue(PORTAL_STORAGE_KEYS.userName);
 
   if (!email && !tenantId && !tenantName && !storedName) {
     return null;
@@ -86,20 +87,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const metadata = await dashboardApi.getTenantMetadata();
       const updatedUser: AuthUser = {
-        email: getLocalStorageValue('gatepoint.portalEmail'),
+        email: getLocalStorageValue(PORTAL_STORAGE_KEYS.email),
         tenantId: metadata.tenant.id,
         tenantName: metadata.tenant.name,
         displayName:
-          getLocalStorageValue('gatepoint.portalUserName') ||
-          getLocalStorageValue('gatepoint.portalEmail') ||
+          getLocalStorageValue(PORTAL_STORAGE_KEYS.userName) ||
+          getLocalStorageValue(PORTAL_STORAGE_KEYS.email) ||
           metadata.tenant.name,
       };
 
       setUser(updatedUser);
 
       if (isBrowser) {
-        window.localStorage.setItem('gatepoint.portalTenantId', metadata.tenant.id);
-        window.localStorage.setItem('gatepoint.portalTenantName', metadata.tenant.name);
+        window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantId, metadata.tenant.id);
+        window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantName, metadata.tenant.name);
       }
     } catch (error) {
       console.error('Failed to refresh user profile', error);
@@ -133,14 +134,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLoading(false);
 
     if (isBrowser) {
-      window.localStorage.setItem('gatepoint.portalTenantId', session.tenantId);
-      window.localStorage.setItem('gatepoint.portalTenantName', session.tenantName ?? '');
-      window.localStorage.setItem('gatepoint.portalEmail', session.email);
+      window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantId, session.tenantId);
+      window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantName, session.tenantName ?? '');
+      window.localStorage.setItem(PORTAL_STORAGE_KEYS.email, session.email);
 
       if (session.name?.trim()) {
-        window.localStorage.setItem('gatepoint.portalUserName', session.name.trim());
+        window.localStorage.setItem(PORTAL_STORAGE_KEYS.userName, session.name.trim());
       } else {
-        window.localStorage.removeItem('gatepoint.portalUserName');
+        window.localStorage.removeItem(PORTAL_STORAGE_KEYS.userName);
       }
     }
   }, []);
@@ -151,10 +152,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLoading(false);
 
     if (isBrowser) {
-      window.localStorage.removeItem('gatepoint.portalTenantId');
-      window.localStorage.removeItem('gatepoint.portalTenantName');
-      window.localStorage.removeItem('gatepoint.portalEmail');
-      window.localStorage.removeItem('gatepoint.portalUserName');
+      window.localStorage.removeItem(PORTAL_STORAGE_KEYS.tenantId);
+      window.localStorage.removeItem(PORTAL_STORAGE_KEYS.tenantName);
+      window.localStorage.removeItem(PORTAL_STORAGE_KEYS.email);
+      window.localStorage.removeItem(PORTAL_STORAGE_KEYS.userName);
     }
   }, []);
 

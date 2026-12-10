@@ -2,7 +2,7 @@
 // tenant's risk-tier permission grid defaults, in one transaction. Used by /v1/portal/signup (email and password) and by "Sign in with
 // Google" for a Google account seen for the first time. Both check SIGNUP_ALLOWED_EMAILS first
 // (portal/signupGate.ts); this checks it again so no caller can create an unlisted account. With
-// the list set it also needs proof the person owns the address (audit #8): a sign-up invitation,
+// the list set it also needs proof the person owns the address: a sign-up invitation,
 // claimed in the same transaction (portal/signupInvitations.ts), or Google's word that the address
 // is a Gmail address or managed by its domain's Google Workspace (googleVouchesForAddress).
 //

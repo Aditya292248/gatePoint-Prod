@@ -26,10 +26,11 @@ import {
   type OAuth2ClientConfig,
   type OAuth2ProviderDefinition,
 } from "./oauth2";
+import { connectCallbackPath } from "../providers/callbackPaths";
 
 /** Connection.connectorId of an Atlassian connection: the provider, shared by its connectors. */
 export const ATLASSIAN_PROVIDER_ID = "atlassian";
-export const ATLASSIAN_CALLBACK_PATH = "/v1/connections/atlassian/callback";
+export const ATLASSIAN_CALLBACK_PATH = connectCallbackPath("atlassian");
 
 export interface AtlassianEndpoints {
   authUrl: string;
@@ -53,7 +54,8 @@ export function atlassianClient(endpoints: AtlassianEndpoints = ATLASSIAN_ENDPOI
     clientSecret: values.clientSecret,
     // Like GOOGLE_REDIRECT_URI: the callback must be on the host that holds the dashboard session.
     redirectUri:
-      process.env.ATLASSIAN_REDIRECT_URI?.trim() || `${getConfig().oauth.publicBaseUrl}${ATLASSIAN_CALLBACK_PATH}`,
+      getConfig().connectProviders.redirectUris.atlassian ??
+      `${getConfig().oauth.publicBaseUrl}${ATLASSIAN_CALLBACK_PATH}`,
     authUrl: endpoints.authUrl,
     tokenUrl: endpoints.tokenUrl,
   };

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Resource } from './useResource';
+import { asError } from './useResource';
 
 /**
  * Like useResource, and `reload` fetches again without going back to "loading": the page keeps
@@ -19,11 +20,7 @@ export function useReloadableResource<T>(load: () => Promise<T>): [Resource<T>, 
     } catch (error) {
       if (alive.current && mine === latest.current) {
         // A reload that fails keeps what the page already shows; only a first load becomes an error.
-        setState((current) =>
-          current.status === 'ready'
-            ? current
-            : { status: 'error', error: error instanceof Error ? error : new Error(String(error)) },
-        );
+        setState((current) => (current.status === 'ready' ? current : { status: 'error', error: asError(error) }));
       }
     }
   }, [load]);

@@ -14,6 +14,7 @@ import { LoadError, Status } from '../../ui/kit';
 import { button } from '../../ui/styles';
 import { fetchCallEntries } from './activityData';
 import { eventLabel, exactTime, groupEntries, mergeEntries } from './timeline';
+import { asError } from '../../data/useResource';
 
 /** What the drawer shows: a tool call (by id) or one entry without a tool call (by seq). */
 export type Inspection = { type: 'call'; id: string } | { type: 'entry'; seq: string };
@@ -113,8 +114,7 @@ function useCallRecord(id: string | null, attempt: number): CallRecord | null {
     let live = true;
     fetchCallEntries(id).then(
       (page) => live && setRecord({ key, status: 'ready', entries: page.entries }),
-      (error: unknown) =>
-        live && setRecord({ key, status: 'error', error: error instanceof Error ? error : new Error(String(error)) }),
+      (error: unknown) => live && setRecord({ key, status: 'error', error: asError(error) }),
     );
     return () => {
       live = false;

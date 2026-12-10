@@ -5,7 +5,7 @@
 // needs the X-CSRF-Token header). Without a session they answer 401 and the page signs the
 // user in first. A request belongs to the first user who opens it (oauth/consent.ts).
 //
-// GET  -> what the client asks for: client, workspace, tools with risk tier, Gmail connection.
+// GET  -> what the client asks for: client, workspace, tools with risk tier, and each connector's account.
 // POST { decision: "approve" | "deny" } -> { redirect_to }: the page sends the browser there.
 import express, { type Response } from "express";
 import { z } from "zod";

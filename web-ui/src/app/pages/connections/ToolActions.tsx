@@ -2,8 +2,9 @@
 // that follow the default see and can call it; off: its All agents cell is Block, so for them it is
 // not in MCP tools/list and any call is denied) and its own Allow / Ask / Block rule. An agent with a
 // rule of its own for the action is not changed by either; the row names those agents and links to
-// Permissions. A row a custom JSON policy or a hand-written policy decides is read-only here. Each row writes only its own grid cell, through the same save as the
-// Permissions grid (PATCH /v1/dashboard/rules/*), which compiles, versions and logs every cell.
+// Permissions. A row a hand-written policy decides is read-only here. Each row writes only its own
+// grid cell, through the same save as the Permissions grid (PATCH /v1/dashboard/rules/*), which
+// compiles, versions and logs every cell.
 //
 // Verb and risk tier are labels: they group the rows, set what a re-ticked tool starts with (its
 // tier default), and drive the shortcuts on each group ("Turn all on", "Set all to Ask"). A shortcut

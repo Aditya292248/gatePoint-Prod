@@ -2,6 +2,7 @@
 // implementation of it. The gateway builds a LinearGraphQLClient from the user's vaulted Linear OAuth
 // token; FakeLinearClient (fake.ts) stands in for it in tests and the demo.
 import { z } from "zod";
+import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH, DEFAULT_USER_AGENT } from "../http.js";
 
 // Linear OAuth scopes. `read` is needed by every action (the gateway reads the issue and its team before
 // policy runs). `issues:create` covers creating and updating issues and `comments:create` creating
@@ -184,8 +185,6 @@ export class LinearApiError extends Error {
 // ---- GraphQL implementation --------------------------------------------------------------------
 
 export const LINEAR_GRAPHQL_URL = "https://api.linear.app/graphql";
-const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_ERROR_MESSAGE_LENGTH = 300;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isLinearUuid(value: string): boolean {
@@ -306,7 +305,7 @@ export class LinearGraphQLClient implements LinearClient {
     this.endpoint = options.endpoint ?? LINEAR_GRAPHQL_URL;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetch ?? fetch;
-    this.userAgent = options.userAgent ?? "gatepoint-gateway";
+    this.userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
   }
 
   // One GraphQL operation. Every failure, including a 200 that carries errors[], becomes a

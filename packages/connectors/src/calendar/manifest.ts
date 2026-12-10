@@ -21,7 +21,6 @@ export const calendarConnector: ConnectorManifest<CalendarClient> = {
   icon: "calendar",
   untrustedContent: "event descriptions",
   // Relative to now, so "tomorrow" is always tomorrow. The gateway keeps one per connection.
-  // Listed in the dashboard and runnable, but not yet tested against the real service.
   status: "beta",
   fake: () => new FakeCalendarClient({ events: demoCalendar() }),
   client: {

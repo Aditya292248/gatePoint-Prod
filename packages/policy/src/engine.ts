@@ -116,15 +116,13 @@ function hostnameFromValue(value: unknown): string | null {
   }
 }
 
+/** DEBUG_POLICIES=true logs each policy, rule and condition the engine evaluates. */
+const debugEnabled = (): boolean => process.env.DEBUG_POLICIES === "true";
+
 function matchesCondition(condition: PolicyRuleMatchCondition, payload: Record<string, unknown>): boolean {
   const values = getValues(condition, payload);
 
-  // Debug logging for policy evaluation
-  if (
-    process.env.DEBUG_POLICIES === "true" ||
-    condition.jsonpath?.includes("action") ||
-    condition.jsonpath?.includes("environment")
-  ) {
+  if (debugEnabled()) {
     console.log(
       `[PolicyEngine] Condition check: JSONPath="${condition.jsonpath}", Operator="${condition.operator}", Value=${JSON.stringify(condition.value)}`,
     );
@@ -272,7 +270,7 @@ function evaluateRule(
   const phases = normalizePhase(rule);
 
   if (!phases.includes(context.phase)) {
-    if (process.env.DEBUG_POLICIES === "true") {
+    if (debugEnabled()) {
       console.log(
         `[PolicyEngine] Rule ${rule.id}: Skipping - phase mismatch (rule: ${rule.phase}, context: ${context.phase})`,
       );
@@ -280,11 +278,7 @@ function evaluateRule(
     return undefined;
   }
 
-  // Debug: Log rule evaluation start
-  if (
-    process.env.DEBUG_POLICIES === "true" ||
-    rule.match.some((c) => c.jsonpath?.includes("action") || c.jsonpath?.includes("environment"))
-  ) {
+  if (debugEnabled()) {
     console.log(`[PolicyEngine] Evaluating rule: ${rule.id} (${policy.identifier})`);
     console.log(`[PolicyEngine] Rule effect: ${rule.effect}, Phase: ${rule.phase}`);
     console.log(`[PolicyEngine] Match conditions: ${rule.match.length}`);
@@ -292,11 +286,7 @@ function evaluateRule(
 
   const matches = rule.match.every((condition) => {
     const result = matchesCondition(condition, context.payload);
-    if (
-      process.env.DEBUG_POLICIES === "true" ||
-      condition.jsonpath?.includes("action") ||
-      condition.jsonpath?.includes("environment")
-    ) {
+    if (debugEnabled()) {
       console.log(
         `[PolicyEngine] Condition ${condition.jsonpath} ${condition.operator} ${JSON.stringify(condition.value)}: ${result ? "✓ MATCH" : "✗ NO MATCH"}`,
       );
@@ -305,19 +295,13 @@ function evaluateRule(
   });
 
   if (!matches) {
-    if (
-      process.env.DEBUG_POLICIES === "true" ||
-      rule.match.some((c) => c.jsonpath?.includes("action") || c.jsonpath?.includes("environment"))
-    ) {
+    if (debugEnabled()) {
       console.log(`[PolicyEngine] Rule ${rule.id}: No match - not all conditions satisfied`);
     }
     return undefined;
   }
 
-  if (
-    process.env.DEBUG_POLICIES === "true" ||
-    rule.match.some((c) => c.jsonpath?.includes("action") || c.jsonpath?.includes("environment"))
-  ) {
+  if (debugEnabled()) {
     console.log(`[PolicyEngine] ✓ Rule ${rule.id} MATCHED! Effect: ${rule.effect}`);
   }
 
@@ -454,7 +438,7 @@ export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvalua
     };
   }
 
-  if (process.env.DEBUG_POLICIES === "true") {
+  if (debugEnabled()) {
     console.log(
       `[PolicyEngine] Evaluating ${applicable.length} of ${policies.length} policy(ies) for tool_id="${context.toolId}", phase="${context.phase}"`,
     );
@@ -471,7 +455,7 @@ export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvalua
   }
 
   for (const policy of applicable) {
-    if (process.env.DEBUG_POLICIES === "true") {
+    if (debugEnabled()) {
       console.log(
         `[PolicyEngine] Processing policy: ${policy.identifier} (${policy.ruleSet.length} rules, default: ${policy.defaultEffect})`,
       );
@@ -546,7 +530,7 @@ export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvalua
     }
   }
 
-  if (process.env.DEBUG_POLICIES === "true") {
+  if (debugEnabled()) {
     console.log(
       `[PolicyEngine] Final decision: ${decision.effect.toUpperCase()}${decision.reason ? ` - ${decision.reason}` : ""}`,
     );

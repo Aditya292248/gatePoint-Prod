@@ -10,8 +10,7 @@ dist/
 .idea/
 .DS_Store
 
-
-# Agent private keys
+# Ed25519 key files
 *.ed25519
 .turbo/
 

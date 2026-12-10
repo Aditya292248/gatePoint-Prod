@@ -56,8 +56,7 @@ export const REDACT_PATHS = [
   ...SECRET_HEADERS.map((header) => `req.headers["${header}"]`),
   ...SECRET_QUERY_PARAMS.map((param) => `req.query.${param}`),
   ...SECRET_FIELDS.flatMap((field) => [field, `*.${field}`]),
-  // Login responses set the gp_session cookie. The request logger below logs only the
-  // response status, so this applies if response headers are ever logged again.
+  // Backstop: login responses set gp_session, and only the status is logged today.
   'res.headers["set-cookie"]',
 ];
 

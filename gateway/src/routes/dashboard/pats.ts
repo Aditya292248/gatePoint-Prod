@@ -6,13 +6,13 @@ import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
 import { generateApiKey, hashApiKey } from "../../utils/security";
 import { membershipIdFor } from "../../utils/membership";
-import { revokePersonalAccessToken } from "../../utils/personalAccessToken";
+import { PAT_PREFIX_LENGTH, revokePersonalAccessToken } from "../../utils/personalAccessToken";
 import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "../../services/auditLog";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 
-const PAT_DEFAULT_TTL_MS = 60 * 60 * 1000;
+const PAT_DEFAULT_TTL_MINUTES = 60;
 
 const dashboardCreatePersonalAccessTokenSchema = z
   .object({
@@ -75,11 +75,11 @@ router.post(
 
     const payload = dashboardCreatePersonalAccessTokenSchema.parse(req.body ?? {});
     const label = payload.label?.trim() || "CLI setup token";
-    const expiresInMinutes = payload.expires_in_minutes ?? 60;
+    const expiresInMinutes = payload.expires_in_minutes ?? PAT_DEFAULT_TTL_MINUTES;
 
     const personalAccessToken = generateApiKey();
     const tokenHash = await hashApiKey(personalAccessToken);
-    const tokenPrefix = personalAccessToken.slice(0, 8);
+    const tokenPrefix = personalAccessToken.slice(0, PAT_PREFIX_LENGTH);
     const expiresAt = new Date(Date.now() + expiresInMinutes * 60 * 1000);
     const auditContext = extractAuditContext(req);
 

@@ -71,9 +71,8 @@ if (!config.vault.configured) {
   );
 }
 
-// Imported only after validation: app.ts pulls in the routes, which read config at
-// import time (through env.ts). A static import would run that first, and an invalid
-// environment would end in a stack trace instead of the message above.
+// Imported only after validation, so an invalid environment ends with the message above
+// instead of a stack trace from a module that reads config at import time.
 const { createApp } = await import("./app");
 
 // Provider credentials saved in the dashboard (providers/credentials.ts), read before the first

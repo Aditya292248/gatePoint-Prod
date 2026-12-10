@@ -6,6 +6,7 @@
 // workspace, and a database is one table (not the 2025-09-03 split into databases and data sources).
 // Actions see Notion's objects reduced to plain text, never Notion's raw JSON.
 import { z } from "zod";
+import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
 
 // Notion has no OAuth scopes. A public integration declares capabilities once, in its settings, and the
 // person installing it picks which pages it may reach. Actions list the capabilities they need the way
@@ -254,8 +255,6 @@ function canonicalId(raw: string): string {
 
 export const NOTION_API_BASE_URL = "https://api.notion.com/v1";
 export const NOTION_API_VERSION = "2022-06-28";
-const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_ERROR_MESSAGE_LENGTH = 300;
 // Notion's limit on one text object's content.
 const MAX_TEXT_CONTENT = 2_000;
 

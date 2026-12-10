@@ -1,7 +1,6 @@
-// Tool-call read status, approve and deny
+// POST /v1/dashboard/tool-calls/:callId/approve and /deny
 import express from "express";
 import { ApprovalKind } from "@prisma/client";
-import { z } from "zod";
 
 import { decide, type ApprovalDecision } from "../../approvals/decide";
 import { HttpError } from "../../lib/errors";
@@ -10,86 +9,9 @@ import { sendWebhook } from "../../utils/webhook";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
-
-const updateIntentReadStatusSchema = z
-  .object({
-    read: z.boolean(),
-  })
-  .strict("Unknown fields are not allowed");
-
-const bulkIntentReadStatusSchema = z
-  .object({
-    tool_id: z
-      .string()
-      .min(1, "tool_id must be at least 1 character")
-      .max(128, "tool_id must be at most 128 characters")
-      .regex(/^[a-zA-Z0-9_-]+$/, "tool_id must contain only alphanumeric characters, underscores, and hyphens")
-      .optional(),
-    read: z.boolean(),
-  })
-  .strict("Unknown fields are not allowed");
+import { logger } from "../../lib/logger";
 
 const router = express.Router();
-
-router.post(
-  "/v1/dashboard/agents/:agentId/read-status",
-  authenticateRootAdmin,
-  requireTenantRole("VIEWER"),
-  asyncHandler(async (req, res) => {
-    const { agentId } = req.params;
-    const payload = bulkIntentReadStatusSchema.parse(req.body);
-    const tenantScope = tenantOf(req).id;
-
-    const agent = await prisma.agent.findFirst({
-      where: { id: agentId, tenantId: tenantScope },
-      select: { id: true },
-    });
-
-    if (!agent) {
-      throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
-    }
-
-    const result = await prisma.toolCall.updateMany({
-      where: {
-        agentId,
-        ...(payload.tool_id ? { toolId: payload.tool_id } : {}),
-        tenantId: tenantScope,
-      },
-      data: payload.read ? { readAt: new Date() } : { readAt: null },
-    });
-
-    res.json({ success: true, updatedCount: result.count });
-  }),
-);
-
-router.post(
-  "/v1/dashboard/tool-calls/:callId/read-status",
-  authenticateRootAdmin,
-  requireTenantRole("VIEWER"),
-  asyncHandler(async (req, res) => {
-    const { callId } = req.params;
-    const payload = updateIntentReadStatusSchema.parse(req.body);
-    const tenantScope = tenantOf(req).id;
-
-    const existing = await prisma.toolCall.findFirst({
-      where: {
-        id: callId,
-        tenantId: tenantScope,
-      },
-    });
-
-    if (!existing) {
-      throw new HttpError(404, "tool_call_not_found", "Tool call not found for this tenant.");
-    }
-
-    const toolCall = await prisma.toolCall.update({
-      where: { id: callId, tenantId: tenantScope },
-      data: payload.read ? { readAt: new Date() } : { readAt: null },
-    });
-
-    res.json({ success: true, toolCall });
-  }),
-);
 
 /**
  * The pending pre-execution approval of a call in this tenant. 404 when the call is not in the
@@ -131,7 +53,6 @@ function decisionRoute(decision: ApprovalDecision) {
     }
     const { toolCall } = decided;
 
-    // Send webhook notification asynchronously
     sendWebhook({
       event: decision === "approved" ? "approval.approved" : "approval.denied",
       timestamp: new Date().toISOString(),
@@ -145,8 +66,11 @@ function decisionRoute(decision: ApprovalDecision) {
         meta: toolCall.meta,
         result: toolCall.response,
       },
-    }).catch((err) => {
-      console.error("[Webhook] Failed to send approval webhook:", err);
+    }).catch((error) => {
+      logger.error(
+        { err: error instanceof Error ? error.message : String(error) },
+        "Failed to send the approval webhook",
+      );
     });
 
     res.json({ success: true, toolCall });

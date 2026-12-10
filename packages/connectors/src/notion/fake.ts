@@ -20,7 +20,7 @@ import {
   type NotionSearchResult,
 } from "./client.js";
 import { notionConnector } from "./manifest.js";
-import { demoNotion } from "./seed.js";
+import { demoNotion, NOTION_DEMO_TENANT_DOMAINS } from "./seed.js";
 
 export interface NotionSeedBlock {
   id: string;
@@ -510,7 +510,7 @@ export class FakeNotionExecutor {
 
   // An executor over the demo workspace, including the prompt-injection page.
   static demo(): FakeNotionExecutor {
-    return new FakeNotionExecutor({ seed: demoNotion(), tenantVerifiedDomains: ["acme.com"] });
+    return new FakeNotionExecutor({ seed: demoNotion(), tenantVerifiedDomains: NOTION_DEMO_TENANT_DOMAINS });
   }
 
   context(): ActionContext<NotionClient> {

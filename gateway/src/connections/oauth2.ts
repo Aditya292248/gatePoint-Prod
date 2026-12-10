@@ -1,7 +1,6 @@
 /**
  * The generic OAuth 2.0 "Connect account" flow: one helper for every provider whose sign-in is a
- * plain authorization code grant (Google, Microsoft, Notion, Linear, HubSpot, Dropbox, Atlassian, Slack). A
- * provider is a definition (OAuth2ProviderDefinition): its endpoints and client from the gateway
+ * plain authorization code grant (the entries in connections/providers.ts). A provider is a definition (OAuth2ProviderDefinition): its endpoints and client from the gateway
  * config, the scopes it always asks for, PKCE or not, how its client authenticates at the token
  * endpoint, how to read its token response, and how to learn which account signed in. The helper
  * does the rest the same way for each:
@@ -22,7 +21,7 @@
  * Tokens are never written to the database or logs, and agents never see them. GitHub is not on
  * this helper: it connects through a GitHub App (installations, user-to-server tokens).
  */
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 import { connectorScopes, scopeCovers, type ConnectorManifest, type ConnectProvider } from "@gatepoint/connectors";
 import { ConnectionStatus, type Connection } from "@prisma/client";
 import { z } from "zod";
@@ -32,22 +31,23 @@ import { getConfig, type Config } from "../config";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
-import { expiredStateSweepCutoff } from "../lib/stateSweep";
+import { expiredStateSweepCutoff, OAUTH_STATE_TTL_MS } from "../lib/stateSweep";
 import { currentConnectorRegistry } from "../pipeline/connectorRegistry";
 import { connectionKeysOf, providerOfConnectionKey } from "./keys";
 import { prisma } from "../prisma";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
+import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
+import { sha256Hex, pkceChallenge } from "../lib/hash";
+import { constantTimeCompare } from "../utils/security";
 
 /** How long a "connect" click stays valid: the user has this long to finish the consent screen. */
-export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+export { OAUTH_STATE_TTL_MS };
 
 /** Access tokens are cached until their expiry minus this margin, and never for longer than the cap. */
 export const ACCESS_TOKEN_EXPIRY_MARGIN_MS = 2 * 60 * 1000;
 export const ACCESS_TOKEN_MAX_CACHE_MS = 50 * 60 * 1000;
 /** A token response without expires_in is taken to last this long. */
 const DEFAULT_TOKEN_LIFETIME_S = 3600;
-
-const HTTP_TIMEOUT_MS = 10_000;
 
 /** One provider's OAuth client on this gateway: from the config, never from a request. */
 export interface OAuth2ClientConfig {
@@ -138,7 +138,7 @@ export interface OAuth2ProviderDefinition {
 
 /** A fetch for a provider's own revoke endpoint, with the helper's timeout; true for a 2xx answer. */
 export async function revokeRequest(url: string, init: RequestInit, fetchImpl: typeof fetch = fetch): Promise<boolean> {
-  const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
+  const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS) });
   return response.ok;
 }
 
@@ -238,11 +238,16 @@ export interface OAuth2Provider {
   scopesFor(connectorId?: string): Promise<string[]>;
   /** Starts a connect for a signed-in user; returns the provider's authorization URL. */
   start(input: { tenantId: string; userId: string; returnPath?: string; connectorId?: string }): Promise<string>;
-  /** Finishes a connect from the callback's query. Throws OAuth2AuthorizationError with nothing stored. */
+  /**
+   * Finishes a connect from the callback's query. `boundState` is the state the browser that
+   * started it holds (a cookie set by /start); without a match nothing is stored. Throws
+   * OAuth2AuthorizationError with nothing stored.
+   */
   complete(input: {
     tenantId: string;
     userId: string;
     query: OAuth2CallbackQuery;
+    boundState: string | undefined;
     log?: Logger;
   }): Promise<CompletedAuthorization>;
   /** An access token for an ACTIVE connection in the tenant. Throws OAuth2ConnectionError. */
@@ -259,8 +264,6 @@ export interface OAuth2Provider {
     actor?: { revokedByUserId: string | null },
   ): Promise<{ upstreamRevoked: boolean }>;
 }
-
-const hashState = (state: string) => createHash("sha256").update(state).digest("hex");
 
 const credentialRef = (connection: Pick<Connection, "tenantId" | "id">): CredentialRef => ({
   tenantId: connection.tenantId,
@@ -358,7 +361,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       method: "POST",
       headers,
       body: json ? JSON.stringify(fields) : new URLSearchParams(fields),
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
     });
     let body: unknown = null;
     try {
@@ -422,7 +425,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: expiredStateSweepCutoff(now) } } });
     await prisma.oAuthState.create({
       data: {
-        stateHash: hashState(state),
+        stateHash: sha256Hex(state),
         tenantId: input.tenantId,
         userId: input.userId,
         // The connector being connected, or the provider for "every connector it serves".
@@ -444,7 +447,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       state,
       ...(definition.pkce
         ? {
-            code_challenge: createHash("sha256").update(codeVerifier).digest("base64url"),
+            code_challenge: pkceChallenge(codeVerifier),
             code_challenge_method: "S256",
           }
         : {}),
@@ -460,12 +463,13 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     state: string | undefined,
     tenantId: string,
     userId: string,
+    boundState: string | undefined,
   ): Promise<{ codeVerifier: string; returnPath: string | null; connectorId: string | null }> {
     if (!state || state.length > 256) {
       throw new OAuth2AuthorizationError("invalid_state", "The OAuth state is missing.");
     }
 
-    const rows = await prisma.oAuthState.findMany({ where: { stateHash: hashState(state) }, take: 1 });
+    const rows = await prisma.oAuthState.findMany({ where: { stateHash: sha256Hex(state) }, take: 1 });
     const row = rows[0];
     // deleteMany's count tells whether this request removed it; a concurrent replay gets 0.
     const { count } = row ? await prisma.oAuthState.deleteMany({ where: { stateHash: row.stateHash } }) : { count: 0 };
@@ -480,6 +484,11 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       (row.connectorId !== id && !connectorIds.has(row.connectorId))
     ) {
       throw new OAuth2AuthorizationError("invalid_state", "The OAuth state was issued to a different session.");
+    }
+    // A connect link opened in another browser (sent to someone, or forged) carries a state its
+    // browser never got from /start, so it cannot be completed there.
+    if (!boundState || !constantTimeCompare(boundState, state)) {
+      throw new OAuth2AuthorizationError("invalid_state", "The connection was not started in this browser.");
     }
     // Checked again here: the column is only ever written by start().
     const returnPath = row.returnPath === null ? null : (safeReturnPath(row.returnPath) ?? null);
@@ -497,6 +506,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     tenantId: string;
     userId: string;
     query: OAuth2CallbackQuery;
+    boundState: string | undefined;
     log?: Logger;
   }): Promise<CompletedAuthorization> {
     const client = requireClient();
@@ -504,7 +514,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     const firstConnectorId = async () => (await providerConnectors(id))[0]?.id ?? id;
     let state: Awaited<ReturnType<typeof consumeState>>;
     try {
-      state = await consumeState(input.query.state, input.tenantId, input.userId);
+      state = await consumeState(input.query.state, input.tenantId, input.userId, input.boundState);
     } catch (error) {
       // Not this session's state (or an expired one): the error names the provider's first connector.
       if (error instanceof OAuth2AuthorizationError) error.connectorId ??= await firstConnectorId();

@@ -2,6 +2,7 @@
 // implementation of it. The gateway builds a HubSpotRestClient from the connection's OAuth access token
 // (a public app with refresh tokens); FakeHubSpotClient (fake.ts) stands in for it in tests and the demo.
 import { z } from "zod";
+import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
 
 // HubSpot OAuth scopes (developers.hubspot.com, "Scopes"). Notes are engagements, which HubSpot
 // covers with the contacts scopes; reading deal pipelines is covered by the deals read scope.
@@ -123,8 +124,6 @@ export class HubSpotApiError extends Error {
 }
 
 export const HUBSPOT_API_BASE_URL = "https://api.hubapi.com";
-const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_ERROR_MESSAGE_LENGTH = 300;
 
 export interface HubSpotRestClientOptions {
   getAccessToken: () => string | Promise<string>;

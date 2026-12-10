@@ -1,5 +1,5 @@
-// The permission grid's data types: a cell's effect and its condition rows. Shared by the gateway
-// (which validates and compiles cells into policy documents) and the web UI (which edits them).
+// The permission grid's data types: a cell's effect and its condition rows, which the gateway
+// validates and compiles into policy documents.
 import { z } from "zod";
 
 import { isValidDomainEntry } from "./domains.js";

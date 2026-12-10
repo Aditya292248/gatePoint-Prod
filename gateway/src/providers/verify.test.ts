@@ -14,7 +14,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 process.env.DATABASE_URL = "postgresql://unused:unused@localhost:5432/unused";
 process.env.ROOT_ADMIN_TOKEN = "test-root-token";
-process.env.OPENAI_API_KEY = "test-openai-key";
 process.env.VAULT_KEK_V1 = randomBytes(32).toString("base64");
 process.env.CONNECTOR_MODE = "real";
 process.env.PUBLIC_BASE_URL = "https://gatepoint.example.test";

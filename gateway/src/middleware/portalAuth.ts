@@ -10,7 +10,7 @@
 import { NextFunction, Request, Response as ExpressResponse } from "express";
 import { MembershipRole } from "@prisma/client";
 
-import { rootAdminAllowedIps } from "../env";
+import { getConfig } from "../config";
 import { csrfProtection, type AuthTransport } from "./csrf";
 import { SESSION_COOKIE, readCookie } from "../utils/sessionCookie";
 import { HttpError } from "../lib/errors";
@@ -20,8 +20,9 @@ import { findActivePortalSession, touchPortalSession } from "../utils/session";
 import { findActivePersonalAccessToken, touchPersonalAccessToken } from "../utils/personalAccessToken";
 import { workspaceAccessEnded } from "../utils/workspaceAccess";
 import { NOT_A_MEMBER_CODE, NOT_A_MEMBER_MESSAGE } from "../utils/membership";
-import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS } from "../services/auditLog";
-import { resolveRootScope, ROOT_TENANT_HEADER } from "../utils/rootScope";
+import { logAuditEventAsync, extractAuditContext, AUDIT_EVENTS, SYSTEM_AUDIT_TENANT } from "../services/auditLog";
+import { resolveRootScope, ROOT_ADMIN_TOKEN_HEADER, ROOT_TENANT_HEADER } from "../utils/rootScope";
+import { logger } from "../lib/logger";
 
 type PortalAuthContext =
   // tenantId is null only on cross-tenant routes (see utils/rootScope.ts).
@@ -63,7 +64,7 @@ function authenticateRootAdmin(req: Request, res: ExpressResponse, next: NextFun
 }
 
 function authenticatePortalCredential(req: Request, _res: ExpressResponse, next: NextFunction): void {
-  const headerToken = req.header("x-root-admin-token");
+  const headerToken = req.header(ROOT_ADMIN_TOKEN_HEADER);
 
   if (!headerToken) {
     const cookieToken = readCookie(req, SESSION_COOKIE);
@@ -96,7 +97,10 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       };
 
       void touchPortalSession(session.id).catch((error) => {
-        console.error("Failed to record portal session activity", error);
+        logger.error(
+          { err: error instanceof Error ? error.message : String(error) },
+          "Failed to record portal session activity",
+        );
       });
 
       next();
@@ -114,7 +118,7 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
         ({ tenantId } = await resolveRootScope({
           headerTenant: req.header(ROOT_TENANT_HEADER),
           ip: req.ip,
-          allowedIps: rootAdminAllowedIps,
+          allowedIps: getConfig().rootAdminAllowedIps,
           method: req.method,
           path: req.path,
           tenantExists: async (id) => (await prisma.tenant.count({ where: { id } })) > 0,
@@ -125,7 +129,7 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
         logAuditEventAsync(
           AUDIT_EVENTS.ROOT_TOKEN_DENIED,
           {
-            tenantId: "system",
+            tenantId: SYSTEM_AUDIT_TENANT,
             userId: "root",
             success: false,
             errorCode: error instanceof HttpError ? error.code : "unexpected_error",
@@ -141,7 +145,7 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       logAuditEventAsync(
         AUDIT_EVENTS.ROOT_TOKEN_USED,
         {
-          tenantId: tenantId ?? "system",
+          tenantId: tenantId ?? SYSTEM_AUDIT_TENANT,
           userId: "root",
           success: true,
           metadata: { method: req.method, route: req.path },
@@ -174,7 +178,10 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       };
 
       void touchPortalSession(session.id).catch((error) => {
-        console.error("Failed to record portal session activity", error);
+        logger.error(
+          { err: error instanceof Error ? error.message : String(error) },
+          "Failed to record portal session activity",
+        );
       });
 
       next();
@@ -196,7 +203,10 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       };
 
       void touchPersonalAccessToken(pat.id).catch((error) => {
-        console.error("Failed to record personal access token activity", error);
+        logger.error(
+          { err: error instanceof Error ? error.message : String(error) },
+          "Failed to record personal access token activity",
+        );
       });
 
       next();

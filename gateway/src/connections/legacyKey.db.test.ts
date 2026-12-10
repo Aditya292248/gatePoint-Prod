@@ -140,7 +140,9 @@ describe.skipIf(!databaseUrl)("a legacy gmail-keyed connection (real database, f
     const callback = await request(app)
       .get("/v1/connections/google/callback")
       .query({ code, state: authUrl.searchParams.get("state")! })
-      .set(as());
+      .set(as())
+      // The browser that ran /start holds the state cookie.
+      .set("Cookie", `gp_connect_oauth=${authUrl.searchParams.get("state")!}`);
     expect(callback.headers.location).toBe("http://web.test/connections?connected=gmail");
 
     const rows = await prisma.connection.findMany({ where: { tenantId: t.tenantId, userId: t.userIds.admin } });

@@ -5,7 +5,7 @@ import { MCP_PATH } from "../mcp/paths";
 
 export const PROTECTED_RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource";
 export const AUTHORIZATION_SERVER_METADATA_PATH = "/.well-known/oauth-authorization-server";
-/** Where /authorize sends the browser: the web app's consent screen (M4-3). */
+/** Where /authorize sends the browser: the web app's consent screen. */
 export const CONSENT_PAGE_PATH = "/connect/consent";
 
 export interface OAuthUrls {

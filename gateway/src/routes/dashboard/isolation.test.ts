@@ -11,16 +11,10 @@ import { randomBytes } from "crypto";
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../../test/db";
 import { isDashboardRoute, listRoutes, pathParams, type RouteEntry } from "../../test/routeTable";
-
-// The summary route calls OpenAI; fail fast instead.
-vi.mock("../../services/openai", () => {
-  const disabled = () => Promise.reject(new Error("OpenAI is disabled in tests"));
-  return { openai: { responses: { parse: disabled } } };
-});
 
 // The checkpoint routes answer 503 without a CA key.
 const caSeed = randomBytes(32).toString("base64");
@@ -57,8 +51,6 @@ type Probe = { query?: Record<string, string>; body?: unknown };
 // the request reaches the tenant check instead of stopping at a 400.
 const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
   "POST /v1/dashboard/agents": () => ({ body: { name: "isolation probe" } }),
-  "POST /v1/dashboard/agents/:agentId/read-status": () => ({ body: { read: true } }),
-  "POST /v1/dashboard/tool-calls/:callId/read-status": () => ({ body: { read: true } }),
   "GET /v1/dashboard/policies": (a) => ({ query: { agent_id: a.agentId } }),
   "PUT /v1/dashboard/rules/:agentKey/:actionId": () => ({ body: { effect: "ALLOW" } }),
   "POST /v1/dashboard/rules/:agentKey/:actionId/preview": () => ({ body: { effect: "ALLOW" } }),
@@ -92,8 +84,6 @@ const NO_TENANT_RESOURCE = new Set([
   "POST /v1/dashboard/personal-access-tokens",
   "GET /v1/dashboard/agents",
   "POST /v1/dashboard/agents",
-  // Tenant B's own summary; takes no resource ID.
-  "GET /v1/dashboard/summary",
   // Filters tenant B's rows by agent_id; tenant A's agent matches nothing.
   "GET /v1/dashboard/policies",
   // Lists tenant B's own connections; takes no resource ID.
@@ -116,7 +106,6 @@ const NO_TENANT_RESOURCE = new Set([
   // The caller's own onboarding state; takes no resource ID.
   "GET /v1/dashboard/onboarding",
   // Tenant B's own 24-hour counts and agents; takes no resource ID.
-  "GET /v1/dashboard/home",
 ]);
 
 // Browser navigations that answer 302 into tenant B's own flow (Slack's install screen, or the

@@ -6,6 +6,7 @@
 // it moves between folders: an id from a search still works after the message is deleted (moved to
 // Deleted Items) or after a forward draft is sent (moved to Sent Items).
 import { z } from "zod";
+import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
 
 // Delegated Microsoft Graph permissions, as Microsoft returns them in a token's `scope`. None of them
 // needs tenant admin consent on its own (see the package hand-over note for tenant consent policies).
@@ -147,8 +148,6 @@ export class OutlookMailApiError extends Error {
 // ---- REST implementation ----------------------------------------------------------------------
 
 export const OUTLOOK_MAIL_GRAPH_BASE_URL = "https://graph.microsoft.com/v1.0";
-const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_ERROR_MESSAGE_LENGTH = 300;
 // Attachment lists page at 10-ish entries; a message with more than this many pages is refused rather
 // than counted short.
 const MAX_ATTACHMENT_PAGES = 20;

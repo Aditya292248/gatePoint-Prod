@@ -25,11 +25,14 @@ import {
   type OAuth2Account,
   type OAuth2ClientConfig,
 } from "./oauth2";
+import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
+import { connectCallbackPath } from "../providers/callbackPaths";
+import { getConfig } from "../config";
 
 /** Connection.connectorId of a HubSpot connection. */
 export const HUBSPOT_PROVIDER_ID = "hubspot";
 
-export const HUBSPOT_CALLBACK_PATH = "/v1/connections/hubspot/callback";
+export const HUBSPOT_CALLBACK_PATH = connectCallbackPath("hubspot");
 
 export const HUBSPOT_ENDPOINTS = Object.freeze({
   authUrl: "https://app.hubspot.com/oauth/authorize",
@@ -49,8 +52,6 @@ export function revokeHubSpotToken(
   return revokeRequest(url, { method: "DELETE" }, options.fetch);
 }
 
-const HTTP_TIMEOUT_MS = 10_000;
-
 /**
  * This gateway's HubSpot client from the provider's credentials (environment or dashboard), or null
  * when they are not set. HUBSPOT_REDIRECT_URI overrides the callback built from PUBLIC_BASE_URL.
@@ -58,7 +59,8 @@ const HTTP_TIMEOUT_MS = 10_000;
 export function hubspotClient(
   credentials: Readonly<Record<string, string>> | null,
   publicBaseUrl: string,
-  env: NodeJS.ProcessEnv = process.env,
+  /** Overrides HUBSPOT_REDIRECT_URI (tests); null means none. */
+  redirectUri?: string | null,
 ): OAuth2ClientConfig | null {
   const clientId = credentials?.clientId?.trim();
   const clientSecret = credentials?.clientSecret?.trim();
@@ -66,7 +68,9 @@ export function hubspotClient(
   return {
     clientId,
     clientSecret,
-    redirectUri: env.HUBSPOT_REDIRECT_URI?.trim() || `${publicBaseUrl}${HUBSPOT_CALLBACK_PATH}`,
+    redirectUri:
+      (redirectUri === undefined ? getConfig().connectProviders.redirectUris.hubspot : redirectUri) ??
+      `${publicBaseUrl}${HUBSPOT_CALLBACK_PATH}`,
     authUrl: HUBSPOT_ENDPOINTS.authUrl,
     tokenUrl: HUBSPOT_ENDPOINTS.tokenUrl,
   };
@@ -93,7 +97,7 @@ export async function identifyHubSpotAccount(
   try {
     const response = await (options.fetch ?? fetch)(url, {
       headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`status ${response.status}`);
     body = await response.json();
@@ -124,6 +128,3 @@ export const hubspotProvider = createOAuth2Provider({
   refreshToken: "required",
   revokeToken: { with: "refresh_token", revoke: (token) => revokeHubSpotToken(token) },
 });
-
-/** The scopes "Connect HubSpot" asks for. */
-export const hubspotOAuthScopes = (connectorId?: string): Promise<string[]> => hubspotProvider.scopesFor(connectorId);

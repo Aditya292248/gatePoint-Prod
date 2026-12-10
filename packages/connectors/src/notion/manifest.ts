@@ -21,7 +21,6 @@ export const notionConnector: ConnectorManifest<NotionClient> = {
   connect: { provider: "notion", path: "/v1/connections/notion/start" },
   icon: "file-text",
   untrustedContent: "page contents",
-  // Listed in the dashboard and runnable, but not yet tested against the real service.
   status: "beta",
   fake: () => new FakeNotionClient(demoNotion()),
   client: {

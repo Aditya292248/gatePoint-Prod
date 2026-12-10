@@ -1,5 +1,5 @@
 // Sign-up invitations: how a password sign-up proves it owns its address when SIGNUP_ALLOWED_EMAILS
-// is set (audit #8). Without one, anyone could type a listed address they do not own and get an
+// is set. Without one, anyone could type a listed address they do not own and get an
 // account for it. The gateway sends no email, so the operator issues an invitation for one address
 // with src/cli/signupInvite.ts and sends the link to that address themselves; whoever opens it has
 // read that mailbox (or was handed the link by its owner). Sign in with Google needs none: Google's
@@ -15,7 +15,7 @@
 //   workspace name) leaves it usable.
 // - Only an address the allow-list accepts can be invited: the invitation proves ownership, the
 //   list still decides who may sign up.
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 import { Prisma, type SignupInvitation } from "@prisma/client";
 
 import { getConfig } from "../config";
@@ -23,6 +23,7 @@ import { HttpError } from "../lib/errors";
 import { prisma } from "../prisma";
 import { normalizeAccountEmail } from "../utils/accountEmail";
 import { SIGNUP_ALLOWED_EMAILS_VARIABLE, isEmailAllowedBy } from "../utils/signupAllowList";
+import { sha256Hex } from "../lib/hash";
 
 export const DAY_MS = 24 * 60 * 60_000;
 export const DEFAULT_SIGNUP_INVITATION_TTL_MS = 7 * DAY_MS;
@@ -40,7 +41,7 @@ const SECRET_PATTERN = /^gpsi_[A-Za-z0-9_-]{43}$/;
 /** Longest value POST /v1/portal/signup accepts as `invitation` (a secret is 48 characters). */
 export const INVITATION_FIELD_MAX_LENGTH = 128;
 
-export const hashInvitationSecret = (secret: string) => createHash("sha256").update(secret).digest("hex");
+export const hashInvitationSecret = (secret: string) => sha256Hex(secret);
 
 /** Password sign-up needs an invitation exactly when sign-up is limited to a list. */
 export function signupNeedsInvitation(): boolean {
@@ -185,11 +186,10 @@ export interface UnprovenPasswordAccount {
 
 /**
  * Password accounts nobody proved they own: no invitation was used to create them and they are not
- * linked to Google. Before invitations (audit #8), anyone could create one for a listed address
- * they do not own, and it now locks the real owner out (Google sign-in answers account_conflict, an
- * invitation answers user_exists). An operator who turns SIGNUP_ALLOWED_EMAILS on, or ran a gated
- * gateway before this change, reviews these. On a gateway with open sign-up every password account
- * is one.
+ * linked to Google. One made for a listed address by someone who does not own it locks the real
+ * owner out (Google sign-in answers account_conflict, an invitation answers user_exists), so an
+ * operator who turns SIGNUP_ALLOWED_EMAILS on reviews these. With open sign-up every password
+ * account is one.
  */
 export async function listUnprovenPasswordAccounts(): Promise<UnprovenPasswordAccount[]> {
   const invited = await prisma.signupInvitation.findMany({

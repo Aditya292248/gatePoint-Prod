@@ -40,10 +40,3 @@ export const CardDescription: React.FC<React.HTMLAttributes<HTMLParagraphElement
 export const CardBody: React.FC<DivProps> = ({ className, ...rest }) => (
   <div className={cx('px-5 pb-5 pt-2 max-md:px-4 max-md:pb-4', className)} {...rest} />
 );
-
-export const CardFooter: React.FC<DivProps> = ({ className, ...rest }) => (
-  <div
-    className={cx('flex items-center justify-end gap-2 border-t border-gp-line px-5 py-3.5 max-md:px-4', className)}
-    {...rest}
-  />
-);

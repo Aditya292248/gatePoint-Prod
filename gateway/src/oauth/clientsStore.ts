@@ -26,7 +26,7 @@ import type { NextFunction, Request, Response } from "express";
 
 import type { Logger } from "../lib/logger";
 import { prisma } from "../prisma";
-import { AUDIT_EVENTS, logAuditEventAsync } from "../services/auditLog";
+import { AUDIT_EVENTS, SYSTEM_AUDIT_TENANT, logAuditEventAsync } from "../services/auditLog";
 import { currentAuditContext } from "./auditContext";
 import {
   ClientMetadataFetchError,
@@ -248,7 +248,7 @@ export class PrismaClientsStore implements OAuthRegisteredClientsStore {
     logAuditEventAsync(
       AUDIT_EVENTS.OAUTH_CLIENT_REGISTERED,
       {
-        tenantId: "system",
+        tenantId: SYSTEM_AUDIT_TENANT,
         success: true,
         metadata: {
           clientId: row.clientId,

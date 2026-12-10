@@ -28,10 +28,13 @@ import {
   type OAuth2ClientConfig,
   type OAuth2ProviderDefinition,
 } from "./oauth2";
+import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
+import { connectCallbackPath } from "../providers/callbackPaths";
+import { getConfig } from "../config";
 
 /** Connection.connectorId of a Microsoft connection: the provider, shared by its connectors. */
 export const MICROSOFT_PROVIDER_ID = "microsoft";
-export const MICROSOFT_CALLBACK_PATH = "/v1/connections/microsoft/callback";
+export const MICROSOFT_CALLBACK_PATH = connectCallbackPath("microsoft");
 
 export interface MicrosoftEndpoints {
   authUrl: string;
@@ -48,26 +51,30 @@ export function microsoftEndpoints(tenant = "common"): MicrosoftEndpoints {
   return { authUrl: `${base}/authorize`, tokenUrl: `${base}/token`, graphUrl: "https://graph.microsoft.com/v1.0" };
 }
 
-function configuredEndpoints(env: NodeJS.ProcessEnv = process.env): MicrosoftEndpoints {
-  return microsoftEndpoints(env.MICROSOFT_TENANT?.trim() || "common");
+function configuredEndpoints(): MicrosoftEndpoints {
+  return microsoftEndpoints(getConfig().connectProviders.microsoftTenant);
 }
 
 /** This gateway's Microsoft app, or null when its client id and secret are not set. */
 export function microsoftClient(
   credentials: Readonly<Record<string, string>> | null,
   publicBaseUrl: string,
-  endpoints: MicrosoftEndpoints = configuredEndpoints(),
-  env: NodeJS.ProcessEnv = process.env,
+  endpoints?: MicrosoftEndpoints,
+  /** Overrides MICROSOFT_REDIRECT_URI (tests); null means none. */
+  redirectUri?: string | null,
 ): OAuth2ClientConfig | null {
   const clientId = credentials?.clientId?.trim();
   const clientSecret = credentials?.clientSecret?.trim();
   if (!clientId || !clientSecret) return null;
+  const { authUrl, tokenUrl } = endpoints ?? configuredEndpoints();
   return {
     clientId,
     clientSecret,
-    redirectUri: env.MICROSOFT_REDIRECT_URI?.trim() || `${publicBaseUrl}${MICROSOFT_CALLBACK_PATH}`,
-    authUrl: endpoints.authUrl,
-    tokenUrl: endpoints.tokenUrl,
+    redirectUri:
+      (redirectUri === undefined ? getConfig().connectProviders.redirectUris.microsoft : redirectUri) ??
+      `${publicBaseUrl}${MICROSOFT_CALLBACK_PATH}`,
+    authUrl,
+    tokenUrl,
   };
 }
 
@@ -93,8 +100,6 @@ const meSchema = z.object({
   displayName: z.string().max(255).nullish(),
 });
 
-const HTTP_TIMEOUT_MS = 10_000;
-
 /** Which Microsoft account an access token is for: Graph's /me. */
 export async function identifyMicrosoftAccount(
   accessToken: string,
@@ -105,7 +110,7 @@ export async function identifyMicrosoftAccount(
   try {
     const response = await (options.fetch ?? fetch)(`${graphUrl}/me?$select=id,mail,userPrincipalName,displayName`, {
       headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     body = await response.json();
@@ -122,7 +127,7 @@ export async function identifyMicrosoftAccount(
 
 /** The definition, with its endpoints and client injectable for tests against a local server. */
 export function microsoftDefinition(
-  endpoints: MicrosoftEndpoints = configuredEndpoints(),
+  endpoints?: MicrosoftEndpoints,
   client: OAuth2ProviderDefinition["client"] = (config) =>
     microsoftClient(providerCredentials(MICROSOFT_PROVIDER_ID), config.oauth.publicBaseUrl, endpoints),
 ): OAuth2ProviderDefinition {
@@ -135,7 +140,8 @@ export function microsoftDefinition(
     identityScopes: ["offline_access", "User.Read"],
     pkce: true,
     clientAuth: "body",
-    identifyAccount: (tokens) => identifyMicrosoftAccount(tokens.accessToken, { graphUrl: endpoints.graphUrl }),
+    identifyAccount: (tokens) =>
+      identifyMicrosoftAccount(tokens.accessToken, { graphUrl: (endpoints ?? configuredEndpoints()).graphUrl }),
     grantedScopes: (tokens, requested) => microsoftGrantedScopes(tokens.scope, requested),
     refreshToken: "required",
   };

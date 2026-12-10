@@ -6,7 +6,8 @@
 //
 // Only sha256(token) is stored. The token is 256 bits of randomness, so a fast hash is enough
 // (no bcrypt); the comparison is constant time anyway.
-import { createHash, randomBytes, timingSafeEqual } from "crypto";
+import { randomBytes, timingSafeEqual } from "crypto";
+import { sha256Hex } from "../lib/hash";
 
 export const AGENT_GRANT_TOKEN_PREFIX = "gp_agt_";
 
@@ -19,7 +20,7 @@ export interface NewAgentGrantToken {
 }
 
 export function hashAgentGrantToken(token: string): string {
-  return createHash("sha256").update(token, "utf8").digest("hex");
+  return sha256Hex(token);
 }
 
 export function generateAgentGrantToken(): NewAgentGrantToken {

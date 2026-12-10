@@ -6,7 +6,8 @@ import { ArrowRight, Github } from 'lucide-react';
 
 import logo from '../assets/gatepoint-logo.png';
 import { scrollToSection } from '../utils/scrollToSection';
-import { DEMO_PATH, DOCS_PATH, GITHUB_URL, SIGN_IN_PATH, ctaArrow, ctaPrimary } from './links';
+import { DEMO_PATH, DOCS_PATH, GITHUB_URL, ctaArrow, ctaPrimary } from './links';
+import { LOGIN_PATH } from '../utils/returnTo';
 
 const navLink =
   'rounded-md px-3 py-2 text-[15px] font-medium text-gp-fg-2 transition-colors duration-200 hover:text-white';
@@ -52,7 +53,7 @@ export default function SiteNav() {
           </a>
         </nav>
         <div className="flex items-center gap-2">
-          <Link to={SIGN_IN_PATH} className={`${navLink} hidden sm:inline-flex`}>
+          <Link to={LOGIN_PATH} className={`${navLink} hidden sm:inline-flex`}>
             Sign in
           </Link>
           <a

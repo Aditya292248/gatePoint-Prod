@@ -18,7 +18,6 @@ import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole"
 
 const router = express.Router();
 
-// Dashboard policy listing endpoint
 router.get(
   "/v1/dashboard/policies",
   authenticateRootAdmin,
@@ -32,7 +31,6 @@ router.get(
       isEnabled: true,
     };
 
-    // Filter by agent_id if provided
     if (agentId) {
       where.agentId = agentId;
     }

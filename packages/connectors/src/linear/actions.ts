@@ -8,8 +8,7 @@ import { z } from "zod";
 
 import { parseMailbox } from "../gmail/recipients.js";
 import {
-  defineAction,
-  type ActionDefinition,
+  actionDefiner,
   type DeriveContext,
   type DerivedFacts,
   type FactDeclaration,
@@ -39,12 +38,7 @@ const LINEAR_DEMO_DONE_ISSUE = `${LINEAR_DEMO_ENGINEERING_TEAM}-40`;
 
 const CONNECTOR_ID = "linear";
 
-// defineAction with the client fixed to LinearClient, so `lookup` and `execute` get a typed ctx.client.
-function defineLinearAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
-  action: ActionDefinition<TArgs, TResult, LinearClient>,
-): ActionDefinition<TArgs, TResult, LinearClient> {
-  return defineAction(action);
-}
+const defineLinearAction = actionDefiner<LinearClient>();
 
 // ---- Argument schemas --------------------------------------------------------------------------
 

@@ -33,7 +33,7 @@ function renderAt(path: string) {
 
 const where = () => screen.getByTestId('where').textContent;
 
-// App.jsx loads every page but the landing page on demand. Load the signed-in pages once up front so
+// App.tsx loads every page but the landing page on demand. Load the signed-in pages once up front so
 // the first test to visit one is not timed against compiling it.
 beforeAll(async () => {
   await Promise.all([

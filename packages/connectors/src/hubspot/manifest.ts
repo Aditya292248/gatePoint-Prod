@@ -17,7 +17,6 @@ export const hubspotConnector: ConnectorManifest<HubSpotClient> = {
   },
   connect: { provider: "hubspot", path: "/v1/connections/hubspot/start" },
   untrustedContent: "CRM records and notes",
-  // Listed in the dashboard and runnable, but not yet tested against the real service.
   status: "beta",
   fake: () => new FakeHubSpotClient(),
   client: {

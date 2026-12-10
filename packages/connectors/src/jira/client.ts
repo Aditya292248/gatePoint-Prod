@@ -9,6 +9,7 @@
 import { z } from "zod";
 
 import { adfToText, textToAdf } from "./adf.js";
+import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
 
 // Atlassian's classic scopes, which Atlassian recommends over the granular ones. Every Jira action
 // needs read:jira-work; writes add write:jira-work. read:jira-user resolves an assignee's email to an
@@ -162,8 +163,6 @@ export class JiraApiError extends Error {
 // ---- REST implementation ----------------------------------------------------------------------
 
 export const ATLASSIAN_API_BASE_URL = "https://api.atlassian.com";
-const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_ERROR_MESSAGE_LENGTH = 300;
 // The comments getIssue reads, newest kept when there are more.
 const MAX_COMMENTS = 50;
 const ISSUE_FIELDS = [

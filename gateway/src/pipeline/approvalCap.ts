@@ -13,11 +13,8 @@
  * earlier adds no new lock, no lock ordering to get wrong, and serializes every "count, then
  * insert" of the tenant. Under READ COMMITTED each statement sees what committed before it
  * started, so a count made after the lock sees every approval created before it.
- *
- * Alternatives that were not used: SERIALIZABLE (the chain requires READ COMMITTED, and
- * serialization failures would need retries); SELECT ... FOR UPDATE on the Tenant row (blocks
- * every insert that references the tenant, since the foreign key check takes KEY SHARE); a
- * unique index (cannot express "at most N").
+ * (SERIALIZABLE, a Tenant row lock or a unique index would not work: see the chain's READ
+ * COMMITTED requirement, foreign-key KEY SHARE locks, and "at most N".)
  */
 import type { Prisma } from "@prisma/client";
 

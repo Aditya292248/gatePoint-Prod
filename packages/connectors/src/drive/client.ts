@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 
 import { z } from "zod";
+import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
 
 // Google OAuth scopes for Drive. Every Drive scope that reaches files the user did not open through
 // Gatepoint is a Google "restricted" scope (like gmail.readonly), so it needs a CASA security assessment.
@@ -130,8 +131,6 @@ export class DriveApiError extends Error {
 
 // The API root: Drive's metadata calls are under /drive/v3 and uploads under /upload/drive/v3.
 export const DRIVE_API_BASE_URL = "https://www.googleapis.com";
-const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_ERROR_MESSAGE_LENGTH = 300;
 // The most permission pages read for one file (100 each); a file with more is refused rather than judged
 // on a partial list.
 const MAX_PERMISSION_PAGES = 20;

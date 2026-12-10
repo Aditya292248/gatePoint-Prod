@@ -14,9 +14,8 @@
 import { z } from "zod";
 
 import {
-  defineAction,
+  actionDefiner,
   type ActionContext,
-  type ActionDefinition,
   type ActionTarget,
   type DeriveContext,
   type DerivedFacts,
@@ -38,12 +37,7 @@ import { SHEETS_DEMO_CUSTOMERS_ID, SHEETS_DEMO_CUSTOMERS_TAB } from "./seed.js";
 
 const CONNECTOR_ID = "sheets";
 
-// defineAction with the client fixed to SheetsClient, so `lookup` and `execute` get a typed ctx.client.
-function defineSheetsAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
-  action: ActionDefinition<TArgs, TResult, SheetsClient>,
-): ActionDefinition<TArgs, TResult, SheetsClient> {
-  return defineAction(action);
-}
+const defineSheetsAction = actionDefiner<SheetsClient>();
 
 // ---- Argument schemas --------------------------------------------------------------------------
 

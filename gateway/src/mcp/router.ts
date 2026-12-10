@@ -22,8 +22,6 @@ import { createMcpServer, type McpApprovalOptions } from "./server";
 
 import { MCP_PATH } from "./paths";
 
-export { MCP_PATH };
-
 // gmail.create_draft takes base64 attachments of up to 10 MB each.
 const MCP_BODY_LIMIT = "16mb";
 

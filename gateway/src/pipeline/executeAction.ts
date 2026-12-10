@@ -1,7 +1,7 @@
 /**
  * executeAction: runs one connector action (gmail.forward, ...) for a user, through an agent,
  * with the gateway as the enforcement point. Transport-agnostic: the MCP `tools/call` handler
- * (M4) calls it with the caller's resolved identity; nothing here knows about HTTP.
+ * calls it with the caller's resolved identity; nothing here knows about HTTP.
  *
  *   1. find the action in the connector registry           (unknown_action)
  *   2. validate the arguments with its zod schema           (invalid_args; nothing recorded but audit)
@@ -60,7 +60,7 @@ import {
 } from "@prisma/client";
 import { canonicalize } from "json-canonicalize";
 
-import { APPROVAL_CHANNEL } from "../approvals/listener";
+import { notifyApproval } from "../approvals/listener";
 import { appendDecision, appendDecisionBestEffort, CHAIN_TX_OPTIONS } from "../audit/chain";
 import { connectionKeysOf } from "../connections/keys";
 import { connectionKeyOf } from "../connections/match";
@@ -657,7 +657,7 @@ export async function recordOutcome(options: {
       where: { id: connectionId, tenantId: input.tenantId },
       data: { lastUsedAt: new Date() },
     }),
-    ...(options.approvalId ? [prisma.$executeRaw`SELECT pg_notify(${APPROVAL_CHANNEL}, ${options.approvalId})`] : []),
+    ...(options.approvalId ? [notifyApproval(prisma, options.approvalId)] : []),
   ]);
   // After the outcome is saved, and never fatal: the action already ran.
   await appendDecisionBestEffort(
@@ -707,7 +707,7 @@ export type UpstreamOutcome = { durationMs: number; upstreamCompleted: boolean }
 );
 
 /**
- * Calls the upstream API for an allowed (or, from M6, approved) call, then runs the response
+ * Calls the upstream API for an allowed (or approved) call, then runs the response
  * phase: the result is parsed with the action's schema (dropping anything unexpected), matched
  * redact rules are applied, and the redacted result must still match the schema.
  */

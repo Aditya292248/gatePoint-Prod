@@ -2,7 +2,7 @@
 // arguments only, and calls Gmail through the GmailClient interface.
 import { z } from "zod";
 
-import { defineAction, type ActionDefinition, type DerivedFacts, type FactDeclaration } from "../types.js";
+import { actionDefiner, type DerivedFacts, type FactDeclaration } from "../types.js";
 import { decodeBase64Url, encodeBase64Url, GMAIL_SCOPES, type GmailClient } from "./client.js";
 import {
   buildEmail,
@@ -19,12 +19,7 @@ import { GMAIL_WORDING } from "./wording.js";
 
 const CONNECTOR_ID = "gmail";
 
-// defineAction with the client fixed to GmailClient, so `execute` gets a typed ctx.client.
-function defineGmailAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
-  action: ActionDefinition<TArgs, TResult, GmailClient>,
-): ActionDefinition<TArgs, TResult, GmailClient> {
-  return defineAction(action);
-}
+const defineGmailAction = actionDefiner<GmailClient>();
 
 // Gmail ids are short hex strings; anything outside this alphabet is never a valid id.
 const messageIdSchema = z

@@ -85,10 +85,14 @@ describe.skipIf(!databaseUrl)("one Google connection for Gmail and Calendar (rea
       email: "priya@acme.example.test",
       scope: granted.join(" "),
     });
-    return request(app)
-      .get("/v1/connections/google/callback")
-      .query({ code, state: authUrl.searchParams.get("state")! })
-      .set(as());
+    return (
+      request(app)
+        .get("/v1/connections/google/callback")
+        .query({ code, state: authUrl.searchParams.get("state")! })
+        .set(as())
+        // The browser that ran /start holds the state cookie.
+        .set("Cookie", `gp_connect_oauth=${authUrl.searchParams.get("state")!}`)
+    );
   }
 
   const adminConnections = () =>

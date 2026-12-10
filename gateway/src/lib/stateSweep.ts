@@ -1,3 +1,6 @@
+/** How long a one-time OAuth or sign-in state (and its browser cookie) stays valid. */
+export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+
 /**
  * The cutoff for sweeping one-time OAuth state rows (OAuthState, PortalLoginState).
  *

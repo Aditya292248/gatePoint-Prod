@@ -20,7 +20,6 @@ export const sheetsConnector: ConnectorManifest<SheetsClient> = {
   connect: { provider: "google", path: "/v1/connections/google/start" },
   icon: "table",
   untrustedContent: "cell values",
-  // Listed in the dashboard and runnable, but not yet tested against the real service.
   status: "beta",
   fake: () => new FakeSheetsClient({ spreadsheets: demoSheets() }),
   client: {
