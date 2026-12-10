@@ -60,6 +60,16 @@ jobs:
           echo "::error::$STAGING_URL/readyz did not answer after 3 minutes."
           exit 1
 
+      # The web app's GATEPOINT_SITE_PASSWORD secret puts the site behind a password. Without the password, the
+      # UI must answer 401.
+      - name: Check that the password gate is on
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$STAGING_URL/")
+          if [ "$code" != 401 ]; then
+            echo "::error::$STAGING_URL/ answered $code without the password, not 401. Set GATEPOINT_SITE_PASSWORD on the staging web app."
+            exit 1
+          fi
+
       - name: Summary
         if: always()
         env:

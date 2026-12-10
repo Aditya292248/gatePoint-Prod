@@ -567,4 +567,33 @@ describe("deploy/fly: the staging apps", () => {
     assert.ok(workflow.includes(`url: ${stagingOrigin}\n`));
     assert.doesNotMatch(workflow, /deploy\/fly\/(gateway|web)\//, "staging never deploys the production configs");
   });
+
+  it("the password gate covers the web UI and /v1, and leaves out what MCP clients and health checks call", () => {
+    const template = read("web-ui/nginx.conf.template");
+    const exempt = Object.fromEntries(
+      [...template.matchAll(/^ {4}location ([^{\n]+) \{\n([\s\S]*?)^ {4}\}/gm)].map((m) => [
+        m[1].trim(),
+        m[2].includes("auth_basic off;"),
+      ]),
+    );
+    assert.deepEqual(exempt, {
+      "/v1/": false,
+      "= /mcp": true,
+      "/.well-known/oauth-": true,
+      "~ ^/(authorize|token|register|revoke)$": true,
+      "~ ^/(health|healthz|readyz)$": true,
+      "= /setup.md": true,
+      "= /llms.txt": true,
+      "/": false,
+    });
+    // Fly's check and the workflow's smoke check must get through without the password.
+    assert.equal(stagingWeb.http_service.checks[0].path, "/llms.txt");
+    assert.ok(workflow.includes('"$STAGING_URL/readyz"'));
+    assert.match(
+      read("web-ui/Dockerfile"),
+      /^COPY web-ui\/docker-entrypoint\.d\/40-gatepoint-site-password\.sh \/docker-entrypoint\.d\/$/m,
+    );
+    assert.equal("GATEPOINT_SITE_PASSWORD" in stagingWeb.env, false, "the password is a Fly secret");
+    assert.equal("GATEPOINT_SITE_PASSWORD" in web.env, false, "production has no password gate");
+  });
 });

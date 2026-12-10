@@ -38,6 +38,10 @@ server {
     # what a tunnel makes public, and the web UI never sends the header, so refuse it here.
     set $gp_root_header $http_x_root_admin_token;
 
+    # `auth_basic off` below marks what MCP clients, agents and health checks call: staging's password
+    # gate (docker-entrypoint.d/40-gatepoint-site-password.sh) leaves those alone, since they have their
+    # own auth or nothing to protect. Without the gate, as in production and compose, it changes nothing.
+
     location /v1/ {
         if ($gp_root_header) { return 403; }
         proxy_pass http://gatepoint_gateway;
@@ -45,6 +49,7 @@ server {
 
     # MCP over Streamable HTTP: responses can be SSE streams, so no buffering and long reads.
     location = /mcp {
+        auth_basic off;
         if ($gp_root_header) { return 403; }
         proxy_pass http://gatepoint_gateway;
         proxy_buffering off;
@@ -55,24 +60,29 @@ server {
 
     # OAuth 2.1 for MCP clients: discovery documents and the authorization server endpoints.
     location /.well-known/oauth- {
+        auth_basic off;
         proxy_pass http://gatepoint_gateway;
     }
     location ~ ^/(authorize|token|register|revoke)$ {
+        auth_basic off;
         if ($gp_root_header) { return 403; }
         proxy_pass http://gatepoint_gateway;
     }
 
     location ~ ^/(health|healthz|readyz)$ {
+        auth_basic off;
         proxy_pass http://gatepoint_gateway;
     }
 
     # The agent setup guide and the llms.txt index for coding agents (web-ui/public/). nginx's
     # mime.types has no entry for .md, so set the types here.
     location = /setup.md {
+        auth_basic off;
         types { }
         default_type "text/markdown; charset=utf-8";
     }
     location = /llms.txt {
+        auth_basic off;
         types { }
         default_type "text/plain; charset=utf-8";
     }

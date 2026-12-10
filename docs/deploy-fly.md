@@ -281,6 +281,7 @@ It's the production setup with these differences:
 - **Its own database and secrets.** Nothing is shared with production.
 - **Both apps stop when idle** and start on the next request. The first page after a quiet spell takes several seconds, or answers `502` once: reload. A held approval can be cut short by a stop.
 - **No volume**: all three bootstrap secrets are Fly secrets.
+- **A password in front of the site.** The browser asks for user `staging` and the web app's `GATEPOINT_SITE_PASSWORD` before it shows the web UI or lets it call `/v1`. Behind it, sign-up is open: create an account with any email and password. The endpoints MCP clients and health checks call (`/mcp`, the OAuth endpoints, `/readyz`, `/llms.txt`) skip the password; they have their own auth, or nothing to protect. Production sets no password, so it has no gate.
 - **The `fly.dev` address**, with no custom domain. Cookies and OAuth work there because the staging gateway's URLs name it. Google sign-in and provider connections need their own OAuth clients registered with `https://gatepoint-staging.fly.dev/...` callbacks.
 
 ### One-time setup
@@ -312,17 +313,11 @@ It's the production setup with these differences:
      GW_CA_ED25519_PRIVATE_B64="$(openssl rand -base64 32)" \
      DATABASE_URL='postgresql://...direct...?connect_timeout=60' \
      DATABASE_LISTEN_URL='postgresql://...direct...?connect_timeout=60' \
-     SIGNUP_ALLOWED_EMAILS='you@example.com' \
      OPENAI_API_KEY='placeholder'
+   fly secrets set --stage -a gatepoint-staging GATEPOINT_SITE_PASSWORD='<the site password>'
    ```
 
-   With `SIGNUP_ALLOWED_EMAILS` set, password sign-up needs an invitation (Gatepoint sends no email). After the first deploy, create one with:
-
-   ```bash
-   fly ssh console -a gatepoint-staging-gateway -C "sh -c 'cd /app && tsx dist/cli/signupInvite.js create you@example.com'"
-   ```
-
-   and open the link it prints. Leaving the list empty lets anyone who finds the URL sign up, and the first account owns the instance.
+   There is no `SIGNUP_ALLOWED_EMAILS`: the site password keeps strangers out, so anyone who has it can sign up without an invitation. The first account owns the staging instance. The password may not contain spaces or `:`. A short one is easy to guess by trying; it guards a test copy, not real data.
 
 4. **Two deploy tokens, one per app.** Each can deploy only its own app, never production's.
 

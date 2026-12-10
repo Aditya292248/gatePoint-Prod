@@ -22,5 +22,8 @@ FROM nginx:alpine
 ENV GATEPOINT_GATEWAY_UPSTREAM=gateway:3000 \
     NGINX_ENVSUBST_FILTER=^GATEPOINT_
 COPY web-ui/nginx.conf.template /etc/nginx/templates/default.conf.template
+# Staging's password gate; it does nothing unless GATEPOINT_SITE_PASSWORD is set (deploy/fly/staging-web).
+COPY web-ui/docker-entrypoint.d/40-gatepoint-site-password.sh /docker-entrypoint.d/
+RUN chmod 755 /docker-entrypoint.d/40-gatepoint-site-password.sh
 COPY --from=build /repo/web-ui/dist /usr/share/nginx/html
 EXPOSE 80
