@@ -45,20 +45,20 @@ describe("redactForDisplay", () => {
   });
 
   it("cuts long strings and keys, and counts what it leaves out of arrays and objects", () => {
-    const wide = Object.fromEntries(Array.from({ length: detail.maxObjectKeys + 5 }, (_, i) => [`k${i}`, i]));
+    const wide = Object.fromEntries(Array.from({ length: detail.maxItems + 5 }, (_, i) => [`k${i}`, i]));
     const redacted = redactForDisplay({
       long: "x".repeat(detail.maxStringChars * 3),
-      ["k".repeat(detail.maxKeyChars * 2)]: 1,
-      list: Array.from({ length: detail.maxArrayItems + 3 }, (_, i) => i),
+      ["k".repeat(detail.maxStringChars * 2)]: 1,
+      list: Array.from({ length: detail.maxItems + 3 }, (_, i) => i),
       wide,
     }) as Record<string, unknown>;
 
     expect((redacted.long as string).length).toBe(detail.maxStringChars);
     expect((redacted.long as string).endsWith("…")).toBe(true);
-    expect(Object.keys(redacted).some((key) => key.length === detail.maxKeyChars)).toBe(true);
-    expect(redacted.list).toHaveLength(detail.maxArrayItems + 1);
+    expect(Object.keys(redacted).some((key) => key.length === detail.maxStringChars)).toBe(true);
+    expect(redacted.list).toHaveLength(detail.maxItems + 1);
     expect((redacted.list as unknown[]).at(-1)).toBe("[3 more items not shown]");
-    expect(Object.keys(redacted.wide as object)).toHaveLength(detail.maxObjectKeys + 1);
+    expect(Object.keys(redacted.wide as object)).toHaveLength(detail.maxItems + 1);
     expect((redacted.wide as Record<string, unknown>)["…"]).toBe("[5 more fields not shown]");
   });
 
@@ -83,7 +83,7 @@ describe("detailValue", () => {
   });
 
   it("sends a value over the total bound as cut text", () => {
-    const big = { items: Array.from({ length: detail.maxArrayItems }, () => "y".repeat(detail.maxStringChars)) };
+    const big = { items: Array.from({ length: detail.maxItems }, () => "y".repeat(detail.maxStringChars)) };
     const result = detailValue(big);
     expect(result.truncated).toBe(true);
     expect(typeof result.value).toBe("string");

@@ -2,12 +2,11 @@
 // and output (logs/toolCallLogs.ts, logs/preview.ts). Read-only, VIEWER+ like Activity, and scoped
 // by the caller's tenant: another tenant's call id answers 404, as an unknown one does.
 //
-// GET /v1/dashboard/logs?limit=&cursor=&sort=&order=&agent_id=&user_id=&connector_id=&status=&type=&from=&to=
+// GET /v1/dashboard/logs?limit=&cursor=&sort=&order=&agent_id=&user_id=&connector_id=&status=&from=&to=
 //   sort, order   time (default) or duration; desc (default) or asc. Calls without a duration come last.
 //   cursor        the previous page's nextCursor: opaque, signed, and only for this tenant, these
 //                 filters and this order (lib/pageCursor.ts). Keyset paging, so new calls never shift a page.
 //   status        one or more of logs/types.ts LOG_STATUSES, repeated or comma-separated.
-//   type          one or more log types; only tool_call rows exist yet.
 //   from, to      ISO times: calls made at or after `from` and before `to`.
 // GET /v1/dashboard/logs/filters  the agents, people and connectors the filters can name.
 // GET /v1/dashboard/logs/:logId   one row with its full redacted input and output, derived facts,
@@ -21,13 +20,11 @@ import { encodePageCursor } from "../../lib/pageCursor";
 import { agentIdValidator } from "../../lib/schemas";
 import { LOGS_CONFIG } from "../../logs/config";
 import { getToolCallLog, listToolCallLogs, logFilterOptions } from "../../logs/toolCallLogs";
-import { LOG_STATUSES, type LogStatus, type LogType } from "../../logs/types";
+import { LOG_STATUSES, type LogStatus } from "../../logs/types";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 import { connectorRegistry } from "../../pipeline/connectors";
 import { readPageCursor } from "../../services/cursorRejections";
-
-const LOG_TYPES: readonly LogType[] = ["tool_call", "prompt", "tool_result", "local_tool"];
 
 const idSchema = z
   .string()
@@ -60,7 +57,6 @@ const listQuerySchema = z
       .refine((id) => connectorRegistry.connector(id) !== undefined, { message: "connector_id is not a connector" })
       .optional(),
     status: listOf<LogStatus>(LOG_STATUSES, "status").optional(),
-    type: listOf<LogType>(LOG_TYPES, "type").optional(),
     from: z.string().datetime({ offset: true }).optional(),
     to: z.string().datetime({ offset: true }).optional(),
   })
@@ -87,17 +83,10 @@ router.get(
       user_id: query.user_id,
       connector_id: query.connector_id,
       status: query.status,
-      type: query.type,
       from: query.from ? new Date(query.from).toISOString() : undefined,
       to: query.to ? new Date(query.to).toISOString() : undefined,
     };
     const after = query.cursor ? await readPageCursor(req, tenant, "logs", cursorFilters, query.cursor) : null;
-
-    // Only tool calls exist yet: asking for other types alone is an empty page.
-    if (query.type && !query.type.includes("tool_call")) {
-      res.json({ entries: [], nextCursor: null });
-      return;
-    }
 
     const page = await listToolCallLogs({
       tenantId: tenant.id,

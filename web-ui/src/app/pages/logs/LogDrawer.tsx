@@ -155,7 +155,7 @@ const Body: React.FC<{ entry: LogDetail }> = ({ entry }) => {
       <Section title="Timing">
         <dl>
           <Field label="Requested">
-            <Time iso={entry.timing.requestedAt} />
+            <Time iso={entry.at} />
           </Field>
           <Field label="Started">
             <Time iso={entry.timing.startedAt} />

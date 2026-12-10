@@ -7,6 +7,7 @@ import { LOG_STATUS } from './logsConfig';
 
 /** A row's status as a dot and words, e.g. "Asked → denied". The words carry it; color only repeats it. */
 export const LogStatusBadge: React.FC<{ status: LogStatus; className?: string }> = ({ status, className }) => {
+  // A status from a newer gateway than this page still shows, in its own words.
   const meta = LOG_STATUS[status] ?? { label: status, tone: 'neutral' as const };
   return (
     <Status tone={meta.tone} className={cx('text-[13px]/normal', className)}>
@@ -15,22 +16,13 @@ export const LogStatusBadge: React.FC<{ status: LogStatus; className?: string }>
   );
 };
 
-const FINDING_TONE: Record<NonNullable<LogFinding['action']>, string> = {
-  flagged: 'border-gp-ask-tint/25 bg-gp-ask-tint/[0.1] text-gp-ask',
-  redacted: 'border-gp-link/25 bg-gp-link/[0.08] text-gp-link',
-  blocked: 'border-gp-block-tint/25 bg-gp-block-tint/[0.1] text-gp-block',
-};
-
 /** What a guardrail's detectors found on a row, one chip each ("Email address ×2 · redacted"). */
 export const FindingChips: React.FC<{ findings: LogFinding[] | undefined }> = ({ findings }) => {
   if (!findings?.length) return null;
   return (
     <ul className="flex flex-wrap gap-1.5" aria-label="Detectors that fired">
       {findings.map((finding) => (
-        <li
-          key={`${finding.detector}:${finding.action ?? ''}`}
-          className={cx(pillBase, finding.action ? FINDING_TONE[finding.action] : pillNeutral)}
-        >
+        <li key={`${finding.detector}:${finding.action ?? ''}`} className={cx(pillBase, pillNeutral)}>
           {finding.label}
           {finding.count && finding.count > 1 ? ` ×${finding.count}` : ''}
           {finding.action ? ` · ${finding.action}` : ''}
