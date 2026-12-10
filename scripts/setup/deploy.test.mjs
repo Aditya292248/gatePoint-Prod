@@ -557,9 +557,9 @@ describe("deploy/fly: the staging apps", () => {
 
   it("the workflow deploys the gateway, then the web app, and checks the staging URL", () => {
     const gatewayDeploy = workflow.indexOf(
-      "--config deploy/fly/staging-gateway/fly.toml --remote-only --no-public-ips",
+      "--config deploy/fly/staging-gateway/fly.toml --remote-only --no-public-ips --ha=false",
     );
-    const webDeploy = workflow.indexOf("--config deploy/fly/staging-web/fly.toml --remote-only");
+    const webDeploy = workflow.indexOf("--config deploy/fly/staging-web/fly.toml --remote-only --ha=false");
     assert.ok(gatewayDeploy !== -1 && webDeploy !== -1 && gatewayDeploy < webDeploy);
     assert.match(workflow, /^ {2}workflow_dispatch:$/m);
     assert.match(workflow, /^ {2}group: staging$/m);

@@ -335,8 +335,8 @@ It's the production setup with these differences:
 By hand, from the repository root:
 
 ```bash
-fly deploy . --config deploy/fly/staging-gateway/fly.toml --no-public-ips
-fly deploy . --config deploy/fly/staging-web/fly.toml
+fly deploy . --config deploy/fly/staging-gateway/fly.toml --no-public-ips --ha=false
+fly deploy . --config deploy/fly/staging-web/fly.toml --ha=false
 ```
 
 ### Reset the database

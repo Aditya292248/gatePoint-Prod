@@ -4,7 +4,7 @@
 # docs/deploy-fly.md#staging has the one-time setup.
 #
 # By hand, from the repository root:
-#   fly deploy . --config deploy/fly/staging-gateway/fly.toml --no-public-ips
+#   fly deploy . --config deploy/fly/staging-gateway/fly.toml --no-public-ips --ha=false
 
 # staging: its own app, database and secrets. Never point it at production's.
 app = "gatepoint-staging-gateway"

@@ -4,7 +4,7 @@
 # docs/deploy-fly.md#staging has the one-time setup.
 #
 # By hand, from the repository root:
-#   fly deploy . --config deploy/fly/staging-web/fly.toml
+#   fly deploy . --config deploy/fly/staging-web/fly.toml --ha=false
 
 # staging
 app = "gatepoint-staging"
