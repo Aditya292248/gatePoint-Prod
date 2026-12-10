@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { LogOut, MoreHorizontal, X } from 'lucide-react';
 import logo from '../../assets/gatepoint-logo.png';
 import { useAuth } from '../../context/AuthContext';
@@ -50,7 +50,6 @@ const AccountMenu: React.FC = () => {
   const wrap = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const { signOut } = useAuth();
-  const navigate = useNavigate();
 
   const close = (refocus = false) => {
     setOpen(false);
@@ -69,8 +68,9 @@ const AccountMenu: React.FC = () => {
       setSigningOut(false);
       return;
     }
-    setOpen(false);
-    navigate('/', { replace: true });
+    // A full load of the landing page: an in-app navigate races the sign-in guard, which sees the
+    // signed-out state first and redirects to /dashboard. The load also drops all in-memory state.
+    window.location.replace('/');
   };
 
   useEffect(() => {
