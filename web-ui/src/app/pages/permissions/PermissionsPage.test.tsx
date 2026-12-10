@@ -606,6 +606,39 @@ describe('PermissionsPage states and filters', () => {
     expect(screen.getByRole('link', { name: 'Go to Connections' })).toHaveAttribute('href', '/connections');
   });
 
+  it("shows each connector's logo, named by the connector, in its row and its panel", async () => {
+    setup(rulesResponse({ withGithub: true }));
+    renderPage();
+
+    const table = await screen.findByRole('table');
+    for (const name of ['Gmail', 'GitHub']) {
+      const logo = within(table).getByRole('img', { name });
+      expect(logo.tagName).toBe('IMG');
+      expect(logo.getAttribute('src')).toBeTruthy();
+    }
+
+    // In the panel the logo is decorative, so the drawer is still named by the connector alone.
+    const panel = await openPanel('Gmail');
+    expect(panel.querySelector('[data-logo="gmail"] img')).not.toBeNull();
+  });
+
+  it('shows the line icon, not a broken image, for a connector with no logo', async () => {
+    const response = rulesResponse({ withGithub: true });
+    // GitHub renamed to a connector the dashboard has no logo for.
+    response.connectors[1] = { ...response.connectors[1], id: 'acme-crm', name: 'Acme CRM' };
+    for (const action of response.actions) if (action.connector_id === 'github') action.connector_id = 'acme-crm';
+    setup(response);
+    renderPage();
+
+    const table = await screen.findByRole('table');
+    const row = table.querySelector('[data-tool-row="acme-crm"]');
+    expect(row).not.toBeNull();
+    expect(row!.querySelector('img')).toBeNull();
+    expect(row!.querySelector('svg')).not.toBeNull();
+    expect(within(table).queryByRole('img', { name: 'Acme CRM' })).toBeNull();
+    expect(within(table).getByRole('img', { name: 'Gmail' })).toBeInTheDocument();
+  });
+
   it('filters by text, by connection and by changes from the default', async () => {
     setup(rulesResponse({ withGithub: true }));
     renderPage();

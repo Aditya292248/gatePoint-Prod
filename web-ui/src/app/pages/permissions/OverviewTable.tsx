@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Check, ChevronRight, Lock, Minus, RotateCcw } from 'lucide-react';
 import { actionLabel } from '../../data/actionLabels';
 import { ALL_AGENTS, type PermissionsData, type Tool, type VerbId } from '../../data/types';
+import BrandMark from '../../ui/BrandMark';
 import { Status } from '../../ui/kit';
 import { button, cx, iconButton, tableScroll } from '../../ui/styles';
 import { connectorIcon } from '../connections/connectors';
@@ -150,7 +151,6 @@ const OverviewTable: React.FC<{
         </thead>
         <tbody>
           {tools.map((tool, row) => {
-            const Icon = connectorIcon(tool.icon);
             const changed = !isDefault && toolChanged(data, data.rules, agentId, tool.id);
             return (
               <tr key={tool.id} className="border-t border-gp-line" data-tool-row={tool.id}>
@@ -159,12 +159,13 @@ const OverviewTable: React.FC<{
                   className="sticky left-0 z-[1] min-w-[190px] bg-gp-card px-5 py-3 text-left align-middle font-normal max-md:min-w-[150px] max-md:px-4"
                 >
                   <span className="flex items-center gap-3">
-                    <span
-                      aria-hidden="true"
-                      className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-gp-line bg-gp-well text-gp-fg-2 [&_svg]:h-4 [&_svg]:w-4 max-md:hidden"
-                    >
-                      <Icon />
-                    </span>
+                    <BrandMark
+                      id={tool.id}
+                      label={tool.name}
+                      fallback={connectorIcon(tool.icon)}
+                      size="sm"
+                      className="max-md:hidden"
+                    />
                     <span className="min-w-0">
                       <span className="block text-[15px]/snug font-semibold text-gp-fg-1">{tool.name}</span>
                       {tool.connected === undefined ? null : (
