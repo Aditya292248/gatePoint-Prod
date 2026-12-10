@@ -1,8 +1,8 @@
 # @gatepoint/policy
 
 The Gatepoint policy engine: the policy document format (a small JSON DSL), its validation, and the
-code that turns a set of policies plus one tool call into a decision. Private workspace package; the
-gateway is its only consumer.
+code that turns a set of policies plus one tool call into a decision. Private workspace package, used
+by the gateway and `@gatepoint/connectors`.
 
 It has no database or HTTP code. `zod` is a peer dependency: the package uses the consumer's copy, so
 `instanceof ZodError` checks in the gateway see the errors its schemas throw. The gateway loads policy rows with Prisma
@@ -83,40 +83,21 @@ it as outside. Matching is exact: `mail.acme.com` is not `acme.com`.
 they compare the whole array, and `not_in` with `[*]` needs every element to be outside the list.
 Use the `any_domain_*` operators for recipient fields.
 
-## Behavior change (M2-5)
-
-Policies used to combine differently. Every policy's `deny` or `require_approval` default counted
-like a matched rule, and specificity only picked which `allow` default to fall back on. Now:
+## How policies combine
 
 - **A specific policy's default overrides a broad one.** "All agents: Block" plus "this agent: Allow"
-  used to deny; it now allows. "All agents: Allow" plus "this agent: Ask" still asks.
-- **Matched rules still apply from every policy.** A broad policy's matching `deny` rule still beats a
-  specific `allow` default. Likewise, a matching `allow` rule now decides even next to a broad Block
-  default (before, that default denied).
-- **Defaults no longer fire in the response phase.** A `require_approval` default used to ask again
-  after the call ran, and a `deny` default used to fail the response; now only response rules count.
-- **New operators** `any_domain_in` / `any_domain_not_in` (above). Existing operators are unchanged.
-- Unchanged: invalid policies, regexes and jsonpaths deny; no applicable policy denies.
+  allows; "All agents: Allow" plus "this agent: Ask" asks.
+- **Matched rules apply from every policy.** A broad policy's matching `deny` rule beats a specific
+  `allow` default, and a matching `allow` rule decides even next to a broad Block default.
+- **Defaults do not fire in the response phase**; only response rules count there.
+- Invalid policies, regexes and jsonpaths deny; no applicable policy denies.
+- A document that still has the removed `scope.surface` key parses, with the key dropped.
 
 `src/composition.test.ts` and `src/domains.test.ts` pin this behavior.
 
-## Behavior change (no more surfaces)
-
-M2-5 split policies into `legacy` ones (for the advisory `/v1/call` endpoint) and `connector` ones
-through `scope.surface`. `/v1/call` is gone, so the field, the context's `surface` and the filter are
-removed: every policy applies to connector actions. A document that still has `scope.surface` parses
-as before, with the key dropped. In the gateway:
-
-- The migration `remove_advisory_call_path` disables enabled policies that were not `connector` ones,
-  so a policy written for `/v1/call` doesn't start to govern Gmail. A row with no `scope` object stays
-  enabled and keeps denying (run `validate-policies` to find it).
-- Policies created or updated in the dashboard, including from the Create Guardrail page and its
-  generator, now govern Gmail. Their `tool_id` must be `*` or a connector action id such as
-  `gmail.forward`; anything else is refused with `400 unknown_tool`.
-
 ## Permission grid
 
-`src/grid.ts` (also importable as `@gatepoint/policy/grid`, without the engine) holds the grid's
+`src/grid.ts` holds the grid's
 data types: `gridEffectSchema` (`ALLOW`, `ASK`, `BLOCK`) and `gridConditionSchema`, one condition row
 of a cell:
 
@@ -138,7 +119,7 @@ fit that field's kind (`GRID_KIND_OPERATORS`, checked by `gridConditionKindProbl
 | --------- | ------------------------------------------------------------------------------------ | -------------------------- |
 | `boolean` | `equals`                                                                             | `true` or `false`          |
 | `number`  | `greater_than`, `greater_than_or_equal`, `less_than`, `less_than_or_equal`, `equals` | a number, 0 or more        |
-| `text`    | `contains`, `contains_any`, `equals`, `prefix`, `suffix`                             | non-empty text (or a list) |
+| `text`    | `contains`, `contains_any`, `equals`, `prefix`, `suffix`, `in`, `not_in`             | non-empty text (or a list) |
 | `domains` | `any_domain_not_in`, `any_domain_in`                                                 | domains or addresses       |
 
 These are exactly the rows the Permissions page's condition builder makes, so every saved row can

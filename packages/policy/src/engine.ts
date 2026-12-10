@@ -119,7 +119,6 @@ function hostnameFromValue(value: unknown): string | null {
 function matchesCondition(condition: PolicyRuleMatchCondition, payload: Record<string, unknown>): boolean {
   const values = getValues(condition, payload);
 
-  // Debug logging for policy evaluation
   if (
     process.env.DEBUG_POLICIES === "true" ||
     condition.jsonpath?.includes("action") ||
@@ -280,7 +279,6 @@ function evaluateRule(
     return undefined;
   }
 
-  // Debug: Log rule evaluation start
   if (
     process.env.DEBUG_POLICIES === "true" ||
     rule.match.some((c) => c.jsonpath?.includes("action") || c.jsonpath?.includes("environment"))
