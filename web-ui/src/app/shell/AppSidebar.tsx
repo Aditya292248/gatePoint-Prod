@@ -70,7 +70,7 @@ const AccountMenu: React.FC = () => {
       return;
     }
     setOpen(false);
-    navigate('/dashboard', { replace: true });
+    navigate('/', { replace: true });
   };
 
   useEffect(() => {
