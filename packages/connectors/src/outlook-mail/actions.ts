@@ -23,6 +23,7 @@ import {
   type OutlookMailClient,
   type OutlookMessage,
 } from "./client.js";
+import { OUTLOOK_MAIL_DEMO_PROMPT_MESSAGE_ID } from "./seed.js";
 
 const CONNECTOR_ID = "outlook_mail";
 
@@ -208,6 +209,7 @@ export const searchMessages = defineOutlookMailAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: { query: "Search text" },
+  example: { query: "invoice" },
   async execute(ctx, args) {
     const page = await ctx.client.listMessages({
       folder: args.folder,
@@ -272,6 +274,7 @@ export const getMessage = defineOutlookMailAction({
   derive: (): DerivedFacts => ({}),
   facts: {},
   conditionArgs: {},
+  example: { messageId: OUTLOOK_MAIL_DEMO_PROMPT_MESSAGE_ID },
   async execute(ctx, args) {
     const [message, attachments] = await Promise.all([
       ctx.client.getMessage(args.messageId),
@@ -343,6 +346,11 @@ export const createDraft = defineOutlookMailAction({
   }),
   facts: { ...RECIPIENT_FACTS, ...ATTACHMENT_FACTS },
   conditionArgs: { subject: "Subject", body: "Body" },
+  example: {
+    to: ["dan@acme.com"],
+    subject: "Notes from today",
+    body: "Hi Dan, here are the notes from today.",
+  },
   async execute(ctx, args) {
     const draft = await ctx.client.createDraft(newMessage(args));
     return { messageId: draft.id, conversationId: draft.conversationId };
@@ -432,6 +440,11 @@ export const forward = defineOutlookMailAction({
   },
   facts: { ...RECIPIENT_FACTS, ...ATTACHMENT_FACTS },
   conditionArgs: { note: "Note" },
+  example: {
+    messageId: OUTLOOK_MAIL_DEMO_PROMPT_MESSAGE_ID,
+    to: ["finance@acme.com"],
+    note: "Please process this invoice.",
+  },
   // createForward builds the draft (original body and attachments included) with exactly the requested
   // recipients; it is checked before sending, so nobody the policy did not see gets the message.
   async execute(ctx, args) {
@@ -490,6 +503,11 @@ export const send = defineOutlookMailAction({
   }),
   facts: { ...RECIPIENT_FACTS, ...ATTACHMENT_FACTS },
   conditionArgs: { subject: "Subject", body: "Body" },
+  example: {
+    to: ["dan@acme.com"],
+    subject: "Lunch on Friday",
+    body: "Hi Dan, are you free for lunch on Friday?",
+  },
   async execute(ctx, args) {
     await ctx.client.sendMail(newMessage(args));
     return { sent: true as const };
@@ -540,6 +558,7 @@ export const deleteMessage = defineOutlookMailAction({
     ...ATTACHMENT_FACTS,
   },
   conditionArgs: {},
+  example: { messageId: OUTLOOK_MAIL_DEMO_PROMPT_MESSAGE_ID },
   async execute(ctx, args) {
     const moved = await ctx.client.moveMessage(args.messageId, "deleteditems");
     return { id: moved.id, folder: "deleteditems" as const };

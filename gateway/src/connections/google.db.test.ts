@@ -70,8 +70,12 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
     google.clearGoogleAccessTokenCache();
   });
 
+  // ?connector=gmail unless a case names another, as the dashboard's Connect button always sends one.
   async function start(token: string, query: Record<string, string> = {}): Promise<URL> {
-    const response = await request(app).get("/v1/connections/google/start").query(query).set(as(token));
+    const response = await request(app)
+      .get("/v1/connections/google/start")
+      .query({ connector: "gmail", ...query })
+      .set(as(token));
     expect(response.status, JSON.stringify(response.body)).toBe(302);
     return new URL(response.headers.location);
   }
@@ -116,7 +120,8 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
 
   describe("GET /v1/connections/google/start", () => {
     it("redirects to Google with offline access, consent, PKCE S256 and the manifest's Gmail scopes", async () => {
-      const authUrl = await start(t.tokens.viewer);
+      // ?connector=gmail, as the dashboard's Connect button sends: Google is asked for Gmail's scopes only.
+      const authUrl = await start(t.tokens.viewer, { connector: "gmail" });
       const params = Object.fromEntries(authUrl.searchParams);
 
       expect(`${authUrl.origin}${authUrl.pathname}`).toBe(`${fake.baseUrl}/auth`);
@@ -135,7 +140,7 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
       // Stored hashed, bound to this user and tenant, for 10 minutes.
       const stateHash = createHash("sha256").update(params.state).digest("hex");
       const row = await prisma.oAuthState.findUniqueOrThrow({ where: { stateHash } });
-      expect([row.tenantId, row.userId, row.connectorId]).toEqual([t.tenantId, t.userIds.viewer, "google"]);
+      expect([row.tenantId, row.userId, row.connectorId]).toEqual([t.tenantId, t.userIds.viewer, "gmail"]);
       expect(row.expiresAt.getTime() - row.createdAt.getTime()).toBe(10 * 60 * 1000);
       expect(await prisma.oAuthState.count({ where: { stateHash: params.state } })).toBe(0);
     });

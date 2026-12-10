@@ -73,7 +73,8 @@ export interface ProviderSetupSpec {
 
 export const GOOGLE_SETUP: ProviderSetupSpec = {
   name: "Google",
-  purpose: "An OAuth client for connecting Google accounts (Gmail, Calendar) and Sign in with Google.",
+  purpose:
+    "An OAuth client for connecting Google accounts (Gmail, Calendar, Drive, Sheets) and Sign in with Google. Enable the Gmail, Calendar, Drive and Sheets APIs on its project.",
   fields: [
     {
       key: "clientId",
@@ -104,9 +105,33 @@ export const GITHUB_SETUP: ProviderSetupSpec = {
   verify: verifyGitHubApp,
 };
 
+export const DROPBOX_SETUP: ProviderSetupSpec = {
+  name: "Dropbox",
+  purpose:
+    "A Dropbox app (scoped access) for connecting Dropbox accounts. Give it the files.metadata.read, files.content.read, files.content.write, sharing.read and sharing.write permissions.",
+  fields: [
+    { key: "appKey", label: "App key", env: "DROPBOX_APP_KEY" },
+    { key: "appSecret", label: "App secret", env: "DROPBOX_APP_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/dropbox/callback"],
+  docsUrl: "https://www.dropbox.com/developers/apps/create",
+};
+
+export const HUBSPOT_SETUP: ProviderSetupSpec = {
+  name: "HubSpot",
+  purpose: "A HubSpot public app for connecting HubSpot accounts (CRM contacts, companies and deals).",
+  fields: [
+    { key: "clientId", label: "Client ID", env: "HUBSPOT_CLIENT_ID" },
+    { key: "clientSecret", label: "Client secret", env: "HUBSPOT_CLIENT_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/hubspot/callback"],
+  docsUrl: "https://developers.hubspot.com/docs/guides/apps/authentication/working-with-oauth",
+};
+
 export const SLACK_SETUP: ProviderSetupSpec = {
   name: "Slack",
-  purpose: "A Slack app that posts approval requests to a channel, where reviewers approve or deny them.",
+  purpose:
+    "A Slack app that posts approval requests to a channel, and lets people connect Slack so agents can read and post messages as them.",
   fields: [
     {
       key: "clientId",
@@ -118,7 +143,7 @@ export const SLACK_SETUP: ProviderSetupSpec = {
     { key: "clientSecret", label: "Client secret", env: "SLACK_CLIENT_SECRET", secret: true },
     { key: "signingSecret", label: "Signing secret", env: "SLACK_SIGNING_SECRET", secret: true },
   ],
-  callbackPaths: ["/v1/dashboard/slack/callback"],
+  callbackPaths: ["/v1/dashboard/slack/callback", "/v1/connections/slack/callback"],
   docsUrl: "https://api.slack.com/apps",
   // No live check: oauth.v2.access looks at the code before the client, so a request with a made-up
   // code answers invalid_code whatever the client id and secret are (tried December 2026), and the
@@ -126,15 +151,74 @@ export const SLACK_SETUP: ProviderSetupSpec = {
   // is the check.
 };
 
+export const ATLASSIAN_SETUP: ProviderSetupSpec = {
+  name: "Atlassian",
+  purpose:
+    "An OAuth 2.0 (3LO) app for connecting Jira. Give it the Jira API permissions read:jira-work, write:jira-work and read:jira-user.",
+  fields: [
+    { key: "clientId", label: "Client ID", env: "ATLASSIAN_CLIENT_ID" },
+    { key: "clientSecret", label: "Secret", env: "ATLASSIAN_CLIENT_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/atlassian/callback"],
+  docsUrl: "https://developer.atlassian.com/console/myapps/",
+};
+
+export const MICROSOFT_SETUP: ProviderSetupSpec = {
+  name: "Microsoft",
+  purpose:
+    "A Microsoft Entra app registration (any account type) for connecting Outlook Mail and Outlook Calendar. Give it the delegated Microsoft Graph permissions offline_access, User.Read, Mail.Read, Mail.ReadWrite, Mail.Send, Calendars.Read and Calendars.ReadWrite.",
+  fields: [
+    {
+      key: "clientId",
+      label: "Application (client) ID",
+      env: "MICROSOFT_CLIENT_ID",
+      pattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      patternHint: "Microsoft application IDs are GUIDs, like 00000000-0000-0000-0000-000000000000.",
+    },
+    { key: "clientSecret", label: "Client secret value", env: "MICROSOFT_CLIENT_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/microsoft/callback"],
+  docsUrl: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+};
+
+export const NOTION_SETUP: ProviderSetupSpec = {
+  name: "Notion",
+  purpose:
+    "A public Notion integration for connecting Notion workspaces. Give it the Read content, Insert content and Update content capabilities.",
+  fields: [
+    { key: "clientId", label: "OAuth client ID", env: "NOTION_CLIENT_ID" },
+    { key: "clientSecret", label: "OAuth client secret", env: "NOTION_CLIENT_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/notion/callback"],
+  docsUrl: "https://www.notion.so/profile/integrations",
+};
+
+export const LINEAR_SETUP: ProviderSetupSpec = {
+  name: "Linear",
+  purpose: "A Linear OAuth application for connecting Linear workspaces (issues and comments).",
+  fields: [
+    { key: "clientId", label: "Client ID", env: "LINEAR_CLIENT_ID" },
+    { key: "clientSecret", label: "Client secret", env: "LINEAR_CLIENT_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/linear/callback"],
+  docsUrl: "https://linear.app/settings/api/applications/new",
+};
+
 /**
- * Every provider the dashboard can configure, in the order the setup form lists them. Google and
- * GitHub are connect providers (their registry entries point here too); Slack is not one (it sends
- * approvals, it does not connect accounts), so it is only listed here.
+ * Every provider the dashboard can configure, in the order the setup form lists them. Google, GitHub
+ * and Slack are connect providers (their registry entries point here too); Slack's app also sends
+ * approval requests.
  */
 export const PROVIDER_SETUPS: Readonly<Record<string, ProviderSetupSpec>> = {
   google: GOOGLE_SETUP,
   github: GITHUB_SETUP,
+  dropbox: DROPBOX_SETUP,
   slack: SLACK_SETUP,
+  atlassian: ATLASSIAN_SETUP,
+  hubspot: HUBSPOT_SETUP,
+  microsoft: MICROSOFT_SETUP,
+  notion: NOTION_SETUP,
+  linear: LINEAR_SETUP,
 };
 
 /** The setup spec for a provider id, if the dashboard can configure it. */

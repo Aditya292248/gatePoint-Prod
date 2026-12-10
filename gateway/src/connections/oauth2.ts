@@ -1,6 +1,6 @@
 /**
  * The generic OAuth 2.0 "Connect account" flow: one helper for every provider whose sign-in is a
- * plain authorization code grant (Google today; Microsoft, Notion, Linear and the like next). A
+ * plain authorization code grant (Google, Microsoft, Notion, Linear, HubSpot, Dropbox, Atlassian, Slack). A
  * provider is a definition (OAuth2ProviderDefinition): its endpoints and client from the gateway
  * config, the scopes it always asks for, PKCE or not, how its client authenticates at the token
  * endpoint, how to read its token response, and how to learn which account signed in. The helper
@@ -99,6 +99,12 @@ export interface OAuth2ProviderDefinition {
   tokenHeaders?: Readonly<Record<string, string>>;
   /** Extra authorization URL parameters (Google's access_type=offline, prompt=consent, ...). */
   authorizeParams?: Readonly<Record<string, string>>;
+  /**
+   * The authorization URL parameter that carries the scopes, and how they are joined. Default
+   * "scope", space separated (RFC 6749). Slack asks for user-token scopes as user_scope, comma separated.
+   */
+  scopeParam?: string;
+  scopeSeparator?: string;
   /** Reads the token response. Default: RFC 6749 §5.1 (access_token, refresh_token, expires_in, scope). */
   parseTokens?(body: unknown): OAuth2TokenSet | undefined;
   /**
@@ -118,6 +124,22 @@ export interface OAuth2ProviderDefinition {
    * used until the provider refuses it.
    */
   refreshToken: "required" | "optional";
+  /**
+   * Revokes a connection's grant on disconnect, for a provider whose revoke endpoint is not the RFC
+   * 7009 form revokeUrl sends (a DELETE, or the token as a Bearer header). `with` says which token it
+   * needs: for "access_token" the helper first trades the vaulted refresh token for a fresh one.
+   * Returns whether the provider accepted it. Best effort: a failure is logged and disconnect goes on.
+   */
+  revokeToken?: {
+    with: "access_token" | "refresh_token";
+    revoke(token: string, client: OAuth2ClientConfig): Promise<boolean>;
+  };
+}
+
+/** A fetch for a provider's own revoke endpoint, with the helper's timeout; true for a 2xx answer. */
+export async function revokeRequest(url: string, init: RequestInit, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
+  return response.ok;
 }
 
 export type OAuth2AuthorizationErrorCode =
@@ -376,6 +398,19 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     if (returnPath === undefined) {
       throw new HttpError(400, "invalid_return_to", "return_to must be a relative path in the web app.");
     }
+    // A provider that serves several connectors (Google: Gmail, Calendar, Drive, Sheets) is connected
+    // one connector at a time, so a bare link cannot ask for all of them at once (full Drive access
+    // included) and land the user on a consent screen for more than they meant to connect.
+    if (input.connectorId === undefined) {
+      const served = await connectorsFor();
+      if (served.length > 1) {
+        throw new HttpError(
+          400,
+          "connector_required",
+          `${definition.name} serves ${served.map((manifest) => manifest.id).join(", ")}: name one with ?connector=.`,
+        );
+      }
+    }
     const scopes = await scopesFor(input.connectorId);
     const state = randomBytes(32).toString("base64url");
     // 64 characters, inside RFC 7636's 43-128. Stored even without PKCE (the column is required).
@@ -404,7 +439,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       client_id: client.clientId,
       redirect_uri: client.redirectUri,
       response_type: "code",
-      ...(scopes.length ? { scope: scopes.join(" ") } : {}),
+      ...(scopes.length ? { [definition.scopeParam ?? "scope"]: scopes.join(definition.scopeSeparator ?? " ") } : {}),
       ...definition.authorizeParams,
       state,
       ...(definition.pkce
@@ -653,8 +688,46 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     return { connection, created: true };
   }
 
-  async function revokeUpstream(client: OAuth2ClientConfig, token: string, log: Logger): Promise<boolean> {
-    if (!client.revokeUrl) return false;
+  // The token a definition's own revokeToken needs: the refresh token, or a fresh access token traded
+  // for it (the vaulted access token, for a provider without refresh tokens).
+  async function tokenToRevoke(
+    client: OAuth2ClientConfig,
+    stored: { accessToken?: string; refreshToken?: string },
+    needs: "access_token" | "refresh_token",
+  ): Promise<string | undefined> {
+    if (needs === "refresh_token") return stored.refreshToken;
+    if (!stored.refreshToken) return stored.accessToken;
+    const { status, body } = await post(
+      client.tokenUrl,
+      { grant_type: "refresh_token", refresh_token: stored.refreshToken },
+      client,
+      true,
+    );
+    // The refresh failed (the grant may already be gone): the vaulted access token, if any, may still work.
+    return (status === 200 ? parseTokens(body)?.accessToken : undefined) ?? stored.accessToken;
+  }
+
+  async function revokeUpstream(
+    client: OAuth2ClientConfig,
+    stored: { accessToken?: string; refreshToken?: string },
+    log: Logger,
+  ): Promise<boolean> {
+    const own = definition.revokeToken;
+    if (own) {
+      try {
+        const token = await tokenToRevoke(client, stored, own.with);
+        if (token && (await own.revoke(token, client))) return true;
+        log.warn(`${definition.name} token revocation was refused`);
+      } catch (error) {
+        log.warn(
+          { err: error instanceof Error ? error.message : String(error) },
+          `${definition.name} token revocation failed`,
+        );
+      }
+      return false;
+    }
+    const token = stored.refreshToken ?? stored.accessToken;
+    if (!client.revokeUrl || !token) return false;
     try {
       const { status } = await post(client.revokeUrl, { token }, client, definition.clientAuth === "basic");
       if (status === 200) return true;
@@ -703,8 +776,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     const client = clientOrNull();
     try {
       const stored = vaultedTokenSchema.safeParse(await getCredential(ref));
-      const token = stored.success ? (stored.data.refreshToken ?? stored.data.accessToken) : undefined;
-      if (token && client) upstreamRevoked = await revokeUpstream(client, token, child);
+      if (stored.success && client) upstreamRevoked = await revokeUpstream(client, stored.data, child);
     } catch (error) {
       // An undecryptable credential is deleted below all the same.
       child.warn(

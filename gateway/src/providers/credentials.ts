@@ -60,7 +60,8 @@ function fromEnvironment(id: string, spec: ProviderSetupSpec): ProviderValues | 
     if (!config) return null;
     return Object.fromEntries(spec.fields.map((field) => [field.key, String(config[field.key] ?? "")]));
   }
-  // A provider config.ts does not parse yet: its fields' variables, all or nothing as config.ts does.
+  // A provider config.ts does not parse: its fields' variables. Any one of them set means the
+  // environment owns the provider; config.ts refuses to start with only one of a client id and secret.
   const values = spec.fields.map((field) => [field.key, process.env[field.env]?.trim() ?? ""] as const);
   return values.some(([, value]) => value) ? Object.fromEntries(values) : null;
 }

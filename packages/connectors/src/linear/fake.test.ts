@@ -226,7 +226,7 @@ describe("FakeLinearExecutor", () => {
 describe("unscoped search", () => {
   // Required negative case: a search with no team was decided with team_key "", which no "Block SEC" or
   // "only ENG" rule matches. It must not hand back SEC's (private) issues, or an ENG issue with a
-  // security label, so they are withheld and counted.
+  // security label, so they are left out, and not counted (a count would say they matched).
   it("does not return a private team's issue or a confidential one", async () => {
     const executor = FakeLinearExecutor.demo();
     const unscoped = await executor.run("linear.search_issues", { state: "all", first: 50 });
@@ -234,18 +234,18 @@ describe("unscoped search", () => {
     expect(shown.map((issue) => issue.identifier).sort()).toEqual(["ENG-40", "ENG-41", "ENG-42"]);
     expect(shown.some((issue) => issue.team === "SEC")).toBe(false);
     // SEC-11 to SEC-14 (private team) and ENG-43 (Security label).
-    expect(unscoped.result).toMatchObject({ withheld: 5 });
+    expect(unscoped.result).not.toHaveProperty("withheld");
     expect(unscoped.facts).toEqual({ team_key: "", searches_all_teams: true });
 
     const bySsrf = await executor.run("linear.search_issues", { query: "SSRF" });
-    expect(bySsrf.result).toEqual({ issues: [], withheld: 1 });
+    expect(bySsrf.result).toEqual({ issues: [] });
   });
 
   it("returns them when the search names the team, so team rules decide", async () => {
     const executor = FakeLinearExecutor.demo();
     const scoped = await executor.run("linear.search_issues", { team: "SEC", query: "SSRF" });
     expect(scoped.facts).toEqual({ team_key: "SEC", searches_all_teams: false });
-    expect(scoped.result).toMatchObject({ issues: [{ identifier: "SEC-13" }], withheld: 0 });
+    expect(scoped.result).toMatchObject({ issues: [{ identifier: "SEC-13" }] });
   });
 });
 
@@ -283,7 +283,7 @@ describe("an issue with more labels than one page", () => {
     expect(update.facts).toMatchObject({ issue_is_confidential: true });
 
     const search = await executor.run("linear.search_issues", { query: "dark mode" });
-    expect(search.result).toEqual({ issues: [], withheld: 1 });
+    expect(search.result).toEqual({ issues: [] });
   });
 });
 

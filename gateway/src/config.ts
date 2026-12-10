@@ -576,6 +576,28 @@ function parseHttpUrl(name: string, value: string, production: boolean, issues: 
 }
 
 /**
+ * The client id and secret of the providers read through providers/credentials.ts rather than parsed
+ * here. Like Google's, they are set together or not at all: one alone would make the environment own
+ * the provider (so the dashboard's values are ignored) with half a client, which is never configured.
+ */
+const PROVIDER_VARIABLE_PAIRS = [
+  ["MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET"],
+  ["NOTION_CLIENT_ID", "NOTION_CLIENT_SECRET"],
+  ["LINEAR_CLIENT_ID", "LINEAR_CLIENT_SECRET"],
+  ["HUBSPOT_CLIENT_ID", "HUBSPOT_CLIENT_SECRET"],
+  ["ATLASSIAN_CLIENT_ID", "ATLASSIAN_CLIENT_SECRET"],
+  ["DROPBOX_APP_KEY", "DROPBOX_APP_SECRET"],
+] as const;
+
+function checkProviderVariablePairs(source: NodeJS.ProcessEnv, issues: string[]): void {
+  for (const [id, secret] of PROVIDER_VARIABLE_PAIRS) {
+    if (Boolean(optional(source[id])) !== Boolean(optional(source[secret]))) {
+      issues.push(`${id} and ${secret} must be set together (or both left unset).`);
+    }
+  }
+}
+
+/**
  * Reads the GOOGLE_* variables. Unset (or empty) client id and secret mean "not configured";
  * setting only one of them is an error. Endpoint overrides must be https in production.
  */
@@ -1002,6 +1024,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   const vault = parseVaultKeyring(source, issues);
 
   const google = parseGoogleOAuth(source, issues);
+  checkProviderVariablePairs(source, issues);
 
   const googleSignInFake = (() => {
     const value = optional(raw.GOOGLE_SIGNIN_FAKE)?.toLowerCase();

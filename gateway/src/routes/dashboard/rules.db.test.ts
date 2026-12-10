@@ -5,7 +5,7 @@
 // cell whose policy was written as JSON is a 409, and seeding twice creates nothing.
 import type { Express } from "express";
 import type { PrismaClient } from "@prisma/client";
-import { GMAIL_SCOPES } from "@gatepoint/connectors";
+import { CONNECTORS, GMAIL_SCOPES } from "@gatepoint/connectors";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -31,7 +31,19 @@ const GITHUB_ACTIONS = [
   "github.commit_file",
   "github.delete_branch",
 ];
-const ACTIONS = [...GMAIL_ACTIONS, ...GITHUB_ACTIONS];
+// Every connector the gateway lists, in order. Gmail's and GitHub's actions are pinned above, and the
+// tests below pin their defaults, verbs and dashboard entries by hand; the other connectors' are
+// checked against their manifests' risk tiers with this table, written out here rather than imported.
+const ACTIONS = CONNECTORS.flatMap((manifest) => manifest.actions.map((action) => action.id));
+
+it("lists Gmail's and GitHub's actions first, as pinned", () => {
+  expect(ACTIONS.slice(0, GMAIL_ACTIONS.length + GITHUB_ACTIONS.length)).toEqual([...GMAIL_ACTIONS, ...GITHUB_ACTIONS]);
+});
+const TIER_DEFAULT: Record<string, string> = { READ: "ALLOW", WRITE: "ASK", DESTRUCTIVE: "BLOCK" };
+const TIER_OF = Object.fromEntries(
+  CONNECTORS.flatMap((manifest) => manifest.actions.map((action) => [action.id, action.riskTier])),
+);
+const PINNED_CONNECTORS = new Set(["gmail", "github"]);
 
 interface CellBody {
   agent_key: string;
@@ -83,7 +95,9 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
   describe("risk-tier defaults", () => {
     it("seeds one * cell and one compiled policy per action", async () => {
       const cells = await prisma.ruleGridCell.findMany({ where: { tenantId: a.tenantId } });
-      expect(Object.fromEntries(cells.map((cell) => [cell.actionId, [cell.agentKey, cell.effect]]))).toEqual({
+      const seeded = Object.fromEntries(cells.map((cell) => [cell.actionId, [cell.agentKey, cell.effect]]));
+      expect(Object.keys(seeded).sort()).toEqual([...ACTIONS].sort());
+      expect(seeded).toMatchObject({
         "gmail.search_messages": ["*", "ALLOW"],
         "gmail.get_message": ["*", "ALLOW"],
         "gmail.create_draft": ["*", "ASK"],
@@ -98,9 +112,10 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "github.commit_file": ["*", "ASK"],
         "github.delete_branch": ["*", "BLOCK"],
       });
-      expect((await gridPolicies(a.tenantId)).map((p) => [p.policyIdentifier, p.version, p.isEnabled])).toEqual(
-        [...ACTIONS].sort().map((action) => [`grid:*:${action}`, 1, true]),
-      );
+      // Every other connector's actions start from their risk tier: read Allow, write Ask, destructive Block.
+      for (const action of ACTIONS) expect(seeded[action], action).toEqual(["*", TIER_DEFAULT[TIER_OF[action]]]);
+      const policies = (await gridPolicies(a.tenantId)).map((p) => [p.policyIdentifier, p.version, p.isEnabled]);
+      expect(policies.sort()).toEqual(ACTIONS.map((action) => [`grid:*:${action}`, 1, true]).sort());
     });
 
     it("is idempotent: seeding and the backfill again create nothing", async () => {
@@ -128,6 +143,47 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         await cleanupTenants(prisma, [tenantId]);
       }
     });
+
+    it("backfills the new connectors' actions on an existing workspace, leaving its own rules alone", async () => {
+      // A workspace from before the other connectors were listed: only Gmail's and GitHub's cells,
+      // with one rule its admin changed.
+      const { tenantId } = await seedTenant(prisma, "grid-existing");
+      try {
+        await prisma.$transaction((tx) => seedGridDefaults(tx, tenantId));
+        const added = ACTIONS.filter((action) => !PINNED_CONNECTORS.has(action.split(".")[0]));
+        expect(added.length).toBeGreaterThan(50);
+        await prisma.ruleGridCell.deleteMany({ where: { tenantId, actionId: { in: added } } });
+        await prisma.policy.deleteMany({
+          where: { tenantId, policyIdentifier: { in: added.map((action) => `grid:*:${action}`) } },
+        });
+        await prisma.ruleGridCell.updateMany({
+          where: { tenantId, actionId: "gmail.forward" },
+          data: { effect: "BLOCK" },
+        });
+
+        expect(await backfillGridDefaults(prisma, { tenantIds: [tenantId] })).toEqual({
+          tenants: 1,
+          cellsCreated: added.length,
+          failedTenantIds: [],
+        });
+
+        const cells = await prisma.ruleGridCell.findMany({ where: { tenantId, agentKey: "*" } });
+        const effects = Object.fromEntries(cells.map((cell) => [cell.actionId, cell.effect]));
+        for (const action of added) expect(effects[action], action).toBe(TIER_DEFAULT[TIER_OF[action]]);
+        expect(effects["notion.archive_page"]).toBe("BLOCK");
+        expect(effects["outlook_mail.send"]).toBe("ASK");
+        expect(effects["drive.search_files"]).toBe("ALLOW");
+        // The admin's own change stays.
+        expect(effects["gmail.forward"]).toBe("BLOCK");
+        expect(
+          await prisma.policy.count({
+            where: { tenantId, isEnabled: true, policyIdentifier: { in: added.map((action) => `grid:*:${action}`) } },
+          }),
+        ).toBe(added.length);
+      } finally {
+        await cleanupTenants(prisma, [tenantId]);
+      }
+    });
   });
 
   describe("GET /v1/dashboard/rules", () => {
@@ -137,13 +193,14 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
       expect(response.status, JSON.stringify(response.body)).toBe(200);
       expect(response.body.actions.map((action: { id: string }) => action.id)).toEqual(ACTIONS);
       // Each connector describes itself from its manifest, so the dashboard needs no per-connector code.
-      expect(response.body.connectors).toEqual([
+      expect(response.body.connectors.slice(0, 2)).toEqual([
         {
           id: "gmail",
           name: "Gmail",
           description: expect.stringContaining("email"),
           verb_labels: { read: "Read email", create: "Create draft", send: "Forward email" },
           icon: "mail",
+          status: null,
           connect: { provider: "google", path: "/v1/connections/google/start", available: expect.any(Boolean) },
         },
         {
@@ -157,9 +214,35 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
             delete: "Delete branches",
           },
           icon: "github",
+          status: null,
           connect: { provider: "github", path: "/v1/connections/github/start", available: expect.any(Boolean) },
         },
       ]);
+      // Every other connector is listed in CONNECTORS order, marked beta, with its own sign-in.
+      const listed = response.body.connectors as Array<{
+        id: string;
+        status: string | null;
+        connect: { path: string };
+      }>;
+      expect(listed.map((connector) => connector.id)).toEqual(CONNECTORS.map((manifest) => manifest.id));
+      for (const manifest of CONNECTORS.filter((m) => !PINNED_CONNECTORS.has(m.id))) {
+        expect(
+          listed.find((connector) => connector.id === manifest.id),
+          manifest.id,
+        ).toEqual({
+          id: manifest.id,
+          name: manifest.name,
+          description: manifest.description,
+          verb_labels: manifest.verbLabels,
+          icon: manifest.icon ?? "plug",
+          status: "beta",
+          connect: {
+            provider: manifest.connect!.provider,
+            path: `/v1/connections/${manifest.connect!.provider}/start`,
+            available: expect.any(Boolean),
+          },
+        });
+      }
       expect(response.body.actions.find((action: { id: string }) => action.id === "gmail.forward").scopes).toEqual([
         GMAIL_SCOPES.send,
         GMAIL_SCOPES.readonly,
@@ -168,7 +251,7 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         Object.fromEntries(
           response.body.actions.map((action: { id: string; verb: string }) => [action.id, action.verb]),
         ),
-      ).toEqual({
+      ).toMatchObject({
         "gmail.search_messages": "read",
         "gmail.get_message": "read",
         "gmail.create_draft": "create",
@@ -182,6 +265,20 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "github.commit_file": "send",
         "github.delete_branch": "delete",
       });
+      // Every action of every connector comes with its manifest's verb, tier default and description,
+      // which the connector page shows.
+      const served = new Map(
+        (
+          response.body.actions as Array<{ id: string; verb: string; description?: string; default_effect: string }>
+        ).map((action) => [action.id, action]),
+      );
+      for (const action of CONNECTORS.flatMap((manifest) => manifest.actions)) {
+        expect(served.get(action.id), action.id).toMatchObject({
+          verb: action.verb,
+          description: action.description,
+          default_effect: TIER_DEFAULT[action.riskTier],
+        });
+      }
       // A VIEWER sees the grid but cannot change it.
       expect(response.body.can_edit).toBe(false);
       expect(response.body.agents.map((agent: { key: string }) => agent.key)).toEqual(

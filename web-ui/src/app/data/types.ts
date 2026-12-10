@@ -83,6 +83,8 @@ export interface Tool {
   verbLabels: Partial<Record<VerbId, string>>;
   /** How to connect an account from the dashboard; null until the connector has a connect flow. */
   connect: ToolConnect | null;
+  /** "beta": listed and runnable, but not yet tested against the real service (from the manifest). */
+  status?: 'beta';
 }
 
 export interface ToolConnect {

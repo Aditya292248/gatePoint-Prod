@@ -12,6 +12,7 @@ import {
   gridConditionFormatProblem,
   gridConditionKindProblem,
   gridConditionsSchema,
+  policyDocumentSchema,
   type GridCondition,
   type GridEffect,
 } from "@gatepoint/policy";
@@ -294,6 +295,11 @@ export async function removeCustomPolicy(
  * effect, are left alone, so running it again (or for a new action) only fills gaps. An enabled
  * grid policy that already exists without a cell was written by hand: it is kept, and the new
  * cell is flagged custom.
+ *
+ * A fixed number of queries whatever the number of actions (read the cells, read the policies, write
+ * the missing policies, write the cells), so seeding every connector's actions fits in the sign-up
+ * transaction. Each policy is written as savePolicyVersion would write version 1 (or the next number
+ * after a disabled one), without a decision-log entry.
  * Returns the number of cells created.
  */
 export async function seedGridDefaults(db: Db, tenantId: string): Promise<number> {
@@ -302,42 +308,67 @@ export async function seedGridDefaults(db: Db, tenantId: string): Promise<number
     select: { actionId: true },
   });
   const seeded = new Set(existing.map((cell) => cell.actionId));
-  let created = 0;
+  const missing = gridActions().filter((action) => !seeded.has(action.id));
+  if (missing.length === 0) return 0;
 
-  for (const action of gridActions()) {
-    if (seeded.has(action.id)) continue;
+  const cells: GridCell[] = missing.map((action) => ({
+    tenantId,
+    agentKey: GRID_ANY_AGENT,
+    actionId: action.id,
+    effect: gridDefaultEffect(action),
+    conditions: [],
+  }));
+  const identifiers = cells.map((cell) => gridPolicyIdentifier(cell.agentKey, cell.actionId));
+  const versions = await db.policy.findMany({
+    where: { tenantId, policyIdentifier: { in: identifiers } },
+    select: { policyIdentifier: true, version: true, isEnabled: true },
+  });
+  const enabled = new Set(versions.filter((row) => row.isEnabled).map((row) => row.policyIdentifier));
+  const highest = new Map<string, number>();
+  for (const row of versions) {
+    highest.set(row.policyIdentifier, Math.max(highest.get(row.policyIdentifier) ?? 0, row.version));
+  }
 
-    const cell: GridCell = {
-      tenantId,
-      agentKey: GRID_ANY_AGENT,
-      actionId: action.id,
-      effect: gridDefaultEffect(action),
-      conditions: [],
-    };
-    const policyIdentifier = gridPolicyIdentifier(cell.agentKey, cell.actionId);
-    const current = await db.policy.findFirst(latestEnabledPolicyQuery(tenantId, policyIdentifier));
-    const custom = isCustomCell(null, current);
+  // A default the gateway seeds is not a rule change anyone made, so it is not in the decision log.
+  const policies = cells
+    .filter((cell) => !enabled.has(gridPolicyIdentifier(cell.agentKey, cell.actionId)))
+    .map((cell) => {
+      const document = compileGridCell(cell);
+      const policy = policyDocumentSchema.parse(document);
+      return {
+        policyIdentifier: policy.policy_id,
+        // Disabled versions keep their numbers, so continue after the highest one.
+        version: (highest.get(policy.policy_id) ?? 0) + 1,
+        tenantId,
+        agentId: policy.scope.agent_id === "*" ? null : policy.scope.agent_id,
+        toolId: policy.scope.tool_id === "*" ? null : policy.scope.tool_id,
+        name: policy.name,
+        description: policy.description,
+        schemaVersion: policy.schema_version,
+        policyJson: document as unknown as Prisma.InputJsonValue,
+        isEnabled: true,
+      };
+    });
+  if (policies.length) await db.policy.createMany({ data: policies });
 
-    if (!current) {
-      // A default the gateway seeds is not a rule change anyone made, so it is not in the decision log.
-      await savePolicyVersion(db, tenantId, compileGridCell(cell), { createIfMissing: true, recordAs: null });
-    }
-    await db.ruleGridCell.create({
-      data: {
+  await db.ruleGridCell.createMany({
+    data: cells.map((cell) => {
+      const policyIdentifier = gridPolicyIdentifier(cell.agentKey, cell.actionId);
+      return {
         tenantId,
         agentKey: cell.agentKey,
         actionId: cell.actionId,
         effect: cell.effect,
         conditions: [],
-        custom,
+        // An enabled policy that was already there was written by hand.
+        custom: enabled.has(policyIdentifier),
         compiledPolicyIdentifier: policyIdentifier,
         updatedByUserId: GRID_SYSTEM_USER,
-      },
-    });
-    created += 1;
-  }
+      };
+    }),
+  });
 
-  return created;
+  return cells.length;
 }
 
 /**

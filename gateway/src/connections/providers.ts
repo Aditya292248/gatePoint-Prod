@@ -12,13 +12,31 @@ import type { Connection } from "@prisma/client";
 
 import { getConfig, type Config } from "../config";
 import { providerConfig } from "../providers/credentials";
-import { GITHUB_SETUP, GOOGLE_SETUP, type ProviderSetupSpec } from "../providers/setup";
+import {
+  ATLASSIAN_SETUP,
+  DROPBOX_SETUP,
+  GITHUB_SETUP,
+  GOOGLE_SETUP,
+  HUBSPOT_SETUP,
+  LINEAR_SETUP,
+  MICROSOFT_SETUP,
+  NOTION_SETUP,
+  SLACK_SETUP,
+  type ProviderSetupSpec,
+} from "../providers/setup";
 import type { Logger } from "../lib/logger";
 import type { ConnectionRef, UpstreamFailure } from "../pipeline/connectorRegistry";
+import { atlassianProvider } from "./atlassian";
+import { dropboxProvider } from "./dropbox";
 import { revokeGitHubConnection } from "./github";
 import { googleProvider } from "./google";
+import { hubspotProvider } from "./hubspot";
 import { providerOfConnectionKey } from "./keys";
+import { linearProvider } from "./linear";
+import { microsoftProvider } from "./microsoft";
+import { notionProvider } from "./notion";
 import { oauth2ConnectionFailure, type OAuth2Provider } from "./oauth2";
+import { slackConnectProvider } from "./slack";
 
 export interface ConnectProviderEntry {
   /** "Google": how the dashboard and messages name the account. */
@@ -49,9 +67,12 @@ export interface ConnectProviderEntry {
    * What an admin fills in to configure the provider from the dashboard (providers/setup.ts): its
    * fields and their environment variables, callback URLs and where to create the app. A provider
    * with a setup block gets the dashboard form and GET/PUT /v1/admin/providers with no UI or route
-   * code. Also list it in PROVIDER_SETUPS, and read its config through providerConfig(): turning
-   * the values into a typed config is still per provider (ENV_CONFIG in providers/credentials.ts and
-   * providerConfigFromCredentials in config.ts).
+   * code. Also list it in PROVIDER_SETUPS, and read its values with providerCredentials(), which
+   * takes them from the environment (the spec's variables) or else the dashboard. Only Google,
+   * GitHub and Slack also have a typed config (ENV_CONFIG in providers/credentials.ts and
+   * providerConfigFromCredentials in config.ts); a new provider builds its client from the values,
+   * as connections/linear.ts does, and lists its client id and secret in PROVIDER_VARIABLE_PAIRS in
+   * config.ts.
    */
   setup?: ProviderSetupSpec;
 }
@@ -82,6 +103,15 @@ export const CONNECT_PROVIDER_REGISTRY: Readonly<Partial<Record<ConnectProvider,
     // Its tool calls run on a hand-written adapter (pipeline/connectors/github.ts) with GitHub App tokens.
     revoke: (connection, log, actor) => revokeGitHubConnection(connection, log, actor),
   },
+  // A user token from the Slack app that also sends approval requests (one setup for both).
+  slack: { ...oauth2Entry(slackConnectProvider), setup: SLACK_SETUP },
+  atlassian: { ...oauth2Entry(atlassianProvider), setup: ATLASSIAN_SETUP },
+  dropbox: { ...oauth2Entry(dropboxProvider), setup: DROPBOX_SETUP },
+  hubspot: { ...oauth2Entry(hubspotProvider), setup: HUBSPOT_SETUP },
+  // One Microsoft account serves Outlook Mail and Outlook Calendar, as one Google account serves Gmail and the rest.
+  microsoft: { ...oauth2Entry(microsoftProvider), setup: MICROSOFT_SETUP },
+  notion: { ...oauth2Entry(notionProvider), setup: NOTION_SETUP },
+  linear: { ...oauth2Entry(linearProvider), setup: LINEAR_SETUP },
 };
 
 /**

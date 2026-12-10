@@ -197,11 +197,14 @@ export class FakeLinearClient implements LinearClient {
   }
 
   // Moves an issue to another team, as a workspace member could at any time. Linear gives it a new
-  // identifier in that team; the old one stops resolving in the fake.
+  // identifier in that team; the old one stops resolving in the fake. Labels of the old team are
+  // dropped, as Linear drops them: only workspace labels and the new team's own stay.
   moveIssue(idOrIdentifier: string, teamKey: string): string {
     const issue = this.findIssue(idOrIdentifier);
     if (!issue) throw new Error(`No issue ${idOrIdentifier}`);
     const team = this.teamByRef(teamKey);
+    const kept = new Set(this.teamLabels(team).map((label) => label.id));
+    issue.labelIds = issue.labelIds.filter((id) => kept.has(id));
     issue.number = this.nextNumber(team.id);
     issue.teamId = team.id;
     issue.stateId = team.states[0].id;

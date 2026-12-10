@@ -54,6 +54,14 @@ export interface FactDeclaration {
   // since the request explains (factDriftExplained); any other difference is a real change upstream
   // and needs a fresh approval (facts_changed). Without it, any difference does.
   countsDownEveryMs?: number;
+  // For a text fact that is "" when the call is not narrowed to one value (a search of every
+  // project): such a call can reach any value, so a Block or Ask rule naming values of the fact also
+  // applies to it, and an Allow rule never does (see compileGridCell in the gateway).
+  emptyMeansAll?: true;
+  // Another fact of the same action, of the same kind and format, that a rule on this one must hold
+  // for too: a move's source folder and the folder it moves into. A Block or Ask rule applies when
+  // either matches, an Allow rule only when both do.
+  alsoChecks?: string;
 }
 
 // Clock difference between the request and the check that factDriftExplained tolerates.
@@ -203,7 +211,17 @@ export type AnyActionDefinition<TClient = any> = ActionDefinition<any, any, TCli
 // them in, and the gateway route that starts it (a browser navigation that returns to the web app
 // with ?connected=<connector id> or ?error=<code>&connector=<connector id>). A connector without one
 // is listed in the dashboard but cannot be connected there yet.
-export const CONNECT_PROVIDERS = ["google", "github", "microsoft", "notion", "linear"] as const;
+export const CONNECT_PROVIDERS = [
+  "google",
+  "github",
+  "microsoft",
+  "notion",
+  "linear",
+  "slack",
+  "atlassian",
+  "dropbox",
+  "hubspot",
+] as const;
 export type ConnectProvider = (typeof CONNECT_PROVIDERS)[number];
 
 export interface ConnectorConnect {
@@ -225,6 +243,9 @@ export interface ConnectorManifest<TClient = unknown> {
   connect?: ConnectorConnect;
   // The dashboard icon, by name (CONNECTOR_ICONS). Default "plug".
   icon?: ConnectorIcon;
+  // "beta": the connector is listed and runs, but has not been tested against the real service yet;
+  // the dashboard marks it. Omitted for a connector that has been.
+  status?: ConnectorStatus;
   // What the tools return that other people wrote, for the MCP instructions' untrusted-content line
   // ("emails", "event descriptions").
   untrustedContent?: string;
@@ -235,6 +256,9 @@ export interface ConnectorManifest<TClient = unknown> {
   // The real upstream client, for a gateway that runs this connector without a hand-written adapter.
   client?: ConnectorClientKit<TClient>;
 }
+
+export const CONNECTOR_STATUSES = ["beta"] as const;
+export type ConnectorStatus = (typeof CONNECTOR_STATUSES)[number];
 
 // Icon names the dashboard knows. A connector picks one; an unknown name shows "plug".
 export const CONNECTOR_ICONS = [
@@ -253,6 +277,9 @@ export interface ConnectorClientOptions {
   // A current access token for the connection, from the gateway's credential vault. forceRefresh:
   // the upstream refused the last one, so fetch a new one rather than the cached token.
   getAccessToken(options?: { forceRefresh?: boolean }): Promise<string>;
+  // The connection's account id at the provider (Connection.externalAccountId), for a client that
+  // must stay on what the connection was made for (Jira: its site).
+  accountId?(): Promise<string>;
 }
 
 // What an error a connector's client threw means for the call. "unauthorized" is a 401: the gateway

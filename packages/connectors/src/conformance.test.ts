@@ -189,6 +189,16 @@ describe.each(byAction(actions))("%s", (id, manifest, action) => {
         expect(fact.kind, `${id} derived.${name}`).toBe("number");
         expect(fact.countsDownEveryMs).toBeGreaterThan(0);
       }
+      // "" stands for "not narrowed" only on a text fact.
+      if (fact.emptyMeansAll) expect(fact.kind, `${id} derived.${name}`).toBe("text");
+      // The twin is another fact of this action that a rule's values fit the same way.
+      if (fact.alsoChecks !== undefined) {
+        const twin = action.facts[fact.alsoChecks];
+        expect(twin, `${id} derived.${name} alsoChecks ${fact.alsoChecks}`).toBeDefined();
+        expect(fact.alsoChecks).not.toBe(name);
+        expect([twin?.kind, twin?.format]).toEqual([fact.kind, fact.format]);
+        expect(twin?.alsoChecks, `${id} derived.${fact.alsoChecks} must not chain`).toBeUndefined();
+      }
     }
   });
 

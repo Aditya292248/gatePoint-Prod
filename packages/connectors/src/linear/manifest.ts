@@ -1,6 +1,8 @@
-import type { ConnectorManifest } from "../types.js";
+import { apiErrorKind, type ConnectorManifest } from "../types.js";
 import { archiveIssue, commentIssue, createIssue, getIssue, searchIssues, updateIssue } from "./actions.js";
-import type { LinearClient } from "./client.js";
+import { createLinearClient, LinearApiError, type LinearClient } from "./client.js";
+import { FakeLinearClient } from "./fake.js";
+import { demoLinear } from "./seed.js";
 
 export const linearConnector: ConnectorManifest<LinearClient> = {
   id: "linear",
@@ -15,4 +17,13 @@ export const linearConnector: ConnectorManifest<LinearClient> = {
     delete: "Archive issues",
   },
   connect: { provider: "linear", path: "/v1/connections/linear/start" },
+  icon: "list",
+  untrustedContent: "issue descriptions and comments",
+  // Listed in the dashboard and runnable, but not yet tested against the real service.
+  status: "beta",
+  fake: () => new FakeLinearClient(demoLinear()),
+  client: {
+    create: ({ getAccessToken }) => createLinearClient({ getAccessToken: () => getAccessToken() }),
+    errorKind: apiErrorKind(LinearApiError),
+  },
 };

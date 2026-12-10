@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CALENDAR_SCOPES } from "./calendar/client.js";
+import { CONNECTORS } from "./connectors.js";
 import { calendarConnector } from "./calendar/manifest.js";
 import { GITHUB_PERMISSIONS } from "./github/client.js";
 import { githubConnector } from "./github/manifest.js";
@@ -12,6 +13,7 @@ import { gmailConnector } from "./gmail/manifest.js";
 import {
   actionInputSchema,
   CONNECT_PROVIDERS,
+  CONNECTOR_STATUSES,
   conditionFields,
   defineAction,
   findAction,
@@ -239,5 +241,40 @@ describe("calendar condition fields", () => {
       ["args.description", "text"],
       ["args.location", "text"],
     ]);
+  });
+});
+
+describe("CONNECTORS", () => {
+  it("lists every connector, Gmail and GitHub first, each with a connect flow, fake and client", () => {
+    expect(CONNECTORS.map((manifest) => manifest.id)).toEqual([
+      "gmail",
+      "github",
+      "calendar",
+      "drive",
+      "sheets",
+      "outlook_mail",
+      "outlook_calendar",
+      "slack",
+      "notion",
+      "linear",
+      "jira",
+      "dropbox",
+      "hubspot",
+    ]);
+    for (const manifest of CONNECTORS) {
+      expect(manifest.connect, manifest.id).toBeDefined();
+      expect(manifest.fake, manifest.id).toBeTypeOf("function");
+      expect(manifest.description, manifest.id).toBeTruthy();
+    }
+  });
+
+  it("marks every connector but Gmail and GitHub beta: not yet tested against the real service", () => {
+    const status = Object.fromEntries(CONNECTORS.map((manifest) => [manifest.id, manifest.status ?? null]));
+    expect(status.gmail).toBeNull();
+    expect(status.github).toBeNull();
+    for (const manifest of CONNECTORS.filter((m) => m.id !== "gmail" && m.id !== "github")) {
+      expect(manifest.status, manifest.id).toBe("beta");
+    }
+    expect(CONNECTOR_STATUSES).toEqual(["beta"]);
   });
 });

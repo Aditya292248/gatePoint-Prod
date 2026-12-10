@@ -1,7 +1,8 @@
-// The connector contract, as one suite every connector runs through the real pipeline: Gmail and
-// GitHub (registered), the test-only Notes connector, and Google Calendar (merged as a package, added
-// here the way its wiring PR will add it). A connector joins by adding one fixture below; the cases
-// for lookups and approval-time changes run only for connectors whose actions have them.
+// The connector contract, as one suite connectors run through the real pipeline: Gmail, GitHub,
+// Calendar, Jira, Dropbox, HubSpot, Drive, Sheets, Outlook Mail, Outlook Calendar, Slack, Notion and
+// Linear (registered from CONNECTORS) and the test-only Notes connector. A connector joins by adding
+// one fixture below; the cases for lookups and approval-time changes run only for connectors whose
+// actions have them.
 //
 // Every connector client is wrapped in a probe that counts provider calls per connection and can make
 // the next call fail, so the cases can say "no provider call was made" and "this error maps to that
@@ -20,7 +21,12 @@ import {
   CALENDAR_DEMO_BOARD_MEETING_ID,
   CALENDAR_SCOPES,
   CalendarApiError,
+  DROPBOX_DEMO_PLAN_PATH,
+  DROPBOX_DEMO_PRESS_KIT_PATH,
+  DROPBOX_SCOPES,
+  DropboxApiError,
   FakeCalendarClient,
+  FakeDropboxClient,
   FakeGitHubClient,
   FakeGmailClient,
   GITHUB_DEMO_REPO,
@@ -29,7 +35,52 @@ import {
   GitHubApiError,
   GMAIL_SCOPES,
   GmailApiError,
+  JIRA_SCOPES,
+  JiraApiError,
+  type FakeJiraClient,
+  HUBSPOT_DEMO_IDS,
+  HUBSPOT_SCOPES,
+  HubSpotApiError,
   mcpToolName,
+  type FakeHubSpotClient,
+  DRIVE_DEMO_BOARD_DECK_ID,
+  DRIVE_DEMO_BOILERPLATE_ID,
+  DRIVE_DEMO_PRESS_KIT_FOLDER_ID,
+  DRIVE_DEMO_Q4_FOLDER_ID,
+  DRIVE_DEMO_ROOT_ID,
+  DRIVE_SCOPES,
+  DriveApiError,
+  type FakeDriveClient,
+  SHEETS_DEMO_CUSTOMERS_ID,
+  SHEETS_DEMO_CUSTOMERS_TAB,
+  SHEETS_SCOPES,
+  SheetsApiError,
+  type FakeSheetsClient,
+  OUTLOOK_MAIL_DEMO_PROMPT_MESSAGE_ID,
+  OUTLOOK_MAIL_SCOPES,
+  OutlookMailApiError,
+  type FakeOutlookMailClient,
+  OUTLOOK_CALENDAR_DEMO_BOARD_MEETING_ID,
+  OUTLOOK_CALENDAR_DEMO_ONE_ON_ONE_SERIES_IDS,
+  OUTLOOK_CALENDAR_SCOPES,
+  OutlookCalendarApiError,
+  type FakeOutlookCalendarClient,
+  SLACK_CONVERSATION_READ_SCOPES,
+  SLACK_DEMO_IDS,
+  SLACK_SCOPES,
+  SlackApiError,
+  type FakeSlackClient,
+  type SlackChannel,
+  NOTION_CAPABILITIES,
+  NOTION_DEMO_ENGINEERING_PAGE,
+  NOTION_DEMO_ONCALL_PAGE,
+  NOTION_DEMO_SHARED_WITH_VENDORS_PAGE,
+  NOTION_DEMO_VENDOR_ONBOARDING_PAGE,
+  NotionApiError,
+  type FakeNotionClient,
+  LINEAR_SCOPES,
+  LinearApiError,
+  type FakeLinearClient,
 } from "@gatepoint/connectors";
 import { MembershipRole, type PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -50,7 +101,7 @@ const probes = vi.hoisted(() => new Map<string, Probe>());
 
 vi.mock("./connectors", async (importOriginal) => {
   const original = await importOriginal<typeof import("./connectors")>();
-  const { CONNECTORS, calendarConnector } = await import("@gatepoint/connectors");
+  const { CONNECTORS } = await import("@gatepoint/connectors");
   const { createConnectorRegistry } = await import("./connectorRegistry");
   const { notesRegistration } = await import("../test/fakeNotesConnector");
 
@@ -84,7 +135,7 @@ vi.mock("./connectors", async (importOriginal) => {
       });
     },
   });
-  const registrations = [...original.registrationsFor([...CONNECTORS, calendarConnector]), notesRegistration];
+  const registrations = [...original.registrationsFor(CONNECTORS), notesRegistration];
   return { ...original, connectorRegistry: createConnectorRegistry(registrations.map(instrument)) };
 });
 
@@ -231,6 +282,375 @@ const FIXTURES: ContractFixture[] = [
           patch: { start: shift(event.start), end: shift(event.end) },
           sendUpdates: "none",
         });
+      },
+    },
+  },
+  {
+    connectorId: "jira",
+    connectionKey: "atlassian",
+    scopes: { partial: [JIRA_SCOPES.read], full: [JIRA_SCOPES.read, JIRA_SCOPES.write, JIRA_SCOPES.readUser] },
+    read: { actionId: "jira.search_issues", args: { project: "ENG" } },
+    hidden: { actionId: "jira.comment_issue", args: { issue: "ENG-1", body: "Hi" } },
+    write: { actionId: "jira.comment_issue", args: { issue: "ENG-1", body: "Seen it" } },
+    wrote: (client) => (client as FakeJiraClient).writes.some((write) => write.kind === "comment"),
+    errors: [
+      { error: () => new JiraApiError(500, "Jira broke"), code: "upstream_error" },
+      { error: () => new JiraApiError(504, "Slow", "timeout"), code: "upstream_timeout" },
+    ],
+    // The agent spells the project in lower case and the type in upper case: the facts are Jira's.
+    lookup: {
+      actionId: "jira.create_issue",
+      args: { project: "eng", issueType: "BUG", summary: "Broken" },
+      expect: { project_key: "ENG", issue_type: "bug" },
+    },
+    // The issue is moved to another project while the comment waits for approval.
+    targetChange: {
+      actionId: "jira.comment_issue",
+      args: { issue: "ENG-1", body: "Later" },
+      change: (client) => {
+        (client as FakeJiraClient).issue("ENG-1")!.projectKey = "SEC";
+      },
+    },
+  },
+  {
+    connectorId: "dropbox",
+    connectionKey: "dropbox",
+    scopes: { partial: [DROPBOX_SCOPES.metadataRead], full: Object.values(DROPBOX_SCOPES) },
+    read: { actionId: "dropbox.list_folder", args: { folder: "/Work" } },
+    hidden: { actionId: "dropbox.upload_file", args: { path: "/Work/b.md", content: "B" } },
+    write: { actionId: "dropbox.upload_file", args: { path: "/Work/c.md", content: "C" } },
+    wrote: (client) => (client as FakeDropboxClient).entry("/work/c.md") !== undefined,
+    errors: [
+      { error: () => new DropboxApiError(500, "Dropbox broke"), code: "upstream_error" },
+      { error: () => new DropboxApiError(504, "Slow", "timeout"), code: "upstream_timeout" },
+      { error: () => new DropboxApiError(429, "Slow down", "rate_limited"), code: "upstream_error" },
+    ],
+    // The agent asks for a team link; Dropbox says the file already has a public one.
+    lookup: {
+      actionId: "dropbox.share_link",
+      args: { path: "/PUBLIC/press KIT.md", audience: "team" },
+      expect: { path: DROPBOX_DEMO_PRESS_KIT_PATH.toLowerCase(), top_folder: "/public", link_is_public: true },
+    },
+    // Someone makes the plan public while a team link to it waits for approval.
+    targetChange: {
+      actionId: "dropbox.share_link",
+      args: { path: DROPBOX_DEMO_PLAN_PATH, audience: "team" },
+      change: async (client) => {
+        await (client as FakeDropboxClient).createSharedLink({ path: DROPBOX_DEMO_PLAN_PATH, audience: "public" });
+      },
+    },
+  },
+  {
+    connectorId: "hubspot",
+    connectionKey: "hubspot",
+    scopes: {
+      partial: [HUBSPOT_SCOPES.contactsRead, HUBSPOT_SCOPES.companiesRead, HUBSPOT_SCOPES.dealsRead],
+      full: Object.values(HUBSPOT_SCOPES),
+    },
+    read: { actionId: "hubspot.get_record", args: { objectType: "deals", recordId: HUBSPOT_DEMO_IDS.salesDeal } },
+    hidden: { actionId: "hubspot.create_contact", args: { email: "sam@globex.example" } },
+    write: { actionId: "hubspot.update_deal", args: { dealId: HUBSPOT_DEMO_IDS.salesDeal, dealname: "Renamed" } },
+    wrote: (client) =>
+      (client as FakeHubSpotClient).record("deals", HUBSPOT_DEMO_IDS.salesDeal)?.properties.dealname === "Renamed",
+    errors: [
+      { error: () => new HubSpotApiError(500, "HubSpot broke"), code: "upstream_error" },
+      { error: () => new HubSpotApiError(504, "Slow", "timeout"), code: "upstream_timeout" },
+    ],
+    // The agent names the stage by its label and leaves the pipeline out: both come from HubSpot.
+    lookup: {
+      actionId: "hubspot.update_deal",
+      args: { dealId: HUBSPOT_DEMO_IDS.renewalDeal, stage: "Renewed" },
+      expect: { deal_pipeline: "1104423", new_deal_stage: "1104425", closes_deal: true, moves_pipeline: false },
+    },
+    // Someone moves the deal to the renewals pipeline while the change waits for approval.
+    targetChange: {
+      actionId: "hubspot.update_deal",
+      args: { dealId: HUBSPOT_DEMO_IDS.salesDeal, amount: 50000 },
+      change: (client) => {
+        const hubspot = client as FakeHubSpotClient;
+        hubspot.setProperty("deals", HUBSPOT_DEMO_IDS.salesDeal, "pipeline", "1104423");
+        hubspot.setProperty("deals", HUBSPOT_DEMO_IDS.salesDeal, "dealstage", "1104424");
+      },
+    },
+  },
+  {
+    connectorId: "drive",
+    connectionKey: "google",
+    scopes: { partial: [DRIVE_SCOPES.readonly], full: [DRIVE_SCOPES.full] },
+    read: { actionId: "drive.search_files", args: {} },
+    hidden: { actionId: "drive.create_file", args: { name: "Notes", content: "Hi" } },
+    write: { actionId: "drive.create_file", args: { name: "Contract notes", content: "Signed." } },
+    wrote: (client) => (client as FakeDriveClient).created.some((file) => file.name === "Contract notes"),
+    errors: [
+      { error: () => new DriveApiError(500, "Drive broke"), code: "upstream_error" },
+      { error: () => new DriveApiError(504, "Slow", "timeout"), code: "upstream_timeout" },
+    ],
+    // The agent shares a doc with one colleague: Drive says the folder it sits in is open to anyone
+    // with the link, and where the doc is.
+    lookup: {
+      actionId: "drive.share_file",
+      args: { fileId: DRIVE_DEMO_BOILERPLATE_ID, type: "user", emailAddress: "cfo@acme.com" },
+      expect: {
+        file_id: DRIVE_DEMO_BOILERPLATE_ID,
+        parent_folder_id: DRIVE_DEMO_PRESS_KIT_FOLDER_ID,
+        ancestor_folder_ids: [DRIVE_DEMO_PRESS_KIT_FOLDER_ID, DRIVE_DEMO_ROOT_ID],
+        ancestry_complete: true,
+        shares_externally: false,
+        makes_public: true,
+      },
+    },
+    // Someone opens the Q4 folder to anyone with the link while a share of the deck in it waits.
+    targetChange: {
+      actionId: "drive.share_file",
+      args: { fileId: DRIVE_DEMO_BOARD_DECK_ID, type: "user", emailAddress: "cfo@acme.com" },
+      change: async (client) => {
+        await (client as FakeDriveClient).createPermission({
+          fileId: DRIVE_DEMO_Q4_FOLDER_ID,
+          permission: { type: "anyone", role: "reader" },
+          sendNotificationEmail: false,
+        });
+      },
+    },
+  },
+  {
+    connectorId: "sheets",
+    connectionKey: "google",
+    scopes: { partial: [SHEETS_SCOPES.spreadsheetsReadonly], full: [SHEETS_SCOPES.spreadsheets] },
+    read: { actionId: "sheets.list_sheets", args: { spreadsheetId: SHEETS_DEMO_CUSTOMERS_ID } },
+    hidden: {
+      actionId: "sheets.append_rows",
+      args: { spreadsheetId: SHEETS_DEMO_CUSTOMERS_ID, range: SHEETS_DEMO_CUSTOMERS_TAB, values: [["x"]] },
+    },
+    write: {
+      actionId: "sheets.update_range",
+      args: { spreadsheetId: SHEETS_DEMO_CUSTOMERS_ID, range: "Customers!G2", values: [["priya@acme.com"]] },
+    },
+    wrote: (client) => (client as FakeSheetsClient).cell(SHEETS_DEMO_CUSTOMERS_ID, "Customers!G2") === "priya@acme.com",
+    errors: [
+      { error: () => new SheetsApiError(500, "Sheets broke"), code: "upstream_error" },
+      { error: () => new SheetsApiError(504, "Slow", "timeout"), code: "upstream_timeout" },
+    ],
+    // The agent spells the tab in lower case and says nothing of what is there: the tab's real name and
+    // the name already in B2 come from Sheets.
+    lookup: {
+      actionId: "sheets.update_range",
+      args: { spreadsheetId: SHEETS_DEMO_CUSTOMERS_ID, range: "customers!B2", values: [["Ana S."]] },
+      expect: { sheet_title: SHEETS_DEMO_CUSTOMERS_TAB, overwrites_nonempty: true, writes_formula: false },
+    },
+    // Someone fills the empty cell while a write to it waits for approval.
+    targetChange: {
+      actionId: "sheets.update_range",
+      args: { spreadsheetId: SHEETS_DEMO_CUSTOMERS_ID, range: "Customers!G3", values: [["dan@acme.com"]] },
+      change: async (client) => {
+        await (client as FakeSheetsClient).updateValues({
+          spreadsheetId: SHEETS_DEMO_CUSTOMERS_ID,
+          range: "Customers!G3",
+          values: [["sam@acme.com"]],
+        });
+      },
+    },
+  },
+  {
+    connectorId: "outlook_mail",
+    connectionKey: "microsoft",
+    scopes: {
+      partial: [OUTLOOK_MAIL_SCOPES.read],
+      full: [OUTLOOK_MAIL_SCOPES.read, OUTLOOK_MAIL_SCOPES.readWrite, OUTLOOK_MAIL_SCOPES.send],
+    },
+    read: { actionId: "outlook_mail.search_messages", args: {} },
+    hidden: {
+      actionId: "outlook_mail.create_draft",
+      args: { to: ["dan@acme.com"], subject: "Q4", body: "Numbers." },
+    },
+    write: {
+      actionId: "outlook_mail.create_draft",
+      args: { to: ["dan@acme.com"], subject: "Q4", body: "Numbers." },
+    },
+    wrote: (client) => (client as FakeOutlookMailClient).folder("drafts").some((draft) => draft.subject === "Q4"),
+    errors: [
+      { error: () => new OutlookMailApiError(500, "Outlook broke"), code: "upstream_error" },
+      { error: () => new OutlookMailApiError(504, "Slow", { kind: "timeout" }), code: "upstream_timeout" },
+    ],
+    // The agent names only the message: that it carries an invoice PDF and an inline logo comes from Graph.
+    lookup: {
+      actionId: "outlook_mail.forward",
+      args: { messageId: OUTLOOK_MAIL_DEMO_PROMPT_MESSAGE_ID, to: ["finance@acme.com"] },
+      expect: { has_attachments: true, attachment_count: 2, external_recipients: false },
+    },
+    // Another attachment lands on the message while its forward waits for approval.
+    targetChange: {
+      actionId: "outlook_mail.forward",
+      args: { messageId: OUTLOOK_MAIL_DEMO_PROMPT_MESSAGE_ID, to: ["dan@acme.com"] },
+      change: (client) => {
+        const message = (client as FakeOutlookMailClient).message(OUTLOOK_MAIL_DEMO_PROMPT_MESSAGE_ID)!;
+        message.attachments.push({ ...message.attachments[0], id: "att-added" });
+      },
+    },
+  },
+  {
+    connectorId: "outlook_calendar",
+    connectionKey: "microsoft",
+    scopes: {
+      partial: [OUTLOOK_CALENDAR_SCOPES.read],
+      full: [OUTLOOK_CALENDAR_SCOPES.read, OUTLOOK_CALENDAR_SCOPES.readWrite],
+    },
+    read: { actionId: "outlook_calendar.list_events", args: {} },
+    hidden: {
+      actionId: "outlook_calendar.create_event",
+      args: { title: "x", start: "2027-01-05T10:00:00Z", end: "2027-01-05T11:00:00Z" },
+    },
+    write: {
+      actionId: "outlook_calendar.update_event",
+      args: { eventId: OUTLOOK_CALENDAR_DEMO_BOARD_MEETING_ID, location: "Room 9" },
+    },
+    wrote: (client) =>
+      (client as FakeOutlookCalendarClient).event(OUTLOOK_CALENDAR_DEMO_BOARD_MEETING_ID)?.location === "Room 9",
+    errors: [
+      { error: () => new OutlookCalendarApiError(500, "Outlook broke"), code: "upstream_error" },
+      { error: () => new OutlookCalendarApiError(504, "Slow", "timeout"), code: "upstream_timeout" },
+    ],
+    // The agent names only an event id: that it is a weekly series, and who is on it, come from Graph.
+    lookup: {
+      actionId: "outlook_calendar.delete_event",
+      args: { eventId: OUTLOOK_CALENDAR_DEMO_ONE_ON_ONE_SERIES_IDS[0] },
+      // Priya (the organizer) and Dan, both at acme.com.
+      expect: {
+        is_recurring: true,
+        affects_all_occurrences: true,
+        attendee_count: 2,
+        attendee_domains: ["acme.com"],
+        event_has_external_attendees: false,
+      },
+    },
+    // Someone invites an outside guest to the meeting while a change to it waits for approval.
+    targetChange: {
+      actionId: "outlook_calendar.update_event",
+      args: { eventId: OUTLOOK_CALENDAR_DEMO_BOARD_MEETING_ID, location: "Room 2" },
+      change: async (client) => {
+        const calendar = client as FakeOutlookCalendarClient;
+        const event = calendar.event(OUTLOOK_CALENDAR_DEMO_BOARD_MEETING_ID)!;
+        await calendar.updateEvent({
+          eventId: OUTLOOK_CALENDAR_DEMO_BOARD_MEETING_ID,
+          patch: {
+            attendees: [
+              ...event.attendees.map((attendee) => ({
+                emailAddress: { address: attendee.address, ...(attendee.name ? { name: attendee.name } : {}) },
+                type: attendee.type,
+              })),
+              { emailAddress: { address: "alex@partner.example" }, type: "required" as const },
+            ],
+          },
+        });
+      },
+    },
+  },
+  {
+    connectorId: "slack",
+    connectionKey: "slack",
+    scopes: { partial: [...SLACK_CONVERSATION_READ_SCOPES], full: Object.values(SLACK_SCOPES) },
+    read: { actionId: "slack.list_channels", args: {} },
+    hidden: { actionId: "slack.post_message", args: { channel: "#general", text: "Hi" } },
+    write: { actionId: "slack.post_message", args: { channel: "#general", text: "Notes are in the wiki." } },
+    wrote: (client) =>
+      (client as FakeSlackClient).writes.some(
+        (write) => write.kind === "post" && write.text === "Notes are in the wiki.",
+      ),
+    errors: [
+      { error: () => new SlackApiError(500, "Slack broke"), code: "upstream_error" },
+      { error: () => new SlackApiError(504, "Slow", "timeout"), code: "upstream_timeout" },
+      { error: () => new SlackApiError(429, "Slow down", "rate_limited"), code: "upstream_error" },
+    ],
+    // The agent names the channel in mixed case: its id, its name and that it is shared with another
+    // organization (Slack Connect) come from Slack.
+    lookup: {
+      actionId: "slack.post_message",
+      args: { channel: "#ACME-BuildHelper", text: "Spec is pinned." },
+      expect: {
+        channel_id: SLACK_DEMO_IDS.partners,
+        channel_name: "acme-buildhelper",
+        is_external: true,
+        is_private: false,
+        is_dm: false,
+      },
+    },
+    // #general is shared with another organization while a post to it waits for approval.
+    targetChange: {
+      actionId: "slack.post_message",
+      args: { channel: "#general", text: "Later." },
+      change: (client) => {
+        // The fake has no setter for a channel's Slack Connect status; its channel map is private.
+        const channels = (client as unknown as { channels: Map<string, SlackChannel> }).channels;
+        channels.get(SLACK_DEMO_IDS.general)!.isExtShared = true;
+      },
+    },
+  },
+  {
+    connectorId: "notion",
+    connectionKey: "notion",
+    scopes: { partial: [NOTION_CAPABILITIES.readContent], full: Object.values(NOTION_CAPABILITIES) },
+    read: { actionId: "notion.search", args: {} },
+    hidden: { actionId: "notion.create_page", args: { parentId: NOTION_DEMO_ENGINEERING_PAGE, title: "Retro" } },
+    write: {
+      actionId: "notion.append_blocks",
+      args: { pageId: NOTION_DEMO_ONCALL_PAGE, content: [{ type: "paragraph", text: "Handover moves to Monday." }] },
+    },
+    wrote: (client) =>
+      (client as FakeNotionClient).pageText(NOTION_DEMO_ONCALL_PAGE).includes("Handover moves to Monday."),
+    errors: [
+      { error: () => new NotionApiError(500, "Notion broke"), code: "upstream_error" },
+      { error: () => new NotionApiError(504, "Slow", "timeout"), code: "upstream_timeout" },
+    ],
+    // The agent names only the page: that it sits under a page published to the web comes from Notion.
+    lookup: {
+      actionId: "notion.append_blocks",
+      args: {
+        pageId: NOTION_DEMO_VENDOR_ONBOARDING_PAGE,
+        content: [{ type: "paragraph", text: "Billing contact: ap@acme.com." }],
+      },
+      expect: {
+        page_id: NOTION_DEMO_VENDOR_ONBOARDING_PAGE,
+        parent_type: "page",
+        ancestor_ids: [NOTION_DEMO_SHARED_WITH_VENDORS_PAGE],
+        ancestry_complete: true,
+        shared_to_web: true,
+        is_top_level: false,
+      },
+    },
+    // Someone publishes the Engineering page (above On-call) while an addition to On-call waits.
+    targetChange: {
+      actionId: "notion.append_blocks",
+      args: { pageId: NOTION_DEMO_ONCALL_PAGE, content: [{ type: "paragraph", text: "Later." }] },
+      change: (client) => (client as FakeNotionClient).setPublished(NOTION_DEMO_ENGINEERING_PAGE, true),
+    },
+  },
+  {
+    connectorId: "linear",
+    connectionKey: "linear",
+    scopes: { partial: [LINEAR_SCOPES.read], full: Object.values(LINEAR_SCOPES) },
+    read: { actionId: "linear.search_issues", args: {} },
+    hidden: { actionId: "linear.comment_issue", args: { issue: "ENG-41", body: "Hi" } },
+    write: { actionId: "linear.comment_issue", args: { issue: "ENG-41", body: "Seen it" } },
+    wrote: (client) =>
+      (client as FakeLinearClient).writes.some((write) => write.kind === "comment" && write.body === "Seen it"),
+    errors: [
+      { error: () => new LinearApiError(500, "Linear broke"), code: "upstream_error" },
+      { error: () => new LinearApiError(504, "Slow", "timeout"), code: "upstream_timeout" },
+    ],
+    // The agent writes the issue and the state in lower case: the team, the state's type and that the
+    // issue is the user's own come from Linear.
+    lookup: {
+      actionId: "linear.update_issue",
+      args: { issue: "eng-41", state: "done" },
+      expect: { team_key: "ENG", changes_state_to: "completed", closes_issue: true, is_assigned_to_user: true },
+    },
+    // ENG-40 is moved to the private Security team while a comment on it waits for approval. The call
+    // names the issue by id (the fake's seed id for ENG-40, not exported), which survives the move.
+    // ENG-40 has only workspace labels: the fake's moveIssue keeps team labels, which the new team lacks.
+    targetChange: {
+      actionId: "linear.comment_issue",
+      args: { issue: "15500000-0000-4000-8000-000000000040", body: "Later" },
+      change: (client) => {
+        (client as FakeLinearClient).moveIssue("ENG-40", "SEC");
       },
     },
   },

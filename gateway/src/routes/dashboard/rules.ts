@@ -190,6 +190,8 @@ router.get(
         description: manifest.description ?? null,
         verb_labels: manifest.verbLabels ?? {},
         icon: manifest.icon ?? "plug",
+        // "beta": listed and runnable, not yet tested against the real service. Null otherwise.
+        status: manifest.status ?? null,
         connect: manifest.connect
           ? {
               provider: manifest.connect.provider,

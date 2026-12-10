@@ -1,6 +1,5 @@
-// The connector kit end to end: Google Calendar's package (merged, not wired into the gateway) is
-// added to the registry the way a wiring PR would, by listing its manifest, with no gateway code of
-// its own. It then runs through the same pipeline as Gmail:
+// The connector kit end to end: Google Calendar is registered from its manifest in CONNECTORS, with no
+// gateway code of its own. It then runs through the same pipeline as Gmail:
 // - its "*" grid cells are seeded from its risk tiers, though it ships no presets (read Allow,
 //   create/update Ask, delete Block), and the rules API shows the same defaults;
 // - one Google connection serves Gmail and Calendar, whichever scopes it was granted, with a broader
@@ -23,21 +22,9 @@ import {
 } from "@gatepoint/connectors";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
-
-// Every module that reads the registry sees Gmail, GitHub and Calendar, registered from CONNECTORS
-// plus Calendar's manifest exactly as the gateway registers its own list.
-vi.mock("./connectors", async (importOriginal) => {
-  const original = await importOriginal<typeof import("./connectors")>();
-  const { CONNECTORS, calendarConnector } = await import("@gatepoint/connectors");
-  const { createConnectorRegistry } = await import("./connectorRegistry");
-  return {
-    ...original,
-    connectorRegistry: createConnectorRegistry(original.registrationsFor([...CONNECTORS, calendarConnector])),
-  };
-});
 
 process.env.CONNECTOR_MODE = "fake";
 const databaseUrl = useTestDatabase();

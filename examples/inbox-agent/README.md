@@ -85,7 +85,7 @@ Every tool call runs against the calling user's Gmail connection. In fake mode t
 "this user has Gmail"; its mailbox is the demo one.
 
 - **With a Google OAuth client** configured (see "Connect Gmail (Google OAuth)" in the main README): sign in
-  to the web UI as the same user and open `http://localhost:3000/v1/connections/google/start`.
+  to the web UI as the same user and open `http://localhost:3000/v1/connections/google/start?connector=gmail`.
 - **Without one**: add a connection row for your user directly (dev databases only):
 
 ```bash

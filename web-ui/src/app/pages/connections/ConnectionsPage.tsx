@@ -29,7 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
-import { Button, Dialog, DialogClose, EmptyState, Skeleton, useToast } from '../../../ui';
+import { Badge, Button, Dialog, DialogClose, EmptyState, Skeleton, useToast } from '../../../ui';
 import { fetchPermissions } from '../../data/api';
 import { lastUsedText } from '../../data/relativeTime';
 import type { PermissionAction, PermissionAgent, RuleSet, Tool } from '../../data/types';
@@ -339,6 +339,17 @@ const actionCount = (actions: PermissionAction[] | null, toolId: string) =>
  * One tool in the catalog: its logo, name and number of actions, and what can be done with it here.
  * The name opens its page; Connect, and Set up for instance admins, act right from the tile.
  */
+/** Marks a connector that has not been tested against its real service yet (manifest status "beta"). */
+const BetaBadge: React.FC = () => (
+  <Badge
+    tone="info"
+    className="shrink-0 !px-1.5 !py-0 !text-[11px]/[18px] uppercase tracking-wide"
+    title="Not yet tested against the real service"
+  >
+    Beta
+  </Badge>
+);
+
 const ToolTile: React.FC<{
   tool: Tool;
   accounts: Connection[];
@@ -358,15 +369,18 @@ const ToolTile: React.FC<{
     >
       <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} />
       <div className="min-w-0 flex-1">
-        <h3 className="truncate text-[15px]/snug font-semibold text-gp-fg-1">
-          {/* The whole tile opens the tool's page; the buttons sit above that link. */}
-          <Link
-            to={toolPath(tool)}
-            className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none"
-          >
-            {tool.name}
-          </Link>
-        </h3>
+        <div className="flex min-w-0 items-center gap-2">
+          <h3 className="truncate text-[15px]/snug font-semibold text-gp-fg-1">
+            {/* The whole tile opens the tool's page; the buttons sit above that link. */}
+            <Link
+              to={toolPath(tool)}
+              className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none"
+            >
+              {tool.name}
+            </Link>
+          </h3>
+          {tool.status === 'beta' ? <BetaBadge /> : null}
+        </div>
         <p className="mt-0.5 text-[13px]/normal text-gp-fg-2">
           {count !== null ? `${count} ${count === 1 ? 'action' : 'actions'}` : 'Actions unknown'}
         </p>
@@ -566,6 +580,7 @@ const ToolDetail: React.FC<{
           <div className="flex min-w-0 flex-1 basis-72 items-center gap-3.5">
             <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} />
             <h1 className="text-2xl/tight font-semibold tracking-[-0.01em] text-gp-fg-1">{tool.name}</h1>
+            {tool.status === 'beta' ? <BetaBadge /> : null}
           </div>
           {state === 'ready' && href ? (
             <Button asChild variant="primary" size="sm">
@@ -585,6 +600,11 @@ const ToolDetail: React.FC<{
         <p className="text-sm/normal text-gp-fg-2">
           {tool.description ?? `Connect a ${tool.name} account so your agents can use it, within your rules.`}
         </p>
+        {tool.status === 'beta' ? (
+          <p role="note" className="text-[13px]/normal text-gp-fg-3">
+            Beta: this connector hasn&apos;t been tested against the real {tool.name} service yet.
+          </p>
+        ) : null}
         {state === 'setup' && !onSetUp ? (
           <p role="note" className="text-sm/normal text-gp-fg-2">
             {provider

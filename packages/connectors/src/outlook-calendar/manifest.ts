@@ -1,6 +1,8 @@
-import type { ConnectorManifest } from "../types.js";
+import { apiErrorKind, type ConnectorManifest } from "../types.js";
 import { createEvent, deleteEvent, getEvent, listEvents, updateEvent } from "./actions.js";
-import type { OutlookCalendarClient } from "./client.js";
+import { createOutlookCalendarClient, OutlookCalendarApiError, type OutlookCalendarClient } from "./client.js";
+import { FakeOutlookCalendarClient } from "./fake.js";
+import { demoOutlookCalendar } from "./seed.js";
 
 export const outlookCalendarConnector: ConnectorManifest<OutlookCalendarClient> = {
   id: "outlook_calendar",
@@ -16,4 +18,13 @@ export const outlookCalendarConnector: ConnectorManifest<OutlookCalendarClient> 
   },
   // A Microsoft sign-in; the gateway's route for it comes with the connector kit's OAuth2 provider.
   connect: { provider: "microsoft", path: "/v1/connections/microsoft/start" },
+  icon: "calendar",
+  untrustedContent: "event descriptions",
+  // Listed in the dashboard and runnable, but not yet tested against the real service.
+  status: "beta",
+  fake: () => new FakeOutlookCalendarClient({ events: demoOutlookCalendar() }),
+  client: {
+    create: ({ getAccessToken }) => createOutlookCalendarClient({ getAccessToken: () => getAccessToken() }),
+    errorKind: apiErrorKind(OutlookCalendarApiError),
+  },
 };

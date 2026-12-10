@@ -30,6 +30,7 @@ for (const name of ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT
   process.env[name] = "";
 }
 for (const name of ["SLACK_CLIENT_ID", "SLACK_CLIENT_SECRET", "SLACK_SIGNING_SECRET"]) process.env[name] = "";
+for (const name of ["HUBSPOT_CLIENT_ID", "HUBSPOT_CLIENT_SECRET", "HUBSPOT_REDIRECT_URI"]) process.env[name] = "";
 process.env.CONNECTOR_MODE = "real";
 process.env.PUBLIC_BASE_URL = "http://localhost:3000";
 process.env.VAULT_KEK_V1 = randomBytes(32).toString("base64");
@@ -80,7 +81,7 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
     owner = await seedTenant(prisma, "provowner");
     other = await seedTenant(prisma, "provother");
     await prisma.tenant.update({ where: { id: owner.tenantId }, data: { isInstanceOwner: true } });
-    await prisma.providerSetting.deleteMany({ where: { provider: { in: ["google", "github", "slack"] } } });
+    await prisma.providerSetting.deleteMany({ where: { provider: { in: ["google", "github", "slack", "hubspot"] } } });
     await credentials.loadProviderSettings(prisma);
   }, 60_000);
 
@@ -88,7 +89,9 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
     google.closeAllConnections();
     google.close();
     if (prisma) {
-      await prisma.providerSetting.deleteMany({ where: { provider: { in: ["google", "github", "slack"] } } });
+      await prisma.providerSetting.deleteMany({
+        where: { provider: { in: ["google", "github", "slack", "hubspot"] } },
+      });
       await prisma.auditLog.deleteMany({
         where: { tenantId: "system", userId: owner?.userIds.admin, eventType: { startsWith: "provider_settings." } },
       });
@@ -113,8 +116,27 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
     expect(response.body.providers.map((provider: { id: string }) => provider.id)).toEqual([
       "google",
       "github",
+      "dropbox",
       "slack",
+      "atlassian",
+      "hubspot",
+      "microsoft",
+      "notion",
+      "linear",
     ]);
+    // Each new provider shows its callback URL, so it can be registered with the provider.
+    for (const id of ["microsoft", "notion", "linear"]) {
+      expect(providerIn(response.body, id)).toMatchObject({
+        callback_urls: [`http://localhost:3000/v1/connections/${id}/callback`],
+        status: { configured: false, source: "none" },
+      });
+    }
+    expect(providerIn(response.body, "hubspot")).toMatchObject({
+      name: "HubSpot",
+      callback_urls: ["http://localhost:3000/v1/connections/hubspot/callback"],
+      status: { configured: false, source: "none" },
+      values: { clientId: null, clientSecret: { set: false } },
+    });
 
     expect(providerIn(response.body, "google")).toMatchObject({
       name: "Google",
@@ -331,6 +353,32 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
         where: { tenantId: "system", userId: owner.userIds.admin, eventType: "provider_settings.cleared" },
       }),
     ).toBe(1);
+  });
+
+  it("saves HubSpot's client and Connect HubSpot uses it on the next request", async () => {
+    const startHubSpot = () =>
+      request(app).get("/v1/connections/hubspot/start").query({ connector: "hubspot" }).set(as(owner.tokens.admin));
+    expect((await startHubSpot()).status).toBe(503);
+
+    const saved = await put(owner.tokens.admin, "hubspot", { clientId: "hubspot-client", clientSecret: "hs-secret" });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const started = await startHubSpot();
+    expect(started.status, JSON.stringify(started.body)).toBe(302);
+    const url = new URL(started.headers.location);
+    expect(url.origin + url.pathname).toBe("https://app.hubspot.com/oauth/authorize");
+    expect(url.searchParams.get("client_id")).toBe("hubspot-client");
+    expect(url.searchParams.get("redirect_uri")).toBe("http://localhost:3000/v1/connections/hubspot/callback");
+    expect(url.searchParams.get("scope")?.split(" ")).toEqual([
+      "oauth",
+      "crm.objects.companies.read",
+      "crm.objects.companies.write",
+      "crm.objects.contacts.read",
+      "crm.objects.contacts.write",
+      "crm.objects.deals.read",
+      "crm.objects.deals.write",
+    ]);
+    expect(url.searchParams.has("code_challenge")).toBe(false);
+    expect(started.headers.location).not.toContain("hs-secret");
   });
 
   it("makes the first workspace created the instance owner, and no later one", async () => {

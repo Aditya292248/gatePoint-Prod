@@ -255,6 +255,17 @@ describe("loadConfig", () => {
       ]);
     });
 
+    it("rejects half a client for the providers read from their variables, and accepts both or neither", () => {
+      expect(configError({ ...VALID_ENV, LINEAR_CLIENT_ID: "client" }).issues).toEqual([
+        "LINEAR_CLIENT_ID and LINEAR_CLIENT_SECRET must be set together (or both left unset).",
+      ]);
+      expect(configError({ ...VALID_ENV, DROPBOX_APP_SECRET: "secret" }).issues).toEqual([
+        "DROPBOX_APP_KEY and DROPBOX_APP_SECRET must be set together (or both left unset).",
+      ]);
+      expect(() => loadConfig({ ...VALID_ENV, MICROSOFT_CLIENT_ID: "id", MICROSOFT_CLIENT_SECRET: "s" })).not.toThrow();
+      expect(() => loadConfig({ ...VALID_ENV, HUBSPOT_CLIENT_ID: "  ", HUBSPOT_CLIENT_SECRET: "" })).not.toThrow();
+    });
+
     it("accepts endpoint overrides, but only https ones in production", () => {
       const overrides = { GOOGLE_TOKEN_URL: "http://127.0.0.1:9999/token", GOOGLE_AUTH_URL: "not a url" };
       expect(configError({ ...VALID_ENV, ...google, ...overrides }).issues).toEqual([
