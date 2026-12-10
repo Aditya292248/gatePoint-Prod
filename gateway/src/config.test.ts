@@ -6,7 +6,6 @@ import { ConfigError, loadConfig } from "./config";
 const VALID_ENV = {
   DATABASE_URL: "postgresql://test:test@localhost:5432/test",
   ROOT_ADMIN_TOKEN: "test-root-admin-token",
-  OPENAI_API_KEY: "test-openai-key",
 };
 
 // Production also requires PUBLIC_BASE_URL.
@@ -28,16 +27,11 @@ describe("loadConfig", () => {
   it("lists every missing required variable, not just the first", () => {
     const error = configError({});
 
-    expect(error.issues).toEqual([
-      "DATABASE_URL is required but not set",
-      "ROOT_ADMIN_TOKEN is required but not set",
-      "OPENAI_API_KEY is required but not set",
-    ]);
+    expect(error.issues).toEqual(["DATABASE_URL is required but not set", "ROOT_ADMIN_TOKEN is required but not set"]);
     expect(error.message.split("\n")).toEqual([
-      "Invalid gateway configuration (3 problems):",
+      "Invalid gateway configuration (2 problems):",
       "  - DATABASE_URL is required but not set",
       "  - ROOT_ADMIN_TOKEN is required but not set",
-      "  - OPENAI_API_KEY is required but not set",
       "Set these in gateway/.env (see gateway/.env.example) or in the environment.",
     ]);
   });
@@ -55,7 +49,6 @@ describe("loadConfig", () => {
     });
 
     expect(error.issues).toEqual([
-      "OPENAI_API_KEY is required but not set",
       "WEBHOOK_URL: Invalid url",
       "PORT must be a number",
       "CORS_ORIGINS must not contain '*' because credentials are enabled; list explicit origins instead.",
@@ -65,10 +58,9 @@ describe("loadConfig", () => {
     ]);
   });
 
-  it("starts without JWT_SECRET, and ignores one that is still set", () => {
-    // Nothing signs or verifies a JWT with it since the signed-agent SDK was removed.
+  it.each(["JWT_SECRET", "OPENAI_API_KEY"])("starts without %s, and ignores one that is still set", (name) => {
     expect(() => loadConfig(VALID_ENV)).not.toThrow();
-    expect(loadConfig({ ...VALID_ENV, JWT_SECRET: "left-over" }).env).not.toHaveProperty("JWT_SECRET");
+    expect(loadConfig({ ...VALID_ENV, [name]: "left-over" }).env).not.toHaveProperty(name);
   });
 
   it("builds a frozen config with the existing defaults", () => {

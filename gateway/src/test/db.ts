@@ -23,7 +23,6 @@ export function useTestDatabase(): string | undefined {
 
   process.env.DATABASE_URL = url ?? "postgresql://test:test@localhost:5432/test";
   process.env.ROOT_ADMIN_TOKEN = ROOT_TOKEN;
-  process.env.OPENAI_API_KEY ??= "test-openai-key";
   // Empty, not deleted, so a value in a local gateway/.env cannot come back (empty means no allowlist).
   process.env.ROOT_ADMIN_ALLOWED_IPS = "";
   // Open sign-up, whatever a local gateway/.env says (portal/signupAllowList.db.test.ts sets its own).

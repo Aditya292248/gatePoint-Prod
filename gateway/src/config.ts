@@ -22,7 +22,6 @@ const envSchema = z.object({
   // below into `caSigningKey`, and deliberately not part of `env`, so the private key is not passed around.
   ROOT_ADMIN_TOKEN: z.string().min(1, "ROOT_ADMIN_TOKEN is required for tenant creation"),
   ROOT_ADMIN_ALLOWED_IPS: z.string().optional(),
-  OPENAI_API_KEY: z.string().min(1, "OPENAI_API_KEY is required for dashboard summaries"),
   WEBHOOK_URL: z.string().url().optional(),
   WEBHOOK_SECRET: z.string().optional(),
   CORS_ORIGINS: z.string().optional(),

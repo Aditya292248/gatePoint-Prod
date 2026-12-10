@@ -8,7 +8,6 @@ import { connectAvailable } from "../../connections/providers";
 
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
 process.env.ROOT_ADMIN_TOKEN ??= "test-root-admin-token";
-process.env.OPENAI_API_KEY ??= "test-openai-key";
 process.env.CONNECTOR_MODE = "real";
 // Empty, not deleted, so values in a local gateway/.env cannot come back. Empty means unset.
 for (const name of ["GITHUB_APP_ID", "GITHUB_APP_CLIENT_ID", "GITHUB_APP_CLIENT_SECRET", "GITHUB_APP_SLUG"]) {

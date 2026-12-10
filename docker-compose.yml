@@ -18,9 +18,8 @@
 # then set GATEPOINT_PUBLIC_BASE_URL and GATEPOINT_WEB_APP_URL to the tunnel URL; see
 # "Connect Claude or ChatGPT through a tunnel" in the README.
 #
-# The Postgres password and OPENAI_API_KEY below are dev-only placeholders (Postgres is not published,
-# and only dashboard summaries use the OpenAI key). Back up the gateway-data volume: losing
-# secrets.json makes every credential stored in the vault unreadable.
+# The Postgres password below is a dev-only placeholder (Postgres is not published). Back up the
+# gateway-data volume: losing secrets.json makes every credential stored in the vault unreadable.
 
 services:
   postgres:
@@ -58,9 +57,6 @@ services:
       PORT: "3000"
       # Empty: the gateway uses (or on first start generates) ROOT_ADMIN_TOKEN in /data/secrets.json.
       ROOT_ADMIN_TOKEN: ${GATEPOINT_ROOT_ADMIN_TOKEN:-}
-      # Required at startup; only dashboard summaries use it. A dedicated variable
-      # keeps a shell-wide OPENAI_API_KEY from being picked up by accident.
-      OPENAI_API_KEY: ${GATEPOINT_OPENAI_API_KEY:-change-me}
       CORS_ORIGINS: http://localhost:${GATEPOINT_WEB_PORT:-5173}
       # Trust X-Forwarded-* from the compose network only: the web UI's nginx and cloudflared.
       # Then req.ip is the real client (per-IP rate limits) and req.secure is true for requests

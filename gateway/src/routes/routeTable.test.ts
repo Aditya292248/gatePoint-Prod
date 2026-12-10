@@ -7,7 +7,6 @@ import { appLayerNames, listRoutes } from "../test/routeTable";
 // Nothing here opens a database connection or starts the HTTP listener.
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
 process.env.ROOT_ADMIN_TOKEN ??= "test-root-admin-token";
-process.env.OPENAI_API_KEY ??= "test-openai-key";
 
 // One line per route, in the order Express matches them: method, path and the names of
 // the route's handlers ("<anonymous>" for asyncHandler-wrapped functions). The
@@ -84,7 +83,6 @@ describe("route table", () => {
         "GET /v1/dashboard/agents/:agentId/grants [authenticateRootAdmin, requireTenantRole(VIEWER, root|session), <anonymous>]",
         "POST /v1/dashboard/agents/:agentId/grants [authenticateRootAdmin, requireTenantRole(VIEWER, session), <anonymous>]",
         "DELETE /v1/dashboard/agents/:agentId/grants/:grantId [authenticateRootAdmin, requireTenantRole(VIEWER, root|session), <anonymous>]",
-        "GET /v1/dashboard/summary [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "POST /v1/dashboard/agents/:agentId/read-status [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "POST /v1/dashboard/tool-calls/:callId/read-status [authenticateRootAdmin, requireTenantRole(VIEWER), <anonymous>]",
         "POST /v1/dashboard/tool-calls/:callId/approve [authenticateRootAdmin, requireTenantRole(REVIEWER), <anonymous>]",

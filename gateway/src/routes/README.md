@@ -16,7 +16,6 @@ handlers. `index.ts` mounts the modules below in this order.
 | `dashboard/pats.ts`        | `/v1/dashboard/personal-access-tokens`                                     | Web UI (portal auth)            |
 | `dashboard/agents.ts`      | `/v1/dashboard/agents`, `/agents/:agentId/tool-calls`                      | Web UI (portal auth)            |
 | `dashboard/agentGrants.ts` | `/v1/dashboard/agents/:agentId/grants`, `/grants/:grantId` (DELETE)        | Web UI (portal auth)            |
-| `dashboard/summary.ts`     | `GET /v1/dashboard/summary`                                                | Web UI (portal auth)            |
 | `dashboard/toolCalls.ts`   | read status, `/v1/dashboard/tool-calls/:callId/approve`, `/deny`           | Web UI (portal auth)            |
 | `dashboard/approvals.ts`   | `/v1/dashboard/approvals` (inbox list), `/approvals/:approvalId`           | Web UI (portal auth)            |
 | `dashboard/policies.ts`    | `GET /v1/dashboard/policies`, `/policies/:policyId` (DELETE)               | Web UI (portal auth)            |
