@@ -298,7 +298,11 @@ export function selfChoices(limit: Effect): Array<{ effect: Effect; disabled: bo
   const rank: Record<Effect, number> = { ALLOW: 0, ASK: 1, BLOCK: 2 };
   return (['ALLOW', 'ASK', 'BLOCK'] as const).map((effect) =>
     rank[effect] < rank[limit]
-      ? { effect, disabled: true, hint: `Your admin allows up to ${EFFECT_LABELS[limit]}` }
+      ? {
+          effect,
+          disabled: true,
+          hint: limit === 'BLOCK' ? 'Your admin blocks this' : `Your admin allows up to ${EFFECT_LABELS[limit]}`,
+        }
       : { effect, disabled: false },
   );
 }

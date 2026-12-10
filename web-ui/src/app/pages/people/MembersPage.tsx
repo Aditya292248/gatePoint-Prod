@@ -26,6 +26,13 @@ import {
 
 const ROLES: Role[] = ['VIEWER', 'REVIEWER', 'ADMIN'];
 
+const STATUS_LABELS: Record<Invite['status'], string> = {
+  pending: 'Pending',
+  accepted: 'Accepted',
+  revoked: 'Revoked',
+  expired: 'Expired',
+};
+
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong. Try again.');
 
 const InviteForm: React.FC<{ onIssued: (issued: IssuedInvite) => void }> = ({ onIssued }) => {
@@ -239,7 +246,7 @@ const MembersPage: React.FC = () => {
                     <td className={td}>{invite.email}</td>
                     <td className={td}>{ROLE_LABELS[invite.role]}</td>
                     <td className={td}>
-                      {invite.status}
+                      {STATUS_LABELS[invite.status]}
                       {invite.status === 'pending' ? (
                         <span className={cellSub}>until {new Date(invite.expiresAt).toLocaleDateString()}</span>
                       ) : null}

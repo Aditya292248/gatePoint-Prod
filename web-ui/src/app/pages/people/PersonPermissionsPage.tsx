@@ -31,7 +31,7 @@ import {
 import type { PermissionsData } from '../../data/types';
 
 /** The self condition the page offers: confirm before anything goes outside the organization. */
-export const ASK_OUTSIDE: Condition = {
+const ASK_OUTSIDE: Condition = {
   field: 'derived.external_recipients',
   operator: 'equals',
   value: true,
@@ -59,6 +59,13 @@ const LayerLine: React.FC<{ value: LayerEffect; self?: boolean }> = ({ value, se
   </>
 );
 
+/** Why some choices are disabled: what the admin's level allows. */
+const limitNote = (limit: Effect) =>
+  limit === 'BLOCK' ? 'Your admin blocks this.' : `Your admin allows up to ${EFFECT_LABELS[limit]}.`;
+
+const RANK: Record<Effect, number> = { ALLOW: 0, ASK: 1, BLOCK: 2 };
+const stricterOf = (a: Effect, b: Effect): Effect => (RANK[a] >= RANK[b] ? a : b);
+
 /**
  * The person's own setting for one action: Allow / Ask / Block, with anything looser than the
  * admin's level disabled. Allow means "no setting of my own".
@@ -71,7 +78,9 @@ export const SelfControl: React.FC<{
   busy: boolean;
   onChange: (effect: Effect, conditions: Condition[]) => void;
 }> = ({ action, title, hasOutsideFact, busy, onChange }) => {
-  const current: Effect = action.self?.effect ?? 'ALLOW';
+  // What applies to them now: their own setting, or the admin's level when they have none (or theirs
+  // was saved before the admin tightened past it). Never a choice the admin's level disables.
+  const current: Effect = stricterOf(action.self?.effect ?? 'ALLOW', action.admin.effect);
   const choices = selfChoices(action.admin.effect);
   const limited = choices.some((choice) => choice.disabled);
   const askOutside = action.self !== null && isAskOutside(action.self.conditions);
@@ -103,9 +112,7 @@ export const SelfControl: React.FC<{
           </label>
         ))}
       </div>
-      {limited ? (
-        <p className="mt-1 text-[13px] text-gp-fg-2">Your admin allows up to {EFFECT_LABELS[action.admin.effect]}.</p>
-      ) : null}
+      {limited ? <p className="mt-1 text-[13px] text-gp-fg-2">{limitNote(action.admin.effect)}</p> : null}
       {hasOutsideFact && current === 'ALLOW' ? (
         <label className="mt-1.5 flex items-center gap-2 text-[13px] text-gp-fg-2">
           <input
@@ -133,7 +140,7 @@ const AdminControl: React.FC<{
     value={action.person?.effect ?? ''}
     onChange={(event) => onChange(event.target.value === '' ? null : (event.target.value as Effect))}
   >
-    <option value="">Workspace default ({EFFECT_LABELS[action.workspace.effect]})</option>
+    <option value="">Default ({EFFECT_LABELS[action.workspace.effect]})</option>
     {(['ALLOW', 'ASK', 'BLOCK'] as const).map((effect) => (
       <option key={effect} value={effect}>
         {EFFECT_LABELS[effect]}
@@ -193,14 +200,14 @@ export const PersonPermissionsView: React.FC<{ userId: string; mine: boolean }> 
         return (
           <Panel key={tool.id} title={tool.name} headingId={`perm-${tool.id}`}>
             <div className={tableScroll}>
-              <table className={table}>
+              <table className={cx(table, 'table-fixed')}>
                 <thead>
                   <tr>
-                    <th className={th}>Action</th>
-                    <th className={th}>Admin allows</th>
-                    {permissions.canEditAdmin ? <th className={th}>Setting for this person</th> : null}
+                    <th className={cx(th, 'w-[26%]')}>Action</th>
+                    <th className={cx(th, 'w-[18%]')}>Admin allows</th>
+                    {permissions.canEditAdmin ? <th className={cx(th, 'w-[20%]')}>Setting for this person</th> : null}
                     <th className={th}>{mine ? 'Your setting' : 'Their own setting'}</th>
-                    <th className={th}>Decision</th>
+                    <th className={cx(th, 'w-[18%]')}>Decision</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -259,7 +266,16 @@ export const PersonPermissionsView: React.FC<{ userId: string; mine: boolean }> 
                               }
                             />
                           ) : action.self ? (
-                            EFFECT_LABELS[action.self.effect]
+                            <>
+                              <span className={cellTitle}>{EFFECT_LABELS[action.self.effect]}</span>
+                              {action.self.conditions.length > 0 ? (
+                                <span className={cellSub}>
+                                  {isAskOutside(action.self.conditions)
+                                    ? 'Asks before sending outside the organization'
+                                    : `${action.self.conditions.length} condition${action.self.conditions.length === 1 ? '' : 's'}`}
+                                </span>
+                              ) : null}
+                            </>
                           ) : (
                             <span className="text-gp-fg-2">None</span>
                           )}

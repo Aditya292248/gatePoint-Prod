@@ -126,6 +126,10 @@ describe('My permissions', () => {
     expect(within(forward).getByRole('radio', { name: 'Ask' })).toBeEnabled();
     expect(within(forward).getByRole('radio', { name: 'Block' })).toBeEnabled();
     expect(within(forward).getByText('Your admin allows up to Ask.')).toBeInTheDocument();
+    // With no setting of their own, the admin's level is what is selected, never a disabled choice,
+    // and a condition that only makes sense under Allow is not offered.
+    expect(within(forward).getByRole('radio', { name: 'Ask' })).toBeChecked();
+    expect(within(forward).queryByRole('checkbox')).not.toBeInTheDocument();
     // Where the admin allows everything, nothing is disabled and no limit is shown.
     const search = await rowOf('Search email');
     expect(
@@ -150,6 +154,7 @@ describe('My permissions', () => {
     expect(within(forward).getByRole('radio', { name: /^Allow/ })).toBeDisabled();
     expect(within(forward).getByRole('radio', { name: /^Ask/ })).toBeDisabled();
     expect(within(forward).getByRole('radio', { name: 'Block' })).toBeEnabled();
+    expect(within(forward).getByText('Your admin blocks this.')).toBeInTheDocument();
   });
 
   it('saves a stricter choice, and a disabled looser one sends nothing', async () => {
