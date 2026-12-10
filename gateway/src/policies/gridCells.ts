@@ -49,7 +49,7 @@ type StoredCell = Pick<RuleGridCell, "custom"> & { conditions: unknown };
 
 /**
  * Whether the grid must leave this cell alone. A cell is custom when its policy was written as JSON
- * (the JSON policy routes, now removed, flagged it), or if its condition rows no longer validate. With no cell,
+ * or if its condition rows no longer validate. With no cell,
  * an enabled grid:<agentKey>:<actionId> policy can only have been written by hand, so it is custom
  * too. Compiled output is deliberately not compared with the stored policy: a later change to the
  * compiler would otherwise turn every saved cell custom.

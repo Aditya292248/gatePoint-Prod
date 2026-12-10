@@ -19,9 +19,6 @@ export { GITHUB_CALLBACK_PATH, GOOGLE_CALLBACK_PATH, GOOGLE_SIGNIN_CALLBACK_PATH
 /**
  * Gateway configuration: every environment variable the gateway reads at startup,
  * validated once and exposed as one frozen, typed object.
- *
- * `env.ts` still exports the individual values (`env`, `port`, `corsOrigins`, ...)
- * that route code imports today; it now reads them from here.
  */
 
 const envSchema = z.object({
@@ -261,7 +258,7 @@ export interface GitHubAppConfig {
    * without any GitHub App or network call.
    */
   readonly mode: ConnectorMode;
-  /** GITHUB_APP_ID: the numeric App ID (kept for the install docs and future app-level calls). */
+  /** GITHUB_APP_ID: the numeric App ID. */
   readonly appId: string;
   readonly clientId: string;
   readonly clientSecret: string;

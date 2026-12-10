@@ -23,7 +23,7 @@
  *   4. an unverified email never links to, creates, or signs in to anything;
  *   5. a new account is only created for an email SIGNUP_ALLOWED_EMAILS allows
  *      (signup_not_allowed otherwise, with an ops audit entry). With the list set, Google must
- *      also still vouch for the address (audit #8): a Gmail address, or an account the
+ *      also still vouch for the address: a Gmail address, or an account the
  *      address's own domain manages in Google Workspace (the id_token's `hd` claim). A personal
  *      Google account made with a company address stays "verified" after that mailbox is gone,
  *      so it gets invitation_required (audited) and signs up with the invitation link instead

@@ -1,5 +1,5 @@
-// /v1/admin/providers: the OAuth apps behind Connect account and Slack approvals (Google, GitHub,
-// Slack), set by an instance admin in the dashboard instead of in .env. Each provider's form is
+// /v1/admin/providers: the OAuth apps behind Connect account and Slack approvals, set by an
+// instance admin in the dashboard instead of in .env. Each provider's form is
 // generated from its setup spec (providers/setup.ts); the values are stored encrypted and used at once
 // (providers/credentials.ts), with no restart.
 //

@@ -1,5 +1,5 @@
 // Sign-up invitations: how a password sign-up proves it owns its address when SIGNUP_ALLOWED_EMAILS
-// is set (audit #8). Without one, anyone could type a listed address they do not own and get an
+// is set. Without one, anyone could type a listed address they do not own and get an
 // account for it. The gateway sends no email, so the operator issues an invitation for one address
 // with src/cli/signupInvite.ts and sends the link to that address themselves; whoever opens it has
 // read that mailbox (or was handed the link by its owner). Sign in with Google needs none: Google's
@@ -186,11 +186,10 @@ export interface UnprovenPasswordAccount {
 
 /**
  * Password accounts nobody proved they own: no invitation was used to create them and they are not
- * linked to Google. Before invitations (audit #8), anyone could create one for a listed address
- * they do not own, and it now locks the real owner out (Google sign-in answers account_conflict, an
- * invitation answers user_exists). An operator who turns SIGNUP_ALLOWED_EMAILS on, or ran a gated
- * gateway before this change, reviews these. On a gateway with open sign-up every password account
- * is one.
+ * linked to Google. One made for a listed address by someone who does not own it locks the real
+ * owner out (Google sign-in answers account_conflict, an invitation answers user_exists), so an
+ * operator who turns SIGNUP_ALLOWED_EMAILS on reviews these. With open sign-up every password
+ * account is one.
  */
 export async function listUnprovenPasswordAccounts(): Promise<UnprovenPasswordAccount[]> {
   const invited = await prisma.signupInvitation.findMany({

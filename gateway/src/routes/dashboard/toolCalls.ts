@@ -131,7 +131,6 @@ function decisionRoute(decision: ApprovalDecision) {
     }
     const { toolCall } = decided;
 
-    // Send webhook notification asynchronously
     sendWebhook({
       event: decision === "approved" ? "approval.approved" : "approval.denied",
       timestamp: new Date().toISOString(),

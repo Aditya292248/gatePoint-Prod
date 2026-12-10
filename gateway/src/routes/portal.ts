@@ -106,7 +106,7 @@ router.post(
     }
 
     // On a gateway with an allow-list, typing a listed address is not enough: the invitation the
-    // operator sent to that address proves the person owns it (audit #8). Checked before the
+    // operator sent to that address proves the person owns it. Checked before the
     // existing-user lookup too, so without a valid invitation nobody learns whether an account
     // exists. createPortalAccount claims it in the transaction that creates the account.
     const needsInvitation = signupNeedsInvitation();

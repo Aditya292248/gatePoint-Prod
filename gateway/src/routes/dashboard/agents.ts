@@ -22,7 +22,6 @@ const dashboardCreateAgentSchema = z
   })
   .strict("Unknown fields are not allowed");
 
-// Helper functions
 function getAgentColor(agentId: string): string {
   const colors = [
     "from-blue-600 to-blue-800",
@@ -33,7 +32,6 @@ function getAgentColor(agentId: string): string {
     "from-indigo-600 to-indigo-800",
   ];
 
-  // Use agentId hash to consistently assign colors
   let hash = 0;
   for (let i = 0; i < agentId.length; i++) {
     hash = ((hash << 5) - hash + agentId.charCodeAt(i)) & 0xffffffff;
@@ -203,8 +201,6 @@ router.get(
     const formattedAgents = agents.map((agent) => ({
       id: agent.id,
       name: agent.name || agent.id,
-      // Agents need no setup step since the signed-agent SDK was removed: one that exists can
-      // be granted MCP access.
       status: "active",
       pendingCount: agent._count.toolCalls,
       color: getAgentColor(agent.id),
@@ -262,7 +258,6 @@ router.get(
       new Map([...recentCalls, ...pendingCalls].map((call) => [call.id, call])).values(),
     ).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
-    // Group by toolId and format for dashboard
     const toolGroups = toolCalls.reduce(
       (acc, call) => {
         if (!acc[call.toolId]) {

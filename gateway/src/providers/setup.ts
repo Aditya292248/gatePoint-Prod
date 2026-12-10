@@ -212,9 +212,8 @@ export const LINEAR_SETUP: ProviderSetupSpec = {
 };
 
 /**
- * Every provider the dashboard can configure, in the order the setup form lists them. Google, GitHub
- * and Slack are connect providers (their registry entries point here too); Slack's app also sends
- * approval requests.
+ * Every provider the dashboard can configure, in the order the setup form lists them. Slack's app
+ * also sends approval requests.
  */
 export const PROVIDER_SETUPS: Readonly<Record<string, ProviderSetupSpec>> = {
   google: GOOGLE_SETUP,

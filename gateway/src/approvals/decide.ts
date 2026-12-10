@@ -1,6 +1,6 @@
 /**
  * decide(): a reviewer approves or denies a pending approval. The one place this happens, for
- * every channel: the dashboard routes now, Slack next.
+ * every channel.
  *
  * In one transaction:
  *   1. REVIEWER or higher, checked here as well as by the route, because Slack has no route guard.

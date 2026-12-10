@@ -47,7 +47,6 @@ router.post(
 
     const payload = createTenantSchema.parse(req.body);
 
-    // Check if tenant already exists
     const existingTenant = await prisma.tenant.findUnique({
       where: { id: payload.tenant_id },
     });
@@ -58,7 +57,6 @@ router.post(
 
     await prisma.$transaction((tx) => insertRootTenant(tx, payload.tenant_id, payload.name));
 
-    // Log tenant creation for audit
     console.info("Tenant created:", {
       tenantId: sanitizeTenantId(payload.tenant_id),
       name: payload.name,

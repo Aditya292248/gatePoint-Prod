@@ -1,7 +1,7 @@
 /**
  * executeAction: runs one connector action (gmail.forward, ...) for a user, through an agent,
  * with the gateway as the enforcement point. Transport-agnostic: the MCP `tools/call` handler
- * (M4) calls it with the caller's resolved identity; nothing here knows about HTTP.
+ * calls it with the caller's resolved identity; nothing here knows about HTTP.
  *
  *   1. find the action in the connector registry           (unknown_action)
  *   2. validate the arguments with its zod schema           (invalid_args; nothing recorded but audit)
@@ -707,7 +707,7 @@ export type UpstreamOutcome = { durationMs: number; upstreamCompleted: boolean }
 );
 
 /**
- * Calls the upstream API for an allowed (or, from M6, approved) call, then runs the response
+ * Calls the upstream API for an allowed (or approved) call, then runs the response
  * phase: the result is parsed with the action's schema (dropping anything unexpected), matched
  * redact rules are applied, and the redacted result must still match the schema.
  */

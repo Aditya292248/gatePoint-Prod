@@ -18,9 +18,7 @@ export interface WebhookPayload {
   };
 }
 
-/**
- * Sends a webhook notification to the configured webhook URL
- */
+/** POSTs `payload` to WEBHOOK_URL, signed with WEBHOOK_SECRET when set. One attempt; failures are logged. */
 export async function sendWebhook(payload: WebhookPayload): Promise<void> {
   const { env } = getConfig();
   if (!env.WEBHOOK_URL) {
@@ -31,7 +29,6 @@ export async function sendWebhook(payload: WebhookPayload): Promise<void> {
   try {
     const body = JSON.stringify(payload);
 
-    // Generate HMAC signature if webhook secret is configured
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       "User-Agent": "Gatepoint-Gateway/1.0",
