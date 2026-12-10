@@ -3,35 +3,15 @@
 // entry point, forced production values, a pinned Caddy). CI also validates the merged compose files
 // with `docker compose config` (.github/workflows/ci.yml).
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { GENERATED_SECRETS, PROD_GENERATED_SECRETS, checkProd, parseDomain, parseEnv, prodUrls, run } from "./env.mjs";
-import { ROOT } from "./paths.mjs";
+import { GENERATED_SECRETS, PROD_GENERATED_SECRETS, checkProd, parseDomain, prodUrls } from "./env.mjs";
+import { read, setup, withTempRoot as withTempRootIn } from "./testing.mjs";
 
-const read = (file) => readFileSync(path.join(ROOT, file), "utf8");
 const ALL_SECRETS = Object.keys({ ...GENERATED_SECRETS, ...PROD_GENERATED_SECRETS });
+const withTempRoot = (fn) => withTempRootIn(fn, "gatepoint-prod-");
 const DOMAIN = "gatepoint.example.com";
-
-function withTempRoot(fn) {
-  const root = mkdtempSync(path.join(tmpdir(), "gatepoint-prod-"));
-  try {
-    copyFileSync(path.join(ROOT, ".env.example"), path.join(root, ".env.example"));
-    return fn(root);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-}
-
-/** Runs env.mjs in a temp root; returns what it logged and the .env it wrote (or null). */
-function setup(root, argv, existing) {
-  if (existing !== undefined) writeFileSync(path.join(root, ".env"), existing);
-  const lines = [];
-  run({ root, argv, log: (line) => lines.push(line) });
-  const file = path.join(root, ".env");
-  return { out: lines.join("\n"), env: existsSync(file) ? parseEnv(readFileSync(file, "utf8")) : null };
-}
 
 describe("env.mjs --prod", () => {
   it("derives every URL from the domain, forces real mode, and prints the two Google redirect URIs", () => {

@@ -3,34 +3,15 @@
 // docker-compose.demo.yml forces the demo's values on top of the production override. CI also validates
 // the merged compose files with `docker compose config` (.github/workflows/ci.yml).
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { GENERATED_SECRETS, PROD_GENERATED_SECRETS, checkDemo, parseEnv, run } from "./env.mjs";
-import { ROOT } from "./paths.mjs";
+import { GENERATED_SECRETS, PROD_GENERATED_SECRETS, checkDemo } from "./env.mjs";
+import { read, setup, withTempRoot as withTempRootIn } from "./testing.mjs";
 
-const read = (file) => readFileSync(path.join(ROOT, file), "utf8");
 const ALL_SECRETS = Object.keys({ ...GENERATED_SECRETS, ...PROD_GENERATED_SECRETS });
+const withTempRoot = (fn) => withTempRootIn(fn, "gatepoint-demo-");
 const DOMAIN = "demo.example.com";
-
-function withTempRoot(fn) {
-  const root = mkdtempSync(path.join(tmpdir(), "gatepoint-demo-"));
-  try {
-    copyFileSync(path.join(ROOT, ".env.example"), path.join(root, ".env.example"));
-    return fn(root);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-}
-
-function setup(root, argv, existing) {
-  if (existing !== undefined) writeFileSync(path.join(root, ".env"), existing);
-  const lines = [];
-  run({ root, argv, log: (line) => lines.push(line) });
-  const file = path.join(root, ".env");
-  return { out: lines.join("\n"), env: existsSync(file) ? parseEnv(readFileSync(file, "utf8")) : null };
-}
 
 describe("env.mjs --demo", () => {
   it("writes the demo's values: one https origin, simulated mailbox, demo mode, no Google; secrets never printed", () => {
