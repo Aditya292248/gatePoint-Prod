@@ -1,5 +1,5 @@
-// /v1/admin/providers: the OAuth apps behind Connect account and Slack approvals (Google, GitHub,
-// Slack), set by an instance admin in the dashboard instead of in .env. Each provider's form is
+// /v1/admin/providers: the OAuth apps behind Connect account and Slack approvals, set by an
+// instance admin in the dashboard instead of in .env. Each provider's form is
 // generated from its setup spec (providers/setup.ts); the values are stored encrypted and used at once
 // (providers/credentials.ts), with no restart.
 //
@@ -40,7 +40,7 @@ import {
   verifyProviderValues,
 } from "../../providers/credentials";
 import { providerSetup, type ProviderSetupSpec } from "../../providers/setup";
-import { AUDIT_EVENTS, extractAuditContext, logAuditEvent } from "../../services/auditLog";
+import { AUDIT_EVENTS, SYSTEM_AUDIT_TENANT, extractAuditContext, logAuditEvent } from "../../services/auditLog";
 
 const router = express.Router();
 
@@ -165,7 +165,7 @@ router.put(
     await saveProviderSettings(prisma, id, check.values, userId, req.log);
     await logAuditEvent(
       AUDIT_EVENTS.PROVIDER_SETTINGS_UPDATED,
-      { tenantId: "system", userId, success: true, metadata: { provider: id, verification } },
+      { tenantId: SYSTEM_AUDIT_TENANT, userId, success: true, metadata: { provider: id, verification } },
       extractAuditContext(req),
     );
     res.set("Cache-Control", "no-store");
@@ -183,7 +183,7 @@ router.delete(
     if (await deleteProviderSettings(prisma, id, req.log)) {
       await logAuditEvent(
         AUDIT_EVENTS.PROVIDER_SETTINGS_CLEARED,
-        { tenantId: "system", userId, success: true, metadata: { provider: id } },
+        { tenantId: SYSTEM_AUDIT_TENANT, userId, success: true, metadata: { provider: id } },
         extractAuditContext(req),
       );
     }

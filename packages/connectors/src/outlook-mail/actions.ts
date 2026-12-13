@@ -8,13 +8,7 @@ import { z } from "zod";
 
 import { htmlToText } from "../gmail/mime.js";
 import { parseMailbox, recipientFacts, recipientListSchema } from "../gmail/recipients.js";
-import {
-  defineAction,
-  type ActionDefinition,
-  type DeriveContext,
-  type DerivedFacts,
-  type FactDeclaration,
-} from "../types.js";
+import { actionDefiner, type DeriveContext, type DerivedFacts, type FactDeclaration } from "../types.js";
 import {
   OutlookMailApiError,
   OUTLOOK_FOLDERS,
@@ -27,12 +21,7 @@ import { OUTLOOK_MAIL_DEMO_PROMPT_MESSAGE_ID } from "./seed.js";
 
 const CONNECTOR_ID = "outlook_mail";
 
-// defineAction with the client fixed to OutlookMailClient, so `lookup` and `execute` get a typed client.
-function defineOutlookMailAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
-  action: ActionDefinition<TArgs, TResult, OutlookMailClient>,
-): ActionDefinition<TArgs, TResult, OutlookMailClient> {
-  return defineAction(action);
-}
+const defineOutlookMailAction = actionDefiner<OutlookMailClient>();
 
 // ---- Argument schemas --------------------------------------------------------------------------
 

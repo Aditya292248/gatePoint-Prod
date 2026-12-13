@@ -100,6 +100,7 @@ describe.skipIf(!databaseUrl)("Connect Slack (real database, local Slack stand-i
       tenantId: t.tenantId,
       userId,
       query: { code: "the-code", state: url.searchParams.get("state")! },
+      boundState: url.searchParams.get("state")!,
     });
   }
 

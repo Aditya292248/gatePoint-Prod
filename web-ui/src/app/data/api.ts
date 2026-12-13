@@ -1,5 +1,5 @@
-// The one place the signed-in app gets its data. Every function returns what the page reads, from
-// the gateway, with the portal session cookie (and the CSRF header on writes).
+// Typed fetchers for the signed-in app: gateway JSON in, ./types.ts shapes out, with the portal
+// session cookie (and the CSRF header on writes).
 import { API_BASE_URL } from '../../config';
 import { csrfHeaders } from '../../utils/adminToken';
 import {
@@ -12,7 +12,6 @@ import {
   type ApprovalsList,
   type ApprovalStatus,
   type Decision,
-  type HomeStats,
   type IconName,
   type PermissionAction,
   type PermissionsData,
@@ -76,29 +75,6 @@ export async function fetchTenant(): Promise<TenantInfo> {
     '/v1/dashboard/tenant',
   );
   return { workspaceName: response.tenant.name, role: response.role };
-}
-
-// ---------- Home: GET /v1/dashboard/home ----------
-
-interface HomeResponse {
-  last24h: { allowed: number; asked: number; blocked: number };
-  agent_count: number;
-  agents: Array<{ id: string; name: string; last_active_at: string | null; requests_24h: number }>;
-}
-
-/** The last 24 hours of decisions, and the workspace's most recently active agents. */
-export async function fetchHomeStats(): Promise<HomeStats> {
-  const response = await gatewayRequest<HomeResponse>('/v1/dashboard/home');
-  return {
-    last24h: response.last24h,
-    agentCount: response.agent_count,
-    agents: response.agents.map((agent) => ({
-      id: agent.id,
-      name: agent.name,
-      lastActiveAt: agent.last_active_at,
-      requests24h: agent.requests_24h,
-    })),
-  };
 }
 
 // ---------- Permissions: GET/PATCH /v1/dashboard/rules ----------

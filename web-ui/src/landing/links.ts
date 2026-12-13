@@ -1,8 +1,7 @@
 // Where the landing page's calls to action go.
-export const GITHUB_URL = 'https://github.com/Aditya292248/gatePoint-Prod';
+export { REPO_URL as GITHUB_URL } from '../config';
 export const DEMO_PATH = '/demo';
 export const DOCS_PATH = '/docs';
-export const SIGN_IN_PATH = '/dashboard';
 
 const ctaBase =
   'group inline-flex min-h-[48px] items-center justify-center gap-2 rounded-lg px-5 text-[16px] font-semibold transition-[background-color,border-color,color,transform] duration-200 active:translate-y-px';

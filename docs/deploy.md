@@ -86,7 +86,7 @@ Then set who may sign up. Until you do, **anyone who can open the URL can create
 node scripts/setup/env.mjs --prod --set GATEPOINT_SIGNUP_ALLOWED_EMAILS=alice@example.com,bob@example.com,@yourcompany.com
 ```
 
-The value is comma-separated emails and `@domain` entries. Optionally type your own `GATEPOINT_OPENAI_API_KEY` into `.env` (only dashboard summaries use it).
+The value is comma-separated emails and `@domain` entries.
 
 Being on the list is not enough to get an account: the person also has to show they own the address, so nobody can sign up as a colleague by typing their email. Gatepoint sends no email, so there are two ways:
 
@@ -205,7 +205,7 @@ A dump on the same disk doesn't survive losing the server: copy `/var/backups/ga
 
 ### Back up the vault key separately
 
-`GATEPOINT_VAULT_KEK_V1` in `.env` encrypts every stored Google and Slack credential. **If you lose it, every stored credential is unreadable** and every user must reconnect Gmail and Slack, and the database backups can't help. Copy the value into a password manager, and keep the whole `.env` (it also holds the database password and root admin token) there or in another private place. Don't put it in the same place as the database dumps: with both, a stolen backup can be decrypted.
+`GATEPOINT_VAULT_KEK_V1` in `.env` encrypts every stored credential. **If you lose it, every stored credential is unreadable** and every user must reconnect their accounts, and the database backups can't help. Copy the value into a password manager, and keep the whole `.env` (it also holds the database password and root admin token) there or in another private place. Don't put it in the same place as the database dumps: with both, a stolen backup can be decrypted.
 
 Read the value on the server without printing the rest of the file:
 

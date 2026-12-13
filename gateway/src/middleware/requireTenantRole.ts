@@ -60,7 +60,7 @@ function guardName(minRole: TenantRole, actors: readonly TenantActorKind[]): str
  * - 401 unauthorized: no portal credential (authenticateRootAdmin did not run or failed).
  * - 403 insufficient_role: the credential kind is not accepted here, or the role is below
  *   minRole. The root token counts as ADMIN for the tenant named in X-Gatepoint-Tenant.
- * - 400 tenant_required: a root request without a tenant (kept from getTenantScope).
+ * - 400 tenant_required: a root request without a tenant.
  *
  * The middleware's function name encodes its arguments, so routes/routeTable.test.ts
  * snapshots the role every route requires.

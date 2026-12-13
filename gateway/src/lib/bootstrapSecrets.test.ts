@@ -27,7 +27,6 @@ import {
 
 const BASE_ENV = {
   DATABASE_URL: "postgresql://test:test@localhost:5432/test",
-  OPENAI_API_KEY: "test-openai-key",
   NODE_ENV: "production",
   PUBLIC_BASE_URL: "https://gatepoint.example.com",
 };

@@ -43,7 +43,7 @@ describe("hubspotClient", () => {
   });
 
   it("uses HubSpot's endpoints and the gateway's callback, unless HUBSPOT_REDIRECT_URI overrides it", () => {
-    expect(hubspotClient({ clientId: "id", clientSecret: "secret" }, "https://gw.example", {})).toEqual({
+    expect(hubspotClient({ clientId: "id", clientSecret: "secret" }, "https://gw.example", null)).toEqual({
       clientId: "id",
       clientSecret: "secret",
       redirectUri: `https://gw.example${HUBSPOT_CALLBACK_PATH}`,
@@ -51,9 +51,8 @@ describe("hubspotClient", () => {
       tokenUrl: "https://api.hubapi.com/oauth/v1/token",
     });
     expect(
-      hubspotClient({ clientId: "id", clientSecret: "secret" }, "https://gw.example", {
-        HUBSPOT_REDIRECT_URI: "http://localhost:3000/cb",
-      })?.redirectUri,
+      hubspotClient({ clientId: "id", clientSecret: "secret" }, "https://gw.example", "http://localhost:3000/cb")
+        ?.redirectUri,
     ).toBe("http://localhost:3000/cb");
   });
 });

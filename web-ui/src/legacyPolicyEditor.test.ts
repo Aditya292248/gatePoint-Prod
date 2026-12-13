@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 const pages = Object.keys(import.meta.glob('./pages/**/*.{tsx,jsx}'));
 const sources = import.meta.glob<string>(
-  ['./App.jsx', './pages/**/*.{tsx,jsx}', './components/**/*.{tsx,jsx}', './app/**/*.{ts,tsx}', './services/*.ts'],
+  ['./App.tsx', './pages/**/*.{tsx,jsx}', './components/**/*.{tsx,jsx}', './app/**/*.{ts,tsx}', './services/*.ts'],
   { query: '?raw', import: 'default', eager: true },
 );
 

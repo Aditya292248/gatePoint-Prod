@@ -98,15 +98,6 @@ function agentNameFor(client: OAuthClient, user: { email: string; displayName: s
   return name.length > MAX_AGENT_NAME_LENGTH ? `${name.slice(0, MAX_AGENT_NAME_LENGTH - 1)}…` : name;
 }
 
-/**
- * Seeds the rule grid for a new MCP client agent.
- *
- * TODO(M5): seed the risk-tier defaults (read: Allow, write: Ask me, destructive: Block) once
- * the rule grid and its tier seeding exist. Until then a new agent has only the tenant-wide
- * connector policies, so tools/list shows nothing unless the tenant has one.
- */
-async function seedMcpClientAgentDefaults(_db: Prisma.TransactionClient, _agent: Agent): Promise<void> {}
-
 function hostOf(uri: string): string {
   try {
     return new URL(uri).host;
@@ -290,7 +281,6 @@ export async function decideAuthorizationRequest(
           oauthClientId: request.clientId,
         },
       });
-      await seedMcpClientAgentDefaults(tx, agent);
     }
 
     const grant =

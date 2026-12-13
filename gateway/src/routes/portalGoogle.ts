@@ -13,8 +13,7 @@
 // Without GOOGLE_CLIENT_ID/SECRET (and without GOOGLE_SIGNIN_FAKE=true) both answer 503.
 import express, { type NextFunction, type Request, type Response } from "express";
 
-import { getConfig } from "../config";
-import { cookieSecure } from "../env";
+import { getConfig, GOOGLE_SIGNIN_CALLBACK_PATH } from "../config";
 import { asyncHandler } from "../lib/asyncHandler";
 import { HttpError } from "../lib/errors";
 import {
@@ -61,7 +60,7 @@ function returnToParam(value: unknown): string | undefined {
 function bindingCookieOptions(req: Request) {
   return {
     httpOnly: true,
-    secure: isSecureCookieRequest(req, cookieSecure),
+    secure: isSecureCookieRequest(req, getConfig().cookieSecure),
     // Lax: sent on the top-level GET from Google back to the callback.
     sameSite: "lax" as const,
     path: COOKIE_PATH,
@@ -88,7 +87,7 @@ router.get(
 );
 
 router.get(
-  "/v1/portal/google/callback",
+  GOOGLE_SIGNIN_CALLBACK_PATH,
   requireSignInConfigured,
   asyncHandler(async (req, res) => {
     const boundState = readCookie(req, GOOGLE_SIGNIN_COOKIE);
@@ -116,7 +115,7 @@ router.get(
         userId: result.user.id,
         role: result.role,
       });
-      setPortalSessionCookies(req, res, session, cookieSecure);
+      setPortalSessionCookies(req, res, session, getConfig().cookieSecure);
       req.log.info(
         { userId: result.user.id, tenantId: result.tenantId, outcome: result.outcome },
         "Signed in with Google",

@@ -443,7 +443,7 @@ export function run({ root = ROOT, argv = process.argv.slice(2), log = console.l
     log(`  ${urls.GATEPOINT_GOOGLE_SIGNIN_REDIRECT_URI}`);
     log("");
     log("Back up GATEPOINT_VAULT_KEK_V1 from .env somewhere other than the database backups:");
-    log("without it every stored Google and Slack credential is unreadable.");
+    log("without it every stored credential is unreadable.");
     logWarnings(log, warnings);
     log("");
     log("Next: docs/deploy.md, then docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build");

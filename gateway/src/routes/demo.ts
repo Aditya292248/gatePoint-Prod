@@ -15,7 +15,6 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { z } from "zod";
 
 import { getConfig } from "../config";
-import { cookieSecure } from "../env";
 import {
   DEMO_CLIENTS,
   demoForTenant,
@@ -110,7 +109,7 @@ router.post(
       role: MembershipRole.ADMIN,
       notAfter: demo.expiresAt,
     });
-    setPortalSessionCookies(req, res, session, cookieSecure);
+    setPortalSessionCookies(req, res, session, getConfig().cookieSecure);
     // The invitation id, never its secret.
     logAuditEventAsync(
       AUDIT_EVENTS.DEMO_INVITATION_REDEEMED,

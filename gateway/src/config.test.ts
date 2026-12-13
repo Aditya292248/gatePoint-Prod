@@ -1,12 +1,12 @@
+import { GITHUB_API_BASE_URL, SLACK_API_URL as PACKAGE_SLACK_API_URL } from "@gatepoint/connectors";
 import { randomBytes } from "crypto";
 import { describe, expect, it } from "vitest";
 
-import { ConfigError, loadConfig } from "./config";
+import { ConfigError, DROPBOX_ENDPOINT_DEFAULTS, loadConfig } from "./config";
 
 const VALID_ENV = {
   DATABASE_URL: "postgresql://test:test@localhost:5432/test",
   ROOT_ADMIN_TOKEN: "test-root-admin-token",
-  OPENAI_API_KEY: "test-openai-key",
 };
 
 // Production also requires PUBLIC_BASE_URL.
@@ -28,16 +28,11 @@ describe("loadConfig", () => {
   it("lists every missing required variable, not just the first", () => {
     const error = configError({});
 
-    expect(error.issues).toEqual([
-      "DATABASE_URL is required but not set",
-      "ROOT_ADMIN_TOKEN is required but not set",
-      "OPENAI_API_KEY is required but not set",
-    ]);
+    expect(error.issues).toEqual(["DATABASE_URL is required but not set", "ROOT_ADMIN_TOKEN is required but not set"]);
     expect(error.message.split("\n")).toEqual([
-      "Invalid gateway configuration (3 problems):",
+      "Invalid gateway configuration (2 problems):",
       "  - DATABASE_URL is required but not set",
       "  - ROOT_ADMIN_TOKEN is required but not set",
-      "  - OPENAI_API_KEY is required but not set",
       "Set these in gateway/.env (see gateway/.env.example) or in the environment.",
     ]);
   });
@@ -55,7 +50,6 @@ describe("loadConfig", () => {
     });
 
     expect(error.issues).toEqual([
-      "OPENAI_API_KEY is required but not set",
       "WEBHOOK_URL: Invalid url",
       "PORT must be a number",
       "CORS_ORIGINS must not contain '*' because credentials are enabled; list explicit origins instead.",
@@ -65,10 +59,9 @@ describe("loadConfig", () => {
     ]);
   });
 
-  it("starts without JWT_SECRET, and ignores one that is still set", () => {
-    // Nothing signs or verifies a JWT with it since the signed-agent SDK was removed.
+  it.each(["JWT_SECRET", "OPENAI_API_KEY"])("starts without %s, and ignores one that is still set", (name) => {
     expect(() => loadConfig(VALID_ENV)).not.toThrow();
-    expect(loadConfig({ ...VALID_ENV, JWT_SECRET: "left-over" }).env).not.toHaveProperty("JWT_SECRET");
+    expect(loadConfig({ ...VALID_ENV, [name]: "left-over" }).env).not.toHaveProperty(name);
   });
 
   it("builds a frozen config with the existing defaults", () => {
@@ -327,6 +320,14 @@ describe("loadConfig", () => {
       });
     });
 
+    it("takes SLACK_API_URL from the environment, else the package's SLACK_API_URL", () => {
+      const env = { ...VALID_ENV, ...slack, PUBLIC_BASE_URL: "https://gp.example.com" };
+      expect(loadConfig(env).slack?.apiUrl).toBe(PACKAGE_SLACK_API_URL);
+      expect(loadConfig({ ...env, SLACK_API_URL: "https://slack.example.com/api" }).slack?.apiUrl).toBe(
+        "https://slack.example.com/api",
+      );
+    });
+
     it("requires the client id, client secret and signing secret together", () => {
       const { SLACK_SIGNING_SECRET: _omitted, ...partial } = slack;
       expect(configError({ ...VALID_ENV, ...partial }).issues).toEqual([
@@ -364,6 +365,41 @@ describe("loadConfig", () => {
     });
   });
 
+  describe("connect providers' settings", () => {
+    it("defaults to no redirect overrides, the common Microsoft tenant and Dropbox's endpoints", () => {
+      expect(loadConfig(VALID_ENV).connectProviders).toEqual({
+        redirectUris: {},
+        microsoftTenant: "common",
+        dropbox: DROPBOX_ENDPOINT_DEFAULTS,
+      });
+    });
+
+    it("reads <PROVIDER>_REDIRECT_URI as given, MICROSOFT_TENANT and the DROPBOX_* stand-in URLs", () => {
+      const config = loadConfig({
+        ...VALID_ENV,
+        HUBSPOT_REDIRECT_URI: " http://localhost:3000/cb ",
+        NOTION_REDIRECT_URI: "https://gp.example.com/v1/connections/notion/callback",
+        MICROSOFT_TENANT: "organizations",
+        DROPBOX_API_URL: "http://127.0.0.1:9999/",
+      }).connectProviders;
+      expect(config.redirectUris).toEqual({
+        hubspot: "http://localhost:3000/cb",
+        notion: "https://gp.example.com/v1/connections/notion/callback",
+      });
+      expect(config.microsoftTenant).toBe("organizations");
+      expect(config.dropbox.apiUrl).toBe("http://127.0.0.1:9999");
+    });
+
+    it("refuses a redirect URI that is not an absolute URL, and plain-http Dropbox URLs in production", () => {
+      expect(configError({ ...VALID_ENV, LINEAR_REDIRECT_URI: "/v1/connections/linear/callback" }).issues).toEqual([
+        "LINEAR_REDIRECT_URI must be an absolute URL.",
+      ]);
+      expect(
+        configError({ ...VALID_ENV, ...PRODUCTION, DROPBOX_TOKEN_URL: "http://127.0.0.1:9999/token" }).issues,
+      ).toContain("DROPBOX_TOKEN_URL must use https in production.");
+    });
+  });
+
   describe("GitHub App", () => {
     const githubApp = {
       GITHUB_APP_ID: "123456",
@@ -390,6 +426,14 @@ describe("loadConfig", () => {
         webUrl: "https://github.com",
         apiUrl: "https://api.github.com",
       });
+    });
+
+    it("takes GITHUB_API_URL from the environment, else the package's GITHUB_API_BASE_URL", () => {
+      const env = { ...VALID_ENV, ...githubApp, PUBLIC_BASE_URL: "https://gp.example.com" };
+      expect(loadConfig(env).github?.apiUrl).toBe(GITHUB_API_BASE_URL);
+      expect(loadConfig({ ...env, GITHUB_API_URL: "https://ghe.example.com/api/v3" }).github?.apiUrl).toBe(
+        "https://ghe.example.com/api/v3",
+      );
     });
 
     it("requires all four GITHUB_APP_* variables together", () => {

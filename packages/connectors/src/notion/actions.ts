@@ -5,8 +5,7 @@
 import { z } from "zod";
 
 import {
-  defineAction,
-  type ActionDefinition,
+  actionDefiner,
   type DeriveContext,
   type DerivedFacts,
   type FactDeclaration,
@@ -32,12 +31,7 @@ import { NOTION_DEMO_ENGINEERING_PAGE, NOTION_DEMO_ONCALL_PAGE, NOTION_DEMO_RUNB
 
 const CONNECTOR_ID = "notion";
 
-// defineAction with the client fixed to NotionClient, so `lookup` and `execute` get a typed ctx.client.
-function defineNotionAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
-  action: ActionDefinition<TArgs, TResult, NotionClient>,
-): ActionDefinition<TArgs, TResult, NotionClient> {
-  return defineAction(action);
-}
+const defineNotionAction = actionDefiner<NotionClient>();
 
 // ---- Argument schemas --------------------------------------------------------------------------
 

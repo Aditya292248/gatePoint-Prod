@@ -54,6 +54,7 @@ import GatewaySetup, { ProviderSetup } from './GatewaySetup';
 import ToolActions from './ToolActions';
 import { connectErrorMessage, connectionErrorMessage } from './messages';
 import { fetchProviderSettings, type ProviderSettingsList } from './providerSettings';
+import { asError } from '../../data/useResource';
 
 /** A tool's page in the catalog. */
 const toolPath = (tool: Pick<Tool, 'id'>) => `/connections/${encodeURIComponent(tool.id)}`;
@@ -70,8 +71,6 @@ function callbackFrom(params: URLSearchParams): Callback | null {
   const connected = params.get('connected');
   return connected ? { kind: 'connected', tool: connected } : null;
 }
-
-const asError = (error: unknown) => (error instanceof Error ? error : new Error(String(error)));
 
 const load = async () => {
   const [connections, rules, providerSettings] = await Promise.all([

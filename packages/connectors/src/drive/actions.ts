@@ -5,13 +5,7 @@
 import { z } from "zod";
 
 import { parseMailbox } from "../gmail/recipients.js";
-import {
-  defineAction,
-  type ActionDefinition,
-  type DeriveContext,
-  type DerivedFacts,
-  type FactDeclaration,
-} from "../types.js";
+import { actionDefiner, type DeriveContext, type DerivedFacts, type FactDeclaration } from "../types.js";
 import {
   DRIVE_FOLDER_MIME_TYPE,
   DRIVE_SCOPES,
@@ -36,12 +30,7 @@ import { DRIVE_DEMO_BOARD_DECK_ID, DRIVE_DEMO_BOILERPLATE_ID, DRIVE_DEMO_NOTES_I
 
 const CONNECTOR_ID = "drive";
 
-// defineAction with the client fixed to DriveClient, so `lookup` and `execute` get a typed ctx.client.
-function defineDriveAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
-  action: ActionDefinition<TArgs, TResult, DriveClient>,
-): ActionDefinition<TArgs, TResult, DriveClient> {
-  return defineAction(action);
-}
+const defineDriveAction = actionDefiner<DriveClient>();
 
 // ---- Argument schemas --------------------------------------------------------------------------
 

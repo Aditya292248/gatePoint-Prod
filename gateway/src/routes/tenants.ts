@@ -7,19 +7,14 @@ import { HttpError } from "../lib/errors";
 import { prisma } from "../prisma";
 import { sanitizeTenantId } from "../utils/security";
 import { asyncHandler } from "../lib/asyncHandler";
+import { tenantIdValidator } from "../lib/schemas";
 import { seedGridDefaults } from "../policies/gridCells";
 import { type PortalRequest, authenticateRootAdmin } from "../middleware/portalAuth";
+import { logger } from "../lib/logger";
 
 const createTenantSchema = z
   .object({
-    tenant_id: z
-      .string()
-      .min(3, "Tenant ID must be at least 3 characters")
-      .max(128, "Tenant ID must be at most 128 characters")
-      .regex(/^[a-zA-Z0-9_-]+$/, "Tenant ID must contain only alphanumeric characters, underscores, and hyphens")
-      .refine((val) => !val.includes("..") && !val.includes("\\") && !val.includes("\0"), {
-        message: "Tenant ID cannot contain path traversal patterns or null bytes",
-      }),
+    tenant_id: tenantIdValidator,
     name: z
       .string()
       .min(1, "Tenant name is required")
@@ -53,7 +48,6 @@ router.post(
 
     const payload = createTenantSchema.parse(req.body);
 
-    // Check if tenant already exists
     const existingTenant = await prisma.tenant.findUnique({
       where: { id: payload.tenant_id },
     });
@@ -64,12 +58,7 @@ router.post(
 
     await prisma.$transaction((tx) => insertRootTenant(tx, payload.tenant_id, payload.name));
 
-    // Log tenant creation for audit
-    console.info("Tenant created:", {
-      tenantId: sanitizeTenantId(payload.tenant_id),
-      name: payload.name,
-      timestamp: new Date().toISOString(),
-    });
+    logger.info({ tenantId: sanitizeTenantId(payload.tenant_id), name: payload.name }, "Tenant created");
 
     res.status(201).json({ tenant_id: payload.tenant_id, name: payload.name });
   }),

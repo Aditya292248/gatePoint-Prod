@@ -18,32 +18,18 @@
  */
 import { z } from "zod";
 
-import type { Config } from "../config";
+import { getConfig, type Config } from "../config";
 import { providerCredentials } from "../providers/credentials";
 import { createOAuth2Provider, OAuth2AuthorizationError, revokeRequest, type OAuth2ClientConfig } from "./oauth2";
+import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
+import { connectCallbackPath } from "../providers/callbackPaths";
 
 /** Connection.connectorId of a Dropbox connection. */
 export const DROPBOX_PROVIDER_ID = "dropbox";
-export const DROPBOX_CALLBACK_PATH = "/v1/connections/dropbox/callback";
+export const DROPBOX_CALLBACK_PATH = connectCallbackPath("dropbox");
 
-export const DROPBOX_ENDPOINT_DEFAULTS = Object.freeze({
-  authUrl: "https://www.dropbox.com/oauth2/authorize",
-  tokenUrl: "https://api.dropboxapi.com/oauth2/token",
-  apiUrl: "https://api.dropboxapi.com",
-});
-
-/**
- * Where the flow talks to Dropbox. Tests (and staging) point these at a stand-in with
- * DROPBOX_AUTH_URL, DROPBOX_TOKEN_URL and DROPBOX_API_URL; nothing else should set them.
- */
-function endpoints(): { authUrl: string; tokenUrl: string; apiUrl: string } {
-  const env = (name: string) => process.env[name]?.trim() || undefined;
-  return {
-    authUrl: env("DROPBOX_AUTH_URL") ?? DROPBOX_ENDPOINT_DEFAULTS.authUrl,
-    tokenUrl: env("DROPBOX_TOKEN_URL") ?? DROPBOX_ENDPOINT_DEFAULTS.tokenUrl,
-    apiUrl: (env("DROPBOX_API_URL") ?? DROPBOX_ENDPOINT_DEFAULTS.apiUrl).replace(/\/+$/, ""),
-  };
-}
+/** Where the flow talks to Dropbox (config.ts: DROPBOX_{AUTH,TOKEN,API}_URL for a stand-in). */
+const endpoints = () => getConfig().connectProviders.dropbox;
 
 // One client object per set of values, so the helper sees the same client until a save changes it.
 let cachedClient: { key: string; client: OAuth2ClientConfig } | null = null;
@@ -76,8 +62,6 @@ const currentAccountSchema = z.object({
   email_verified: z.boolean().optional(),
 });
 
-const HTTP_TIMEOUT_MS = 10_000;
-
 /** Which Dropbox account signed in: users/get_current_account with the new access token. */
 async function currentAccount(accessToken: string, expectedAccountId: unknown) {
   let body: unknown;
@@ -85,7 +69,7 @@ async function currentAccount(accessToken: string, expectedAccountId: unknown) {
     const response = await fetch(`${endpoints().apiUrl}/2/users/get_current_account`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     body = await response.json();

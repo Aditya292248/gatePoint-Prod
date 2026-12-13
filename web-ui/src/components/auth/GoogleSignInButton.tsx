@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 
 import { authApi } from '../../services/authApi';
 import { goTo } from '../../utils/browserNavigation';
+import { PORTAL_STORAGE_KEYS } from '../../utils/portalStorage';
 
 const GoogleMark: React.FC = () => (
   <svg aria-hidden="true" viewBox="0 0 18 18" className="h-[18px] w-[18px] shrink-0">
@@ -33,10 +34,10 @@ type GoogleSignInButtonProps = {
 // What a password sign-in stored about the previous user. A Google sign-in comes back as a page
 // load with only the session cookies, so stale values would otherwise label the new session.
 const STORED_IDENTITY_KEYS = [
-  'gatepoint.portalTenantId',
-  'gatepoint.portalTenantName',
-  'gatepoint.portalEmail',
-  'gatepoint.portalUserName',
+  PORTAL_STORAGE_KEYS.tenantId,
+  PORTAL_STORAGE_KEYS.tenantName,
+  PORTAL_STORAGE_KEYS.email,
+  PORTAL_STORAGE_KEYS.userName,
 ];
 
 const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({ returnTo, className }) => {

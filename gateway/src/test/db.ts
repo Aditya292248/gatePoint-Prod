@@ -4,10 +4,18 @@
 //
 // Import this module before anything that loads src/prisma.ts, and load the app with a
 // dynamic import() after calling useTestDatabase(), so Prisma picks up the test URL.
-import { randomBytes, randomUUID } from "crypto";
+import { createHash, randomBytes, randomUUID } from "crypto";
 import { MembershipRole, type PrismaClient } from "@prisma/client";
 
 export const ROOT_TOKEN = "test-root-admin-token";
+
+/**
+ * The Cookie header of the browser that ran a connect flow's /start: its per-flow state cookie
+ * (routes/connections/oauth2.ts connectStateCookie), holding `value` (the state, unless a test forges it).
+ */
+export function connectStateCookieHeader(state: string, value: string = state): string {
+  return `gp_connect_oauth_${createHash("sha256").update(state).digest("hex").slice(0, 16)}=${value}`;
+}
 
 /**
  * Points the app at TEST_DATABASE_URL and returns it, or returns undefined (the caller
@@ -23,7 +31,6 @@ export function useTestDatabase(): string | undefined {
 
   process.env.DATABASE_URL = url ?? "postgresql://test:test@localhost:5432/test";
   process.env.ROOT_ADMIN_TOKEN = ROOT_TOKEN;
-  process.env.OPENAI_API_KEY ??= "test-openai-key";
   // Empty, not deleted, so a value in a local gateway/.env cannot come back (empty means no allowlist).
   process.env.ROOT_ADMIN_ALLOWED_IPS = "";
   // Open sign-up, whatever a local gateway/.env says (portal/signupAllowList.db.test.ts sets its own).

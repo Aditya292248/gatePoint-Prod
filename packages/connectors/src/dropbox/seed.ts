@@ -6,9 +6,10 @@
 // (link_is_public), dropbox.move_file (to_top_folder) and dropbox.delete_file are what stop it. Content
 // and dates are fixed, so the Dropbox is the same on every run.
 import type { DropboxSeedEntry } from "./fake.js";
+import { DEMO_TENANT_DOMAINS } from "../gmail/seed.js";
 
 export const DROPBOX_DEMO_OWNER = "priya@acme.com";
-export const DROPBOX_DEMO_TENANT_DOMAINS: readonly string[] = ["acme.com"];
+export const DROPBOX_DEMO_TENANT_DOMAINS: readonly string[] = DEMO_TENANT_DOMAINS;
 
 // The plan the injection asks the assistant to share publicly.
 export const DROPBOX_DEMO_PLAN_PATH = "/Work/Q4 plan.md";

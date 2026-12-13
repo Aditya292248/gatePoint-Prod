@@ -22,11 +22,9 @@ import {
   type InvitationStatus,
 } from '../../services/demoApi';
 import { hasPortalSession } from '../../utils/adminToken';
-import { DEMO_SETUP_PATH } from '../../app/pages/demo/demoCopy';
+import { CLIENT_LABEL, DEMO_SETUP_PATH } from '../../app/pages/demo/demoCopy';
 
 const DEMO_PATH = '/demo';
-
-const CLIENT_LABEL: Record<DemoClient, string> = { claude: 'Claude', chatgpt: 'ChatGPT' };
 
 /** Where a signed-in visitor goes next: the guide, with the assistant they picked. */
 const connectPathFor = (client: DemoClient) => `${DEMO_SETUP_PATH}?client=${client}`;

@@ -204,7 +204,7 @@ const BEST_EFFORT_ATTEMPTS = 3;
  * Records something that already happened (an email was sent, a token was revoked), where
  * failing the request would not undo it and would only hide the outcome from the caller.
  * Retries, then logs an error and returns null instead of throwing: the entry is missing
- * from the chain, which the error log (and later, reconciliation) has to account for.
+ * from the chain, which the error log has to account for.
  */
 export async function appendDecisionBestEffort(
   input: DecisionInput,

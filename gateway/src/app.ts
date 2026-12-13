@@ -17,6 +17,7 @@ import type { ClientFactoryOverrides } from "./pipeline/connectorRegistry";
 import { prisma } from "./prisma";
 import { SLACK_ROUTE_PREFIX, slackRawBody } from "./slack/requests";
 import { createHealthRouter } from "./routes/health";
+import { ROOT_ADMIN_TOKEN_HEADER } from "./utils/rootScope";
 import { CSRF_HEADER } from "./utils/sessionCookie";
 
 export interface AppOptions {
@@ -39,6 +40,19 @@ export interface AppOptions {
 
 const pingDatabase = () => prisma.$queryRaw`SELECT 1`;
 
+// Small on purpose (resource exhaustion); /mcp parses its own, larger bodies.
+const JSON_BODY_LIMIT = "10kb";
+
+// Per-IP limits at the sign-in limit. Invitation secrets are long and random, but redeeming one
+// signs a browser in, so the demo invitation routes are limited like sign-in.
+const AUTH_RATE_LIMITED_PATHS = [
+  "/v1/portal/login",
+  "/v1/portal/signup",
+  "/v1/portal/google",
+  "/v1/demo/redeem",
+  "/v1/demo/invitations",
+];
+
 /**
  * Builds the gateway's Express app: middleware, routes and error handling.
  *
@@ -46,9 +60,8 @@ const pingDatabase = () => prisma.$queryRaw`SELECT 1`;
  * connection (Prisma connects lazily on the first query) or start timers. server.ts
  * does those; tests call createApp() and drive it with supertest.
  *
- * Middleware order matters and is unchanged from the old index.ts, except that the
- * request logger now runs first, and helmet and the OAuth authorization server run before
- * CORS.
+ * Middleware order matters: the request logger first, then helmet and the OAuth
+ * authorization server before CORS.
  */
 export function createApp(options: AppOptions = {}): Express {
   const config = getConfig();
@@ -68,26 +81,21 @@ export function createApp(options: AppOptions = {}): Express {
   const oauth = createOAuthServer({ config, log: options.logger ?? defaultLogger });
   app.use(oauth.router);
 
-  // Configure CORS for web-ui (origins from CORS_ORIGINS)
   app.use(
     cors({
       origin: [...config.corsOrigins],
       credentials: config.corsCredentials,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Authorization", "X-Root-Admin-Token", CSRF_HEADER],
+      allowedHeaders: ["Content-Type", "Authorization", ROOT_ADMIN_TOKEN_HEADER, CSRF_HEADER],
     }),
   );
 
   app.use(cookieParser());
 
-  // Per-IP rate limits on authentication endpoints (in-memory store, single instance).
-  // Each createApp() call gets its own counters.
-  app.use("/v1/portal/login", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
-  app.use("/v1/portal/signup", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
-  app.use("/v1/portal/google", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
-  // Invitation secrets are long and random, but redeeming signs a browser in: same limit as sign-in.
-  app.use("/v1/demo/redeem", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
-  app.use("/v1/demo/invitations", createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
+  // In-memory counters, one limiter per path and per createApp() call (single instance).
+  for (const path of AUTH_RATE_LIMITED_PATHS) {
+    app.use(path, createRateLimiter({ limit: config.rateLimits.portalAuthPerMinute }));
+  }
 
   // /mcp authenticates from the Authorization header, then parses its own (larger) body, so it
   // is mounted before the global JSON parser.
@@ -104,19 +112,9 @@ export function createApp(options: AppOptions = {}): Express {
   // here and the JSON parser below skips them; see src/slack/requests.ts.
   app.use(SLACK_ROUTE_PREFIX, slackRawBody);
 
-  app.use(
-    express.json({
-      limit: "10kb", // Prevent resource exhaustion
-      verify: (req: Request, _res: Response, buf: Buffer) => {
-        if (buf.length > 0) {
-          req.rawBody = buf.toString("utf8");
-        }
-      },
-    }),
-  );
+  app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
-  // /health, /healthz and /readyz. Mounted where /health always was; the rate limiters
-  // above only match their own /v1 paths, and CSRF runs per route inside gatewayRoutes.
+  // /health, /healthz and /readyz.
   app.use(
     createHealthRouter({
       checkDb: options.checkDb ?? pingDatabase,

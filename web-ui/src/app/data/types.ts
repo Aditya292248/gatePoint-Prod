@@ -4,7 +4,7 @@ export type Decision = 'allow' | 'ask' | 'block';
 
 export type VerbId = 'read' | 'create' | 'update' | 'send' | 'delete';
 
-/** Icon names the app knows how to draw; see ../ui/icons.ts. */
+/** Icon names the app knows how to draw (ICONS in ../pages/connections/connectors.ts). */
 export type IconName =
   | 'mail'
   | 'calendar'
@@ -38,30 +38,6 @@ export interface ShellData {
   user: CurrentUser;
   /** Approval requests waiting for an answer in this workspace. */
   pendingApprovals: number;
-}
-
-// ---------- Home ----------
-// Home reads GET /v1/dashboard/home (decision counts and agents); its other cards read the approvals,
-// decision log and verify routes, so only what those do not return is typed here.
-
-export interface AgentSummary {
-  id: string;
-  name: string;
-  /** When the agent last made a request; null if it never has. */
-  lastActiveAt: string | null;
-  requests24h: number;
-}
-
-export interface HomeStats {
-  last24h: {
-    allowed: number;
-    asked: number;
-    blocked: number;
-  };
-  /** Up to five agents, most recently active first. */
-  agents: AgentSummary[];
-  /** How many agents the workspace has in all. */
-  agentCount: number;
 }
 
 // ---------- Permissions ----------

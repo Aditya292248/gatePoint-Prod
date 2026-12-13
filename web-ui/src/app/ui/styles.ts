@@ -5,7 +5,7 @@
 import { buttonClasses, iconButtonClasses } from '../../ui/styles';
 import type { Decision } from '../data/types';
 
-export const cx = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' ');
+export { cx } from '../../ui/cx';
 
 /** A solid charcoal panel: tables, lists, settings groups. */
 export const card = 'rounded-lg border border-gp-line bg-gp-card';
@@ -37,16 +37,6 @@ export const toneText: Record<Decision, string> = {
   ask: 'text-gp-ask',
   block: 'text-gp-block',
 };
-
-export const toneDot: Record<Decision, string> = {
-  allow: 'bg-gp-allow-dot',
-  ask: 'bg-gp-ask-dot',
-  block: 'bg-gp-block-dot',
-};
-
-export const pillBase =
-  'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-0.5 text-[13px]/5 font-medium [&_svg]:h-3.5 [&_svg]:w-3.5';
-export const pillNeutral = 'border-gp-fg-1/10 bg-gp-fg-1/[0.05] text-gp-fg-2';
 
 /** A select or text input on a dark well. */
 export const fieldControl =

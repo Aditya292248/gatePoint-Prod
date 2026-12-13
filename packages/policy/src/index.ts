@@ -15,6 +15,5 @@ export * from "./types.js";
 // Recipient parsing shared with @gatepoint/connectors, so the facts a connector derives and the
 // any_domain_* operators normalize domains the same way.
 export { domainSet, recipientDomains, UNRECOGNIZED, type RecipientDomain } from "./domains.js";
-// The permission grid's cell effects and condition rows. Also published as "@gatepoint/policy/grid",
-// which has no engine code, for the web UI.
+// The permission grid's cell effects and condition rows.
 export * from "./grid.js";

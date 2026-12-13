@@ -23,7 +23,7 @@ import type { Logger } from "../lib/logger";
 import { prisma } from "../prisma";
 import { APPROVAL_EXPIRED } from "./decide";
 import { OUTCOME_UNKNOWN } from "./execute";
-import { APPROVAL_CHANNEL } from "./listener";
+import { notifyApproval } from "./listener";
 
 /** Rows read per query; a sweep keeps going while batches come back full, up to MAX_BATCHES. */
 const BATCH_SIZE = 100;
@@ -169,7 +169,7 @@ async function expireApproval(row: Row, now: Date): Promise<boolean> {
         expiresAt: approval.expiresAt?.toISOString() ?? null,
       },
     });
-    await tx.$executeRaw`SELECT pg_notify(${APPROVAL_CHANNEL}, ${row.id})`;
+    await notifyApproval(tx, row.id);
     return true;
   }, CHAIN_TX_OPTIONS);
 }
@@ -208,7 +208,7 @@ async function markOutcomeUnknown(row: Row, now: Date, cutoff: Date, stuckAfterM
       },
     });
     // Whoever holds the call (tools/call, gatepoint_await_approval) waits on its approval.
-    if (approval) await tx.$executeRaw`SELECT pg_notify(${APPROVAL_CHANNEL}, ${approval.id})`;
+    if (approval) await notifyApproval(tx, approval.id);
     return true;
   }, CHAIN_TX_OPTIONS);
 }

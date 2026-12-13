@@ -1,6 +1,6 @@
 /**
  * decide(): a reviewer approves or denies a pending approval. The one place this happens, for
- * every channel: the dashboard routes now, Slack next.
+ * every channel.
  *
  * In one transaction:
  *   1. REVIEWER or higher, checked here as well as by the route, because Slack has no route guard.
@@ -31,7 +31,7 @@ import { HttpError } from "../lib/errors";
 import { hasTenantRole, type TenantActor } from "../middleware/requireTenantRole";
 import { prisma } from "../prisma";
 import { decidedByUserId } from "../utils/decision";
-import { APPROVAL_CHANNEL } from "./listener";
+import { notifyApproval } from "./listener";
 
 export type ApprovalDecision = "approved" | "denied";
 export type DecisionChannel = "dashboard" | "slack";
@@ -140,7 +140,7 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
         argsHash: current.argsHash,
       },
     });
-    await tx.$executeRaw`SELECT pg_notify(${APPROVAL_CHANNEL}, ${current.id})`;
+    await notifyApproval(tx, current.id);
 
     return {
       approval: await tx.approval.findUniqueOrThrow({ where: { id: current.id } }),

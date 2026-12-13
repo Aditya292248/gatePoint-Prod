@@ -32,7 +32,7 @@ export default defineConfig(
     },
   },
 
-  // Legacy code trips these often. They are warnings for now; tighten later.
+  // Warnings, not errors: older code still trips these.
   {
     name: "gatepoint/legacy-warnings",
     rules: {
@@ -48,14 +48,7 @@ export default defineConfig(
 
   {
     name: "gatepoint/node",
-    files: ["gateway/**", "packages/**", "examples/**", "*.{js,mjs,cjs}"],
-    languageOptions: { globals: globals.node },
-  },
-
-  // Helpers the agent setup guide runs (docs/setup/AGENT_SETUP.md).
-  {
-    name: "gatepoint/setup-scripts",
-    files: ["scripts/**"],
+    files: ["gateway/**", "packages/**", "examples/**", "scripts/**", "*.{js,mjs,cjs}"],
     languageOptions: { globals: globals.node },
   },
 
@@ -109,7 +102,7 @@ export default defineConfig(
     extends: [reactHooks.configs.flat.recommended, reactRefresh.configs.vite],
     languageOptions: { globals: globals.browser },
     rules: {
-      // React Compiler rules from react-hooks v7; legacy components trip them. Tighten later.
+      // React Compiler rules from react-hooks v7; older components still trip them.
       "react-hooks/set-state-in-effect": "warn",
       "react-hooks/immutability": "warn",
       // Context modules export their hook next to the provider.

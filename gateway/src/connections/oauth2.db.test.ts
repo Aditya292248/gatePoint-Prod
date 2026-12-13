@@ -107,6 +107,7 @@ describe.skipIf(!databaseUrl)(
         tenantId: t.tenantId,
         userId,
         query: { code: "the-code", state: url.searchParams.get("state")! },
+        boundState: url.searchParams.get("state")!,
       });
       return { url, completed };
     }
@@ -239,6 +240,7 @@ describe.skipIf(!databaseUrl)(
             tenantId: t.tenantId,
             userId: t.userIds.viewer,
             query: { error, state: url.searchParams.get("state")! },
+            boundState: url.searchParams.get("state")!,
           }),
         ).rejects.toSatisfy((thrown) => thrown instanceof OAuth2AuthorizationError && thrown.code === code);
       }

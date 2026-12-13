@@ -11,7 +11,7 @@
 // way in is an invitation, which provisions its workspace itself (src/demo), not through here.
 import { getConfig } from "../config";
 import { HttpError } from "../lib/errors";
-import { AUDIT_EVENTS, logAuditEvent, type AuditLogContext } from "../services/auditLog";
+import { AUDIT_EVENTS, SYSTEM_AUDIT_TENANT, logAuditEvent, type AuditLogContext } from "../services/auditLog";
 import { isEmailAllowedBy } from "../utils/signupAllowList";
 
 export const SIGNUP_NOT_ALLOWED = "signup_not_allowed";
@@ -51,7 +51,7 @@ export async function auditRefusedSignup(
   await logAuditEvent(
     AUDIT_EVENTS.SIGNUP_REFUSED,
     {
-      tenantId: "system",
+      tenantId: SYSTEM_AUDIT_TENANT,
       success: false,
       errorCode,
       metadata: { email, method },

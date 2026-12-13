@@ -10,18 +10,7 @@ import { logger } from "../lib/logger";
 import { prisma } from "../prisma";
 import { createVault, type CredentialRef, type Vault, type VaultSecret } from "./vault";
 
-export { VaultError, type VaultErrorCode } from "./errors";
-export { VaultKeyring } from "./keyring";
-export {
-  MAX_SECRET_BYTES,
-  VAULT_OWNER_TYPES,
-  createVault,
-  type CredentialRef,
-  type JsonValue,
-  type Vault,
-  type VaultOwnerType,
-  type VaultSecret,
-} from "./vault";
+export type { CredentialRef } from "./vault";
 
 let defaultVault: Vault | undefined;
 

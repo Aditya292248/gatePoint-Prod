@@ -260,9 +260,11 @@ describe.skipIf(!databaseUrl)("audit feed paging (real database)", () => {
         take: 1,
       });
       // The shape routes/audit.ts asks Prisma for, with the planner kept off a sequential scan
-      // (the table is small here, so it would pick one otherwise).
+      // (the table is small here, so it would pick one otherwise) and off an explicit sort: with
+      // so few rows, sorting a tenantId-only index scan can look as cheap as the ordered index.
       const plan = await prisma.$transaction(async (tx) => {
         await tx.$executeRawUnsafe("SET LOCAL enable_seqscan = off");
+        await tx.$executeRawUnsafe("SET LOCAL enable_sort = off");
         return tx.$queryRaw<Array<{ "QUERY PLAN": unknown }>>`
           EXPLAIN (FORMAT JSON)
           SELECT "id" FROM "AuditLog"

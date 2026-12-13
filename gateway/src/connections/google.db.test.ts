@@ -12,7 +12,14 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EXPIRED_STATE_GRACE_MS } from "../lib/stateSweep";
-import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
+import {
+  ROOT_TOKEN,
+  cleanupTenants,
+  connectStateCookieHeader,
+  seedTenant,
+  useTestDatabase,
+  type SeededTenant,
+} from "../test/db";
 import { FakeGoogle, type IssueCodeOptions } from "../test/fakeGoogle";
 
 const CLIENT_ID = "test-client.apps.googleusercontent.com";
@@ -80,8 +87,12 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
     return new URL(response.headers.location);
   }
 
-  function callback(token: string, params: Record<string, string>) {
-    return request(app).get("/v1/connections/google/callback").query(params).set(as(token));
+  /** The callback in the browser that started the flow: it holds the state cookie /start set. */
+  function callback(token: string, params: Record<string, string>, boundState: string | null = params.state ?? null) {
+    const call = request(app).get("/v1/connections/google/callback").query(params).set(as(token));
+    return boundState === null || params.state === undefined
+      ? call
+      : call.set("Cookie", connectStateCookieHeader(params.state, boundState));
   }
 
   function consent(authUrl: URL, options: Partial<IssueCodeOptions> = {}): string {
@@ -285,6 +296,56 @@ describe.skipIf(!databaseUrl)("Google connections (real database, fake Google)",
       expect(response.headers.location).toBe(errorRedirect("invalid_state"));
       expect(fake.requestsTo("/token")).toHaveLength(exchangesBefore);
       await expectNoNewRows(before);
+    });
+
+    it("rejects a valid state from another browser (no state cookie, or another flow's), storing nothing", async () => {
+      const before = await tenantRows();
+      const exchangesBefore = fake.requestsTo("/token").length;
+      const authUrl = await start(t.tokens.viewer);
+      const state = authUrl.searchParams.get("state")!;
+      const code = consent(authUrl);
+      const other = (await start(t.tokens.viewer)).searchParams.get("state")!;
+
+      const withoutCookie = await callback(t.tokens.viewer, { code, state }, null);
+      expect(withoutCookie.headers.location).toBe(errorRedirect("invalid_state"));
+
+      const second = await start(t.tokens.viewer);
+      const secondState = second.searchParams.get("state")!;
+      const wrongCookie = await callback(t.tokens.viewer, { code: consent(second), state: secondState }, other);
+      expect(wrongCookie.headers.location).toBe(errorRedirect("invalid_state"));
+
+      expect(fake.requestsTo("/token")).toHaveLength(exchangesBefore);
+      await expectNoNewRows(before);
+    });
+
+    it("sets a per-flow state cookie on /start: HttpOnly, scoped to the callback, outliving the state", async () => {
+      const startFlow = async () => {
+        const started = await request(app)
+          .get("/v1/connections/google/start")
+          .query({ connector: "gmail" })
+          .set(as(t.tokens.viewer));
+        const state = new URL(started.headers.location).searchParams.get("state")!;
+        const name = connectStateCookieHeader(state).split("=")[0];
+        const cookie = ([] as string[])
+          .concat(started.headers["set-cookie"] ?? [])
+          .find((line) => line.startsWith(`${name}=`));
+        return { state, name, cookie };
+      };
+      const first = await startFlow();
+      expect(first.cookie).toContain(`${first.name}=${first.state}`);
+      expect(first.cookie).toMatch(/HttpOnly/i);
+      expect(first.cookie).toContain("Path=/v1/connections/google/callback");
+      // The state lasts 10 minutes; the cookie lasts the sweep grace longer, so a slow consent
+      // still answers state_expired rather than "another browser".
+      expect(first.cookie).toMatch(/Max-Age=4200\b/);
+
+      // A second flow in another tab gets its own cookie, so the first one can still finish.
+      const second = await startFlow();
+      expect(second.name).not.toBe(first.name);
+
+      const done = await callback(t.tokens.viewer, { code: "fake-code-unused", state: first.state });
+      const cleared = ([] as string[]).concat(done.headers["set-cookie"] ?? []);
+      expect(cleared.some((line) => line.startsWith(`${first.name}=;`))).toBe(true);
     });
 
     it("rejects a missing state", async () => {
