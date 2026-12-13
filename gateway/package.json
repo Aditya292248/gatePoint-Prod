@@ -32,7 +32,6 @@
     "helmet": "^8.3.0",
     "jose": "6.2.17",
     "json-canonicalize": "^1.0.6",
-    "openai": "^4.52.7",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",

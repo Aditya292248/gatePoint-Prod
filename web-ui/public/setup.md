@@ -2,7 +2,7 @@
 
 You are a coding agent (Claude Code, Codex, Cursor or similar) and your user asked you to set up Gatepoint on their machine. Follow this guide from top to bottom. People can read it too.
 
-**What Gatepoint is.** An open-source gateway between AI assistants and the user's accounts. It keeps the user's credentials (Gmail and GitHub so far) in an encrypted vault, runs each tool call itself, and applies Allow / Ask / Block rules per agent and action, with approvals and an audit log. MCP clients connect to one URL: `<gateway>/mcp`.
+**What Gatepoint is.** An open-source gateway between AI assistants and the user's accounts. It keeps the user's credentials (Gmail, GitHub, Slack, Notion and more) in an encrypted vault, runs each tool call itself, and applies Allow / Ask / Block rules per agent and action, with approvals and an audit log. MCP clients connect to one URL: `<gateway>/mcp`.
 
 **The goal.** A local Gatepoint stack running in Docker, first with a demo mailbox and demo GitHub repositories (no Google or GitHub account needed), and your own MCP client connected to it and listing Gatepoint's tools. Real Gmail and Slack are optional steps that the human does.
 
@@ -88,7 +88,7 @@ The script generates the root admin token and the credential vault key (32 rando
 node scripts/setup/env.mjs --check
 ```
 
-`GATEPOINT_CONNECTOR_MODE=fake` replaces Gmail with an in-memory demo mailbox and GitHub with two in-memory demo repositories (`acme/web`, `acme/docs`), so nothing below needs a Google or GitHub account until step 9. Tell the user that losing `GATEPOINT_VAULT_KEK_V1` makes stored Google and Slack credentials unreadable, so `.env` should be kept (it is ignored by git).
+`GATEPOINT_CONNECTOR_MODE=fake` replaces Gmail with an in-memory demo mailbox and GitHub with two in-memory demo repositories (`acme/web`, `acme/docs`), so nothing below needs a Google or GitHub account until step 9. Tell the user that losing `GATEPOINT_VAULT_KEK_V1` makes every stored credential unreadable, so `.env` should be kept (it is ignored by git).
 
 `gateway/.env` is a different file: it is only used when the gateway runs outside Docker (the README's Quickstart). This guide doesn't need it.
 

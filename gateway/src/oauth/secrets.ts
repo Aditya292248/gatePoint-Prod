@@ -8,7 +8,8 @@
 // Each carries 256 random bits, so sha256 is enough to store them (no slow hash); only the
 // hash reaches the database. The prefixes let the /mcp verifier skip tokens that are not
 // OAuth access tokens without a database lookup, and make a leaked token recognizable.
-import { createHash, randomBytes, timingSafeEqual } from "crypto";
+import { randomBytes, timingSafeEqual } from "crypto";
+import { sha256Hex } from "../lib/hash";
 
 export const ACCESS_TOKEN_PREFIX = "gp_oat_";
 export const REFRESH_TOKEN_PREFIX = "gp_ort_";
@@ -24,9 +25,7 @@ const REFRESH_TOKEN_PATTERN = /^gp_ort_[A-Za-z0-9_-]{43}$/;
 
 const random = () => randomBytes(32).toString("base64url");
 
-export function sha256Hex(value: string): string {
-  return createHash("sha256").update(value, "utf8").digest("hex");
-}
+export { sha256Hex };
 
 /** Constant-time check of a presented secret against a stored sha256 hex digest. */
 export function matchesHash(presented: string, storedHash: string): boolean {

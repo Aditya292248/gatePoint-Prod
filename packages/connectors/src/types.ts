@@ -315,6 +315,13 @@ export function defineAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTy
   return action;
 }
 
+/** defineAction with the client fixed, so `lookup` and `execute` get a typed ctx.client. */
+export function actionDefiner<TClient>() {
+  return <TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
+    action: ActionDefinition<TArgs, TResult, TClient>,
+  ): ActionDefinition<TArgs, TResult, TClient> => defineAction(action);
+}
+
 export type JsonSchema = Record<string, unknown>;
 
 // JSON Schema (draft-07, no $refs) for a zod schema. Used for the MCP `inputSchema` and the grid's

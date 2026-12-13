@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
 process.env.ROOT_ADMIN_TOKEN ??= "test-root-admin-token";
-process.env.OPENAI_API_KEY ??= "test-openai-key";
 process.env.GOOGLE_CLIENT_ID = "client.apps.googleusercontent.com";
 process.env.GOOGLE_CLIENT_SECRET = "client-secret";
 // Empty, not deleted: getConfig() and Prisma Client both load gateway/.env without overriding

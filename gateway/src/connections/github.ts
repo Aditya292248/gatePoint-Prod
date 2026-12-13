@@ -20,7 +20,7 @@
  * Tokens are cached in this process's memory and the vault only: never in a database column, a log
  * line or a response. Agents never see them.
  */
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 import { ConnectionStatus, type Connection } from "@prisma/client";
 import { z } from "zod";
 
@@ -30,21 +30,22 @@ import { providerConfig } from "../providers/credentials";
 import { HttpError } from "../lib/errors";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { safeReturnPath } from "../lib/returnPath";
-import { expiredStateSweepCutoff } from "../lib/stateSweep";
+import { expiredStateSweepCutoff, OAUTH_STATE_TTL_MS } from "../lib/stateSweep";
 import { prisma } from "../prisma";
 import { constantTimeCompare } from "../utils/security";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
+import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
+import { sha256Hex, pkceChallenge } from "../lib/hash";
 
 /** Connection.connectorId and OAuthState.connectorId for GitHub. */
 export const GITHUB_CONNECTOR_ID = "github";
 
 /** How long a "connect" click stays valid: the user has this long to finish on GitHub. */
-export const GITHUB_STATE_TTL_MS = 10 * 60 * 1000;
+export const GITHUB_STATE_TTL_MS = OAUTH_STATE_TTL_MS;
 
 /** A vaulted access token is used until its expiry minus this margin, then refreshed. */
 export const GITHUB_TOKEN_EXPIRY_MARGIN_MS = 5 * 60 * 1000;
 
-const HTTP_TIMEOUT_MS = 10_000;
 const GITHUB_API_VERSION = "2022-11-28";
 
 /** The permissions the demo connection has in CONNECTOR_MODE=fake (what docs/setup/GITHUB_APP.md asks for). */
@@ -121,8 +122,6 @@ export class GitHubConnectionError extends Error {
   }
 }
 
-const hashState = (state: string) => createHash("sha256").update(state).digest("hex");
-
 const credentialRef = (connection: Pick<Connection, "tenantId" | "id">): CredentialRef => ({
   tenantId: connection.tenantId,
   ownerType: "connection",
@@ -160,7 +159,7 @@ const installationsSchema = z.object({
 });
 
 async function httpJson(url: string, init: RequestInit): Promise<{ status: number; body: unknown }> {
-  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
+  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS) });
   let body: unknown = null;
   try {
     body = await response.json();
@@ -249,7 +248,7 @@ async function storeState(input: {
   await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: expiredStateSweepCutoff(now) } } });
   await prisma.oAuthState.create({
     data: {
-      stateHash: hashState(state),
+      stateHash: sha256Hex(state),
       tenantId: input.tenantId,
       userId: input.userId,
       connectorId: GITHUB_CONNECTOR_ID,
@@ -298,7 +297,7 @@ export async function startGitHubAuthorization(input: {
     client_id: github.clientId,
     redirect_uri: github.redirectUri,
     state,
-    code_challenge: createHash("sha256").update(codeVerifier).digest("base64url"),
+    code_challenge: pkceChallenge(codeVerifier),
     code_challenge_method: "S256",
   }).toString();
   return { url: url.href, state };
@@ -321,7 +320,7 @@ async function consumeState(
     throw new GitHubAuthorizationError("invalid_state", "The OAuth state is missing.");
   }
 
-  const rows = await prisma.oAuthState.findMany({ where: { stateHash: hashState(state) }, take: 1 });
+  const rows = await prisma.oAuthState.findMany({ where: { stateHash: sha256Hex(state) }, take: 1 });
   const row = rows[0];
   // deleteMany's count tells whether this request removed it; a concurrent replay gets 0.
   const { count } = row ? await prisma.oAuthState.deleteMany({ where: { stateHash: row.stateHash } }) : { count: 0 };

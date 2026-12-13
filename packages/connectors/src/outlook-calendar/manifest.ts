@@ -20,7 +20,6 @@ export const outlookCalendarConnector: ConnectorManifest<OutlookCalendarClient> 
   connect: { provider: "microsoft", path: "/v1/connections/microsoft/start" },
   icon: "calendar",
   untrustedContent: "event descriptions",
-  // Listed in the dashboard and runnable, but not yet tested against the real service.
   status: "beta",
   fake: () => new FakeOutlookCalendarClient({ events: demoOutlookCalendar() }),
   client: {

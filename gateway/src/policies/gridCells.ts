@@ -1,12 +1,7 @@
 // Permission-grid cells in the database: the default cells (by risk tier), saving a cell (compile + version its
 // policy in one transaction) and telling which cells are backed by a hand-edited policy.
 import type { Policy, Prisma, PrismaClient, RuleGridCell } from "@prisma/client";
-import {
-  conditionFields,
-  defaultEffectFor,
-  RISK_TIER_DEFAULT_EFFECT,
-  type AnyActionDefinition,
-} from "@gatepoint/connectors";
+import { conditionFields, defaultEffectFor, type AnyActionDefinition } from "@gatepoint/connectors";
 import {
   GRID_ANY_AGENT,
   gridConditionFormatProblem,
@@ -34,9 +29,6 @@ export const POLICY_TO_GRID_EFFECT = {
   deny: "BLOCK",
 } as const satisfies Record<"allow" | "require_approval" | "deny", GridEffect>;
 
-/** The "*" x action cell every tenant starts with, by risk tier. */
-export { RISK_TIER_DEFAULT_EFFECT };
-
 /** The effect of the "*" x action cell every tenant starts with (@gatepoint/connectors defaultEffectFor). */
 export function gridDefaultEffect(action: AnyActionDefinition): GridEffect {
   return defaultEffectFor(action);
@@ -57,7 +49,7 @@ type StoredCell = Pick<RuleGridCell, "custom"> & { conditions: unknown };
 
 /**
  * Whether the grid must leave this cell alone. A cell is custom when its policy was written as JSON
- * (the JSON policy routes, now removed, flagged it), or if its condition rows no longer validate. With no cell,
+ * or if its condition rows no longer validate. With no cell,
  * an enabled grid:<agentKey>:<actionId> policy can only have been written by hand, so it is custom
  * too. Compiled output is deliberately not compared with the stored policy: a later change to the
  * compiler would otherwise turn every saved cell custom.

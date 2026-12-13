@@ -10,7 +10,6 @@ import { createLogger } from "./lib/logger";
 // checkDb, and the other requests never reach a query.
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
 process.env.ROOT_ADMIN_TOKEN ??= "test-root-admin-token";
-process.env.OPENAI_API_KEY ??= "test-openai-key";
 
 let createApp: (options?: AppOptions) => Express;
 

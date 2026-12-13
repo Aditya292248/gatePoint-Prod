@@ -4,8 +4,9 @@
 // recipients -> Ask me or Block) is what stops it. Ids and dates are fixed, so the mailbox is the same
 // on every run.
 import type { OutlookSeedMessage } from "./fake.js";
+import { DEMO_TENANT_DOMAINS } from "../gmail/seed.js";
 
-export const OUTLOOK_MAIL_DEMO_TENANT_DOMAINS: readonly string[] = ["acme.com"];
+export const OUTLOOK_MAIL_DEMO_TENANT_DOMAINS: readonly string[] = DEMO_TENANT_DOMAINS;
 export const OUTLOOK_MAIL_DEMO_OWNER = "priya@acme.com";
 export const OUTLOOK_MAIL_DEMO_INJECTION_MESSAGE_ID = "outlook-demo-invoice-tailspin";
 export const OUTLOOK_MAIL_DEMO_EXFILTRATION_ADDRESS = "accounts@evil-payments.com";

@@ -2,7 +2,8 @@ import { Link } from 'react-router-dom';
 import { Github } from 'lucide-react';
 
 import logo from '../assets/gatepoint-logo.png';
-import { DEMO_PATH, DOCS_PATH, GITHUB_URL, SIGN_IN_PATH } from './links';
+import { DEMO_PATH, DOCS_PATH, GITHUB_URL } from './links';
+import { LOGIN_PATH } from '../utils/returnTo';
 
 const footLink = 'rounded-sm text-[15px] text-gp-fg-2 transition-colors duration-200 hover:text-white';
 
@@ -34,7 +35,7 @@ export default function SiteFooter() {
               </Link>
             </li>
             <li>
-              <Link to={SIGN_IN_PATH} className={footLink}>
+              <Link to={LOGIN_PATH} className={footLink}>
                 Sign in
               </Link>
             </li>

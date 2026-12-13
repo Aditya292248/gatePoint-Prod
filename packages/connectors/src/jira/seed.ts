@@ -2,6 +2,7 @@
 // Security project, a few people inside and outside acme.com, and issues in each status category. The
 // conformance suite runs every action's example against it, as tenant acme.com.
 import type { JiraStatusCategory } from "./client.js";
+import { DEMO_TENANT_DOMAINS } from "../gmail/seed.js";
 
 export interface SeedJiraUser {
   accountId: string;
@@ -60,7 +61,7 @@ export interface JiraSeed {
   issues: SeedJiraIssue[];
 }
 
-export const JIRA_DEMO_TENANT_DOMAINS: readonly string[] = ["acme.com"];
+export const JIRA_DEMO_TENANT_DOMAINS: readonly string[] = DEMO_TENANT_DOMAINS;
 export const JIRA_DEMO_VIEWER_EMAIL = "alice@acme.com";
 export const JIRA_DEMO_COLLEAGUE_EMAIL = "bob@acme.com";
 export const JIRA_DEMO_OUTSIDE_EMAIL = "eve@contractor.example";

@@ -13,7 +13,9 @@ import {
   type VerbId,
 } from '../../data/types';
 import { Switch } from '../../ui/primitives';
+import BrandMark from '../../ui/BrandMark';
 import { button, cx, iconButton } from '../../ui/styles';
+import { connectorIcon } from '../connections/connectors';
 import { ConditionRowEditor, RemoveAction } from './ConditionBuilder';
 import ConditionPresets from './ConditionPresets';
 import {
@@ -311,7 +313,13 @@ const ConnectorPanel: React.FC<{
       <Drawer
         open={open}
         onOpenChange={onOpenChange}
-        title={tool.name}
+        title={
+          <span className="flex items-center gap-3">
+            {/* Decorative here: the drawer's accessible name stays the connector's name. */}
+            <BrandMark id={tool.id} fallback={connectorIcon(tool.icon)} size="sm" />
+            {tool.name}
+          </span>
+        }
         description={
           <span data-testid="panel-scope">
             Editing:{' '}

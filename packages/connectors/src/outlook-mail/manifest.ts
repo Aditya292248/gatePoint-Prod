@@ -14,7 +14,6 @@ export const outlookMailConnector: ConnectorManifest<OutlookMailClient> = {
   connect: { provider: "microsoft", path: "/v1/connections/microsoft/start" },
   icon: "mail",
   untrustedContent: "emails",
-  // Listed in the dashboard and runnable, but not yet tested against the real service.
   status: "beta",
   fake: () => new FakeOutlookMailClient({ messages: demoOutlookMailbox() }),
   client: {

@@ -1,7 +1,4 @@
 {
-  // Typechecks the TypeScript that is clean under strict mode. Older dashboard pages and
-  // components (src/components/dashboard, most of src/pages, src/hooks) still have type errors
-  // and are left out until they are fixed or replaced; add a path here once it passes.
   // Standalone (no extends): the web image builds from web-ui/ alone, and Vite reads this file.
   "compilerOptions": {
     "strict": true,
@@ -18,23 +15,5 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["vite/client"]
   },
-  "include": [
-    "src/app",
-    "src/components/auth",
-    "src/components/ui",
-    "src/context",
-    "src/landing",
-    "src/pages/connect",
-    "src/pages/demo",
-    "src/pages/AuthPage.tsx",
-    "src/pages/DashboardPage.tsx",
-    "src/theme",
-    "src/pages/LandingPage.tsx",
-    "src/pages/LandingPage.test.tsx",
-    "src/services",
-    "src/test",
-    "src/ui",
-    "src/utils",
-    "src/config.ts"
-  ]
+  "include": ["src"]
 }

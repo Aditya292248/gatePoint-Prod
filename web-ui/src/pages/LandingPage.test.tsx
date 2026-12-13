@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LandingPage from './LandingPage';
 import { GITHUB_URL } from '../landing/links';
 
-// The routes App.jsx serves before sign-in.
+// The routes App.tsx serves before sign-in.
 const PUBLIC_ROUTES = new Set(['/', '/docs', '/dashboard', '/demo']);
 
 function renderLanding() {

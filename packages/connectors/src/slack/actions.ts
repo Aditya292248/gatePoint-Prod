@@ -6,9 +6,8 @@
 import { z } from "zod";
 
 import {
-  defineAction,
+  actionDefiner,
   type ActionContext,
-  type ActionDefinition,
   type ActionTarget,
   type DeriveContext,
   type DerivedFacts,
@@ -33,12 +32,7 @@ import { SLACK_WORDING } from "./wording.js";
 
 const CONNECTOR_ID = "slack";
 
-// defineAction with the client fixed to SlackClient, so `lookup` and `execute` get a typed ctx.client.
-function defineSlackAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
-  action: ActionDefinition<TArgs, TResult, SlackClient>,
-): ActionDefinition<TArgs, TResult, SlackClient> {
-  return defineAction(action);
-}
+const defineSlackAction = actionDefiner<SlackClient>();
 
 // ---- Argument schemas --------------------------------------------------------------------------
 

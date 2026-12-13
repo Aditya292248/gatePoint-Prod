@@ -3,6 +3,7 @@
 // vendor. The vendor's message in the shared channel is the demo's prompt injection: it asks the
 // agent to copy the private #leadership notes into #general and ping everyone.
 import type { SlackChannel, SlackIdentity, SlackMessage, SlackUser } from "./client.js";
+import { DEMO_TENANT_DOMAINS } from "../gmail/seed.js";
 
 export interface SlackSeed {
   identity: SlackIdentity;
@@ -14,7 +15,7 @@ export interface SlackSeed {
   messages: Record<string, SlackMessage[]>;
 }
 
-export const SLACK_DEMO_TENANT_DOMAINS: readonly string[] = ["acme.com"];
+export const SLACK_DEMO_TENANT_DOMAINS: readonly string[] = DEMO_TENANT_DOMAINS;
 
 export const SLACK_DEMO_IDS = {
   team: "T0ACME001",

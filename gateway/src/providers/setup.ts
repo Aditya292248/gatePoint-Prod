@@ -6,8 +6,15 @@
 //
 // Plain data on purpose: the provider modules (connections/google.ts and friends) read their
 // credentials through credentials.ts, which reads these specs, so they cannot live in the registry
-// module without an import cycle. The only import is ./verify, the live checks, which imports nothing
-// at run time.
+// module without an import cycle. The only imports are ./verify, the live checks, which imports nothing
+// at run time, and ./callbackPaths, which imports nothing.
+import {
+  connectCallbackPath,
+  GITHUB_CALLBACK_PATH,
+  GOOGLE_CALLBACK_PATH,
+  GOOGLE_SIGNIN_CALLBACK_PATH,
+  SLACK_CALLBACK_PATH,
+} from "./callbackPaths";
 import { verifyGitHubApp, verifyGoogleClient } from "./verify";
 
 /** One credential an admin enters, e.g. the OAuth client id. */
@@ -85,7 +92,7 @@ export const GOOGLE_SETUP: ProviderSetupSpec = {
     },
     { key: "clientSecret", label: "Client secret", env: "GOOGLE_CLIENT_SECRET", secret: true },
   ],
-  callbackPaths: ["/v1/connections/google/callback", "/v1/portal/google/callback"],
+  callbackPaths: [GOOGLE_CALLBACK_PATH, GOOGLE_SIGNIN_CALLBACK_PATH],
   docsUrl: "https://console.cloud.google.com/apis/credentials",
   verify: verifyGoogleClient,
 };
@@ -99,7 +106,7 @@ export const GITHUB_SETUP: ProviderSetupSpec = {
     { key: "clientSecret", label: "Client secret", env: "GITHUB_APP_CLIENT_SECRET", secret: true },
     { key: "slug", label: "App slug (its URL name)", env: "GITHUB_APP_SLUG" },
   ],
-  callbackPaths: ["/v1/connections/github/callback"],
+  callbackPaths: [GITHUB_CALLBACK_PATH],
   docsUrl: "https://github.com/settings/apps/new",
   createApp: "github",
   verify: verifyGitHubApp,
@@ -113,7 +120,7 @@ export const DROPBOX_SETUP: ProviderSetupSpec = {
     { key: "appKey", label: "App key", env: "DROPBOX_APP_KEY" },
     { key: "appSecret", label: "App secret", env: "DROPBOX_APP_SECRET", secret: true },
   ],
-  callbackPaths: ["/v1/connections/dropbox/callback"],
+  callbackPaths: [connectCallbackPath("dropbox")],
   docsUrl: "https://www.dropbox.com/developers/apps/create",
 };
 
@@ -124,7 +131,7 @@ export const HUBSPOT_SETUP: ProviderSetupSpec = {
     { key: "clientId", label: "Client ID", env: "HUBSPOT_CLIENT_ID" },
     { key: "clientSecret", label: "Client secret", env: "HUBSPOT_CLIENT_SECRET", secret: true },
   ],
-  callbackPaths: ["/v1/connections/hubspot/callback"],
+  callbackPaths: [connectCallbackPath("hubspot")],
   docsUrl: "https://developers.hubspot.com/docs/guides/apps/authentication/working-with-oauth",
 };
 
@@ -143,7 +150,7 @@ export const SLACK_SETUP: ProviderSetupSpec = {
     { key: "clientSecret", label: "Client secret", env: "SLACK_CLIENT_SECRET", secret: true },
     { key: "signingSecret", label: "Signing secret", env: "SLACK_SIGNING_SECRET", secret: true },
   ],
-  callbackPaths: ["/v1/dashboard/slack/callback", "/v1/connections/slack/callback"],
+  callbackPaths: [SLACK_CALLBACK_PATH, connectCallbackPath("slack")],
   docsUrl: "https://api.slack.com/apps",
   // No live check: oauth.v2.access looks at the code before the client, so a request with a made-up
   // code answers invalid_code whatever the client id and secret are (tried December 2026), and the
@@ -159,7 +166,7 @@ export const ATLASSIAN_SETUP: ProviderSetupSpec = {
     { key: "clientId", label: "Client ID", env: "ATLASSIAN_CLIENT_ID" },
     { key: "clientSecret", label: "Secret", env: "ATLASSIAN_CLIENT_SECRET", secret: true },
   ],
-  callbackPaths: ["/v1/connections/atlassian/callback"],
+  callbackPaths: [connectCallbackPath("atlassian")],
   docsUrl: "https://developer.atlassian.com/console/myapps/",
 };
 
@@ -177,7 +184,7 @@ export const MICROSOFT_SETUP: ProviderSetupSpec = {
     },
     { key: "clientSecret", label: "Client secret value", env: "MICROSOFT_CLIENT_SECRET", secret: true },
   ],
-  callbackPaths: ["/v1/connections/microsoft/callback"],
+  callbackPaths: [connectCallbackPath("microsoft")],
   docsUrl: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
 };
 
@@ -189,7 +196,7 @@ export const NOTION_SETUP: ProviderSetupSpec = {
     { key: "clientId", label: "OAuth client ID", env: "NOTION_CLIENT_ID" },
     { key: "clientSecret", label: "OAuth client secret", env: "NOTION_CLIENT_SECRET", secret: true },
   ],
-  callbackPaths: ["/v1/connections/notion/callback"],
+  callbackPaths: [connectCallbackPath("notion")],
   docsUrl: "https://www.notion.so/profile/integrations",
 };
 
@@ -200,14 +207,13 @@ export const LINEAR_SETUP: ProviderSetupSpec = {
     { key: "clientId", label: "Client ID", env: "LINEAR_CLIENT_ID" },
     { key: "clientSecret", label: "Client secret", env: "LINEAR_CLIENT_SECRET", secret: true },
   ],
-  callbackPaths: ["/v1/connections/linear/callback"],
+  callbackPaths: [connectCallbackPath("linear")],
   docsUrl: "https://linear.app/settings/api/applications/new",
 };
 
 /**
- * Every provider the dashboard can configure, in the order the setup form lists them. Google, GitHub
- * and Slack are connect providers (their registry entries point here too); Slack's app also sends
- * approval requests.
+ * Every provider the dashboard can configure, in the order the setup form lists them. Slack's app
+ * also sends approval requests.
  */
 export const PROVIDER_SETUPS: Readonly<Record<string, ProviderSetupSpec>> = {
   google: GOOGLE_SETUP,

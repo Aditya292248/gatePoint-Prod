@@ -8,9 +8,8 @@ import { z } from "zod";
 
 import { parseMailbox } from "../gmail/recipients.js";
 import {
-  defineAction,
+  actionDefiner,
   type ActionContext,
-  type ActionDefinition,
   type ActionTarget,
   type ConditionPreset,
   type DeriveContext,
@@ -33,12 +32,7 @@ import { JIRA_WORDING } from "./wording.js";
 
 const CONNECTOR_ID = "jira";
 
-// defineAction with the client fixed to JiraClient, so `lookup` and `execute` get a typed ctx.client.
-function defineJiraAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
-  action: ActionDefinition<TArgs, TResult, JiraClient>,
-): ActionDefinition<TArgs, TResult, JiraClient> {
-  return defineAction(action);
-}
+const defineJiraAction = actionDefiner<JiraClient>();
 
 // ---- Argument schemas --------------------------------------------------------------------------
 

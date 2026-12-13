@@ -27,7 +27,6 @@ export const jiraConnector: ConnectorManifest<JiraClient> = {
   connect: { provider: "atlassian", path: "/v1/connections/atlassian/start" },
   icon: "list",
   untrustedContent: "issue descriptions and comments",
-  // Listed in the dashboard and runnable, but not yet tested against the real service.
   status: "beta",
   fake: () => new FakeJiraClient(),
   client: {

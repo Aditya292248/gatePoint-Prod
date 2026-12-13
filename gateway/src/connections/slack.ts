@@ -20,12 +20,13 @@ import { z } from "zod";
 import type { Config } from "../config";
 import { providerConfig } from "../providers/credentials";
 import { createOAuth2Provider, OAuth2AuthorizationError, type OAuth2TokenSet } from "./oauth2";
+import { connectCallbackPath } from "../providers/callbackPaths";
 
 /** Connection.connectorId of a Slack connection. */
 export const SLACK_PROVIDER_ID = "slack";
 
 /** The connect callback, under the origin of the Slack app's approval redirect URL. */
-export const SLACK_CONNECT_CALLBACK_PATH = "/v1/connections/slack/callback";
+export const SLACK_CONNECT_CALLBACK_PATH = connectCallbackPath("slack");
 
 const userTokenSchema = z.object({
   access_token: z.string().min(1),

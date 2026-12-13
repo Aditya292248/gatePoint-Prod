@@ -28,10 +28,13 @@ import {
   type OAuth2ProviderDefinition,
   type OAuth2TokenSet,
 } from "./oauth2";
+import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
+import { connectCallbackPath } from "../providers/callbackPaths";
+import { getConfig } from "../config";
 
 /** Connection.connectorId of a Linear connection. */
 export const LINEAR_PROVIDER_ID = "linear";
-export const LINEAR_CALLBACK_PATH = "/v1/connections/linear/callback";
+export const LINEAR_CALLBACK_PATH = connectCallbackPath("linear");
 
 export interface LinearEndpoints {
   authUrl: string;
@@ -52,7 +55,8 @@ export function linearClient(
   credentials: Readonly<Record<string, string>> | null,
   publicBaseUrl: string,
   endpoints: LinearEndpoints = LINEAR_ENDPOINTS,
-  env: NodeJS.ProcessEnv = process.env,
+  /** Overrides LINEAR_REDIRECT_URI (tests); null means none. */
+  redirectUri?: string | null,
 ): OAuth2ClientConfig | null {
   const clientId = credentials?.clientId?.trim();
   const clientSecret = credentials?.clientSecret?.trim();
@@ -60,7 +64,9 @@ export function linearClient(
   return {
     clientId,
     clientSecret,
-    redirectUri: env.LINEAR_REDIRECT_URI?.trim() || `${publicBaseUrl}${LINEAR_CALLBACK_PATH}`,
+    redirectUri:
+      (redirectUri === undefined ? getConfig().connectProviders.redirectUris.linear : redirectUri) ??
+      `${publicBaseUrl}${LINEAR_CALLBACK_PATH}`,
     authUrl: endpoints.authUrl,
     tokenUrl: endpoints.tokenUrl,
   };
@@ -100,8 +106,6 @@ const viewerSchema = z.object({
   }),
 });
 
-const HTTP_TIMEOUT_MS = 10_000;
-
 /** Which Linear user and workspace an access token is for. The account id is "<organization>:<user>". */
 export async function identifyLinearAccount(
   accessToken: string,
@@ -113,7 +117,7 @@ export async function identifyLinearAccount(
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({ query: "{ viewer { id email name } organization { id urlKey } }" }),
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     body = await response.json();

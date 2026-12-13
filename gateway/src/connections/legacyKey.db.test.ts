@@ -10,7 +10,7 @@ import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
+import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant, connectStateCookieHeader } from "../test/db";
 import { FakeGoogle } from "../test/fakeGoogle";
 
 const CLIENT_ID = "legacy-client.apps.googleusercontent.com";
@@ -140,7 +140,9 @@ describe.skipIf(!databaseUrl)("a legacy gmail-keyed connection (real database, f
     const callback = await request(app)
       .get("/v1/connections/google/callback")
       .query({ code, state: authUrl.searchParams.get("state")! })
-      .set(as());
+      .set(as())
+      // The browser that ran /start holds the state cookie.
+      .set("Cookie", connectStateCookieHeader(authUrl.searchParams.get("state")!));
     expect(callback.headers.location).toBe("http://web.test/connections?connected=gmail");
 
     const rows = await prisma.connection.findMany({ where: { tenantId: t.tenantId, userId: t.userIds.admin } });

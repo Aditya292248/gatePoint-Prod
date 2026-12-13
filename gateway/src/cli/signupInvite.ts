@@ -26,7 +26,7 @@ import {
   signupInvitationLink,
   signupInvitationState,
 } from "../portal/signupInvitations";
-import { AUDIT_EVENTS, logAuditEvent } from "../services/auditLog";
+import { AUDIT_EVENTS, SYSTEM_AUDIT_TENANT, logAuditEvent } from "../services/auditLog";
 import { getConfig, type Config } from "../config";
 
 const USAGE = `Usage:
@@ -98,7 +98,7 @@ export async function run(
       await logAuditEvent(
         AUDIT_EVENTS.SIGNUP_INVITATION_CREATED,
         {
-          tenantId: "system",
+          tenantId: SYSTEM_AUDIT_TENANT,
           userId: "operator",
           success: true,
           metadata: {
@@ -152,7 +152,7 @@ export async function run(
         await logAuditEvent(
           AUDIT_EVENTS.SIGNUP_INVITATION_REVOKED,
           {
-            tenantId: "system",
+            tenantId: SYSTEM_AUDIT_TENANT,
             userId: "operator",
             success: true,
             metadata: { invitationId: invitation.id, email: invitation.email, operator: operator() },

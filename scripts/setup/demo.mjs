@@ -19,7 +19,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseEnv } from "./env.mjs";
-import { ROOT } from "./paths.mjs";
+import { DEFAULT_PORTS, ROOT } from "./paths.mjs";
 
 const OUT_DIR = path.join(ROOT, ".gatepoint");
 export const TOKEN_FILE = path.join(OUT_DIR, "demo-agent-token");
@@ -36,7 +36,7 @@ export function gatewayUrl(argv, envText) {
   const index = argv.indexOf("--url");
   if (index >= 0 && argv[index + 1]) return argv[index + 1].replace(/\/+$/, "");
   const port = envText ? parseEnv(envText).get("GATEPOINT_GATEWAY_PORT") : "";
-  return `http://localhost:${port || "3000"}`;
+  return `http://localhost:${port || DEFAULT_PORTS.GATEPOINT_GATEWAY_PORT}`;
 }
 
 // The actions that send mail somewhere, where the "ask before mail leaves the workspace" condition applies.
@@ -56,7 +56,7 @@ const GITHUB_COMMIT_RULE = {
 };
 
 /**
- * The demo agent's permission-grid rules (PUT /v1/dashboard/rules/:agentId/:actionId bodies):
+ * The demo agent's permission-grid rules (PUT /v1/dashboard/rules/:agentKey/:actionId bodies):
  * - Gmail: every action allowed, but mail to anyone outside the workspace waits for approval;
  * - GitHub: commits allowed to a feature branch of the demo repositories, but a commit to a default
  *   branch or a workflow file waits for approval; the other GitHub actions keep the workspace

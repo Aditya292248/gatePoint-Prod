@@ -13,7 +13,7 @@ import net from "node:net";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseEnv } from "./env.mjs";
-import { ROOT } from "./paths.mjs";
+import { DEFAULT_PORTS, ROOT } from "./paths.mjs";
 
 const MIN_NODE_MAJOR = 20;
 
@@ -21,8 +21,8 @@ const MIN_NODE_MAJOR = 20;
 export function configuredPorts(envText) {
   const env = parseEnv(envText ?? "");
   return {
-    GATEPOINT_GATEWAY_PORT: Number(env.get("GATEPOINT_GATEWAY_PORT") || 3000),
-    GATEPOINT_WEB_PORT: Number(env.get("GATEPOINT_WEB_PORT") || 5173),
+    GATEPOINT_GATEWAY_PORT: Number(env.get("GATEPOINT_GATEWAY_PORT") || DEFAULT_PORTS.GATEPOINT_GATEWAY_PORT),
+    GATEPOINT_WEB_PORT: Number(env.get("GATEPOINT_WEB_PORT") || DEFAULT_PORTS.GATEPOINT_WEB_PORT),
   };
 }
 

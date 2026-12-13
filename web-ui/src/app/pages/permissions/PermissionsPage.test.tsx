@@ -84,6 +84,14 @@ async function applyBulk(expected?: string[]) {
 
 const wire = (decision: 'ALLOW' | 'ASK' | 'BLOCK', conditions: unknown[] = []) => ({ effect: decision, conditions });
 
+/** The two-connector grid with GitHub's id and name replaced, to show a connector the fixture lacks. */
+function withGithubAs(id: string, name: string): Response {
+  const response = rulesResponse({ withGithub: true });
+  response.connectors[1] = { ...response.connectors[1], id, name };
+  for (const action of response.actions) if (action.connector_id === 'github') action.connector_id = id;
+  return response;
+}
+
 beforeAll(() => {
   MotionGlobalConfig.skipAnimations = true;
 });
@@ -604,6 +612,48 @@ describe('PermissionsPage states and filters', () => {
     renderPage();
     expect(await screen.findByText('No connectors to set rules for yet')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to Connections' })).toHaveAttribute('href', '/connections');
+  });
+
+  it("shows each connector's logo, named by the connector, in its row and its panel", async () => {
+    setup(rulesResponse({ withGithub: true }));
+    renderPage();
+
+    const table = await screen.findByRole('table');
+    for (const name of ['Gmail', 'GitHub']) {
+      const logo = within(table).getByRole('img', { name });
+      expect(logo.tagName).toBe('IMG');
+      expect(logo.getAttribute('src')).toBeTruthy();
+    }
+
+    // In the panel the logo is decorative, so the drawer is still named by the connector alone.
+    const panel = await openPanel('Gmail');
+    expect(panel.querySelector('[data-logo="gmail"] img')).not.toBeNull();
+  });
+
+  it.each([
+    ['slack', 'Slack'],
+    ['outlook_mail', 'Outlook Mail'],
+    ['outlook_calendar', 'Outlook Calendar'],
+  ])('shows the logo for %s', async (id, name) => {
+    setup(withGithubAs(id, name));
+    renderPage();
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByRole('img', { name })).toHaveAttribute('src');
+  });
+
+  it('shows the line icon, not a broken image, for a connector with no logo', async () => {
+    // A connector the dashboard has no logo for.
+    setup(withGithubAs('acme-crm', 'Acme CRM'));
+    renderPage();
+
+    const table = await screen.findByRole('table');
+    const row = table.querySelector('[data-tool-row="acme-crm"]');
+    expect(row).not.toBeNull();
+    expect(row!.querySelector('img')).toBeNull();
+    expect(row!.querySelector('svg')).not.toBeNull();
+    expect(within(table).queryByRole('img', { name: 'Acme CRM' })).toBeNull();
+    expect(within(table).getByRole('img', { name: 'Gmail' })).toBeInTheDocument();
   });
 
   it('filters by text, by connection and by changes from the default', async () => {

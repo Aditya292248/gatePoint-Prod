@@ -3,8 +3,7 @@ export const VAULT_KEY_BYTES = 32;
 
 /**
  * The key-encryption keys (KEKs) the vault can use, by version. New records are sealed
- * under `currentVersion`; older versions stay readable while their VAULT_KEK_V<n> is set,
- * which is what key rotation will build on.
+ * under `currentVersion`; older versions stay readable while their VAULT_KEK_V<n> is set.
  *
  * The keys are held in a private field and left out of toJSON() and inspection, so
  * logging or serializing the config never prints them.

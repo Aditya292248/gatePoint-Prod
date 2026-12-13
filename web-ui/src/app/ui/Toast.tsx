@@ -3,7 +3,7 @@ import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { ToastContext, type ShowToast, type ToastTone } from './toastContext';
 import { cx, popShadow } from './styles';
 
-/** Small toast at the bottom of the screen, as in the mockups: a confirmation, or an error (which stays longer). */
+/** Small toast at the bottom of the screen: a confirmation, or an error (which stays longer). */
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [message, setMessage] = useState('');
   const [tone, setTone] = useState<ToastTone>('success');

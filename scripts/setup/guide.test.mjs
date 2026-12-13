@@ -2,8 +2,7 @@
 // path the guide names exists, the compose variables it relies on are documented, and the helpers it
 // runs never print a secret.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, copyFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { GENERATED_SECRETS, parseEnv, parseSetArgs, run as runEnv, updateEnv } from "./env.mjs";
@@ -11,6 +10,7 @@ import { connectFakeGitHub, demoRules, gatewayUrl, rpcResult } from "./demo.mjs"
 import net from "node:net";
 import { configuredPorts, engineExposureWarning, portIsFree } from "./preflight.mjs";
 import { GUIDE, ROOT, SERVED_GUIDE } from "./paths.mjs";
+import { withTempRoot } from "./testing.mjs";
 
 const read = (file) => readFileSync(file, "utf8");
 // Files the guide mentions that only exist on a user's machine, never in the repository.
@@ -125,16 +125,6 @@ describe("what the guide references", () => {
 });
 
 describe("scripts/setup/env.mjs", () => {
-  const withTempRoot = (fn) => {
-    const root = mkdtempSync(path.join(tmpdir(), "gatepoint-env-"));
-    try {
-      copyFileSync(path.join(ROOT, ".env.example"), path.join(root, ".env.example"));
-      return fn(root);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  };
-
   it("generates the secrets into .env without printing them, and keeps them on a second run", () => {
     withTempRoot((root) => {
       const lines = [];

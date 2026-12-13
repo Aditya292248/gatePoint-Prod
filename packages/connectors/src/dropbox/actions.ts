@@ -6,7 +6,7 @@
 // has), never from what the agent says about it.
 import { z } from "zod";
 
-import { defineAction, type ActionDefinition, type DeriveContext, type FactDeclaration } from "../types.js";
+import { actionDefiner, type DeriveContext, type FactDeclaration } from "../types.js";
 import {
   DROPBOX_LINK_AUDIENCES,
   DROPBOX_SCOPES,
@@ -23,12 +23,7 @@ import { DROPBOX_WORDING } from "./wording.js";
 
 const CONNECTOR_ID = "dropbox";
 
-// defineAction with the client fixed to DropboxClient, so `lookup` and `execute` get a typed ctx.client.
-function defineDropboxAction<TArgs extends z.ZodTypeAny, TResult extends z.ZodTypeAny>(
-  action: ActionDefinition<TArgs, TResult, DropboxClient>,
-): ActionDefinition<TArgs, TResult, DropboxClient> {
-  return defineAction(action);
-}
+const defineDropboxAction = actionDefiner<DropboxClient>();
 
 // The largest file dropbox.upload_file writes, in UTF-8 bytes.
 const MAX_UPLOAD_BYTES = 1_000_000;

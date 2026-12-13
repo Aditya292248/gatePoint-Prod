@@ -19,7 +19,6 @@ export const linearConnector: ConnectorManifest<LinearClient> = {
   connect: { provider: "linear", path: "/v1/connections/linear/start" },
   icon: "list",
   untrustedContent: "issue descriptions and comments",
-  // Listed in the dashboard and runnable, but not yet tested against the real service.
   status: "beta",
   fake: () => new FakeLinearClient(demoLinear()),
   client: {

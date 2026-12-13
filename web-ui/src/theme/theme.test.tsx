@@ -172,7 +172,7 @@ describe('the pre-paint script in index.html', () => {
 
   it('is there, inline, before the app', () => {
     expect(script).toContain(`'${THEME_KEY}'`);
-    expect(indexHtml.indexOf(script)).toBeLessThan(indexHtml.indexOf('/src/main.jsx'));
+    expect(indexHtml.indexOf(script)).toBeLessThan(indexHtml.indexOf('/src/main.tsx'));
   });
 
   it('sets data-theme from a saved Light or Dark choice', () => {

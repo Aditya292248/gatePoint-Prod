@@ -1,5 +1,6 @@
 import React, { FormEvent, useMemo, useState } from 'react';
 import { authApi, type SignupInvitation } from '../../services/authApi';
+import { PORTAL_STORAGE_KEYS } from '../../utils/portalStorage';
 
 const isBrowser = typeof window !== 'undefined';
 
@@ -60,7 +61,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
 }) => {
   const [mode, setMode] = useState<AuthMode>(signupInvitation ? 'signup' : 'login');
   const [loginForm, setLoginForm] = useState<LoginFormState>(() => ({
-    email: getLocalStorageValue('gatepoint.portalEmail'),
+    email: getLocalStorageValue(PORTAL_STORAGE_KEYS.email),
     password: '',
   }));
   const [signupForm, setSignupForm] = useState<SignupFormState>({
@@ -103,17 +104,17 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
       });
 
       if (isBrowser) {
-        window.localStorage.setItem('gatepoint.portalTenantId', response.tenant_id);
-        window.localStorage.setItem('gatepoint.portalEmail', response.email);
+        window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantId, response.tenant_id);
+        window.localStorage.setItem(PORTAL_STORAGE_KEYS.email, response.email);
         if (response.tenant_name) {
-          window.localStorage.setItem('gatepoint.portalTenantName', response.tenant_name);
+          window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantName, response.tenant_name);
         } else {
-          window.localStorage.removeItem('gatepoint.portalTenantName');
+          window.localStorage.removeItem(PORTAL_STORAGE_KEYS.tenantName);
         }
         if (response.name) {
-          window.localStorage.setItem('gatepoint.portalUserName', response.name);
+          window.localStorage.setItem(PORTAL_STORAGE_KEYS.userName, response.name);
         } else {
-          window.localStorage.removeItem('gatepoint.portalUserName');
+          window.localStorage.removeItem(PORTAL_STORAGE_KEYS.userName);
         }
       }
 
@@ -153,17 +154,17 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
       });
 
       if (isBrowser) {
-        window.localStorage.setItem('gatepoint.portalTenantId', response.tenant_id);
-        window.localStorage.setItem('gatepoint.portalEmail', response.email);
+        window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantId, response.tenant_id);
+        window.localStorage.setItem(PORTAL_STORAGE_KEYS.email, response.email);
         if (response.tenant_name) {
-          window.localStorage.setItem('gatepoint.portalTenantName', response.tenant_name);
+          window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantName, response.tenant_name);
         } else {
-          window.localStorage.removeItem('gatepoint.portalTenantName');
+          window.localStorage.removeItem(PORTAL_STORAGE_KEYS.tenantName);
         }
         if (response.name) {
-          window.localStorage.setItem('gatepoint.portalUserName', response.name);
+          window.localStorage.setItem(PORTAL_STORAGE_KEYS.userName, response.name);
         } else {
-          window.localStorage.removeItem('gatepoint.portalUserName');
+          window.localStorage.removeItem(PORTAL_STORAGE_KEYS.userName);
         }
       }
 

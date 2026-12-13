@@ -2,6 +2,7 @@
 // fetch-based implementation of it. The gateway builds a CalendarRestClient from the user's Google
 // access token; FakeCalendarClient (fake.ts) stands in for it in tests and the demo.
 import { z } from "zod";
+import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
 
 // OAuth scopes, listed per action the way Gmail lists its own. Both are narrower than the full
 // `calendar` scope: neither can change calendar settings, sharing or the calendar list.
@@ -117,8 +118,6 @@ export class CalendarApiError extends Error {
 // ---- REST implementation ----------------------------------------------------------------------
 
 export const CALENDAR_API_BASE_URL = "https://www.googleapis.com/calendar/v3";
-const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_ERROR_MESSAGE_LENGTH = 300;
 // Google's reasons for a 403 that is really a rate limit.
 const RATE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"]);
 

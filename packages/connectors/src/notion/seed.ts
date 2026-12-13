@@ -5,9 +5,10 @@
 // Nothing on the fake stops it. The gateway's rules stop it: on notion.get_page and notion.archive_page
 // under Finance (ancestor_ids), and on notion.create_page into a published page (shared_to_web). Content is
 // fixed, so the workspace is the same on every run.
+import { DEMO_TENANT_DOMAINS } from "../gmail/seed.js";
 import type { NotionSeed, NotionSeedBlock } from "./fake.js";
 
-export const NOTION_DEMO_TENANT_DOMAINS = ["acme.com"] as const;
+export const NOTION_DEMO_TENANT_DOMAINS: readonly string[] = DEMO_TENANT_DOMAINS;
 
 export const NOTION_DEMO_ENGINEERING_PAGE = "e0000000-0000-4000-8000-000000000001";
 export const NOTION_DEMO_RUNBOOKS_PAGE = "e0000000-0000-4000-8000-000000000002";
