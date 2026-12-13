@@ -12,7 +12,7 @@ import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
+import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant, connectStateCookieHeader } from "../test/db";
 import { FakeGoogle } from "../test/fakeGoogle";
 
 const CLIENT_ID = "shared-client.apps.googleusercontent.com";
@@ -91,7 +91,7 @@ describe.skipIf(!databaseUrl)("one Google connection for Gmail and Calendar (rea
         .query({ code, state: authUrl.searchParams.get("state")! })
         .set(as())
         // The browser that ran /start holds the state cookie.
-        .set("Cookie", `gp_connect_oauth=${authUrl.searchParams.get("state")!}`)
+        .set("Cookie", connectStateCookieHeader(authUrl.searchParams.get("state")!))
     );
   }
 

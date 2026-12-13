@@ -10,7 +10,7 @@ import type { Request } from "express";
 
 import { getConfig } from "../../config";
 import { HttpError } from "../../lib/errors";
-import { OAUTH_STATE_TTL_MS } from "../../lib/stateSweep";
+import { EXPIRED_STATE_GRACE_MS, OAUTH_STATE_TTL_MS } from "../../lib/stateSweep";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 import { buildPortalCookieOptions, isSecureCookieRequest } from "../../utils/sessionCookie";
 
@@ -57,14 +57,16 @@ export function vaultNotConfigured(): HttpError {
 
 /**
  * The cookie /start sets to the flow's state, HttpOnly and scoped to the callback path, so the
- * callback can refuse a state that did not come from this browser.
+ * callback can refuse a state that did not come from this browser. It outlives the state by the
+ * sweep grace, so a slow consent still reaches the callback as state_expired (with its return
+ * path), not as a state from another browser.
  */
 export function stateCookieOptions(req: Request, callbackPath: string) {
   return {
     ...buildPortalCookieOptions({
       httpOnly: true,
       secure: isSecureCookieRequest(req, getConfig().cookieSecure),
-      expiresAt: new Date(Date.now() + OAUTH_STATE_TTL_MS),
+      expiresAt: new Date(Date.now() + OAUTH_STATE_TTL_MS + EXPIRED_STATE_GRACE_MS),
     }),
     path: callbackPath,
   };

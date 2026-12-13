@@ -25,9 +25,16 @@ import {
   vaultNotConfigured,
   webAppRedirect,
 } from "./shared";
+import { sha256Hex } from "../../lib/hash";
 
-/** Holds the state of a connect flow in the browser that started it (path-scoped per provider). */
-export const CONNECT_STATE_COOKIE = "gp_connect_oauth";
+/**
+ * The cookie that holds one connect flow's state in the browser that started it: path-scoped per
+ * provider and named per flow, so two flows of one provider (Gmail and Calendar in two tabs) do not
+ * overwrite each other.
+ */
+export function connectStateCookie(state: string): string {
+  return `gp_connect_oauth_${sha256Hex(state).slice(0, 16)}`;
+}
 
 /**
  * 503 before anything else when a connection could not be completed: no client
@@ -77,7 +84,7 @@ function providerRoutes(provider: OAuth2Provider): express.Router {
       const state = new URL(url).searchParams.get("state");
       if (!state) throw new Error(`${provider.definition.name}'s authorization URL has no state.`);
       res.set("Cache-Control", "no-store");
-      res.cookie(CONNECT_STATE_COOKIE, state, stateCookieOptions(req, callbackPath));
+      res.cookie(connectStateCookie(state), state, stateCookieOptions(req, callbackPath));
       res.redirect(302, url);
     }),
   );
@@ -95,10 +102,11 @@ function providerRoutes(provider: OAuth2Provider): express.Router {
         state: stringParam(req.query.state),
         error: stringParam(req.query.error),
       };
-      const boundState = readCookie(req, CONNECT_STATE_COOKIE);
+      const stateCookie = query.state === undefined ? undefined : connectStateCookie(query.state);
+      const boundState = stateCookie === undefined ? undefined : readCookie(req, stateCookie);
       res.set("Cache-Control", "no-store");
       // One attempt per cookie, whatever the outcome.
-      res.clearCookie(CONNECT_STATE_COOKIE, clearStateCookieOptions(req, callbackPath));
+      if (stateCookie !== undefined) res.clearCookie(stateCookie, clearStateCookieOptions(req, callbackPath));
 
       try {
         const { connection, created, returnPath, connectorId } = await provider.complete({
