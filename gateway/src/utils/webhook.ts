@@ -56,9 +56,6 @@ export async function sendWebhook(payload: WebhookPayload): Promise<void> {
 
     logger.info({ event: payload.event }, "Webhook sent");
   } catch (error) {
-    logger.error(
-      { event: payload.event, err: error instanceof Error ? error.message : String(error) },
-      "Webhook failed",
-    );
+    logger.error({ event: payload.event, err: error }, "Webhook failed");
   }
 }

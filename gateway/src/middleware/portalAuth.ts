@@ -97,10 +97,7 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       };
 
       void touchPortalSession(session.id).catch((error) => {
-        logger.error(
-          { err: error instanceof Error ? error.message : String(error) },
-          "Failed to record portal session activity",
-        );
+        logger.error({ err: error }, "Failed to record portal session activity");
       });
 
       next();
@@ -178,10 +175,7 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       };
 
       void touchPortalSession(session.id).catch((error) => {
-        logger.error(
-          { err: error instanceof Error ? error.message : String(error) },
-          "Failed to record portal session activity",
-        );
+        logger.error({ err: error }, "Failed to record portal session activity");
       });
 
       next();
@@ -203,10 +197,7 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
       };
 
       void touchPersonalAccessToken(pat.id).catch((error) => {
-        logger.error(
-          { err: error instanceof Error ? error.message : String(error) },
-          "Failed to record personal access token activity",
-        );
+        logger.error({ err: error }, "Failed to record personal access token activity");
       });
 
       next();
