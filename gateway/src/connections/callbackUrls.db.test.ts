@@ -14,7 +14,14 @@ import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { ROOT_TOKEN, cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "../test/db";
+import {
+  ROOT_TOKEN,
+  cleanupTenants,
+  connectStateCookieHeader,
+  seedTenant,
+  useTestDatabase,
+  type SeededTenant,
+} from "../test/db";
 import { FakeGoogle } from "../test/fakeGoogle";
 
 const PUBLIC_BASE_URL = "https://x.example";
@@ -128,7 +135,9 @@ describe.skipIf(!databaseUrl)("callback URLs on a public host, and unfinished co
     const response = await request(app)
       .get("/v1/connections/google/callback")
       .query({ error: "redirect_uri_mismatch", state: authUrl.searchParams.get("state")! })
-      .set(as(t.tokens.admin));
+      .set(as(t.tokens.admin))
+      // The browser that started the flow holds its state cookie.
+      .set("Cookie", connectStateCookieHeader(authUrl.searchParams.get("state")!));
     expect(response.status).toBe(302);
     expect(response.headers.location).toBe(`${WEB_APP_URL}/connections?error=redirect_uri_mismatch&connector=gmail`);
     expect((await attempts(t.tokens.admin)).body.unfinished).toEqual([]);
@@ -139,7 +148,9 @@ describe.skipIf(!databaseUrl)("callback URLs on a public host, and unfinished co
     const response = await request(app)
       .get("/v1/connections/google/callback")
       .query({ error: "unauthorized_client", state: authUrl.searchParams.get("state")! })
-      .set(as(t.tokens.admin));
+      .set(as(t.tokens.admin))
+      // The browser that started the flow holds its state cookie.
+      .set("Cookie", connectStateCookieHeader(authUrl.searchParams.get("state")!));
     expect(response.headers.location).toBe(`${WEB_APP_URL}/connections?error=invalid_client&connector=gmail`);
   });
 
@@ -154,7 +165,9 @@ describe.skipIf(!databaseUrl)("callback URLs on a public host, and unfinished co
     const response = await request(app)
       .get("/v1/connections/google/callback")
       .query({ code, state: authUrl.searchParams.get("state")! })
-      .set(as(t.tokens.admin));
+      .set(as(t.tokens.admin))
+      // The browser that started the flow holds its state cookie.
+      .set("Cookie", connectStateCookieHeader(authUrl.searchParams.get("state")!));
     expect(response.headers.location).toBe(`${WEB_APP_URL}/connections?connected=gmail`);
     expect((await attempts(t.tokens.admin)).body.unfinished).toEqual([]);
   });

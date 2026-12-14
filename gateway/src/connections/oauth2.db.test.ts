@@ -282,6 +282,7 @@ describe.skipIf(!databaseUrl)(
           tenantId: t.tenantId,
           userId: t.userIds.viewer,
           query: { code: "any-code", state: url.searchParams.get("state")! },
+          boundState: url.searchParams.get("state")!,
         }),
       ).rejects.toSatisfy((thrown) => thrown instanceof OAuth2AuthorizationError && thrown.code === "invalid_client");
       expect(await prisma.connection.count({ where: { tenantId: t.tenantId } })).toBe(before);
