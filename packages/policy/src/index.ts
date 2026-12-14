@@ -2,12 +2,15 @@
 // The gateway loads policy rows from Prisma and hands them to toLoadedPolicies.
 export {
   applyRedactionsToPayload,
+  decisionLayerOf,
   evaluatePolicies,
   summarizeRequestPolicies,
   toLoadedPolicies,
+  type DecisionLayer,
   type EvaluationResult,
   type LoadedPolicy,
   type PolicyEvaluationContext,
+  type PolicyLayer,
   type RequestPolicySummary,
   type StoredPolicyRow,
 } from "./engine.js";

@@ -52,7 +52,10 @@ export interface SeededTenant {
   agentName: string;
   /** An agent with no policy, for policy-create tests. */
   spareAgentId: string;
-  /** APPROVAL_PENDING gmail.forward calls, each with a PENDING approval that expires in an hour. */
+  /**
+   * APPROVAL_PENDING gmail.forward calls made for the VIEWER, each with a PENDING (admin-imposed)
+   * approval that expires in an hour.
+   */
   toolCallIds: string[];
   /** The PENDING approval of each of toolCallIds, in the same order. */
   approvalIds: string[];
@@ -170,7 +173,8 @@ export async function seedTenant(prisma: PrismaClient, label: string, toolCallCo
       data: {
         tenantId,
         agentId,
-        userId: reviewer.userId,
+        // Someone other than the REVIEWER, who may not decide their own admin-imposed Ask.
+        userId: viewer.userId,
         toolId: "gmail.forward",
         actionId: "gmail.forward",
         intent: `secret intent ${label} ${suffix}`,

@@ -9,5 +9,8 @@
     "sync": "node sync.mjs",
     "test": "node --test",
     "lint": "eslint ."
+  },
+  "devDependencies": {
+    "smol-toml": "^1.9.1"
   }
 }

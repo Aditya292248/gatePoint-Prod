@@ -1,7 +1,11 @@
 # The web UI, plus a same-origin proxy to the gateway for everything the browser and MCP
 # clients need (/v1, /mcp and the OAuth endpoints). With the web bundle built with
 # VITE_API_URL=/ (the docker compose default), the browser only ever talks to this origin, so
-# one public URL (the cloudflared tunnel) serves the consent screen, the API and /mcp.
+# one public URL (a tunnel, Caddy, or Fly's edge) serves the consent screen, the API and /mcp.
+#
+# A template: at start, the nginx image's entrypoint renders it into /etc/nginx/conf.d/default.conf
+# with envsubst. Only GATEPOINT_* variables are substituted (NGINX_ENVSUBST_FILTER in the Dockerfile),
+# so nginx's own variables ($host, $scheme, ...) pass through untouched.
 
 # cloudflared (and any TLS proxy in front) says the original scheme; keep it, or use ours.
 map $http_x_forwarded_proto $gp_forwarded_proto {
@@ -9,8 +13,10 @@ map $http_x_forwarded_proto $gp_forwarded_proto {
     ""      $scheme;
 }
 
+# Where the gateway is: the compose service (gateway:3000, the Dockerfile's default) or, on Fly.io,
+# the gateway app's Flycast name (deploy/fly/web/fly.toml). Resolved once, when nginx starts.
 upstream gatepoint_gateway {
-    server gateway:3000;
+    server ${GATEPOINT_GATEWAY_UPSTREAM};
     keepalive 16;
 }
 
@@ -32,6 +38,12 @@ server {
     # what a tunnel makes public, and the web UI never sends the header, so refuse it here.
     set $gp_root_header $http_x_root_admin_token;
 
+    # `auth_basic off` below marks what MCP clients, agents and health checks call: staging's password
+    # gate (docker-entrypoint.d/40-gatepoint-site-password.sh) leaves those alone, since they have their
+    # own auth or nothing to protect. Without the gate, as in production and compose, it changes nothing.
+    # Anything a third party calls under /v1 (Slack events, for one, once the gateway serves them at
+    # /v1/slack/) needs its own location with `auth_basic off`, or the gate refuses it on staging.
+
     location /v1/ {
         if ($gp_root_header) { return 403; }
         proxy_pass http://gatepoint_gateway;
@@ -39,6 +51,7 @@ server {
 
     # MCP over Streamable HTTP: responses can be SSE streams, so no buffering and long reads.
     location = /mcp {
+        auth_basic off;
         if ($gp_root_header) { return 403; }
         proxy_pass http://gatepoint_gateway;
         proxy_buffering off;
@@ -49,24 +62,29 @@ server {
 
     # OAuth 2.1 for MCP clients: discovery documents and the authorization server endpoints.
     location /.well-known/oauth- {
+        auth_basic off;
         proxy_pass http://gatepoint_gateway;
     }
     location ~ ^/(authorize|token|register|revoke)$ {
+        auth_basic off;
         if ($gp_root_header) { return 403; }
         proxy_pass http://gatepoint_gateway;
     }
 
     location ~ ^/(health|healthz|readyz)$ {
+        auth_basic off;
         proxy_pass http://gatepoint_gateway;
     }
 
     # The agent setup guide and the llms.txt index for coding agents (web-ui/public/). nginx's
     # mime.types has no entry for .md, so set the types here.
     location = /setup.md {
+        auth_basic off;
         types { }
         default_type "text/markdown; charset=utf-8";
     }
     location = /llms.txt {
+        auth_basic off;
         types { }
         default_type "text/plain; charset=utf-8";
     }

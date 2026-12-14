@@ -70,13 +70,14 @@ export async function availableActionsFor(
       where: { tenantId: subject.tenantId, userId: subject.userId, status: ConnectionStatus.ACTIVE },
       select: { connectorId: true, grantedScopes: true },
     }),
-    loadAgentPolicies(subject.tenantId, subject.agentId),
+    loadAgentPolicies(subject.tenantId, subject.agentId, subject.userId),
   ]);
 
   return ALL_ACTIONS.flatMap((action) => {
     const policy = summarizeRequestPolicies(policies, {
       tenantId: subject.tenantId,
       agentId: subject.agentId,
+      userId: subject.userId,
       toolId: action.id,
     });
     if (policy.hardBlocked && !options.includeHardBlocked) return [];

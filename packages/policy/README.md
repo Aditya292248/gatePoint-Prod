@@ -48,25 +48,35 @@ A policy document is validated by `policyDocumentSchema` (zod, `src/types.ts`):
 ## Evaluation
 
 `toLoadedPolicies(rows)` parses stored rows and sorts them most specific first: agent-scoped before
-tenant-wide, tool-scoped before any-tool, then higher version first.
+person-scoped before everyone, tool-scoped before any-tool, then higher version first. A row's
+`userId` (the person it applies to, on any of their agents) and `layer` (`ADMIN` or `SELF`) come from
+the row's columns, never from the document.
 
-`evaluatePolicies(policies, context)` decides one call. The context names the tenant, agent, tool
-and `phase`:
+`evaluatePolicies(policies, context)` decides one call. The context names the tenant, agent, the
+person the agent acts for (`userId`, optional), tool and `phase`:
 
-1. **Applicable policies.** Only policies for the call's tenant, agent (or `*`) and tool (or `*`) take
-   part. No applicable policy means `deny`.
-2. **Fail closed.** If any policy for the tenant, agent and tool failed validation, the result is
+1. **Applicable policies.** Only policies for the call's tenant, agent (or `*`), person (or everyone)
+   and tool (or `*`) take part. A person-scoped policy never applies to a call without a `userId`.
+2. **Two layers.** The admin layer (`layer: "admin"`) and the person's own self layer
+   (`layer: "self"`) are evaluated separately, each by steps 3 to 6. No admin policy means `deny`; no
+   self policy means the self layer restricts nothing. **The stricter of the two layers decides**; on
+   a tie the admin layer does. So a self policy can make a call stricter but never looser, whatever it
+   says, including one stored before an admin tightened the admin layer. `decision.layer` says which
+   layer's policy decided: `default` (everyone), `person`, `agent` or `self`.
+3. **Fail closed.** If any policy of the layer for the tenant, agent and tool failed validation, the result is
    `deny` (`policy_invalid:<id>`). A rule whose regex or jsonpath breaks at run time also denies.
-3. **Matched rules combine across all applicable policies**, broad ones included, by severity:
+4. **Matched rules combine across all of the layer's applicable policies**, broad ones included, by severity:
    `deny` beats `require_approval` beats `allow`. The first `deny` stops evaluation. A matching `redact`
    rule adds its redactions but does not decide the effect.
-4. **If no rule decided** (request phase), the `default_effect` comes from the **single most specific**
-   applicable policy only: agent+tool > agent+`*` > `*`+tool > `*`+`*`, then the higher version, then
-   the stricter default. Other policies' defaults are ignored.
-5. **Defaults apply to requests only.** In the `response` phase only matched rules count; with none,
+5. **If no rule decided** (request phase), the `default_effect` comes from the layer's **single most
+   specific** applicable policy only: agent > person > everyone, then tool > `*`, then the higher
+   version, then the stricter default. Other policies' defaults are ignored.
+6. **Defaults apply to requests only.** In the `response` phase only matched rules count; with none,
    the response passes (with any redactions).
 
-`applyRedactionsToPayload` applies the collected redactions to a payload in place.
+`summarizeRequestPolicies` combines the two layers the same way (stricter default wins; hard-blocked
+when either layer blocks everything). `applyRedactionsToPayload` applies the collected redactions to
+a payload in place.
 
 ### Recipient domains
 
@@ -128,7 +138,8 @@ be shown in words and edited again. Text comparisons are case-sensitive, as in t
 The gateway compiles each cell into one policy document (`gateway/src/policies/compileGrid.ts`):
 `grid:<agentKey>:<actionId>`, the cell's effect as `default_effect` and each condition as a
 request-phase rule. Evaluation (above) makes an agent's own cell override the `*` row's effect while
-the conditions of both still apply.
+the conditions of both still apply. A person row compiles to `person:<userId>:<actionId>` (admin
+layer, scoped to that person) and a person's own setting to `self:<userId>:<actionId>` (self layer).
 
 ## Scripts
 

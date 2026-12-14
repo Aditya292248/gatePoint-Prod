@@ -381,7 +381,16 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
       expect(await gridPolicies(a.tenantId)).toEqual(before);
       expect(
         await prisma.ruleGridCell.findUniqueOrThrow({
-          where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey: "*", actionId: "gmail.forward" } },
+          where: {
+            cellKey: {
+              layer: "ADMIN",
+              subjectType: "ORG",
+              subjectId: "*",
+              tenantId: a.tenantId,
+              agentKey: "*",
+              actionId: "gmail.forward",
+            },
+          },
         }),
       ).toMatchObject({ effect: "ASK" });
     });
@@ -447,7 +456,16 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
       });
 
       const cell = await prisma.ruleGridCell.findUniqueOrThrow({
-        where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey: a.agentId, actionId: "gmail.forward" } },
+        where: {
+          cellKey: {
+            layer: "ADMIN",
+            subjectType: "ORG",
+            subjectId: "*",
+            tenantId: a.tenantId,
+            agentKey: a.agentId,
+            actionId: "gmail.forward",
+          },
+        },
       });
       expect(cell).toMatchObject({ effect: "ALLOW", updatedByUserId: a.userIds.admin, custom: false });
     });
@@ -488,7 +506,16 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
       expect(await gridPolicies(a.tenantId)).toEqual(before);
       expect(
         await prisma.ruleGridCell.findUniqueOrThrow({
-          where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey: "*", actionId: "gmail.get_message" } },
+          where: {
+            cellKey: {
+              layer: "ADMIN",
+              subjectType: "ORG",
+              subjectId: "*",
+              tenantId: a.tenantId,
+              agentKey: "*",
+              actionId: "gmail.get_message",
+            },
+          },
         }),
       ).toMatchObject({ effect: "ALLOW" });
     });
@@ -685,7 +712,16 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
     it("rejects a condition the builder cannot make (a domain operator on the subject) and changes nothing", async () => {
       const before = await gridPolicies(a.tenantId);
       const cellBefore = await prisma.ruleGridCell.findUnique({
-        where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey: "*", actionId: "gmail.create_draft" } },
+        where: {
+          cellKey: {
+            layer: "ADMIN",
+            subjectType: "ORG",
+            subjectId: "*",
+            tenantId: a.tenantId,
+            agentKey: "*",
+            actionId: "gmail.create_draft",
+          },
+        },
       });
 
       const response = await request(app)
@@ -701,7 +737,16 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
       expect(response.body.error.message).toMatch(/Subject/);
       expect(await gridPolicies(a.tenantId)).toEqual(before);
       const cellAfter = await prisma.ruleGridCell.findUnique({
-        where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey: "*", actionId: "gmail.create_draft" } },
+        where: {
+          cellKey: {
+            layer: "ADMIN",
+            subjectType: "ORG",
+            subjectId: "*",
+            tenantId: a.tenantId,
+            agentKey: "*",
+            actionId: "gmail.create_draft",
+          },
+        },
       });
       expect(cellAfter).toEqual(cellBefore);
     });
@@ -776,7 +821,9 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
   describe("DELETE /v1/dashboard/rules/:agentKey/:actionId", () => {
     const cellRow = (agentKey: string, actionId: string) =>
       prisma.ruleGridCell.findUnique({
-        where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey, actionId } },
+        where: {
+          cellKey: { layer: "ADMIN", subjectType: "ORG", subjectId: "*", tenantId: a.tenantId, agentKey, actionId },
+        },
       });
     const enabledVersions = (policyIdentifier: string) =>
       prisma.policy.findMany({

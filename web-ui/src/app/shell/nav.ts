@@ -1,4 +1,16 @@
-import { Activity, Bot, Cable, Home, Inbox, Plug, Settings, ShieldCheck, type LucideIcon } from 'lucide-react';
+import {
+  Activity,
+  Bot,
+  Cable,
+  Home,
+  Inbox,
+  Plug,
+  Settings,
+  ShieldCheck,
+  UserCheck,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
 
 export interface NavItem {
   to: string;
@@ -15,11 +27,16 @@ export const MAIN_NAV: NavItem[] = [
   { to: '/connect', label: 'Connect an agent', icon: Cable },
   { to: '/connections', label: 'Tools', icon: Plug },
   { to: '/permissions', label: 'Permissions', icon: ShieldCheck },
+  // What the signed-in member's agents may do, and where they make it stricter for themselves.
+  { to: '/my-permissions', label: 'My permissions', icon: UserCheck },
   { to: '/approvals', label: 'Approvals', icon: Inbox, showsPending: true },
   { to: '/activity', label: 'Activity', icon: Activity },
 ];
 
-export const WORKSPACE_NAV: NavItem[] = [{ to: '/workspace/settings', label: 'Settings', icon: Settings }];
+export const WORKSPACE_NAV: NavItem[] = [
+  { to: '/workspace/people', label: 'People', icon: Users },
+  { to: '/workspace/settings', label: 'Settings', icon: Settings },
+];
 
 const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
 

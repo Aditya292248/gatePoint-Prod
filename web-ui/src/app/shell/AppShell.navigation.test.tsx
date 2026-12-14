@@ -72,13 +72,22 @@ describe('AppShell navigation', () => {
       within(pages)
         .getAllByRole('link')
         .map((link) => link.textContent?.replace(/\d+$/, '')),
-    ).toEqual(['Overview', 'Agents', 'Connect an agent', 'Tools', 'Permissions', 'Approvals', 'Activity']);
+    ).toEqual([
+      'Overview',
+      'Agents',
+      'Connect an agent',
+      'Tools',
+      'Permissions',
+      'My permissions',
+      'Approvals',
+      'Activity',
+    ]);
     const current = within(pages).getByRole('link', { current: 'page' });
     expect(current).toHaveTextContent('Connect an agent');
     expect(current).toHaveAttribute('href', '/connect');
     // Agents is not also selected.
     expect(within(pages).getByRole('link', { name: 'Agents' })).not.toHaveAttribute('aria-current');
-    expect(screen.getByRole('navigation', { name: 'Workspace settings' })).toHaveTextContent('Settings');
+    expect(screen.getByRole('navigation', { name: 'Workspace settings' })).toHaveTextContent('PeopleSettings');
     expect(screen.getByRole('navigation', { name: 'Location' })).toHaveTextContent('Globex/Connect an agent');
   });
 

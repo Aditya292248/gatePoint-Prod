@@ -31,6 +31,7 @@ import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole"
 import { connectorRegistry } from "../../pipeline/connectors";
 import { gridPolicyIdentifier, isGridPolicyIdentifier } from "../../policies/compileGrid";
 import {
+  ORG_CELLS,
   POLICY_TO_GRID_EFFECT,
   gridDefaultConditions,
   gridDefaultEffect,
@@ -141,7 +142,7 @@ router.get(
         select: { id: true, name: true, kind: true },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       }),
-      prisma.ruleGridCell.findMany({ where: { tenantId } }),
+      prisma.ruleGridCell.findMany({ where: { tenantId, ...ORG_CELLS } }),
       // Every enabled policy, not only grid ones: a hand-written policy can decide a cell too.
       prisma.policy.findMany({ where: { tenantId, isEnabled: true } }),
       prisma.tenant.findUnique({ where: { id: tenantId }, select: { verifiedDomains: true } }),

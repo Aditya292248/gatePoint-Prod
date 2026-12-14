@@ -68,13 +68,17 @@ export interface TenantInfo {
   workspaceName: string;
   /** The membership role as the gateway names it. */
   role: 'ADMIN' | 'REVIEWER' | 'VIEWER';
+  /** The signed-in user's id (their own permissions); null from an older gateway. */
+  userId: string | null;
 }
 
 export async function fetchTenant(): Promise<TenantInfo> {
-  const response = await gatewayRequest<{ tenant: { id: string; name: string }; role: TenantInfo['role'] }>(
-    '/v1/dashboard/tenant',
-  );
-  return { workspaceName: response.tenant.name, role: response.role };
+  const response = await gatewayRequest<{
+    tenant: { id: string; name: string };
+    role: TenantInfo['role'];
+    user_id?: string | null;
+  }>('/v1/dashboard/tenant');
+  return { workspaceName: response.tenant.name, role: response.role, userId: response.user_id ?? null };
 }
 
 // ---------- Permissions: GET/PATCH /v1/dashboard/rules ----------

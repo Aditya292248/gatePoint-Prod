@@ -112,7 +112,8 @@ describe.skipIf(!databaseUrl)("examples/repo-agent against the gateway (fake Git
         if (tool === "github_commit_file" && record.outcome === "approval_pending") {
           await request(app)
             .post(`/v1/dashboard/tool-calls/${String(record.structured!.tool_call_id)}/deny`)
-            .set(admin())
+            // The REVIEWER: the agent acts for the ADMIN, who may not review their own call here.
+            .set({ "X-Root-Admin-Token": t.tokens.reviewer })
             .expect(200);
         }
         return record;

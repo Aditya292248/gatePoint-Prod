@@ -299,4 +299,21 @@ describe.skipIf(!databaseUrl)("approval cap (real database, fake Gmail)", () => 
     expect(await pendingApprovals(empty.tenantId)).toBe(3);
     expect(await pendingApprovals(full.tenantId)).toBe(5);
   });
+
+  it("never lets self-imposed asks use up the tenant's cap, but keeps them within the agent's", async () => {
+    const w = await newWorkspace("cap-self");
+    // Five pending asks across two agents, all of them the member's own ("confirm before it runs").
+    const first = await w.newAgent();
+    const second = await w.newAgent();
+    await fill(w, first, 3);
+    await fill(w, second, 2);
+    await prisma.approval.updateMany({ where: { tenantId: w.tenantId }, data: { imposedBy: "SELF" } });
+
+    // At the tenant cap (5) were they admin-imposed; self-imposed ones leave room for another agent.
+    expect((await forward(w, await w.newAgent())).status).toBe("approval_pending");
+
+    // The agent that already has three of its own still meets the per-agent cap (negative case).
+    const capped = await forward(w, first);
+    expect(capped).toMatchObject({ status: "denied", code: TOO_MANY_PENDING_APPROVALS.code });
+  });
 });

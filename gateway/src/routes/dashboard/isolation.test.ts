@@ -43,7 +43,13 @@ const PARAM_VALUES: Record<string, (a: SeededTenant) => string> = {
   agentKey: (a) => a.agentId,
   // Action ids are the same in every tenant; the agentKey is what belongs to tenant A.
   actionId: () => "gmail.forward",
+  // A member of tenant A (their permissions, their membership).
+  userId: (a) => a.userIds.viewer,
+  inviteId: () => inviteIdA,
 };
+
+// Tenant A's open invitation (seeded below).
+let inviteIdA = "";
 
 type Probe = { query?: Record<string, string>; body?: unknown };
 
@@ -71,6 +77,12 @@ const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
     body: signCheckpoint(caKey, { tenantId: a.tenantId, seq: 0n, hash: "0".repeat(64) }),
   }),
   "PUT /v1/dashboard/slack/channel": () => ({ body: { channel_id: SLACK_CHANNEL_A } }),
+  "PATCH /v1/dashboard/members/:userId": () => ({ body: { role: "VIEWER" } }),
+  // A fresh address each time: tenant B inviting someone is B's own business.
+  "POST /v1/dashboard/invites": () => ({ body: { email: `isolation-${randomBytes(4).toString("hex")}@example.test` } }),
+  "POST /v1/dashboard/invites/:inviteId/resend": () => ({ body: {} }),
+  "PUT /v1/dashboard/people/:userId/rules/:actionId": () => ({ body: { effect: "ALLOW" } }),
+  "PUT /v1/dashboard/people/:userId/self-rules/:actionId": () => ({ body: { effect: "BLOCK" } }),
 };
 
 // Routes allowed to answer 2xx to tenant B even with tenant A's IDs in the request:
@@ -106,6 +118,10 @@ const NO_TENANT_RESOURCE = new Set([
   // The caller's own onboarding state; takes no resource ID.
   "GET /v1/dashboard/onboarding",
   // Tenant B's own 24-hour counts and agents; takes no resource ID.
+  // Tenant B's own members and invitations, and an invitation to B for a new address.
+  "GET /v1/dashboard/members",
+  "GET /v1/dashboard/invites",
+  "POST /v1/dashboard/invites",
 ]);
 
 // Browser navigations that answer 302 into tenant B's own flow (Slack's install screen, or the
@@ -147,6 +163,18 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
         installedByUserId: a.userIds.admin,
       },
     });
+    inviteIdA = (
+      await prisma.workspaceInvite.create({
+        data: {
+          tenantId: a.tenantId,
+          email: `invitee-${a.tenantId}@example.test`,
+          role: "VIEWER",
+          tokenHash: randomBytes(32).toString("hex"),
+          invitedByUserId: a.userIds.admin,
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        },
+      })
+    ).id;
   }, 60_000);
 
   afterAll(async () => {
@@ -175,6 +203,8 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
       a.connectionId,
       a.connectionEmail,
       SLACK_TEAM_A,
+      inviteIdA,
+      ...Object.values(a.userIds),
       ...a.toolCallIds,
       ...a.approvalIds,
     ];
@@ -255,5 +285,18 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
     });
     expect(await prisma.agentUserGrant.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
     expect(await prisma.policy.count({ where: { agentId: a.agentId, NOT: { tenantId: a.tenantId } } })).toBe(0);
+    const memberships = await prisma.tenantMembership.findMany({ where: { tenantId: a.tenantId } });
+    expect(memberships.map((membership) => [membership.userId, membership.role]).sort()).toEqual(
+      [
+        [a.userIds.admin, "ADMIN"],
+        [a.userIds.reviewer, "REVIEWER"],
+        [a.userIds.viewer, "VIEWER"],
+      ].sort(),
+    );
+    expect(await prisma.workspaceInvite.findUniqueOrThrow({ where: { id: inviteIdA } })).toMatchObject({
+      acceptedAt: null,
+      revokedAt: null,
+    });
+    expect(await prisma.ruleGridCell.count({ where: { tenantId: a.tenantId, subjectType: "USER" } })).toBe(0);
   });
 });
