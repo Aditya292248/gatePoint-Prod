@@ -16,3 +16,9 @@ dist/
 
 # Local files written by scripts/setup (demo account and agent token)
 .gatepoint/
+
+# Cloudflare Workers (examples/cloudflare-codemode): local state, local secrets, generated types
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+worker-configuration.d.ts

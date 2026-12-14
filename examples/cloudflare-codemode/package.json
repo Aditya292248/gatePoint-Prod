@@ -1,0 +1,29 @@
+{
+  "name": "@gatepoint/example-cloudflare-codemode",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Demo Worker: Cloudflare Code Mode runs model-written code in a sandbox, with Gatepoint as its MCP server deciding which actions run",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "types": "wrangler types",
+    "typecheck": "wrangler types && tsc --noEmit -p tsconfig.json",
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "4.0.120",
+    "@cloudflare/codemode": "0.5.9",
+    "@modelcontextprotocol/client": "2.4.0",
+    "agents": "0.36.2",
+    "ai": "7.1.5",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7",
+    "wrangler": "4.173.1"
+  }
+}

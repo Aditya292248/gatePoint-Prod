@@ -25,7 +25,7 @@ The agent follows [`docs/setup/AGENT_SETUP.md`](docs/setup/AGENT_SETUP.md): it c
 | [`packages/connectors/`](packages/connectors/) | Connector definitions (`@gatepoint/connectors`, private): each connector's tools, upstream client and fake.              |
 | [`web-ui/`](web-ui/)                           | React + Vite dashboard for connections, permissions, agents, approvals and the audit log.                                |
 | [`scripts/setup/`](scripts/setup/)             | Setup helpers the [agent setup guide](docs/setup/AGENT_SETUP.md) runs.                                                   |
-| [`examples/`](examples/)                       | Demo MCP agents (`inbox-agent`, `repo-agent`) that the gateway's rules stop.                                             |
+| [`examples/`](examples/)                       | Demo MCP agents (`inbox-agent`, `repo-agent`, `cloudflare-codemode`) that the gateway's rules stop.                      |
 | [`docs/`](docs/)                               | Deployment, demo, connector, webhook and legacy-database guides.                                                         |
 
 The project was originally called Conduit. Code, headers, environment variables and npm package names now use Gatepoint. See [Migrating from Conduit](#migrating-from-conduit).

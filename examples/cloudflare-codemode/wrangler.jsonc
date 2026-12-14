@@ -1,0 +1,24 @@
+// A local demo: run it with `wrangler dev` (see README.md). Do not deploy it as is: its routes have no
+// authentication of their own.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gatepoint-codemode-example",
+  "main": "src/index.ts",
+  // The newest date the pinned wrangler's local runtime (workerd 1.20261208.1) supports.
+  "compatibility_date": "2026-12-08",
+  "compatibility_flags": ["nodejs_compat"],
+  "send_metrics": false,
+  // Runs the model-written code in isolated Workers (DynamicWorkerExecutor).
+  "worker_loaders": [{ "binding": "LOADER" }],
+  // The Agent: MCP connection and OAuth tokens, plus the Code Mode runtime's facet with its execution log.
+  "durable_objects": {
+    "bindings": [{ "name": "CodemodeAgent", "class_name": "CodemodeAgent" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CodemodeAgent"] }],
+  "vars": {
+    // Gatepoint's MCP endpoint, <PUBLIC_BASE_URL>/mcp. Override it in .dev.vars.
+    "GATEPOINT_MCP_URL": "https://gatepoint-staging.fly.dev/mcp",
+  },
+  // Set in .dev.vars for wrangler dev (see .dev.vars.example); never in this file.
+  "secrets": { "required": ["ANTHROPIC_API_KEY"] },
+}
