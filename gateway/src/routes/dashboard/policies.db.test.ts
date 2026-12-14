@@ -285,7 +285,16 @@ describe.skipIf(!databaseUrl)("hand-written policies without the JSON editor (re
       expect(response.body.replaced_by).toMatchObject({ agent_key: agentId, action_id: SEARCH, effect: "BLOCK" });
 
       const cell = await prisma.ruleGridCell.findUniqueOrThrow({
-        where: { tenantId_agentKey_actionId: { tenantId: t.tenantId, agentKey: agentId, actionId: SEARCH } },
+        where: {
+          cellKey: {
+            layer: "ADMIN",
+            subjectType: "ORG",
+            subjectId: "*",
+            tenantId: t.tenantId,
+            agentKey: agentId,
+            actionId: SEARCH,
+          },
+        },
       });
       expect(cell).toMatchObject({ effect: "BLOCK", custom: false, compiledPolicyIdentifier: identifier });
       // The hand-written Allow is gone and nothing allows more than before: the call is blocked now.

@@ -124,8 +124,21 @@ function describePolicy(payload: Payload, ctx: DescribeContext): DescribedEntry 
     const target = agentKey === "*" ? "all agents" : (ctx.agentName(agentKey) ?? "this agent");
     return { line: `${actionNoun(actionId ?? null)} is set to ${label} for ${target}`, tone };
   }
+  const person = personLayerPolicy(policy);
+  if (person) {
+    const who = ctx.userName(person.userId) ?? "a former member";
+    return person.self
+      ? { line: `${who}'s own setting for ${actionNoun(person.actionId)} → ${label}`, tone }
+      : { line: `${actionNoun(person.actionId)} is set to ${label} for ${who}`, tone };
+  }
   if (policy) return { line: `Policy ${quote(policy)} decided → ${label}`, tone };
   return { line: `No rule applied, so the default → ${label}`, tone };
+}
+
+/** person:<userId>:<actionId> (an admin's person row) or self:<userId>:<actionId> (their own setting). */
+function personLayerPolicy(policy: string | null): { self: boolean; userId: string; actionId: string } | null {
+  const match = policy ? /^(person|self):([^:]+):(.+)$/.exec(policy) : null;
+  return match ? { self: match[1] === "self", userId: match[2], actionId: match[3] } : null;
 }
 
 function describeApproval(payload: Payload, ctx: DescribeContext): DescribedEntry {
@@ -179,6 +192,13 @@ function describeRuleChange(payload: Payload, ctx: DescribeContext): DescribedEn
     const [, agentKey, actionId] = policy.split(":");
     const target = agentKey === "*" ? "all agents" : (ctx.agentName(agentKey) ?? "an agent");
     return { line: `${by} ${verb} the ${actionNoun(actionId ?? null)} permission for ${target}`, tone: "info" };
+  }
+  const person = personLayerPolicy(policy ?? null);
+  if (person) {
+    const who = ctx.userName(person.userId) ?? "a former member";
+    return person.self
+      ? { line: `${by} ${verb} their own ${actionNoun(person.actionId)} setting`, tone: "info" }
+      : { line: `${by} ${verb} the ${actionNoun(person.actionId)} permission for ${who}`, tone: "info" };
   }
   const versions =
     payload.oldVersion != null && payload.newVersion != null

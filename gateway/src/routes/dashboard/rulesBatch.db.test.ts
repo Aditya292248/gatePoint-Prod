@@ -51,7 +51,9 @@ describe.skipIf(!databaseUrl)("PATCH /v1/dashboard/rules/:agentKey (real databas
 
   const cellRow = (agentKey: string, actionId: string) =>
     prisma.ruleGridCell.findUnique({
-      where: { tenantId_agentKey_actionId: { tenantId: a.tenantId, agentKey, actionId } },
+      where: {
+        cellKey: { layer: "ADMIN", subjectType: "ORG", subjectId: "*", tenantId: a.tenantId, agentKey, actionId },
+      },
     });
 
   async function newAgent(name: string): Promise<string> {

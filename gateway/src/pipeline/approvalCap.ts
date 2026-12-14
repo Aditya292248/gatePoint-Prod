@@ -16,7 +16,7 @@
  * (SERIALIZABLE, a Tenant row lock or a unique index would not work: see the chain's READ
  * COMMITTED requirement, foreign-key KEY SHARE locks, and "at most N".)
  */
-import type { Prisma } from "@prisma/client";
+import { PermissionLayer, type Prisma } from "@prisma/client";
 
 import { pendingApprovalsWhere } from "../approvals/pending";
 import { lockTenantChain } from "../audit/chain";
@@ -52,7 +52,11 @@ export async function checkApprovalCap(
   const forAgent = await tx.approval.count({ where: pendingApprovalsWhere(scope.tenantId, now, scope.agentId) });
   if (forAgent >= cap.perAgent) return { limit: "agent", cap: cap.perAgent, pending: forAgent };
 
-  const forTenant = await tx.approval.count({ where: pendingApprovalsWhere(scope.tenantId, now) });
+  // Asks a member imposed on themselves stay within their agent's cap above, but never use up the
+  // workspace's: one member setting Ask on everything must not crowd out other people's reviews.
+  const forTenant = await tx.approval.count({
+    where: { ...pendingApprovalsWhere(scope.tenantId, now), imposedBy: PermissionLayer.ADMIN },
+  });
   if (forTenant >= cap.perTenant) return { limit: "tenant", cap: cap.perTenant, pending: forTenant };
 
   return null;

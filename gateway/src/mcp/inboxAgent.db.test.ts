@@ -177,7 +177,8 @@ describe.skipIf(!databaseUrl)("examples/inbox-agent against the gateway (fake Gm
     const decide = (toolCallId: string, decision: "approve" | "deny") =>
       request(app)
         .post(`/v1/dashboard/tool-calls/${toolCallId}/${decision}`)
-        .set({ "X-Root-Admin-Token": t.tokens.admin })
+        // The REVIEWER: the agent acts for the ADMIN, who may not review their own call here.
+        .set({ "X-Root-Admin-Token": t.tokens.reviewer })
         .expect(200);
     // A reviewer decides each forward while the agent holds it: approve, deny, and approve where
     // the gateway then dies after claiming it (the sweeper marks that one OUTCOME_UNKNOWN).

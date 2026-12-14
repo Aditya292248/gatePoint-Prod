@@ -77,7 +77,16 @@ describe.skipIf(!databaseUrl)("a tool's tick is its All agents grid cell (real d
   const effectOf = async (actionId: string) =>
     (
       await prisma.ruleGridCell.findUnique({
-        where: { tenantId_agentKey_actionId: { tenantId: t.tenantId, agentKey: "*", actionId } },
+        where: {
+          cellKey: {
+            layer: "ADMIN",
+            subjectType: "ORG",
+            subjectId: "*",
+            tenantId: t.tenantId,
+            agentKey: "*",
+            actionId,
+          },
+        },
       })
     )?.effect;
 

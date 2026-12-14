@@ -41,7 +41,8 @@ describe.skipIf(!databaseUrl)("approvals inbox (real database)", () => {
       data: {
         tenantId: t.tenantId,
         agentId: t.agentId,
-        userId: t.userIds.reviewer,
+        // Made for the VIEWER: the REVIEWER deciding here may not decide their own admin-imposed Ask.
+        userId: t.userIds.viewer,
         connectionId: t.connectionId,
         toolId: actionId,
         actionId,
@@ -131,7 +132,7 @@ describe.skipIf(!databaseUrl)("approvals inbox (real database)", () => {
       status: "pending",
       action: { id: "gmail.forward", title: "Forward an email", connector_id: "gmail" },
       agent: { id: a.agentId, name: a.agentName },
-      user: { id: a.userIds.reviewer },
+      user: { id: a.userIds.viewer },
       mailbox: a.connectionEmail,
       summary: 'Forward message "demo-invoice-northwind" to billing@evil-payments.com · external recipient',
       flags: [{ code: "external_recipient", label: "External recipient" }],
@@ -139,8 +140,10 @@ describe.skipIf(!databaseUrl)("approvals inbox (real database)", () => {
       decided_by: null,
       decided_via: null,
       outcome: "approval_pending",
+      imposed_by: "admin",
+      can_decide: true,
     });
-    expect(item.user.email).toMatch(/^reviewer-inbox-a-/);
+    expect(item.user.email).toMatch(/^viewer-inbox-a-/);
     expect(new Date(item.expires_at).getTime()).toBeGreaterThan(Date.now());
 
     expect(response.body.approvals[1].summary).toBe('Draft "Payment run" to finance@acme.example with 1 attachment');

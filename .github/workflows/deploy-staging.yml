@@ -1,0 +1,143 @@
+# Deploys a branch to https://gatepoint-staging.fly.dev: Actions > Deploy staging > Run workflow, keep "Use workflow
+# from" on main, and type the branch in the box. The branch's code is built with this run's deploy files (the
+# staging fly.toml files, the web image's Dockerfile, nginx template and password script), so any branch can go
+# to staging, including one cut before staging existed. There is one staging slot: each run replaces whatever
+# branch was there. docs/deploy-fly.md#staging has the one-time setup.
+name: Deploy staging
+run-name: Deploy ${{ inputs.branch || github.ref_name }} to staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to deploy (empty deploys the branch picked above)
+        required: false
+        type: string
+
+# One deploy at a time. A second run waits for the first instead of cancelling it mid-migration.
+concurrency:
+  group: staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # Must equal PUBLIC_BASE_URL in deploy/fly/staging-gateway/fly.toml (pnpm test:repo checks it).
+  STAGING_URL: https://gatepoint-staging.fly.dev
+
+jobs:
+  deploy:
+    name: Deploy to staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: staging
+      url: https://gatepoint-staging.fly.dev
+    steps:
+      - name: Check out the branch to deploy
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.branch || github.ref }}
+
+      # The deploy files come from the commit this workflow runs from (main, normally), not from the branch, so a
+      # branch without them still deploys the same way. llms.txt, which Fly's health check on the web app fetches,
+      # is added only when the branch has none.
+      - name: Check out the deploy files
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .staging-kit
+          sparse-checkout: |
+            deploy/fly/staging-gateway
+            deploy/fly/staging-web
+            web-ui/Dockerfile
+            web-ui/nginx.conf.template
+            web-ui/docker-entrypoint.d
+            web-ui/public/llms.txt
+          sparse-checkout-cone-mode: false
+
+      - name: Use the deploy files
+        id: target
+        run: |
+          kit=.staging-kit
+          # The images need the pnpm workspace and the gateway's Dockerfile (since 4 November 2026).
+          for needed in pnpm-workspace.yaml gateway/Dockerfile web-ui/package.json; do
+            if [ ! -e "$needed" ]; then
+              echo "::error::This branch has no $needed: it is older than the Docker setup and can't be built. Merge main into it first."
+              exit 1
+            fi
+          done
+          rm -rf deploy/fly/staging-gateway deploy/fly/staging-web web-ui/docker-entrypoint.d
+          mkdir -p deploy/fly web-ui/public
+          cp -R "$kit/deploy/fly/staging-gateway" "$kit/deploy/fly/staging-web" deploy/fly/
+          cp "$kit/web-ui/Dockerfile" "$kit/web-ui/nginx.conf.template" web-ui/
+          cp -R "$kit/web-ui/docker-entrypoint.d" web-ui/
+          [ -e web-ui/public/llms.txt ] || cp "$kit/web-ui/public/llms.txt" web-ui/public/
+          rm -rf "$kit"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: superfly/flyctl-actions/setup-flyctl@v1
+
+      # The gateway first: its release command migrates the staging database before the new web app calls it.
+      # Each app has its own deploy token, which can deploy that one app and nothing else.
+      - name: Deploy the gateway
+        run: flyctl deploy . --config deploy/fly/staging-gateway/fly.toml --remote-only --no-public-ips --ha=false
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_STAGING_GATEWAY_TOKEN }}
+
+      - name: Deploy the web app
+        run: flyctl deploy . --config deploy/fly/staging-web/fly.toml --remote-only --ha=false
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_STAGING_WEB_TOKEN }}
+
+      # /readyz goes through the web app's nginx to the gateway, which checks the database. The new machines can
+      # take a moment to answer.
+      - name: Check that staging answers
+        id: smoke
+        run: |
+          for attempt in $(seq 1 18); do
+            if curl -fsS --max-time 20 "$STAGING_URL/readyz"; then
+              echo
+              exit 0
+            fi
+            echo "Not ready yet (attempt $attempt of 18)."
+            sleep 10
+          done
+          echo "::error::$STAGING_URL/readyz did not answer after 3 minutes."
+          exit 1
+
+      # The web app's GATEPOINT_SITE_PASSWORD secret puts the site behind a password. Without the password, the
+      # UI must answer 401.
+      - name: Check that the password gate is on
+        id: gate
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$STAGING_URL/")
+          if [ "$code" != 401 ]; then
+            echo "::error::$STAGING_URL/ answered $code without the password, not 401. Set GATEPOINT_SITE_PASSWORD on the staging web app."
+            exit 1
+          fi
+
+      - name: Summary
+        if: always()
+        env:
+          REF: ${{ inputs.branch || github.ref_name }}
+          SHA: ${{ steps.target.outputs.sha || github.sha }}
+          SMOKE: ${{ steps.smoke.outcome }}
+          GATE: ${{ steps.gate.outcome }}
+        run: |
+          {
+            echo "## Staging"
+            echo
+            if [ "$SMOKE" = success ] && [ "$GATE" = success ]; then
+              echo "**$STAGING_URL** is running \`$REF\` (\`${SHA:0:7}\`)."
+            elif [ "$SMOKE" = success ]; then
+              echo "$STAGING_URL is running \`$REF\` (\`${SHA:0:7}\`), but it is **not behind its password**."
+              echo "Set GATEPOINT_SITE_PASSWORD on the staging web app."
+            else
+              echo "The deploy of \`$REF\` (\`${SHA:0:7}\`) did not finish, or $STAGING_URL/readyz did not answer."
+              echo "Staging may still be running the previous branch, or be half updated."
+            fi
+            echo
+            echo "Each run replaces whatever branch was on staging."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -18,6 +18,7 @@ import { prisma } from "../prisma";
 import { normalizeDomain, splitAccountEmail } from "../utils/accountEmail";
 import { SignupNotAllowedError, isSignupAllowed } from "./signupGate";
 import { InvitationRequiredError, claimSignupInvitation, signupNeedsInvitation } from "./signupInvitations";
+import { claimWorkspaceInvite } from "./workspaceInvites";
 
 export interface NewPortalAccount {
   tenantName: string;
@@ -68,10 +69,14 @@ export function googleVouchesForAddress(email: string, hostedDomain: string | nu
   return hosted !== null && hosted === address.domain;
 }
 
-export async function createPortalAccount(
-  input: NewPortalAccount,
+/**
+ * The sign-up checks every new account passes, wherever it is created: the allow-list, and with a
+ * list set proof of ownership. Returns the sign-up invitation to claim, if one was the proof.
+ */
+function signupInvitationToClaim(
+  input: Pick<NewPortalAccount, "email" | "passwordHash" | "googleSub">,
   ownership?: EmailOwnership,
-): Promise<CreatedPortalAccount> {
+): string | null {
   if (!isSignupAllowed(input.email)) throw new SignupNotAllowedError();
   let invitation: string | null = null;
   if (signupNeedsInvitation()) {
@@ -87,10 +92,52 @@ export async function createPortalAccount(
       throw new InvitationRequiredError();
     }
   }
+  return invitation;
+}
+
+export async function createPortalAccount(
+  input: NewPortalAccount,
+  ownership?: EmailOwnership,
+): Promise<CreatedPortalAccount> {
+  const invitation = signupInvitationToClaim(input, ownership);
   return prisma.$transaction(async (tx) => {
     const created = await insertPortalAccount(tx, input);
     if (invitation !== null) await claimSignupInvitation(tx, invitation, input.email, created.user.id);
     return created;
+  });
+}
+
+export interface JoinedPortalAccount {
+  tenant: { id: string; name: string };
+  user: PortalUser;
+  role: MembershipRole;
+}
+
+/**
+ * A new account made from a workspace invitation: the user and a membership in the inviting
+ * workspace with the invited role, and no workspace of its own. The same sign-up checks as
+ * createPortalAccount (allow-list, and with a list set proof of ownership: a workspace invitation
+ * is the admin's say-so, not proof the person reads that mailbox). The invitation is claimed in
+ * the transaction (portal/workspaceInvites.ts), so a failed sign-up leaves it usable.
+ */
+export async function createInvitedPortalAccount(
+  input: Omit<NewPortalAccount, "tenantName">,
+  workspaceInvite: string,
+  ownership?: EmailOwnership,
+): Promise<JoinedPortalAccount> {
+  const invitation = signupInvitationToClaim(input, ownership);
+  return prisma.$transaction(async (tx) => {
+    const user = await tx.portalUser.create({
+      data: {
+        email: input.email,
+        passwordHash: input.passwordHash,
+        displayName: input.displayName,
+        googleSub: input.googleSub ?? null,
+      },
+    });
+    const joined = await claimWorkspaceInvite(tx, workspaceInvite, input.email, user.id);
+    if (invitation !== null) await claimSignupInvitation(tx, invitation, input.email, user.id);
+    return { tenant: joined.tenant, user, role: joined.invite.role };
   });
 }
 
