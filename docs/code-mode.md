@@ -16,6 +16,8 @@ export class GatepointConnector extends McpConnector<Env> {
     ctx: ExecutionContext,
     env: Env,
     private conn: McpConnectionLike,
+    // One id per script run, e.g. crypto.randomUUID(): 1 to 64 of [A-Za-z0-9_-].
+    private runId: string,
   ) {
     super(ctx, env);
   }
@@ -31,11 +33,12 @@ export class GatepointConnector extends McpConnector<Env> {
       instructions: conn.instructions,
       tools: conn.tools,
       client: {
-        // Answer approval_pending at once instead of holding the 60 s sandbox (see below). The
-        // Agents SDK connection's client is the MCP SDK Client, which sends `_meta` as given.
+        // Answer approval_pending at once instead of holding the 60 s sandbox, and label every
+        // call of this script with one run id (see below). The Agents SDK connection's client is
+        // the MCP SDK Client, which sends `_meta` as given.
         callTool: (params) => {
-          const withHold = { ...params, _meta: { "dev.gatepoint/hold_ms": 0 } };
-          return conn.client.callTool(withHold);
+          const meta = { "dev.gatepoint/hold_ms": 0, "dev.gatepoint/execution_id": this.runId };
+          return conn.client.callTool({ ...params, _meta: meta });
         },
       },
     };
@@ -43,14 +46,23 @@ export class GatepointConnector extends McpConnector<Env> {
 }
 ```
 
-In the agent, `await this.addMcpServer("gatepoint", "https://gatepoint.example.com/mcp")` starts the OAuth flow: it returns an `authUrl` for the user to open, which shows Gatepoint's consent screen (sign in, connect accounts, **Allow**). Once the connection is ready, pass `this.mcp.mcpConnections[id]` to `GatepointConnector` and the connector to `createCodemodeRuntime({ connectors: [...] })`. Gatepoint's server instructions reach the model through the connector's description.
+In the agent, `await this.addMcpServer("gatepoint", "https://gatepoint.example.com/mcp")` starts the OAuth flow: it returns an `authUrl` for the user to open, which shows Gatepoint's consent screen (sign in, connect accounts, **Allow**). Once the connection is ready, pass `this.mcp.mcpConnections[id]` and a new run id to `GatepointConnector` for each script, and the connector to `createCodemodeRuntime({ connectors: [...] })`. Gatepoint's server instructions reach the model through the connector's description.
 
 Leave `requiresApproval` off Gatepoint's tools: Gatepoint already asks the user when their rules say Ask, and marking a tool there too would ask twice.
 
 ## Request `_meta` keys
 
 - `dev.gatepoint/hold_ms`: how long, in milliseconds, to hold a call that needs approval before answering `approval_pending`, on `tools/call` and on `gatepoint_await_approval`. An integer from 0 to 55000. It can only shorten the gateway's hold (`APPROVAL_HOLD_MS`, 45 s by default), never lengthen it; any other value is ignored. With 0, an Ask call answers `approval_pending` at once. Code Mode's sandbox times out after 60 s, so one default hold uses most of a script's time and two time it out.
-- `dev.gatepoint/execution_id`: reserved for grouping a script's calls into one execution in a later change. Ignored for now.
+- `dev.gatepoint/execution_id`: the run the call belongs to, such as one script, so Gatepoint can show the run's calls together (see below). A string of 1 to 64 letters, digits, `_` or `-`; any other value is ignored, as if it were not sent.
+
+## Group a script's calls into one run
+
+One script can make dozens of calls, and ask for as many approvals. Label every call of a run with the same `dev.gatepoint/execution_id` (a new id per run, such as `crypto.randomUUID()`), and Gatepoint groups them:
+
+- **Logs**: each call of a run has a **Run** chip; clicking it shows only that run's calls ("12 calls from one run"). The Logs API returns `executionId` on each row and takes an `execution_id` filter.
+- **Approvals**: requests waiting for approval that came from one run, for the same action, by the same agent and for the same person, show as one card ("12 requests to forward an email"), with the requests inside it and **Approve all** and **Deny all**. The card answers the requests on it, not ones the run adds later. Each request is still decided on its own, with every check a single decision has (the reviewer's role, the workspace, the request still waiting and not expired), and gets its own decision log entry and webhook; one that someone already decided, or that expired, is skipped and reported. Approving still runs nothing: each call runs once, when the script's request (or a later `gatepoint_await_approval`) picks up the answer.
+
+The run id is a label the agent chooses, and Gatepoint uses it only to group calls. It is not part of what the rules see, the approval's argument hash or the call itself, so it cannot make a call allowed, and an agent that reuses another agent's run id cannot get its calls into that agent's **Approve all**: a card holds one agent's calls for one person.
 
 ## The status contract
 
