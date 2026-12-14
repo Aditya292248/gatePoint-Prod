@@ -330,7 +330,10 @@ It's the production setup with these differences:
 
 ### Run it
 
-**Actions → Deploy staging → Run workflow**, pick the branch, **Run workflow**. It deploys the gateway (the release command migrates the staging database), then the web app, then waits for `https://gatepoint-staging.fly.dev/readyz`. Only one run happens at a time; a second waits for the first.
+**Actions → Deploy staging → Run workflow**, pick the branch, **Run workflow**. It deploys the gateway (the release command migrates the staging database), then the web app, then waits for `https://gatepoint-staging.fly.dev/readyz`.
+
+- **The branch must contain this workflow and the staging fly.toml files.** GitHub runs the workflow from the branch you pick, so a branch cut before staging existed won't start. Merge `main` into it first.
+- **Only one run happens at a time.** A second run waits for the first, but GitHub keeps only one waiting run: starting a third cancels the one that was waiting.
 
 By hand, from the repository root:
 
