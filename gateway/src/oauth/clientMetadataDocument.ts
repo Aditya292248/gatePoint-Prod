@@ -15,8 +15,8 @@ import http from "http";
 import https from "https";
 import { BlockList, isIP, type LookupFunction } from "net";
 
-export const CLIENT_METADATA_MAX_BYTES = 64 * 1024;
-export const CLIENT_METADATA_TIMEOUT_MS = 5_000;
+const CLIENT_METADATA_MAX_BYTES = 64 * 1024;
+const CLIENT_METADATA_TIMEOUT_MS = 5_000;
 
 export type ClientMetadataFetchFailure =
   | "not_https"
@@ -76,7 +76,7 @@ for (const [network, prefix] of [
 }
 
 /** True for a publicly routable unicast address. IPv4-mapped IPv6 is judged as its IPv4 address. */
-export function isPublicAddress(address: string): boolean {
+function isPublicAddress(address: string): boolean {
   const family = isIP(address);
   if (family === 0) return false;
   // BlockList applies the IPv4 rules to IPv4-mapped IPv6 addresses (::ffff:10.0.0.1) too.

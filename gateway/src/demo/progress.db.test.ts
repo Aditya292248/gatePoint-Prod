@@ -10,19 +10,14 @@
 // denied forward leaves the outbox empty; a second assistant's finished forward never hides one that
 // still waits; the outcome names the assistant that made the forward; a forward whose record says sent
 // but which the outbox no longer holds says so; a timed-out send is unknown, never "failed".
-import type { AddressInfo } from "net";
-import http, { type Server as HttpServer } from "http";
+import http from "http";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { cleanupTenants, useTestDatabase } from "../test/db";
+import { cleanupTenants, listen, useTestDatabase } from "../test/db";
 import { authorizeClient, newBrowserKey, redeemOk, CSRF_HEADER, type BrowserSession } from "../test/demoFlow";
 import { connectToGatepoint, type GatepointConnection } from "../../../examples/inbox-agent/src/gatepoint";
-
-function listen(server: HttpServer): Promise<number> {
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
-}
 
 const databaseUrl = useTestDatabase();
 const gatewayServer = http.createServer();

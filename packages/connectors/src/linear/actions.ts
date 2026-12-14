@@ -40,8 +40,6 @@ const CONNECTOR_ID = "linear";
 
 const defineLinearAction = actionDefiner<LinearClient>();
 
-// ---- Argument schemas --------------------------------------------------------------------------
-
 // "ENG-42": a team key (letters, digits, underscores) and a positive number.
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9_]{1,10}-[1-9][0-9]{0,8}$/;
 const TEAM_KEY_PATTERN = /^[A-Za-z0-9_]{1,10}$/;
@@ -50,13 +48,13 @@ export function isIssueRef(value: string): boolean {
   return IDENTIFIER_PATTERN.test(value) || isLinearUuid(value);
 }
 
-export const issueRefSchema = z
+const issueRefSchema = z
   .string()
   .max(64)
   .refine(isIssueRef, 'Expected an issue identifier such as "ENG-42", or the issue id')
   .describe('Issue identifier such as "ENG-42" (or its id)');
 
-export const teamSchema = z
+const teamSchema = z
   .string()
   .max(64)
   .refine((value) => TEAM_KEY_PATTERN.test(value) || isLinearUuid(value), 'Expected a team key such as "ENG"')
@@ -92,7 +90,6 @@ const MAX_SEARCH_DESCRIPTION_LENGTH = 2_000;
 const MAX_DESCRIPTION_LENGTH = 20_000;
 const MAX_COMMENT_LENGTH = 4_000;
 
-// ---- Resolving names to Linear ids -------------------------------------------------------------
 // lookup and execute both go through these, so the state, labels and assignee policy saw are the
 // ones the write uses. Lookup runs before policy, so nothing it throws may tell an agent more than it
 // already knows: errors name no states, labels or members, and an unknown assignee or label does not
@@ -114,7 +111,7 @@ function findLabel(team: LinearTeam, name: string): LinearLabel | undefined {
 }
 
 // Labels of the team (or the workspace) by name, any case. Unknown names are refused.
-export function resolveLabels(team: LinearTeam, names: readonly string[]): LinearLabel[] {
+function resolveLabels(team: LinearTeam, names: readonly string[]): LinearLabel[] {
   const resolved = names.map((name) => {
     const label = findLabel(team, name);
     if (!label) throw new LinearApiError(400, "Unknown label for this team");
@@ -142,10 +139,8 @@ export async function resolveAssignee(client: LinearClient, ref: string): Promis
   return user;
 }
 
-// ---- Facts -------------------------------------------------------------------------------------
-
 // Label names (or label group names) that make an issue confidential, compared in lower case.
-export const LINEAR_CONFIDENTIAL_LABELS: readonly string[] = [
+const LINEAR_CONFIDENTIAL_LABELS: readonly string[] = [
   "security",
   "confidential",
   "private",
@@ -165,7 +160,7 @@ export function hasConfidentialLabel(names: readonly string[]): boolean {
   return names.some((name) => LINEAR_CONFIDENTIAL_LABELS.includes(name.trim().toLowerCase()));
 }
 
-export function isClosedStateType(type: LinearStateType): boolean {
+function isClosedStateType(type: LinearStateType): boolean {
   return LINEAR_CLOSED_STATE_TYPES.includes(type);
 }
 
@@ -274,7 +269,7 @@ function issueFacts(upstream: LinearIssueUpstream): DerivedFacts {
 
 // An issue an unscoped search withholds: a private team's, one with a confidential label, or one whose
 // labels did not all fit in one page.
-export function isConfidentialIssue(issue: LinearIssue): boolean {
+function isConfidentialIssue(issue: LinearIssue): boolean {
   return issue.team.private || issue.labelsTruncated || hasConfidentialLabel(labelNames(issue.labels));
 }
 
@@ -334,8 +329,6 @@ const OPEN_FACT = {
   },
 } as const satisfies Record<string, FactDeclaration>;
 
-// ---- Results -----------------------------------------------------------------------------------
-
 const issueSummarySchema = z.object({
   id: z.string(),
   identifier: z.string(),
@@ -377,8 +370,6 @@ function summarize(issue: LinearIssue): z.input<typeof issueSummarySchema> {
 function truncate(text: string, max: number): { text: string; truncated: boolean } {
   return { text: text.slice(0, max), truncated: text.length > max };
 }
-
-// ---- linear.search_issues ----------------------------------------------------------------------
 
 export const searchIssues = defineLinearAction({
   id: "linear.search_issues",
@@ -461,8 +452,6 @@ export const searchIssues = defineLinearAction({
   },
 });
 
-// ---- linear.get_issue --------------------------------------------------------------------------
-
 export const getIssue = defineLinearAction({
   id: "linear.get_issue",
   connectorId: CONNECTOR_ID,
@@ -513,8 +502,6 @@ export const getIssue = defineLinearAction({
     };
   },
 });
-
-// ---- linear.create_issue -----------------------------------------------------------------------
 
 const projectSchema = z
   .string()
@@ -614,8 +601,6 @@ export const createIssue = defineLinearAction({
   },
 });
 
-// ---- linear.comment_issue ----------------------------------------------------------------------
-
 export const commentIssue = defineLinearAction({
   id: "linear.comment_issue",
   connectorId: CONNECTOR_ID,
@@ -638,8 +623,6 @@ export const commentIssue = defineLinearAction({
     return { issue: issue.identifier, commentId: comment.id, url: comment.url };
   },
 });
-
-// ---- linear.update_issue -----------------------------------------------------------------------
 
 const updateArgs = z
   .object({
@@ -748,8 +731,6 @@ export const updateIssue = defineLinearAction({
     return { identifier: updated.identifier, url: updated.url, changed };
   },
 });
-
-// ---- linear.archive_issue ----------------------------------------------------------------------
 
 export const archiveIssue = defineLinearAction({
   id: "linear.archive_issue",

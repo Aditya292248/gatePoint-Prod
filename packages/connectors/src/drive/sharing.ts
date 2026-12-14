@@ -25,7 +25,7 @@ export function normalizeDomain(value: string): string | null {
 
 // The domain a permission names: the user's or group's address domain, or the domain itself. Null for
 // anyone, and for an address or domain that does not parse (the facts treat that as outside).
-export function drivePermissionDomain(permission: DrivePermissionLike): string | null {
+function drivePermissionDomain(permission: DrivePermissionLike): string | null {
   if (permission.type === "anyone") return null;
   if (permission.type === "domain") return normalizeDomain(permission.domain ?? "");
   return parseMailbox(permission.emailAddress ?? "")?.domain ?? null;

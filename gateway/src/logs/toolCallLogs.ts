@@ -89,15 +89,13 @@ const LIST_SELECT = {
 
 type CallRow = Pick<ToolCall, Exclude<keyof typeof LIST_SELECT, "approvals">> & { approvals: ApprovalRow[] };
 
-// ---------- Status ----------
-
 const approvedByPerson: Prisma.ApprovalWhereInput = {
   kind: ApprovalKind.PRE_EXECUTION,
   status: ApprovalStatus.APPROVED,
 };
 
 /** The row's status: see LogStatus. */
-export function statusOf(call: Pick<CallRow, "status" | "errorCode">, approval: ApprovalRow | null): LogStatus {
+function statusOf(call: Pick<CallRow, "status" | "errorCode">, approval: ApprovalRow | null): LogStatus {
   switch (call.status) {
     case ToolCallStatus.APPROVAL_PENDING:
       return "asked";
@@ -120,7 +118,7 @@ export function statusOf(call: Pick<CallRow, "status" | "errorCode">, approval: 
 }
 
 /** statusOf as a filter. */
-export function whereForStatus(status: LogStatus): Prisma.ToolCallWhereInput {
+function whereForStatus(status: LogStatus): Prisma.ToolCallWhereInput {
   const ran = [ToolCallStatus.SUCCEEDED, ToolCallStatus.EXECUTING, ToolCallStatus.APPROVED, ToolCallStatus.PENDING];
   switch (status) {
     case "asked":
@@ -154,8 +152,6 @@ export function whereForStatus(status: LogStatus): Prisma.ToolCallWhereInput {
       return { status: { in: ran }, errorCode: null, approvals: { none: approvedByPerson } };
   }
 }
-
-// ---------- Query ----------
 
 /** Connector actions of `connectorId`, from the registry. */
 function actionIdsOf(connectorId: string): string[] {
@@ -196,12 +192,10 @@ function orderBy(sort: LogSort, order: LogOrder): Prisma.ToolCallOrderByWithRela
     : [{ durationMs: { sort: order, nulls: "last" } }, { id: order }];
 }
 
-export function positionOf(sort: LogSort, row: Pick<CallRow, "createdAt" | "durationMs" | "id">): LogPosition {
+function positionOf(sort: LogSort, row: Pick<CallRow, "createdAt" | "durationMs" | "id">): LogPosition {
   const k = sort === "time" ? row.createdAt.toISOString() : row.durationMs === null ? null : String(row.durationMs);
   return { k, id: row.id };
 }
-
-// ---------- Names ----------
 
 interface Names {
   agentName: (id: string | null | undefined) => string | null;
@@ -230,8 +224,6 @@ async function loadNames(tenantId: string, agentIds: Iterable<string>, userIds: 
     userName: (id) => (id ? (userNames.get(id) ?? null) : null),
   };
 }
-
-// ---------- Rows ----------
 
 type Json = Prisma.JsonValue;
 
@@ -350,8 +342,6 @@ export async function listToolCallLogs(options: {
   };
 }
 
-// ---------- Detail ----------
-
 const DECIDED_VIA: Record<ApprovalDecidedVia, "dashboard" | "slack" | "system"> = {
   DASHBOARD: "dashboard",
   SLACK: "slack",
@@ -379,7 +369,6 @@ interface EventRow {
   payload: Json;
 }
 
-/** One tool call of this tenant, with everything the drawer shows; null when the tenant has no such call. */
 // The decision log kinds of a tool call: with the call's time, they let Postgres use the
 // (tenantId, kind, at) index instead of reading the tenant's whole log.
 const CALL_EVENT_KINDS = [
@@ -393,6 +382,7 @@ const CALL_EVENT_KINDS = [
 // Entries carry the gateway's clock and createdAt the database's: allow for skew between them.
 const CLOCK_SKEW_MS = 5 * 60_000;
 
+/** One tool call of this tenant, with everything the drawer shows; null when the tenant has no such call. */
 export async function getToolCallLog(
   tenantId: string,
   id: string,
@@ -453,7 +443,7 @@ export async function getToolCallLog(
           message: previewLine(call.errorMessage, LOGS_CONFIG.detail.maxStringChars),
         }
       : null,
-    derived: (redactForDisplay(storedDerivedFacts(call.evaluatedPayload) ?? {}) as Record<string, unknown>) ?? {},
+    derived: redactForDisplay(storedDerivedFacts(call.evaluatedPayload) ?? {}) as Record<string, unknown>,
     rule: decided?.line ?? ruleLine(call, names),
     approval: approval
       ? {
@@ -473,8 +463,6 @@ export async function getToolCallLog(
     events: logEvents,
   };
 }
-
-// ---------- Filter options ----------
 
 /** The agents, people and connectors the filters can name: only what this tenant's calls can show. */
 export async function logFilterOptions(tenantId: string) {

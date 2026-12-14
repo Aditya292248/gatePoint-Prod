@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle, BookOpen, Check, Copy, FileText, Play, Search, Shield } from 'lucide-react';
 import SiteNav from '../landing/SiteNav';
 
@@ -317,24 +317,15 @@ const DocsPage = () => {
   const [activeSection, setActiveSection] = useState<string>('getting-started');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const filteredNavigation = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    if (!query) {
-      return navigationItems;
-    }
-
-    return navigationItems
-      .map((group) => {
-        const items = group.items.filter(
-          (item) => item.title.toLowerCase().includes(query) || group.category.toLowerCase().includes(query),
-        );
-        if (items.length === 0 && !group.category.toLowerCase().includes(query)) {
-          return null;
-        }
-        return { ...group, items: items.length > 0 ? items : group.items };
+  // A matching category keeps all its pages; otherwise a group keeps only the pages whose title matches.
+  const query = searchQuery.trim().toLowerCase();
+  const filteredNavigation = query
+    ? navigationItems.flatMap((group) => {
+        if (group.category.toLowerCase().includes(query)) return [group];
+        const items = group.items.filter((item) => item.title.toLowerCase().includes(query));
+        return items.length ? [{ ...group, items }] : [];
       })
-      .filter(Boolean) as typeof navigationItems;
-  }, [searchQuery]);
+    : navigationItems;
 
   const content = docsContent[activeSection];
 

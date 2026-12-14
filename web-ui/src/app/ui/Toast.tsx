@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { ToastContext, type ShowToast, type ToastTone } from './toastContext';
-import { cx, popShadow } from './styles';
+import { cx } from './styles';
 
 /** Small toast at the bottom of the screen: a confirmation, or an error (which stays longer). */
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -31,7 +31,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         className={cx(
           'pointer-events-none fixed bottom-6 left-1/2 z-[90] flex max-w-[min(560px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-xl border bg-gp-card px-4 py-3 text-sm/normal text-gray-200 transition-all duration-200',
           tone === 'error' ? 'border-gp-block-tint/40' : 'border-gp-allow-tint/30',
-          popShadow,
+          'shadow-gp-pop',
           visible ? 'translate-y-0 opacity-100' : 'translate-y-5 opacity-0',
         )}
       >

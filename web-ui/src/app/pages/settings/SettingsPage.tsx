@@ -1,7 +1,5 @@
-// /workspace/settings: personal API tokens, and where approval requests reach you (the Approvals
-// inbox; Slack delivery is not built yet). Replaces the old /settings. The Slack install callback
-// comes back with ?slack=installed or ?slack_error=<code>, so those open the Notifications tab.
-// Appearance holds the System / Light / Dark theme (also in the account menu).
+// /workspace/settings. The Slack install callback comes back with ?slack=installed or
+// ?slack_error=<code>, so those open the Notifications tab.
 import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import SlackCard from '../../../components/settings/SlackCard';

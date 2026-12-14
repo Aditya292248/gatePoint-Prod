@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Copy, Info, Lock, Plus, RotateCcw, X } from 'lucide-react';
 import { Dialog, Drawer } from '../../../ui';
 import { actionLabel } from '../../data/actionLabels';
@@ -46,6 +46,7 @@ import {
   fitsField,
   hasPreset,
   looserThan,
+  lowerFirst,
   newDraftRow,
   presetConditionOf,
   presetDraftRow,
@@ -66,7 +67,7 @@ const ConditionChip: React.FC<{
   /** Opens the explicit copy to the connector's other actions. */
   onCopy?: () => void;
 }> = ({ condition, action, inherited, onRemove, onCopy }) => {
-  const field = fieldOf([action], condition);
+  const field = fieldOf(action, condition);
   const text = fitsField(condition, field) ? conditionSentence(condition, field) : describeCondition(condition);
   return (
     <li
@@ -121,9 +122,9 @@ interface Copying {
   picked: string[];
 }
 
-const COPY_STATUS: Record<Exclude<CopyTarget['status'], 'ready'>, (target: CopyTarget, field: string) => string> = {
+const COPY_STATUS: Record<Exclude<CopyTarget['status'], 'ready'>, (field: string) => string> = {
   'has-it': () => 'Already has this condition.',
-  'no-field': (_target, field) => `Can't use it: this action has no “${field}” to check.`,
+  'no-field': (field) => `Can't use it: this action has no “${field}” to check.`,
   custom: () => 'Custom JSON policy, which this page can’t change.',
   full: () => `Has ${MAX_CONDITIONS} conditions, the most a rule can have.`,
 };
@@ -152,7 +153,7 @@ const ConnectorPanel: React.FC<{
   const tool = data.tools.find((t) => t.id === toolId)!;
   const isDefault = agentId === ALL_AGENTS;
   const scope = scopeName(data, agentId);
-  const toolActions = useMemo(() => data.actions.filter((action) => action.toolId === toolId), [data.actions, toolId]);
+  const toolActions = data.actions.filter((action) => action.toolId === toolId);
   const verbs = data.verbs.filter((verb) => toolActions.some((action) => action.verb === verb.id));
   const canEdit = data.canEdit;
 
@@ -235,7 +236,7 @@ const ConnectorPanel: React.FC<{
   const copyList = copying
     ? copyTargets(data.rules, agentId, toolActions, drafts, copying.source.id, copying.condition)
     : [];
-  const copyField = copying ? (fieldOf([copying.source], copying.condition)?.label ?? copying.condition.field) : '';
+  const copyField = copying ? (fieldOf(copying.source, copying.condition)?.label ?? copying.condition.field) : '';
   const copyReady = copyList.filter(
     (target) => target.status === 'ready' && copying?.picked.includes(target.action.id),
   );
@@ -273,7 +274,7 @@ const ConnectorPanel: React.FC<{
     // A rule that keeps a looser condition is not fully what its checkbox says: say that too.
     const warnings = changes.flatMap((change) => {
       const action = toolActions.find((a) => a.id === change.actionId)!;
-      const sentence = (condition: RuleCondition) => conditionSentence(condition, fieldOf([action], condition));
+      const sentence = (condition: RuleCondition) => conditionSentence(condition, fieldOf(action, condition));
       if ('reset' in change) {
         return ruleOf(data.rules, agentId, action.id).conditions.map(
           (condition) => `Resetting ${action.title} removes the condition “${sentence(condition)}”.`,
@@ -366,7 +367,7 @@ const ConnectorPanel: React.FC<{
                     const label = `${scope} · ${tool.name} · ${action.title}`;
                     const inherited = isDefault ? [] : rule.inheritedConditions;
                     const adder = adding[action.id];
-                    const removeConsequence = `${scope} then can't ${action.title.charAt(0).toLowerCase()}${action.title.slice(1)} until you choose another rule here.`;
+                    const removeConsequence = `${scope} then can't ${lowerFirst(action.title)} until you choose another rule here.`;
                     return (
                       <li key={action.id} className="flex flex-col gap-2.5 px-4 py-3" data-action={action.id}>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -499,8 +500,6 @@ const ConnectorPanel: React.FC<{
                                 fields={action.conditionFields}
                                 organizationDomains={data.organizationDomains}
                                 error={adder.error}
-                                notes={[]}
-                                readOnly={false}
                                 onChange={(row) => setAdding((all) => ({ ...all, [action.id]: { row, error: null } }))}
                                 onRemove={() => stopAdding(action.id)}
                               />
@@ -594,7 +593,7 @@ const ConnectorPanel: React.FC<{
         description={
           copying ? (
             <span data-testid="copy-condition">
-              “{conditionSentence(copying.condition, fieldOf([copying.source], copying.condition))}” from{' '}
+              “{conditionSentence(copying.condition, fieldOf(copying.source, copying.condition))}” from{' '}
               {copying.source.title}. Pick the actions to add it to. Their other conditions stay as they are.
             </span>
           ) : undefined
@@ -646,9 +645,7 @@ const ConnectorPanel: React.FC<{
                       {target.action.title}
                     </span>
                     <span className={cx('block', secondary)}>
-                      {target.status === 'ready'
-                        ? keepsSentence(target.keeps)
-                        : COPY_STATUS[target.status](target, copyField)}
+                      {target.status === 'ready' ? keepsSentence(target.keeps) : COPY_STATUS[target.status](copyField)}
                     </span>
                   </span>
                 </label>

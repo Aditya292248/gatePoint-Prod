@@ -1,14 +1,8 @@
-// /logs: every tool call as one dense row, like a spreadsheet: when, a redacted preview of its input
-// and output, its type, who made it, how long it ran and its status. The eye button opens the row in
-// full (LogDrawer). Sorting, filters and paging all run on the gateway (GET /v1/dashboard/logs), so a
-// sorted or filtered list pages correctly however long it is. Columns and the page size are in
-// ./logsConfig.ts.
-//
-// Why a page of its own and not Activity: Activity reads the hash-chained decision log, groups its
-// entries into requests in the browser and also lists workspace changes; this table reads tool calls
-// directly, one row each, sorted and filtered on the server. Activity links here, and the drawer
-// links back to a call's record in Activity.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// /logs: every tool call as one dense row. Sorting, filters and paging all run on the gateway, so a
+// sorted or filtered list pages correctly however long it is. A page of its own, not part of Activity:
+// Activity groups the hash-chained decision log into requests in the browser; this table reads tool
+// calls directly, one row each.
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Eye, Plug, ScrollText } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
@@ -178,7 +172,7 @@ const LogsPage: React.FC = () => {
   const [dates, setDates] = useState({ from: '', to: '' });
   const [loaded, setList] = useState<ListState>({ query: null, status: 'loading' });
   const [options, setOptions] = useState<LogFilterOptions>({ agents: [], people: [], connectors: [] });
-  const [open, setOpen] = useState<LogEntry | null>(null);
+  const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<LogEntry | null>(null);
   const [openCount, setOpenCount] = useState(0);
   const request = useRef(0);
@@ -207,7 +201,7 @@ const LogsPage: React.FC = () => {
     [loaded, query],
   );
 
-  const loadMore = useCallback(() => {
+  const loadMore = () => {
     if (list.status !== 'ready' || !list.nextCursor || list.loadingMore) return;
     const id = request.current;
     setList({ ...list, loadingMore: true, moreError: undefined });
@@ -236,7 +230,7 @@ const LogsPage: React.FC = () => {
             : current,
         ),
     );
-  }, [list, query]);
+  };
 
   const entries = useMemo(() => (list.status === 'ready' ? list.entries : []), [list]);
   const columns = useMemo(
@@ -272,7 +266,7 @@ const LogsPage: React.FC = () => {
   };
   const openEntry = (entry: LogEntry) => {
     setShown(entry);
-    setOpen(entry);
+    setOpen(true);
     // Each opening loads the record again, so a reopened row is never shown as it was.
     setOpenCount((count) => count + 1);
   };
@@ -494,7 +488,7 @@ const LogsPage: React.FC = () => {
         ) : null}
       </Panel>
 
-      <LogDrawer open={open !== null} shown={shown} openCount={openCount} onClose={() => setOpen(null)} />
+      <LogDrawer open={open} shown={shown} openCount={openCount} onClose={() => setOpen(false)} />
     </>
   );
 };

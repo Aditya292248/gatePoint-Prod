@@ -15,7 +15,6 @@ import express, { type NextFunction, type Request, type Response } from "express
 
 import { getConfig, GOOGLE_SIGNIN_CALLBACK_PATH } from "../config";
 import { asyncHandler } from "../lib/asyncHandler";
-import { HttpError } from "../lib/errors";
 import {
   GoogleSignInError,
   SIGNIN_STATE_TTL_MS,
@@ -26,9 +25,10 @@ import {
 import { extractAuditContext } from "../services/auditLog";
 import { createPortalSession } from "../utils/session";
 import { isSecureCookieRequest, readCookie, setPortalSessionCookies } from "../utils/sessionCookie";
+import { returnToParam, stringParam } from "./connections/shared";
 
 /** Holds the state of the attempt this browser started; sent back only to /v1/portal/google/*. */
-export const GOOGLE_SIGNIN_COOKIE = "gp_google_signin";
+const GOOGLE_SIGNIN_COOKIE = "gp_google_signin";
 const COOKIE_PATH = "/v1/portal/google";
 
 const SIGN_IN_PATH = "/dashboard";
@@ -42,19 +42,6 @@ function requireSignInConfigured(_req: Request, _res: Response, next: NextFuncti
   } catch (error) {
     next(error);
   }
-}
-
-function stringParam(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-/** ?return_to, once: a repeated or non-string value is refused like an unsafe path. */
-function returnToParam(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "string") {
-    throw new HttpError(400, "invalid_return_to", "return_to must be a relative path in the web app.");
-  }
-  return value;
 }
 
 function bindingCookieOptions(req: Request) {

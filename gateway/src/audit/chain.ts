@@ -135,12 +135,10 @@ async function insertEntry(
   tenantId: string,
   entry: Omit<ChainEntry, "payload"> & { payload: Prisma.InputJsonObject },
 ): Promise<AppendedDecision> {
-  const hash = hashEntry(entry);
-  const row = await tx.decisionLog.create({
-    data: { tenantId, ...entry, hash },
+  return tx.decisionLog.create({
+    data: { tenantId, ...entry, hash: hashEntry(entry) },
     select: { id: true, seq: true, hash: true },
   });
-  return row;
 }
 
 /**

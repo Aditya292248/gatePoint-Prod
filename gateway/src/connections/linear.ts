@@ -21,6 +21,7 @@ import { z } from "zod";
 import { providerCredentials } from "../providers/credentials";
 import {
   createOAuth2Provider,
+  fetchAccountJson,
   OAuth2AuthorizationError,
   revokeRequest,
   type OAuth2Account,
@@ -28,7 +29,6 @@ import {
   type OAuth2ProviderDefinition,
   type OAuth2TokenSet,
 } from "./oauth2";
-import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
 import { connectCallbackPath } from "../providers/callbackPaths";
 import { getConfig } from "../config";
 
@@ -111,19 +111,16 @@ export async function identifyLinearAccount(
   accessToken: string,
   options: { graphqlUrl?: string; fetch?: typeof fetch } = {},
 ): Promise<OAuth2Account> {
-  let body: unknown;
-  try {
-    const response = await (options.fetch ?? fetch)(options.graphqlUrl ?? LINEAR_ENDPOINTS.graphqlUrl, {
+  const body = await fetchAccountJson(
+    options.graphqlUrl ?? LINEAR_ENDPOINTS.graphqlUrl,
+    {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({ query: "{ viewer { id email name } organization { id urlKey } }" }),
-      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    body = await response.json();
-  } catch {
-    throw new OAuth2AuthorizationError("account_lookup_failed", "Could not read the Linear account.");
-  }
+    },
+    "Could not read the Linear account.",
+    options.fetch,
+  );
   const parsed = viewerSchema.safeParse(body);
   if (!parsed.success) {
     throw new OAuth2AuthorizationError("account_lookup_failed", "Linear's account answer is malformed.");

@@ -1,4 +1,4 @@
-// Audit #1: dashboard credentials follow the user's current membership, against a real Postgres.
+// Dashboard credentials follow the user's current membership, against a real Postgres.
 // A session (cookie or header) or PAT issued while the user was a member stops working once the
 // membership is removed (401 not_a_member), and acts with the current role once the role changes.
 // A member removed and added again does not get their old credentials back, whatever the

@@ -1,22 +1,18 @@
-// One approval, as the right side of the Approvals workbench shows it (or the whole page on a phone):
-// the agent, the tool account, the recipient, what is being sent, the rule that held it, the expiry
-// and what approving does, with Deny and Approve once next to that. Reloads every POLL_MS while it
-// waits; an answer shows at once and is taken back, with a toast, if the gateway refuses it.
-//
+// One approval: the right side of the Approvals workbench, or the whole page on a phone.
 // The request on screen is the request a decision acts on: the parent keys this view by approval id,
-// so moving to another approval starts from nothing (no previous request, no buttons), a slow answer
-// for the approval you left is dropped, and the buttons work only while the request shown is the one
-// the address names. After an approval it keeps checking until the call has run, and says which:
-// approving is not running.
+// so moving to another approval starts from nothing, a slow answer for the approval you left is
+// dropped, and the buttons work only while the request shown is the one the address names. An answer
+// shows at once and is taken back, with a toast, if the gateway refuses it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Check, Clock, ShieldCheck, X } from 'lucide-react';
 import { Button, Skeleton, useToast } from '../../../ui';
 import { GatewayError, decideApproval, fetchApproval } from '../../data/api';
-import { EXECUTION_STATUS, approvalExecution } from '../../data/requests';
+import { EXECUTION_STATUS, approvalExecution, type ExecutionState } from '../../data/requests';
 import type { ApprovalDecision, ApprovalDetail as Detail, ApprovalStatus } from '../../data/types';
+import { asError } from '../../data/useResource';
 import { usePendingApprovals } from '../../shell/pendingApprovals';
-import { Status } from '../../ui/kit';
+import { Status, type StatusTone } from '../../ui/kit';
 import { button, cx, textLink } from '../../ui/styles';
 import {
   NOT_A_REVIEWER,
@@ -29,7 +25,21 @@ import {
   timeLeft,
   useNow,
 } from './approvalView';
-import { execution, stillRunning } from './approvalExecution';
+
+/** Waiting for an answer, or approved and not run yet: the page keeps checking. */
+const UNSETTLED = new Set<ExecutionState>(['awaiting_approval', 'waiting_execution', 'executing']);
+
+/** A decided request's outcome. Approving is not running: the call runs once the agent picks up the answer. */
+const OUTCOME_TEXT: Partial<Record<ExecutionState, string>> = {
+  waiting_execution: 'Approved. It runs when the agent picks up your answer.',
+  executing: 'Approved. Gatepoint is running it now.',
+  completed: 'Approved. Gatepoint ran it once, and it finished.',
+  failed: 'Approved. It failed when Gatepoint ran it. Nothing was retried.',
+  unknown_outcome:
+    'Approved. Gatepoint stopped while running it, so it may or may not have gone through. It was not retried.',
+  denied: 'Denied. The agent was told no, and nothing was sent.',
+  expired: 'Nobody answered in time, so this request did not run.',
+};
 
 function useApproval(approvalId: string) {
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -43,13 +53,12 @@ function useApproval(approvalId: string) {
       setDetail(next);
       setError(null);
     } catch (err) {
-      if (active.current) setError(err instanceof Error ? err : new Error(String(err)));
+      if (active.current) setError(asError(err));
     }
   }, [approvalId]);
 
   const loaded = detail !== null;
-  // Waiting for an answer, or approved and not run yet.
-  const waiting = detail !== null && (detail.approval.status === 'pending' || stillRunning(detail.approval));
+  const waiting = detail !== null && UNSETTLED.has(approvalExecution(detail.approval));
   useEffect(() => {
     active.current = true;
     void refresh();
@@ -58,7 +67,6 @@ function useApproval(approvalId: string) {
     };
   }, [refresh]);
   useEffect(() => {
-    // Keep polling until it loads, while it waits for an answer, and until an approved call has run.
     if (loaded && !waiting) return undefined;
     const timer = window.setInterval(() => void refresh(), POLL_MS);
     return () => window.clearInterval(timer);
@@ -110,7 +118,7 @@ const Countdown: React.FC<{ expiresAt: string | null }> = ({ expiresAt }) => {
   );
 };
 
-const STATUS_FOR: Record<ApprovalStatus, { label: string; tone: 'wait' | 'done' | 'block' | 'neutral' }> = {
+const STATUS_FOR: Record<ApprovalStatus, { label: string; tone: StatusTone }> = {
   pending: { label: 'Awaiting approval', tone: 'wait' },
   approved: { label: 'Approved', tone: 'done' },
   denied: { label: 'Denied', tone: 'block' },
@@ -140,7 +148,7 @@ const ApprovalDetail: React.FC<{
   const { toast } = useToast();
   const pending = usePendingApprovals();
   const now = useNow(POLL_MS);
-  // The answer just given, shown until the gateway's copy says the same (or the gateway refuses it).
+  // The answer just given, shown while the gateway's copy is still pending (or until it refuses it).
   const [answered, setAnswered] = useState<ApprovalStatus | null>(null);
   const [sending, setSending] = useState(false);
 
@@ -165,10 +173,6 @@ const ApprovalDetail: React.FC<{
     onDecided?.();
     await refresh();
   };
-
-  useEffect(() => {
-    if (detail && detail.approval.status !== 'pending') setAnswered(null);
-  }, [detail]);
 
   const listHref = view === 'history' ? '/approvals?view=history' : '/approvals';
   const back = (
@@ -224,7 +228,8 @@ const ApprovalDetail: React.FC<{
   }
 
   const item = detail.approval;
-  const status = answered ?? item.status;
+  const ownAnswer = item.status === 'pending' ? answered : null;
+  const status = ownAnswer ?? item.status;
   const expired = status === 'pending' && isExpired(item, now);
   const blocked = !detail.canDecide || expired || sending;
   const content = contentOf(item);
@@ -355,7 +360,7 @@ const ApprovalDetail: React.FC<{
       ) : (
         <Outcome
           item={{ ...item, status }}
-          line={answered ? null : decidedLine({ ...item, status }, now)}
+          line={ownAnswer ? null : decidedLine({ ...item, status }, now)}
           nextId={nextId ?? null}
         />
       )}
@@ -369,14 +374,8 @@ const Outcome: React.FC<{ item: Detail['approval']; line: string | null; nextId:
   line,
   nextId,
 }) => {
-  const ran = execution(item);
-  const state = EXECUTION_STATUS[approvalExecution(item)];
-  const text =
-    item.status === 'approved'
-      ? `Approved. ${ran?.long ?? ''}`.trim()
-      : item.status === 'denied'
-        ? 'Denied. The agent was told no, and nothing was sent.'
-        : 'Nobody answered in time, so this request did not run.';
+  const execution = approvalExecution(item);
+  const state = EXECUTION_STATUS[execution];
   return (
     <div role="status" className="mt-6 rounded-md border border-gp-line bg-gp-well px-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -389,7 +388,7 @@ const Outcome: React.FC<{ item: Detail['approval']; line: string | null; nextId:
           </Link>
         ) : null}
       </div>
-      <p className="mt-2 text-[15px]/normal font-semibold text-gp-fg-1">{text}</p>
+      <p className="mt-2 text-[15px]/normal font-semibold text-gp-fg-1">{OUTCOME_TEXT[execution]}</p>
       {line ? <p className="mt-0.5 text-sm/normal text-gp-fg-2">{line}</p> : null}
     </div>
   );

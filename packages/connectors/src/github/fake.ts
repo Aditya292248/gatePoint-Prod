@@ -143,8 +143,6 @@ export class FakeGitHubClient implements GitHubClient {
     }
   }
 
-  // ---- Inspection, for tests and the demo ----
-
   get commits(): readonly FakeCommit[] {
     return [...this.commitLog];
   }
@@ -176,8 +174,6 @@ export class FakeGitHubClient implements GitHubClient {
     if (!found.branches.has(branch)) throw new Error(`No branch ${branch} in ${repo}`);
     found.info = { ...found.info, defaultBranch: branch };
   }
-
-  // ---- GitHubClient ----
 
   private require(ref: GitHubRepoRef): FakeRepo {
     const repo = this.repos.get(`${ref.owner}/${ref.repo}`.toLowerCase());

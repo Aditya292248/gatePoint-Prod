@@ -1,11 +1,11 @@
 // NotionRestClient against a local stand-in for the Notion API: headers, paths, bodies, response mapping,
 // error mapping and the timeout. Nothing here reaches the real Notion.
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { deriveFacts, runAction } from "../types.js";
+import { json, startUpstream, stopUpstream, type RecordedRequest, type UpstreamHandler } from "../testServer.js";
 import { createNotionPage, getNotionPage } from "./actions.js";
 import {
   blockJsonOf,
@@ -17,24 +17,10 @@ import {
   propertyText,
 } from "./client.js";
 
-interface Recorded {
-  method: string;
-  url: string;
-  headers: IncomingMessage["headers"];
-  body: string;
-}
-
-type Handler = (req: Recorded, res: ServerResponse) => void;
-
 let server: Server;
 let baseUrl: string;
-let requests: Recorded[];
-let handler: Handler;
-
-function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
-  res.writeHead(status, { "Content-Type": "application/json", ...headers });
-  res.end(JSON.stringify(body));
-}
+let requests: RecordedRequest[];
+let handler: UpstreamHandler;
 
 const ENGINEERING = "e0000000-0000-4000-8000-000000000001";
 const RUNBOOKS = "e0000000-0000-4000-8000-000000000002";
@@ -60,23 +46,13 @@ function pageJson(id: string, parent: Record<string, unknown>, title: string, ex
 beforeEach(async () => {
   requests = [];
   handler = (_req, res) => json(res, 404, { object: "error", status: 404, code: "object_not_found", message: "Nope" });
-  server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      const recorded = { method: req.method ?? "", url: req.url ?? "", headers: req.headers, body };
-      requests.push(recorded);
-      handler(recorded, res);
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  ({ server, origin: baseUrl } = await startUpstream((req, res) => {
+    requests.push(req);
+    handler(req, res);
+  }));
 });
 
-afterEach(async () => {
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
-});
+afterEach(() => stopUpstream(server));
 
 function client(options: { timeoutMs?: number; token?: () => string } = {}) {
   return new NotionRestClient({

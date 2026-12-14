@@ -1,25 +1,12 @@
 /**
- * executeAction: runs one connector action (gmail.forward, ...) for a user, through an agent,
- * with the gateway as the enforcement point. Transport-agnostic: the MCP `tools/call` handler
- * calls it with the caller's resolved identity; nothing here knows about HTTP.
+ * executeAction: runs one connector action for a user, through an agent, with the gateway as the
+ * enforcement point. Transport-agnostic: the MCP tools/call handler calls it with the caller's
+ * resolved identity.
  *
- *   1. find the action in the connector registry           (unknown_action)
- *   2. validate the arguments with its zod schema           (invalid_args; nothing recorded but audit)
- *   3. pick the user's ACTIVE connection with the scopes    (connection_required)
- *   4. derive policy facts server-side, from validated args and, for an action with a `lookup`,
- *      upstream state read through the connection (a repository's real default branch)
- *                                                           (upstream_failed when that read fails;
- *                                                            skipped when no rule could allow the call)
- *      From the same read, an action with a `target` resolves what it acts on (the branch an omitted
- *      one stands for). It is recorded beside the args (evaluatedPayload.target, call.requested) and
- *      execute writes to it, so the call runs on what policy decided on, not on a second read.
- *   5. evaluate the tenant's policies (request phase)
- *        deny             -> ToolCall DENIED, nothing executed
- *        require_approval -> ToolCall APPROVAL_PENDING + Approval PENDING, nothing executed;
- *                            DENIED too_many_pending_approvals past the approval cap (approvalCap.ts)
- *        allow            -> ToolCall EXECUTING, then call the upstream API
- *   6. response phase: apply matched redactions, validate with the result schema
- *   7. ToolCall SUCCEEDED/FAILED with the (redacted) result, Connection.lastUsedAt, audit entry
+ * Policy facts are derived server-side, never taken from the agent. For an action with a `target`,
+ * the upstream read behind the facts also resolves what the call acts on (the branch an omitted one
+ * stands for). That target is recorded with the decision and execute writes to it, so the call runs
+ * on what policy decided on, not on a second read.
  *
  * Decision log (audit/chain.ts): call.requested + policy.decided (+ approval.requested) commit
  * in the same transaction as the ToolCall row, before anything runs, so a call cannot run
@@ -29,9 +16,8 @@
  * ToolCall.status records the upstream outcome: SUCCEEDED means the upstream call completed,
  * even when the result was then withheld (errorCode response_withheld / result_invalid).
  *
- * An approved call is executed later by approvals/execute.ts, which claims the APPROVED row
- * (so it runs at most once), checks the stored args against argsHash and its facts and target
- * against upstream, then calls runUpstream() and recordOutcome() like an allowed call does here.
+ * An approved call runs later through approvals/execute.ts, with the same runUpstream() and
+ * recordOutcome() as an allowed call here.
  */
 import { createHash } from "crypto";
 import {
@@ -65,7 +51,7 @@ import { notifyApproval } from "../approvals/listener";
 import { appendDecision, appendDecisionBestEffort, CHAIN_TX_OPTIONS } from "../audit/chain";
 import { connectionKeysOf } from "../connections/keys";
 import { connectionKeyOf } from "../connections/match";
-import { checkApprovalCap, TOO_MANY_PENDING_APPROVALS, type ApprovalCapBreach } from "./approvalCap";
+import { checkApprovalCap, TOO_MANY_PENDING_APPROVALS } from "./approvalCap";
 import { getConfig } from "../config";
 import { logger as defaultLogger, type Logger } from "../lib/logger";
 import { loadActivePolicies } from "../policies/load";
@@ -189,6 +175,28 @@ export function boundForStorage(value: unknown): unknown {
 
 const asJson = (value: unknown) => value as Prisma.InputJsonValue;
 
+/** What policy evaluates, in both phases. argsHash covers the args alone; the target sits beside them. */
+export function requestPayloadFor(
+  caller: { tenantId: string; agentId: string; userId: string },
+  action: AnyActionDefinition,
+  args: unknown,
+  derived: DerivedFacts,
+  target: ActionTarget | undefined,
+) {
+  return {
+    tenant_id: caller.tenantId,
+    agent_id: caller.agentId,
+    user_id: caller.userId,
+    connector_id: action.connectorId,
+    action_id: action.id,
+    args,
+    derived,
+    ...(target ? { target } : {}),
+  };
+}
+
+export type RequestPayload = ReturnType<typeof requestPayloadFor>;
+
 function decisionMetadata(evaluation: EvaluationResult) {
   const { decision } = evaluation;
   return {
@@ -266,7 +274,7 @@ async function selectConnection(input: ExecuteActionInput, action: AnyActionDefi
   );
 }
 
-const INTERNAL_FAILURE = { code: "internal_error", message: "The action failed inside the gateway." } as const;
+export const INTERNAL_FAILURE = { code: "internal_error", message: "The action failed inside the gateway." } as const;
 
 export type DerivedFactsResult =
   | { ok: true; derived: DerivedFacts; target?: ActionTarget }
@@ -354,9 +362,8 @@ export async function executeAction(
   const tenantVerifiedDomains = tenant?.verifiedDomains ?? [];
   const policies = await loadActivePolicies(input.tenantId, input.agentId, action.id, input.userId);
 
-  // Facts come from the validated args, tenant settings and (through the action's lookup) the
-  // upstream API, never from the agent. A call no rule could let through is denied whatever the
-  // facts, so it does not cost an upstream read (or fail on one).
+  // A call no rule could let through is denied whatever the facts, so it does not cost an upstream
+  // read (or fail on one).
   const hardBlocked =
     action.lookup !== undefined &&
     summarizeRequestPolicies(policies, {
@@ -365,12 +372,9 @@ export async function executeAction(
       userId: input.userId,
       toolId: action.id,
     }).hardBlocked;
-  let derived: DerivedFacts = {};
-  // The concrete target those facts describe (the branch an omitted one resolved to), for an action
-  // that has one. Recorded with the decision and handed to execute, which resolves nothing again.
-  let target: ActionTarget | undefined;
+  let facts: { derived: DerivedFacts; target?: ActionTarget } = { derived: {} };
   if (!hardBlocked) {
-    const facts = await derivePolicyFacts({
+    const derivation = await derivePolicyFacts({
       action,
       args,
       connection,
@@ -378,8 +382,8 @@ export async function executeAction(
       clients: deps.clients,
       log,
     });
-    if (!facts.ok) {
-      const { failure } = facts;
+    if (!derivation.ok) {
+      const { failure } = derivation;
       if (failure.code === "connection_required") {
         return reject(input, "connection_required", `${failure.message} Reconnect ${action.connectorId}.`, {
           connectorId: action.connectorId,
@@ -388,21 +392,11 @@ export async function executeAction(
       }
       return reject(input, "upstream_failed", failure.message, { code: failure.code, message: failure.message });
     }
-    derived = facts.derived;
-    target = facts.target;
+    facts = derivation;
   }
-
-  // argsHash stays the hash of the agent's validated args; the resolved target sits beside them.
-  const requestPayload = {
-    tenant_id: input.tenantId,
-    agent_id: input.agentId,
-    user_id: input.userId,
-    connector_id: action.connectorId,
-    action_id: action.id,
-    args,
-    derived,
-    ...(target ? { target } : {}),
-  };
+  const { derived, target } = facts;
+  const withTarget = target ? { target } : {};
+  const requestPayload = requestPayloadFor(input, action, args, derived, target);
 
   const evaluation = evaluatePolicies(policies, {
     tenantId: input.tenantId,
@@ -415,6 +409,8 @@ export async function executeAction(
   const decision = decisionMetadata(evaluation);
   const reason = evaluation.decision.reason ?? `Decided by policy: ${evaluation.decision.effect}`;
 
+  const argsHash = hashArgs(args);
+  const storedArgs = asJson(boundForStorage(args));
   const base = {
     tenantId: input.tenantId,
     agentId: input.agentId,
@@ -423,17 +419,12 @@ export async function executeAction(
     actionId: action.id,
     connectionId: connection.id,
     intent: "connector_action",
-    argsHash: hashArgs(args),
+    argsHash,
+    args: storedArgs,
     evaluatedPayload: asJson(boundForStorage(requestPayload)),
     meta: asJson({ decision }),
   };
-  const auditBase = {
-    actionId: action.id,
-    connectionId: connection.id,
-    derived,
-    ...(target ? { target } : {}),
-    decision,
-  };
+  const auditBase = { actionId: action.id, connectionId: connection.id, derived, ...withTarget, decision };
 
   // The decision log gets ids, the args hash and derived facts, never the args themselves.
   const recordRequest = async (
@@ -451,9 +442,9 @@ export async function executeAction(
         connectorId: action.connectorId,
         actionId: action.id,
         connectionId: connection.id,
-        argsHash: base.argsHash,
+        argsHash,
         derived,
-        ...(target ? { target } : {}),
+        ...withTarget,
       },
     });
     await appendDecision(tx, {
@@ -468,7 +459,6 @@ export async function executeAction(
       const created = await tx.toolCall.create({
         data: {
           ...base,
-          args: asJson(boundForStorage(args)),
           status: ToolCallStatus.DENIED,
           errorCode: "policy_denied",
           errorMessage: reason,
@@ -494,7 +484,6 @@ export async function executeAction(
   }
 
   if (evaluation.decision.effect === "require_approval") {
-    // The full args are kept: an approved call runs later from exactly these (see argsHash).
     // The MCP handler then holds the caller while a reviewer decides (approvals/hold.ts).
     const held = await prisma.$transaction(async (tx) => {
       // Locks the tenant's approvals until commit, so the count and the insert below cannot race.
@@ -503,7 +492,6 @@ export async function executeAction(
         const denied = await tx.toolCall.create({
           data: {
             ...base,
-            args: asJson(boundForStorage(args)),
             meta: asJson({ decision, approvalCap: breach }),
             status: ToolCallStatus.DENIED,
             errorCode: TOO_MANY_PENDING_APPROVALS.code,
@@ -525,6 +513,7 @@ export async function executeAction(
       const created = await tx.toolCall.create({
         data: {
           ...base,
+          // The full args, unbounded: an approved call runs later from exactly these (see argsHash).
           args: asJson(args),
           status: ToolCallStatus.APPROVAL_PENDING,
           approvals: {
@@ -534,8 +523,8 @@ export async function executeAction(
               toolId: action.id,
               kind: ApprovalKind.PRE_EXECUTION,
               status: ApprovalStatus.PENDING,
-              argsRedacted: asJson(boundForStorage(args)),
-              argsHash: base.argsHash,
+              argsRedacted: storedArgs,
+              argsHash,
               expiresAt: new Date(Date.now() + getConfig().approvals.expiryMs),
               reason,
               // A self-imposed Ask (the person's own setting) is theirs to confirm; any other goes to a reviewer.
@@ -554,32 +543,41 @@ export async function executeAction(
           approvalId: created.approvals[0].id,
           approvalKind: ApprovalKind.PRE_EXECUTION,
           actionId: action.id,
-          argsHash: base.argsHash,
+          argsHash,
           imposedBy: evaluation.decision.layer === "self" ? "self" : "admin",
         },
       });
       return { kind: "held" as const, toolCall: created };
     }, CHAIN_TX_OPTIONS);
+
+    const toolCallId = held.toolCall.id;
     if (held.kind === "capped") {
-      return deniedByApprovalCap(input, held.toolCall.id, action.id, held.breach, auditBase, log);
+      await audit(
+        "connector.action.denied",
+        input,
+        true,
+        { toolCallId, ...auditBase, approvalCap: held.breach },
+        TOO_MANY_PENDING_APPROVALS.code,
+      );
+      log.warn({ toolCallId, ...held.breach }, "Connector action denied: too many approvals are pending");
+      return {
+        status: "denied",
+        phase: "approval",
+        code: TOO_MANY_PENDING_APPROVALS.code,
+        reason: TOO_MANY_PENDING_APPROVALS.message,
+        toolCallId,
+        actionId: action.id,
+      };
     }
-    const { toolCall } = held;
-    const approvalId = toolCall.approvals[0].id;
-    await audit("connector.action.approval_requested", input, true, {
-      toolCallId: toolCall.id,
-      approvalId,
-      ...auditBase,
-    });
-    log.info(
-      { toolCallId: toolCall.id, approvalId, policy: decision.policyIdentifier },
-      "Connector action needs approval",
-    );
-    return { status: "approval_pending", approvalId, reason, toolCallId: toolCall.id, actionId: action.id };
+    const approvalId = held.toolCall.approvals[0].id;
+    await audit("connector.action.approval_requested", input, true, { toolCallId, approvalId, ...auditBase });
+    log.info({ toolCallId, approvalId, policy: decision.policyIdentifier }, "Connector action needs approval");
+    return { status: "approval_pending", approvalId, reason, toolCallId, actionId: action.id };
   }
 
   const toolCall = await prisma.$transaction(async (tx) => {
     const created = await tx.toolCall.create({
-      data: { ...base, args: asJson(boundForStorage(args)), status: ToolCallStatus.EXECUTING, startedAt: new Date() },
+      data: { ...base, status: ToolCallStatus.EXECUTING, startedAt: new Date() },
     });
     await recordRequest(tx, created.id);
     return created;
@@ -606,32 +604,6 @@ export async function executeAction(
     log,
     decisionLogClient: deps.decisionLogClient,
   });
-}
-
-async function deniedByApprovalCap(
-  input: ExecuteActionInput,
-  toolCallId: string,
-  actionId: string,
-  breach: ApprovalCapBreach,
-  auditBase: Record<string, unknown>,
-  log: Logger,
-): Promise<ExecuteActionResult> {
-  await audit(
-    "connector.action.denied",
-    input,
-    true,
-    { toolCallId, ...auditBase, approvalCap: breach },
-    TOO_MANY_PENDING_APPROVALS.code,
-  );
-  log.warn({ toolCallId, ...breach }, "Connector action denied: too many approvals are pending");
-  return {
-    status: "denied",
-    phase: "approval",
-    code: TOO_MANY_PENDING_APPROVALS.code,
-    reason: TOO_MANY_PENDING_APPROVALS.message,
-    toolCallId,
-    actionId,
-  };
 }
 
 /**
@@ -730,8 +702,8 @@ export async function runUpstream(options: {
   target?: ActionTarget;
   connection: Pick<Connection, "id" | "tenantId">;
   tenantVerifiedDomains: readonly string[];
-  requestPayload: Record<string, unknown> & { agent_id: string; user_id?: string | null };
-  /** The policies the request phase was evaluated with; their response rules apply now. */
+  requestPayload: RequestPayload;
+  /** The policies whose response rules apply now. */
   policies: LoadedPolicy[];
   /** Overrides the CONNECTOR_MODE client of these connectors, by connector id (tests). */
   clients?: ClientFactoryOverrides;
@@ -740,17 +712,23 @@ export async function runUpstream(options: {
   const { action, connection, log } = options;
   const startedAt = Date.now();
   const elapsed = () => Date.now() - startedAt;
+  const notRun = (failure: { code: ExecutionFailureCode; message: string }): UpstreamOutcome => ({
+    kind: "failed",
+    ...failure,
+    upstreamCompleted: false,
+    durationMs: elapsed(),
+  });
 
   // The action came from the registry, so its connector is registered; fail closed if not.
   const connector = connectorRegistry.connector(action.connectorId);
   if (!connector) {
     log.error({ connectorId: action.connectorId }, "Connector action has no registered connector");
-    return { kind: "failed", ...INTERNAL_FAILURE, upstreamCompleted: false, durationMs: elapsed() };
+    return notRun(INTERNAL_FAILURE);
   }
   // An action with a target runs only on the one policy decided on; without it, nothing is called.
   if (action.target && !options.target) {
     log.error("A connector action with a target was about to run without the one policy decided on");
-    return { kind: "failed", ...INTERNAL_FAILURE, upstreamCompleted: false, durationMs: elapsed() };
+    return notRun(INTERNAL_FAILURE);
   }
 
   let raw: unknown;
@@ -766,7 +744,7 @@ export async function runUpstream(options: {
     if (!failure) {
       log.error({ err: error instanceof Error ? error.name : "unknown" }, "Connector action threw");
     }
-    return { kind: "failed", ...(failure ?? INTERNAL_FAILURE), upstreamCompleted: false, durationMs: elapsed() };
+    return notRun(failure ?? INTERNAL_FAILURE);
   }
 
   const resultInvalid = (stage: string): UpstreamOutcome => ({
@@ -786,7 +764,7 @@ export async function runUpstream(options: {
   const evaluation = evaluatePolicies(options.policies, {
     tenantId: connection.tenantId,
     agentId: options.requestPayload.agent_id,
-    userId: options.requestPayload.user_id ?? undefined,
+    userId: options.requestPayload.user_id,
     toolId: action.id,
     phase: "response",
     payload: responsePayload,

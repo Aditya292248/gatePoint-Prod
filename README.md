@@ -131,7 +131,7 @@ Upgrading a stack that ran with the old built-in defaults (no `GATEPOINT_ROOT_AD
 
 The Postgres password in `docker-compose.yml` is a dev-only placeholder (Postgres is not published); never use it in production.
 
-On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or mark the existing migrations as applied as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
+On startup the gateway runs `prisma migrate deploy` (see step 2), which creates the schema on a new volume and applies new migrations after you pull. Older images created the schema with `db push`, so if the gateway exits at startup with error P3005, either run `docker compose down -v` (this deletes the database volume) and start again, or adopt the migration history as described in [Databases created before the baseline migration](#databases-created-before-the-baseline-migration).
 
 ### Sign in with Google
 

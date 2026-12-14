@@ -22,7 +22,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ChevronDown, Copy, Lock, Search } from 'lucide-react';
-import { Button, Dialog, DialogClose, useToast } from '../../../ui';
+import { Button, DECISION_LABEL, DECISION_TEXT, Dialog, DialogClose, useToast } from '../../../ui';
 import { VERBS, saveRuleChanges } from '../../data/api';
 import {
   ALL_AGENTS,
@@ -35,9 +35,8 @@ import {
   type Tool,
   type VerbId,
 } from '../../data/types';
-import { DECISION_META } from '../../ui/decisions';
 import { Select } from '../../ui/kit';
-import { card, cx, fieldControl, textLink, toneText } from '../../ui/styles';
+import { card, cx, fieldControl, textLink } from '../../ui/styles';
 import { ruleOf } from '../permissions/rules';
 import { isCustomized, isOn, onDecision } from './toolRules';
 
@@ -47,7 +46,7 @@ type Cell = Pick<ActionRule, 'decision' | 'conditions' | 'custom' | 'overriddenB
 /** A cell this page must not change: part of it is custom JSON, or a hand-written policy decides it. */
 const isLocked = (cell: Cell) => cell.custom || !!cell.overriddenBy;
 
-/** toneText for a select, which the field style would otherwise make white. Full class names, for Tailwind. */
+/** DECISION_TEXT for a select, which the field style would otherwise make white. Full class names, for Tailwind. */
 const SELECT_TONE: Record<Decision, string> = {
   allow: '!text-gp-allow',
   ask: '!text-gp-ask',
@@ -196,7 +195,7 @@ const ToolRow: React.FC<{
           >
             {(['allow', 'ask', 'block'] as Decision[]).map((decision) => (
               <option key={decision} value={decision}>
-                {DECISION_META[decision].label}
+                {DECISION_LABEL[decision]}
               </option>
             ))}
           </Select>
@@ -204,11 +203,11 @@ const ToolRow: React.FC<{
           <span
             className={cx(
               'inline-flex w-[9.5rem] shrink-0 items-center justify-end gap-1.5 text-[13px]/normal font-medium',
-              toneText[cell.decision],
+              DECISION_TEXT[cell.decision],
             )}
           >
             {policyLocked ? <Lock aria-hidden="true" className="h-3.5 w-3.5 text-gp-fg-3" /> : null}
-            {DECISION_META[cell.decision].label}
+            {DECISION_LABEL[cell.decision]}
           </span>
         )}
         <button
@@ -246,15 +245,15 @@ const ToolRow: React.FC<{
                 : 'None'}
             </DefinitionRow>
             <DefinitionRow term="Current rule">
-              <span className={cx('font-medium', toneText[cell.decision])}>{DECISION_META[cell.decision].label}</span>
+              <span className={cx('font-medium', DECISION_TEXT[cell.decision])}>{DECISION_LABEL[cell.decision]}</span>
               {cell.conditions.length
                 ? ` with ${cell.conditions.length} ${cell.conditions.length === 1 ? 'condition' : 'conditions'}`
                 : ''}{' '}
-              for all agents · starts as {DECISION_META[action.defaultDecision].label}
+              for all agents · starts as {DECISION_LABEL[action.defaultDecision]}
               {ownRules.length ? (
                 <span className="mt-0.5 block text-gp-ask">
                   Own rule, not changed here:{' '}
-                  {ownRules.map(({ agent, decision }) => `${agent.name} (${DECISION_META[decision].label})`).join(', ')}
+                  {ownRules.map(({ agent, decision }) => `${agent.name} (${DECISION_LABEL[decision]})`).join(', ')}
                 </span>
               ) : null}
               {cell.overriddenBy ? (
@@ -560,7 +559,7 @@ const ToolActions: React.FC<{
             <ul aria-label="Tools you set by hand" className="mt-2 flex flex-col gap-1">
               {pending.customized.map((action) => (
                 <li key={action.id}>
-                  <span className="text-gp-fg-1">{action.title}</span>: {DECISION_META[cellOf(action).decision].label}
+                  <span className="text-gp-fg-1">{action.title}</span>: {DECISION_LABEL[cellOf(action).decision]}
                   {cellOf(action).conditions.length ? ', with conditions' : ''}
                 </li>
               ))}

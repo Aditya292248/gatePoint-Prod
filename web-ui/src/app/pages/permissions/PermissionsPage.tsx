@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Info, Lock, Search, ShieldCheck, Users } from 'lucide-react';
 import { Dialog, DialogClose, EmptyState, Skeleton } from '../../../ui';
@@ -180,57 +180,48 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
     navigate({ hash: id === ALL_AGENTS ? '' : `agent-${encodeURIComponent(id)}` }, { replace: true });
   };
 
-  const persist = useCallback(
-    (target: string, job: { changes: RuleChange[] } | { removePolicyIds: string[] }, success: string) => {
-      if ('changes' in job && job.changes.length) {
-        setView((current) => {
-          const base = current ?? loaded;
-          return base ? { ...base, rules: applyChanges(base.rules, target, job.changes) } : current;
-        });
-      }
-      setSaveState('saving');
-      inFlight.current += 1;
-      queue.current = queue.current.then(async () => {
-        confirmed.current ??= loaded;
-        let failed = false;
-        try {
-          // One request per job: the gateway saves every change of it, to this one row, or none.
-          if ('changes' in job) await saveRuleChanges(target, job.changes);
-          else await removePolicies(job.removePolicyIds);
-          if ('changes' in job && confirmed.current) {
-            confirmed.current = {
-              ...confirmed.current,
-              rules: applyChanges(confirmed.current.rules, target, job.changes),
-            };
-          }
-          toast(success);
-        } catch (error) {
-          failed = true;
-          toast(toastMessage(error), { tone: 'error' });
-        } finally {
-          inFlight.current -= 1;
-        }
-        if (inFlight.current > 0) return;
-        try {
-          const fresh = await fetchPermissions();
-          confirmed.current = fresh;
-          if (inFlight.current === 0) setView(fresh);
-          setSaveState(failed ? 'failed' : 'saved');
-        } catch (error) {
-          if (failed && confirmed.current) setView(confirmed.current);
-          setSaveState('failed');
-          toast(`Could not reload the rules: ${toastMessage(error)}`, { tone: 'error' });
-        }
+  const persist = (target: string, job: { changes: RuleChange[] } | { removePolicyIds: string[] }, success: string) => {
+    if ('changes' in job && job.changes.length) {
+      setView((current) => {
+        const base = current ?? loaded;
+        return base ? { ...base, rules: applyChanges(base.rules, target, job.changes) } : current;
       });
-    },
-    [loaded, toast],
-  );
-
-  const tools = useMemo(() => {
-    if (!data) return [];
-    const known = connected instanceof Set ? connected : null;
-    return data.tools.map((tool) => (known ? { ...tool, connected: known.has(tool.id) } : tool));
-  }, [data, connected]);
+    }
+    setSaveState('saving');
+    inFlight.current += 1;
+    queue.current = queue.current.then(async () => {
+      confirmed.current ??= loaded;
+      let failed = false;
+      try {
+        // One request per job: the gateway saves every change of it, to this one row, or none.
+        if ('changes' in job) await saveRuleChanges(target, job.changes);
+        else await removePolicies(job.removePolicyIds);
+        if ('changes' in job && confirmed.current) {
+          confirmed.current = {
+            ...confirmed.current,
+            rules: applyChanges(confirmed.current.rules, target, job.changes),
+          };
+        }
+        toast(success);
+      } catch (error) {
+        failed = true;
+        toast(toastMessage(error), { tone: 'error' });
+      } finally {
+        inFlight.current -= 1;
+      }
+      if (inFlight.current > 0) return;
+      try {
+        const fresh = await fetchPermissions();
+        confirmed.current = fresh;
+        if (inFlight.current === 0) setView(fresh);
+        setSaveState(failed ? 'failed' : 'saved');
+      } catch (error) {
+        if (failed && confirmed.current) setView(confirmed.current);
+        setSaveState('failed');
+        toast(`Could not reload the rules: ${toastMessage(error)}`, { tone: 'error' });
+      }
+    });
+  };
 
   if (!data) {
     return (
@@ -253,6 +244,8 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
     );
   }
 
+  const tools =
+    connected instanceof Set ? data.tools.map((tool) => ({ ...tool, connected: connected.has(tool.id) })) : data.tools;
   const isDefault = scopeId === ALL_AGENTS;
   const scope = scopeName(data, scopeId);
   const savedTo = isDefault ? 'Saved to the workspace default.' : `Saved for ${scope}.`;
@@ -333,8 +326,6 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
     );
   };
 
-  const confirmedNoun = data.agents.length > 1 ? null : 'Add an agent to give it settings of its own.';
-
   return (
     <>
       <PageHead
@@ -413,7 +404,7 @@ const PermissionsView: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
         >
           <span data-testid="scope-note">
             {isDefault
-              ? `Every agent follows these unless it has its own setting. ${confirmedNoun ?? 'Pick an agent above to give it its own.'}`
+              ? `Every agent follows these unless it has its own setting. ${data.agents.length > 1 ? 'Pick an agent above to give it its own.' : 'Add an agent to give it settings of its own.'}`
               : `Changes save for ${scope} only. Dashed cells marked default come from the workspace default.`}
           </span>
         </Notice>

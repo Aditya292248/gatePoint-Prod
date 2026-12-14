@@ -6,7 +6,7 @@
 // (download, upload) on content.dropboxapi.com take their arguments as JSON in the Dropbox-API-Arg header
 // and return the result in the Dropbox-API-Result header.
 import { z } from "zod";
-import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
+import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH, UpstreamApiError, type ApiErrorKind } from "../http.js";
 
 // Dropbox OAuth scopes (an app with "scoped access"). Dropbox grants account_info.read to every app; the
 // gateway asks for it to learn which account connected.
@@ -81,21 +81,19 @@ export interface DropboxClient {
   listSharedLinks(path: string): Promise<DropboxSharedLink[]>;
 }
 
-export type DropboxApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
+// An upstream failure: 401 for a token Dropbox refused, 409 for an endpoint error such as a path that
+// does not exist. `summary` is Dropbox's error_summary ("path/not_found/..."), for telling endpoint
+// errors apart.
+export class DropboxApiError extends UpstreamApiError {
+  override name = "DropboxApiError";
 
-// An upstream failure. `status` is Dropbox's HTTP status (401 for a token it refused, 409 for an
-// endpoint error such as a path that does not exist, 429 for a rate limit), 504 for a timeout and 502
-// when Dropbox could not be reached or answered with something that is not the API. `summary` is
-// Dropbox's error_summary ("path/not_found/..."), for telling endpoint errors apart.
-export class DropboxApiError extends Error {
   constructor(
-    readonly status: number,
+    status: number,
     message: string,
-    readonly kind: DropboxApiErrorKind = "http",
+    kind?: ApiErrorKind,
     readonly summary: string = "",
   ) {
-    super(message);
-    this.name = "DropboxApiError";
+    super(status, message, kind);
   }
 
   // Whether Dropbox's error_summary starts with `prefix` ("path/not_found").
@@ -104,10 +102,8 @@ export class DropboxApiError extends Error {
   }
 }
 
-// ---- REST implementation ----------------------------------------------------------------------
-
 export const DROPBOX_API_BASE_URL = "https://api.dropboxapi.com";
-export const DROPBOX_CONTENT_BASE_URL = "https://content.dropboxapi.com";
+const DROPBOX_CONTENT_BASE_URL = "https://content.dropboxapi.com";
 
 export interface DropboxRestClientOptions {
   // Returns the user's Dropbox access token; called once per request, so a refreshed token is used.

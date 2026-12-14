@@ -244,8 +244,6 @@ const issueNumber = (issue: SeedJiraIssue) => Number(issue.key.slice(issue.key.l
 const byKey = (a: SeedJiraIssue, b: SeedJiraIssue) =>
   a.projectKey.localeCompare(b.projectKey) || issueNumber(a) - issueNumber(b);
 
-// ---- The fake's JQL ----------------------------------------------------------------------------
-
 const JQL_FIELDS = ["project", "status", "issuetype", "type", "labels", "assignee", "text", "summary"] as const;
 
 interface JqlClause {

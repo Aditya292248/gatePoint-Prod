@@ -62,8 +62,6 @@ const CONNECTOR_ID = "outlook_calendar";
 
 const defineOutlookCalendarAction = actionDefiner<OutlookCalendarClient>();
 
-// ---- Argument schemas --------------------------------------------------------------------------
-
 // Graph's event ids are URL-safe base64 ("AAMkAGI2...AAA="). Anything outside this alphabet is never an
 // id, and cannot reach the URL path as anything else ("/" and "." are not in it).
 const eventIdSchema = z
@@ -169,8 +167,6 @@ function toAttendeeInputs(addresses: readonly string[]): OutlookAttendeeInput[] 
   });
 }
 
-// ---- Results -----------------------------------------------------------------------------------
-
 const attendeeSummarySchema = z.object({
   email: z.string(),
   name: z.string().optional(),
@@ -262,8 +258,6 @@ function summarize(event: OutlookEvent, maxDescription: number): z.input<typeof 
     htmlLink: event.webLink,
   };
 }
-
-// ---- Upstream facts ----------------------------------------------------------------------------
 
 // What `lookup` reads from Graph about the event an action names.
 const eventUpstreamSchema = z.object({
@@ -389,8 +383,6 @@ const DELETE_FACTS = {
   starts_within_hours: STARTS_WITHIN_HOURS,
 } as const satisfies Record<string, FactDeclaration>;
 
-// ---- outlook_calendar.list_events -------------------------------------------------------------
-
 function matches(event: OutlookEvent, terms: readonly string[]): boolean {
   if (terms.length === 0) return true;
   const text = [
@@ -467,8 +459,6 @@ export const listEvents = defineOutlookCalendarAction({
   },
 });
 
-// ---- outlook_calendar.get_event ---------------------------------------------------------------
-
 export const getEvent = defineOutlookCalendarAction({
   id: "outlook_calendar.get_event",
   connectorId: CONNECTOR_ID,
@@ -490,8 +480,6 @@ export const getEvent = defineOutlookCalendarAction({
     return summarize(await ctx.client.getEvent({ eventId: args.eventId }), MAX_GET_DESCRIPTION_LENGTH);
   },
 });
-
-// ---- outlook_calendar.create_event ------------------------------------------------------------
 
 // The guests Graph emails about a change to an event you organize: every attendee but rooms and the
 // organizer. Nobody, on an event someone else organizes.
@@ -603,8 +591,6 @@ export const createEvent = defineOutlookCalendarAction({
     };
   },
 });
-
-// ---- outlook_calendar.update_event ------------------------------------------------------------
 
 // The attendee list to send: the new guest list, keeping each existing attendee's own entry (its type,
 // so a room stays a room, and its name), plus every room already booked. The organizer is never in it:
@@ -750,8 +736,6 @@ export const updateEvent = defineOutlookCalendarAction({
     };
   },
 });
-
-// ---- outlook_calendar.delete_event ------------------------------------------------------------
 
 export const deleteEvent = defineOutlookCalendarAction({
   id: "outlook_calendar.delete_event",

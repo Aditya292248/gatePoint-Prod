@@ -254,7 +254,7 @@ const SAMPLE_CELLS: Record<string, Partial<WireCell>> = {
   },
 };
 
-// ---------- GitHub as the gateway serves it, with its facts and presets ----------
+// GitHub as the gateway serves it, with its facts and presets.
 
 const githubText = (name: string, label: string): WireField => ({ ...textField(name, label) });
 
@@ -279,7 +279,7 @@ const DEFAULT_BRANCH_FIELD: WireField = {
 
 type WirePreset = NonNullable<RulesResponse['actions'][number]['condition_presets']>[number];
 
-export const ONLY_REPOS: WirePreset = {
+const ONLY_REPOS: WirePreset = {
   id: 'only_repos',
   label: 'Only these repos',
   description: 'Refuses any other repository. You can change the condition to Ask once it is added.',
@@ -295,7 +295,7 @@ export const ONLY_REPOS: WirePreset = {
   },
 };
 
-export const defaultBranchPreset = (doing: string): WirePreset => ({
+const defaultBranchPreset = (doing: string): WirePreset => ({
   id: 'never_default_branch',
   label: 'Ask before targeting the default branch',
   description: "Holds a call that targets the repository's default branch until someone approves it.",

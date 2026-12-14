@@ -1,11 +1,11 @@
 // SlackWebClient against a local stand-in for the Slack Web API: auth, methods and form parameters,
 // response mapping, ok:false error mapping, rate limits and the timeout. Nothing here reaches Slack.
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runAction } from "../types.js";
+import { json, startUpstream, stopUpstream, type RecordedRequest } from "../testServer.js";
 import { postMessage, searchMessages } from "./actions.js";
 import { SlackApiError, SlackWebClient } from "./client.js";
 import { slackConnector } from "./manifest.js";
@@ -13,7 +13,7 @@ import { slackConnector } from "./manifest.js";
 interface Recorded {
   method: string;
   path: string;
-  headers: IncomingMessage["headers"];
+  headers: RecordedRequest["headers"];
   params: Record<string, string>;
 }
 
@@ -24,36 +24,24 @@ let apiUrl: string;
 let requests: Recorded[];
 let handler: Handler;
 
-function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
-  res.writeHead(status, { "Content-Type": "application/json", ...headers });
-  res.end(JSON.stringify(body));
-}
-
 beforeEach(async () => {
   requests = [];
   handler = (_req, res) => json(res, 200, { ok: true });
-  server = createServer((req, res) => {
-    let raw = "";
-    req.on("data", (chunk) => (raw += chunk));
-    req.on("end", () => {
-      const recorded = {
-        method: req.method ?? "",
-        path: req.url ?? "",
-        headers: req.headers,
-        params: Object.fromEntries(new URLSearchParams(raw)),
-      };
-      requests.push(recorded);
-      handler(recorded, res);
-    });
+  const upstream = await startUpstream((req, res) => {
+    const recorded = {
+      method: req.method,
+      path: req.url,
+      headers: req.headers,
+      params: Object.fromEntries(new URLSearchParams(req.body)),
+    };
+    requests.push(recorded);
+    handler(recorded, res);
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+  server = upstream.server;
+  apiUrl = `${upstream.origin}/api`;
 });
 
-afterEach(async () => {
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
-});
+afterEach(() => stopUpstream(server));
 
 const client = (options: { timeoutMs?: number } = {}) =>
   new SlackWebClient({ apiUrl, getAccessToken: () => "xoxp-test-token", ...options });

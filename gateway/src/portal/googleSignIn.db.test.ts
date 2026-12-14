@@ -16,7 +16,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { EXPIRED_STATE_GRACE_MS } from "../lib/stateSweep";
-import { cleanupTenants, useTestDatabase } from "../test/db";
+import { cleanupTenants, cookieValue, useTestDatabase } from "../test/db";
 import { FakeGoogle, type IssueCodeOptions } from "../test/fakeGoogle";
 
 const CLIENT_ID = "signin-client.apps.googleusercontent.com";
@@ -46,12 +46,6 @@ const BINDING_COOKIE = "gp_google_signin";
 
 function cookiesOf(response: request.Response): string[] {
   return ([] as string[]).concat(response.headers["set-cookie"] ?? []);
-}
-
-function cookieValue(response: request.Response, name: string): string | undefined {
-  const cookie = cookiesOf(response).find((value) => value.startsWith(`${name}=`));
-  const value = cookie?.split(";")[0].slice(name.length + 1);
-  return value ? decodeURIComponent(value) : undefined;
 }
 
 describe.skipIf(!databaseUrl)("Sign in with Google (real database, fake Google)", () => {

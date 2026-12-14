@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, FlaskConical } from 'lucide-react';
+import { DECISION_LABEL, DECISION_TEXT } from '../../../ui';
 import { previewRules } from '../../data/api';
 import type { ActionRuleUpdate, PermissionAction, RulePreview } from '../../data/types';
-import { DECISION_META } from '../../ui/decisions';
-import { button, cx, toneText } from '../../ui/styles';
+import { button, cx } from '../../ui/styles';
 import { describePreviewChange } from './rules';
 
 /** After an edit, wait this long for more edits before asking the gateway again. */
@@ -140,10 +140,10 @@ const RulePreviewSection: React.FC<{
                       </span>
                       <span className="flex shrink-0 items-center gap-1.5 text-[13px]/normal font-semibold">
                         <span className="sr-only">Was </span>
-                        <span className={toneText[call.then]}>{DECISION_META[call.then].label}</span>
+                        <span className={DECISION_TEXT[call.then]}>{DECISION_LABEL[call.then]}</span>
                         <ArrowRight className="h-3 w-3 text-gp-fg-2" aria-hidden="true" />
                         <span className="sr-only">now </span>
-                        <span className={toneText[call.now]}>{DECISION_META[call.now].label}</span>
+                        <span className={DECISION_TEXT[call.now]}>{DECISION_LABEL[call.now]}</span>
                       </span>
                     </li>
                   ))}

@@ -59,8 +59,6 @@ const RECIPIENT_FACTS = {
   },
 } as const satisfies Record<string, FactDeclaration>;
 
-// ---- gmail.search_messages ---------------------------------------------------------------------
-
 const messageSummarySchema = z.object({
   id: z.string(),
   threadId: z.string(),
@@ -125,8 +123,6 @@ export const searchMessages = defineGmailAction({
   },
 });
 
-// ---- gmail.get_message -------------------------------------------------------------------------
-
 const attachmentInfoSchema = z.object({ filename: z.string(), mimeType: z.string(), size: z.number() });
 
 export const getMessage = defineGmailAction({
@@ -178,8 +174,6 @@ export const getMessage = defineGmailAction({
     };
   },
 });
-
-// ---- gmail.create_draft ------------------------------------------------------------------------
 
 const newAttachmentSchema = z
   .object({
@@ -250,8 +244,6 @@ export const createDraft = defineGmailAction({
     return { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId };
   },
 });
-
-// ---- gmail.forward -----------------------------------------------------------------------------
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

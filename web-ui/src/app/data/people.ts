@@ -7,6 +7,10 @@ export type Effect = 'ALLOW' | 'ASK' | 'BLOCK';
 /** Which layer a decision came from. */
 export type Layer = 'default' | 'person' | 'agent' | 'self';
 
+export const EFFECTS = ['ALLOW', 'ASK', 'BLOCK'] as const;
+const RANK: Record<Effect, number> = { ALLOW: 0, ASK: 1, BLOCK: 2 };
+export const stricterOf = (a: Effect, b: Effect): Effect => (RANK[a] >= RANK[b] ? a : b);
+
 export const ROLE_LABELS: Record<Role, string> = { ADMIN: 'Admin', REVIEWER: 'Reviewer', VIEWER: 'Viewer' };
 export const EFFECT_LABELS: Record<Effect, string> = { ALLOW: 'Allow', ASK: 'Ask', BLOCK: 'Block' };
 export const LAYER_LABELS: Record<Layer, string> = {
@@ -124,8 +128,6 @@ export async function revokeInvite(id: string): Promise<void> {
   await gatewayRequest(`/v1/dashboard/invites/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-// ---------- One person's permissions ----------
-
 export interface Condition {
   field: string;
   operator: string;
@@ -232,8 +234,6 @@ export async function clearSelfRule(userId: string, actionId: string): Promise<v
   await gatewayRequest(ruleUrl(userId, 'self-rules', actionId), { method: 'DELETE' });
 }
 
-// ---------- Joining a workspace (invitation links) ----------
-
 export interface InviteLookup {
   tenantName: string;
   email: string;
@@ -255,12 +255,24 @@ export interface JoinedWorkspace {
   email: string;
 }
 
+interface JoinedJson {
+  tenant_id: string;
+  tenant_name: string;
+  email: string;
+}
+
+const toJoined = (body: JoinedJson): JoinedWorkspace => ({
+  tenantId: body.tenant_id,
+  tenantName: body.tenant_name,
+  email: body.email,
+});
+
 export async function acceptInvite(secret: string): Promise<JoinedWorkspace> {
-  const body = await gatewayRequest<{ tenant_id: string; tenant_name: string; email: string }>(
-    '/v1/portal/invites/accept',
-    { method: 'POST', body: JSON.stringify({ invite: secret }) },
-  );
-  return { tenantId: body.tenant_id, tenantName: body.tenant_name, email: body.email };
+  const body = await gatewayRequest<JoinedJson>('/v1/portal/invites/accept', {
+    method: 'POST',
+    body: JSON.stringify({ invite: secret }),
+  });
+  return toJoined(body);
 }
 
 export async function signUpWithInvite(input: {
@@ -271,7 +283,7 @@ export async function signUpWithInvite(input: {
   /** The operator's sign-up invitation, on a gateway with an allow-list. */
   signupInvitation?: string;
 }): Promise<JoinedWorkspace> {
-  const body = await gatewayRequest<{ tenant_id: string; tenant_name: string; email: string }>('/v1/portal/signup', {
+  const body = await gatewayRequest<JoinedJson>('/v1/portal/signup', {
     method: 'POST',
     body: JSON.stringify({
       email: input.email,
@@ -281,7 +293,7 @@ export async function signUpWithInvite(input: {
       invitation: input.signupInvitation,
     }),
   });
-  return { tenantId: body.tenant_id, tenantName: body.tenant_name, email: body.email };
+  return toJoined(body);
 }
 
 /** The workspace invitation in a location hash such as "#workspace_invite=gpwi_...&email=...". */
@@ -295,9 +307,8 @@ export function workspaceInviteFromHash(hash: string): { secret: string; email?:
 
 /** The permission options for a person's own setting under the admin's level. */
 export function selfChoices(limit: Effect): Array<{ effect: Effect; disabled: boolean; hint?: string }> {
-  const rank: Record<Effect, number> = { ALLOW: 0, ASK: 1, BLOCK: 2 };
-  return (['ALLOW', 'ASK', 'BLOCK'] as const).map((effect) =>
-    rank[effect] < rank[limit]
+  return EFFECTS.map((effect) =>
+    RANK[effect] < RANK[limit]
       ? {
           effect,
           disabled: true,

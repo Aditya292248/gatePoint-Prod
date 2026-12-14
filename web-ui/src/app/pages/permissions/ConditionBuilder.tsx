@@ -1,24 +1,23 @@
-// The condition builder the Permissions page shares: one editable condition row ("[Ask for
-// approval] when [Recipient domains] [include one outside] [acme.com]"), a read-only condition line,
-// and the confirm-then-remove action for hand-written policies. List values keep each entry exactly
-// as saved (see rules.ts, LIST_OPERATORS), so editing one row never splits another's entries.
+// The Permissions panel's condition builder: one editable condition row ("[Ask for approval] when
+// [Recipient domains] [include one outside] [acme.com]") and the confirm-then-remove action for
+// hand-written policies. List values keep each entry exactly as saved (see rules.ts, LIST_OPERATORS),
+// so editing one row never splits another's entries.
 import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import type { ConditionField, Decision, RuleCondition } from '../../data/types';
-import { DECISIONS, DECISION_META } from '../../ui/decisions';
-import { button, cx, fieldControl, iconButton, toneText } from '../../ui/styles';
+import { DECISIONS, DECISION_LABEL, DECISION_TEXT } from '../../../ui';
+import type { ConditionField, Decision } from '../../data/types';
+import { button, cx, fieldControl, iconButton } from '../../ui/styles';
 import {
   EFFECT_LEAD,
   OPERATOR_WORDS,
   addInputToEntries,
   commaParts,
   conditionSentence,
-  describeCondition,
   draftToCondition,
   entryDomain,
-  fitsField,
   isAddress,
   isListOperator,
+  lowerFirst,
   operatorsFor,
   withField,
   withOperator,
@@ -27,44 +26,6 @@ import {
   withoutEntry,
   type DraftRow,
 } from './rules';
-
-const secondary = 'text-[13px]/normal text-gp-fg-2';
-
-/** A condition row the builder does not edit (from the workspace default, or saved some other way), in words. */
-export const ConditionLine: React.FC<{
-  condition: RuleCondition;
-  field: ConditionField | undefined;
-  looser?: boolean;
-  onRemove?: () => void;
-}> = ({ condition, field, looser, onRemove }) => {
-  const known = fitsField(condition, field);
-  const text = known ? conditionSentence(condition, field) : describeCondition(condition);
-  return (
-    <li
-      className={cx(
-        'flex items-start justify-between gap-3 rounded-md border bg-gp-well px-3 py-2',
-        looser ? 'border-gp-ask-tint/40' : 'border-gp-line',
-      )}
-    >
-      <span className={cx('text-sm/normal', known ? 'text-gp-fg-1' : 'font-mono text-[13px]/normal text-gp-fg-2')}>
-        {text}
-        {looser ? (
-          <span className="mt-0.5 block font-sans text-[13px]/normal text-gp-ask">Looser than this rule</span>
-        ) : null}
-      </span>
-      <span className="flex shrink-0 items-center gap-2">
-        <span className={cx('text-[13px]/normal font-semibold', toneText[condition.decision])}>
-          {DECISION_META[condition.decision].label}
-        </span>
-        {onRemove ? (
-          <button type="button" className={iconButton} aria-label={`Remove condition ${text}`} onClick={onRemove}>
-            <X aria-hidden="true" />
-          </button>
-        ) : null}
-      </span>
-    </li>
-  );
-};
 
 /** The value of a field's option in the "what to check" select; a boolean field has one per reading. */
 const fieldOption = (field: string, truth: boolean) => `${field}::${truth ? 'true' : 'false'}`;
@@ -89,12 +50,9 @@ export const ConditionRowEditor: React.FC<{
   organizationDomains: string[];
   /** What the user has to fix, once they tried to save. */
   error: string | null;
-  /** Shown under the sentence, e.g. that the row is looser than the rule. */
-  notes: string[];
-  readOnly: boolean;
   onChange: (row: DraftRow) => void;
   onRemove: () => void;
-}> = ({ index, row, fields, organizationDomains, error, notes, readOnly, onChange, onRemove }) => {
+}> = ({ index, row, fields, organizationDomains, error, onChange, onRemove }) => {
   const field = fields.find((f) => f.field === row.field) ?? fields[0];
   const n = index + 1;
   const errorId = `condition-${row.key}-error`;
@@ -159,7 +117,7 @@ export const ConditionRowEditor: React.FC<{
   const sentence =
     'condition' in draft
       ? conditionSentence(draft.condition, field)
-      : `${EFFECT_LEAD[row.decision]} ${field.label.charAt(0).toLowerCase()}${field.label.slice(1)} ${OPERATOR_WORDS[field.kind][row.operator] ?? ''}…`;
+      : `${EFFECT_LEAD[row.decision]} ${lowerFirst(field.label)} ${OPERATOR_WORDS[field.kind][row.operator] ?? ''}…`;
 
   const chooseField = (value: string) => {
     const [name, truth] = value.split('::');
@@ -179,14 +137,13 @@ export const ConditionRowEditor: React.FC<{
       <div className="flex flex-wrap items-center gap-2">
         <select
           aria-label={`Condition ${n}: what happens`}
-          className={cx(fieldControl, 'font-semibold', toneText[row.decision])}
+          className={cx(fieldControl, 'font-semibold', DECISION_TEXT[row.decision])}
           value={row.decision}
-          disabled={readOnly}
           onChange={(e) => onChange({ ...row, decision: e.target.value as Decision })}
         >
           {DECISIONS.map((d) => (
             <option key={d} value={d}>
-              {DECISION_META[d].label}
+              {DECISION_LABEL[d]}
             </option>
           ))}
         </select>
@@ -195,7 +152,6 @@ export const ConditionRowEditor: React.FC<{
           aria-label={`Condition ${n}: what to check`}
           className={cx(fieldControl, 'min-w-0 flex-1 basis-48')}
           value={fieldOption(field.field, field.kind === 'boolean' ? row.truth : true)}
-          disabled={readOnly}
           onChange={(e) => chooseField(e.target.value)}
         >
           {fields.flatMap((f) =>
@@ -215,11 +171,9 @@ export const ConditionRowEditor: React.FC<{
                 ],
           )}
         </select>
-        {readOnly ? null : (
-          <button type="button" className={iconButton} aria-label={`Remove condition ${n}`} onClick={onRemove}>
-            <X aria-hidden="true" />
-          </button>
-        )}
+        <button type="button" className={iconButton} aria-label={`Remove condition ${n}`} onClick={onRemove}>
+          <X aria-hidden="true" />
+        </button>
       </div>
       {field.kind !== 'boolean' ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -227,7 +181,6 @@ export const ConditionRowEditor: React.FC<{
             aria-label={`Condition ${n}: how to compare`}
             className={cx(fieldControl, 'max-md:w-full')}
             value={row.operator}
-            disabled={readOnly}
             onChange={(e) => onChange(withOperator(row, e.target.value))}
           >
             {operatorsFor(field).map((operator) => (
@@ -246,7 +199,6 @@ export const ConditionRowEditor: React.FC<{
             inputMode={field.kind === 'number' ? 'decimal' : undefined}
             value={row.input}
             placeholder={placeholderFor(field, row.operator, row.entries.length)}
-            disabled={readOnly}
             onChange={(e) => onChange({ ...row, input: e.target.value })}
             onKeyDown={addTyped}
             onPaste={pasteLines}
@@ -263,7 +215,7 @@ export const ConditionRowEditor: React.FC<{
           </span>
         </>
       ) : null}
-      {parts && !readOnly ? (
+      {parts ? (
         <div className="flex flex-wrap items-center gap-2 text-sm/normal text-gp-fg-2">
           <span>
             Is “{row.input.trim()}” one entry or {parts.length}?
@@ -297,16 +249,14 @@ export const ConditionRowEditor: React.FC<{
                   <span className="text-gp-fg-2"> · all of {entryDomain(entry)}</span>
                 ) : null}
               </span>
-              {readOnly ? null : (
-                <button
-                  type="button"
-                  className={cx(iconButton, '!h-7 !w-7 max-md:!h-9 max-md:!w-9')}
-                  aria-label={`Remove “${entry}” from condition ${n}`}
-                  onClick={() => removeEntry(i)}
-                >
-                  <X aria-hidden="true" />
-                </button>
-              )}
+              <button
+                type="button"
+                className={cx(iconButton, '!h-7 !w-7 max-md:!h-9 max-md:!w-9')}
+                aria-label={`Remove “${entry}” from condition ${n}`}
+                onClick={() => removeEntry(i)}
+              >
+                <X aria-hidden="true" />
+              </button>
             </li>
           ))}
         </ul>
@@ -317,11 +267,6 @@ export const ConditionRowEditor: React.FC<{
           {error}
         </p>
       ) : null}
-      {notes.map((text) => (
-        <p key={text} className={secondary}>
-          {text}
-        </p>
-      ))}
     </li>
   );
 };
@@ -340,7 +285,7 @@ export const RemoveAction: React.FC<{
       <span className="text-sm/normal text-gp-fg-1">{consequence} The change is recorded in the decision log.</span>
       <span className="flex flex-wrap gap-2">
         <button type="button" className={button('danger', 'sm')} onClick={onConfirm}>
-          Yes, {label.charAt(0).toLowerCase() + label.slice(1)}
+          Yes, {lowerFirst(label)}
         </button>
         <button type="button" className={button('ghost', 'sm')} onClick={onCancel}>
           Keep it

@@ -2,7 +2,7 @@
 // item, and closes on Escape (focus back to the button), a click outside, or a chosen item.
 import React, { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
-import { cx, iconButton, popShadow } from './styles';
+import { cx, iconButton } from './styles';
 
 export interface RowMenuItem {
   label: string;
@@ -63,7 +63,7 @@ const RowMenu: React.FC<{ label: string; items: RowMenuItem[] }> = ({ label, ite
           aria-label={label}
           className={cx(
             'absolute right-0 top-10 z-10 w-48 overflow-hidden rounded-md border border-gp-fg-1/[0.12] bg-gp-raised p-1',
-            popShadow,
+            'shadow-gp-pop',
           )}
         >
           {items.map((item) =>

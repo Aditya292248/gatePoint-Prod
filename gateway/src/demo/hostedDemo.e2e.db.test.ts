@@ -13,13 +13,12 @@
 // Negative cases: a visitor's dashboard cannot read or decide the other visitor's approval (404); a
 // client cannot wait on the other workspace's approval; the denied forward never reaches the outbox;
 // the approved one is not sent twice by two concurrent waiters.
-import type { AddressInfo } from "net";
-import http, { type Server as HttpServer } from "http";
+import http from "http";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { cleanupTenants, useTestDatabase } from "../test/db";
+import { cleanupTenants, listen, useTestDatabase } from "../test/db";
 import {
   authorizeClient,
   newBrowserKey,
@@ -29,10 +28,6 @@ import {
   type BrowserSession,
 } from "../test/demoFlow";
 import { connectToGatepoint, type GatepointConnection } from "../../../examples/inbox-agent/src/gatepoint";
-
-function listen(server: HttpServer): Promise<number> {
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
-}
 
 const databaseUrl = useTestDatabase();
 const gatewayServer = http.createServer();

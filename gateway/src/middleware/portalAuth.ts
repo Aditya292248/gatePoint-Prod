@@ -48,6 +48,31 @@ function currentRole(credential: { membership: { role: MembershipRole } | null }
   return credential.membership.role;
 }
 
+type PortalSession = NonNullable<Awaited<ReturnType<typeof findActivePortalSession>>>;
+
+/** Not revoked, not expired, and its workspace's access has not ended. */
+function isLiveSession(session: PortalSession | null): session is PortalSession {
+  return (
+    session !== null &&
+    !session.revokedAt &&
+    session.expiresAt.getTime() > Date.now() &&
+    !workspaceAccessEnded(session.tenant)
+  );
+}
+
+function acceptSession(req: Request, session: PortalSession, via: AuthTransport): void {
+  (req as PortalRequest).portalAuth = {
+    kind: "session",
+    via,
+    tenantId: session.tenantId,
+    userId: session.userId,
+    role: currentRole(session),
+  };
+  void touchPortalSession(session.id).catch((error) => {
+    logger.error({ err: error }, "Failed to record portal session activity");
+  });
+}
+
 /**
  * Authenticates a portal request, then applies the CSRF check (cookie sessions only).
  * The X-Root-Admin-Token header (root token, portal session or PAT) takes precedence;
@@ -76,38 +101,16 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
 
     void (async () => {
       const session = await findActivePortalSession(cookieToken);
-
-      if (
-        !session ||
-        session.revokedAt ||
-        session.expiresAt.getTime() <= Date.now() ||
-        workspaceAccessEnded(session.tenant)
-      ) {
+      if (!isLiveSession(session)) {
         throw new HttpError(401, "unauthorized", "Invalid or expired admin session.");
       }
-
-      const role = currentRole(session);
-
-      (req as PortalRequest).portalAuth = {
-        kind: "session",
-        via: "cookie",
-        tenantId: session.tenantId,
-        userId: session.userId,
-        role,
-      };
-
-      void touchPortalSession(session.id).catch((error) => {
-        logger.error({ err: error }, "Failed to record portal session activity");
-      });
-
+      acceptSession(req, session, "cookie");
       next();
     })().catch(next);
     return;
   }
 
-  const adminToken = headerToken;
-
-  if (validateRootAdminToken(adminToken)) {
+  if (validateRootAdminToken(headerToken)) {
     void (async () => {
       let tenantId: string | null;
 
@@ -156,33 +159,14 @@ function authenticatePortalCredential(req: Request, _res: ExpressResponse, next:
   }
 
   void (async () => {
-    const session = await findActivePortalSession(adminToken);
-
-    if (
-      session &&
-      !session.revokedAt &&
-      session.expiresAt.getTime() > Date.now() &&
-      !workspaceAccessEnded(session.tenant)
-    ) {
-      const role = currentRole(session);
-
-      (req as PortalRequest).portalAuth = {
-        kind: "session",
-        via: "header",
-        tenantId: session.tenantId,
-        userId: session.userId,
-        role,
-      };
-
-      void touchPortalSession(session.id).catch((error) => {
-        logger.error({ err: error }, "Failed to record portal session activity");
-      });
-
+    const session = await findActivePortalSession(headerToken);
+    if (isLiveSession(session)) {
+      acceptSession(req, session, "header");
       next();
       return;
     }
 
-    const pat = await findActivePersonalAccessToken(adminToken);
+    const pat = await findActivePersonalAccessToken(headerToken);
 
     if (pat) {
       const role = currentRole(pat);

@@ -7,12 +7,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { SearchX } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { AuditEntry } from '../../data/audit';
+import { fetchAuditPage, type AuditEntry } from '../../data/audit';
 import { DECISION_STATUS, EXECUTION_STATUS, requestHref, toRequest } from '../../data/requests';
 import { Drawer, EmptyState, Skeleton } from '../../../ui';
 import { LoadError, Status } from '../../ui/kit';
 import { button } from '../../ui/styles';
-import { fetchCallEntries } from './activityData';
 import { eventLabel, exactTime, groupEntries, mergeEntries } from './timeline';
 import { asError } from '../../data/useResource';
 
@@ -105,14 +104,14 @@ const Events: React.FC<{ entries: AuditEntry[]; brokenSeq: string | null; title?
   </section>
 );
 
-/** Fetches every entry of the call; `known` (from the loaded page) shows meanwhile. */
+/** Fetches every entry of the call (a handful, so one page of 100 holds them all). */
 function useCallRecord(id: string | null, attempt: number): CallRecord | null {
   const key = `${id}:${attempt}`;
   const [record, setRecord] = useState<CallRecord | null>(null);
   useEffect(() => {
     if (!id) return;
     let live = true;
-    fetchCallEntries(id).then(
+    fetchAuditPage({ toolCallId: id }, null, 100).then(
       (page) => live && setRecord({ key, status: 'ready', entries: page.entries }),
       (error: unknown) => live && setRecord({ key, status: 'error', error: asError(error) }),
     );
@@ -125,8 +124,8 @@ function useCallRecord(id: string | null, attempt: number): CallRecord | null {
 }
 
 const RequestInspector: React.FC<{
-  /** null while closed; the drawer keeps showing `shown` as it closes. */
   open: boolean;
+  /** Stays set while the drawer animates closed, so its content does not vanish. */
   shown: Inspection | null;
   onClose: () => void;
   /** Everything on the loaded page, to show at once and for workspace changes. */

@@ -68,13 +68,10 @@ export function createGmailRestClient(options: GmailRestClientOptions): GmailCli
     schema: z.ZodType<T>,
     body?: unknown,
   ): Promise<T> {
-    let response: Response | undefined;
-    // One retry, only after a 401: Gmail rejected the token before doing anything, so even a
-    // send is safe to repeat with a fresh token.
-    for (const forceRefresh of [false, true]) {
+    const send = async (forceRefresh: boolean): Promise<Response> => {
       const token = await options.getAccessToken({ forceRefresh });
       try {
-        response = await doFetch(`${base}${path}`, {
+        return await doFetch(`${base}${path}`, {
           method,
           headers: {
             Authorization: `Bearer ${token}`,
@@ -91,18 +88,19 @@ export function createGmailRestClient(options: GmailRestClientOptions): GmailCli
         }
         throw new GmailApiError(502, `Gmail ${operation} failed: ${error instanceof Error ? error.name : "error"}.`);
       }
-      if (response.status !== 401) {
-        break;
-      }
-    }
+    };
+    let response = await send(false);
+    // One retry, only after a 401: Gmail rejected the token before doing anything, so even a
+    // send is safe to repeat with a fresh token.
+    if (response.status === 401) response = await send(true);
 
-    const json: unknown = await response!.json().catch(() => undefined);
-    if (!response!.ok) {
+    const json: unknown = await response.json().catch(() => undefined);
+    if (!response.ok) {
       const parsed = errorBodySchema.safeParse(json);
       const detail = parsed.success ? parsed.data.error.message?.slice(0, MAX_ERROR_MESSAGE) : undefined;
       throw new GmailApiError(
-        response!.status,
-        `Gmail ${operation} answered ${response!.status}${detail ? `: ${detail}` : ""}.`,
+        response.status,
+        `Gmail ${operation} answered ${response.status}${detail ? `: ${detail}` : ""}.`,
       );
     }
     const parsed = schema.safeParse(json);

@@ -6,7 +6,15 @@
 // it moves between folders: an id from a search still works after the message is deleted (moved to
 // Deleted Items) or after a forward draft is sent (moved to Sent Items).
 import { z } from "zod";
-import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  errorMessage,
+  fetchUpstream,
+  parseJsonBody,
+  UpstreamApiError,
+  type ApiErrorKind,
+  type UpstreamApi,
+} from "../http.js";
 
 // Delegated Microsoft Graph permissions, as Microsoft returns them in a token's `scope`. None of them
 // needs tenant admin consent on its own (see the package hand-over note for tenant consent policies).
@@ -109,12 +117,10 @@ export interface OutlookMailClient {
   deleteMessage(messageId: string): Promise<void>;
 }
 
-export type OutlookMailApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
-
 export interface OutlookMailApiErrorDetails {
   // Graph's error.code, e.g. "ErrorItemNotFound", "ErrorAccessDenied", "InvalidAuthenticationToken".
   code?: string;
-  kind?: OutlookMailApiErrorKind;
+  kind?: ApiErrorKind;
   // From Retry-After, on a 429 (or a 503 that sends one). The client never retries by itself: a send
   // retried after a timeout could send twice.
   retryAfterSeconds?: number;
@@ -122,32 +128,28 @@ export interface OutlookMailApiErrorDetails {
   requestId?: string;
 }
 
-// An upstream failure. `status` is Graph's HTTP status (404 for an unknown message, 401 for an expired
-// or revoked token, 403 for a missing permission), 429 for throttling, 504 for a timeout and 502 when
-// Graph could not be reached or answered with something that is not the API.
-export class OutlookMailApiError extends Error {
+// An upstream failure: 404 for an unknown message, 401 for an expired or revoked token, 403 for a
+// missing permission.
+export class OutlookMailApiError extends UpstreamApiError {
+  override name = "OutlookMailApiError";
   readonly code: string | undefined;
-  readonly kind: OutlookMailApiErrorKind;
   readonly retryAfterSeconds: number | undefined;
   readonly requestId: string | undefined;
 
-  constructor(
-    readonly status: number,
-    message: string,
-    details: OutlookMailApiErrorDetails = {},
-  ) {
-    super(message);
-    this.name = "OutlookMailApiError";
+  constructor(status: number, message: string, details: OutlookMailApiErrorDetails = {}) {
+    super(status, message, details.kind);
     this.code = details.code;
-    this.kind = details.kind ?? "http";
     this.retryAfterSeconds = details.retryAfterSeconds;
     this.requestId = details.requestId;
   }
 }
 
-// ---- REST implementation ----------------------------------------------------------------------
+const GRAPH_API: UpstreamApi = {
+  name: "Microsoft Graph",
+  error: (status, message, kind) => new OutlookMailApiError(status, message, { kind }),
+};
 
-export const OUTLOOK_MAIL_GRAPH_BASE_URL = "https://graph.microsoft.com/v1.0";
+const OUTLOOK_MAIL_GRAPH_BASE_URL = "https://graph.microsoft.com/v1.0";
 // Attachment lists page at 10-ish entries; a message with more than this many pages is refused rather
 // than counted short.
 const MAX_ATTACHMENT_PAGES = 20;
@@ -354,47 +356,16 @@ export class OutlookMailRestClient implements OutlookMailClient {
     };
     if (body !== undefined) headers["Content-Type"] = "application/json";
 
-    const signal = AbortSignal.timeout(this.timeoutMs);
-    let response: Response;
-    let text: string;
-    try {
-      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-        method,
-        headers,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        signal,
-      });
-      text = await response.text();
-    } catch (error) {
-      if (signal.aborted) {
-        throw new OutlookMailApiError(504, `Microsoft Graph did not answer within ${this.timeoutMs} ms`, {
-          kind: "timeout",
-        });
-      }
-      throw new OutlookMailApiError(502, `Could not reach Microsoft Graph: ${(error as Error).message}`, {
-        kind: "network",
-      });
-    }
-
+    const { response, body: text } = await fetchUpstream(
+      GRAPH_API,
+      this.fetchImpl,
+      `${this.baseUrl}${path}`,
+      { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) },
+      this.timeoutMs,
+      (res) => res.text(),
+    );
     if (!response.ok) throw errorFromResponse(response, text);
-
-    let json: unknown = null;
-    if (text !== "") {
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new OutlookMailApiError(502, `Microsoft Graph answered ${method} with a body that is not JSON`, {
-          kind: "network",
-        });
-      }
-    }
-    const parsed = schema.safeParse(json);
-    if (!parsed.success) {
-      throw new OutlookMailApiError(502, `Microsoft Graph answered ${method} in an unexpected shape`, {
-        kind: "network",
-      });
-    }
-    return parsed.data;
+    return parseJsonBody(GRAPH_API, method, text, schema);
   }
 
   async listMessages(params: { folder: OutlookFolder; search?: string; top: number; pageToken?: string }) {
@@ -530,7 +501,7 @@ function errorFromResponse(response: Response, text: string): OutlookMailApiErro
   } catch {
     // Not JSON: fall back to the status text.
   }
-  message = (message || response.statusText || "Microsoft Graph request failed").slice(0, MAX_ERROR_MESSAGE_LENGTH);
+  message = errorMessage(GRAPH_API, response, message);
   const retryAfterSeconds = parseOutlookMailRetryAfter(response.headers.get("retry-after"));
   const details = {
     ...(code ? { code } : {}),

@@ -9,9 +9,10 @@ import type { NextFunction, Request, Response } from "express";
 
 import { logger as defaultLogger } from "../lib/logger";
 import { authorizationIsActive, findLiveAccessToken } from "../oauth/provider";
+import { matchesHash } from "../oauth/secrets";
 import { prisma } from "../prisma";
 import { workspaceIsOpen } from "../utils/workspaceAccess";
-import { agentGrantTokenMatches, parseAgentGrantToken } from "./grantTokens";
+import { parseAgentGrantToken } from "./grantTokens";
 
 export interface McpAuthContext {
   tenantId: string;
@@ -59,7 +60,7 @@ export const verifyAgentGrantToken: McpTokenVerifier = async (token) => {
   if (!parsed) return null;
 
   const grant = await prisma.agentUserGrant.findUnique({ where: { tokenPrefix: parsed.tokenPrefix } });
-  if (!grant?.tokenHash || !agentGrantTokenMatches(token, grant.tokenHash) || grant.revokedAt) {
+  if (!grant?.tokenHash || !matchesHash(token, grant.tokenHash) || grant.revokedAt) {
     return null;
   }
 

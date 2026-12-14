@@ -1,11 +1,7 @@
 // The shape of one row of the Logs page (GET /v1/dashboard/logs) and of its detail
-// (GET /v1/dashboard/logs/:logId).
-//
-// Extension point: today every row comes from a ToolCall (source "tool_call", logs/toolCallLogs.ts).
-// A later source, such as guardrail events for prompts and local tools, adds its name to LogSource,
-// its row kinds to LogType, and a reader that returns LogEntry rows ordered the same way (sort key,
-// then id), merged by the route; `findings` carries what its detectors fired and renders as chips.
-// The table renders whatever these unions hold, so adding a source does not change the table.
+// (GET /v1/dashboard/logs/:logId). Every row comes from a ToolCall (logs/toolCallLogs.ts); the
+// other LogType and LogActorKind values and `findings` are part of the response contract the web
+// UI renders, reserved for prompt and guardrail events.
 
 /** Where a row comes from. */
 export type LogSource = "tool_call";
@@ -20,7 +16,7 @@ export type LogActorKind = "user" | "agent" | "llm";
  * allowed: ran without asking. asked: waiting for a person. approved / denied / expired: a person was
  * asked and said yes, said no, or nobody answered in time. blocked: a rule refused it (before it ran,
  * or withheld its result). failed: it ran and failed. outcome_unknown: the gateway stopped while it
- * ran. A guardrail source adds its own (such as "redacted") here and in whereForStatus.
+ * ran.
  */
 export type LogStatus =
   "allowed" | "asked" | "approved" | "denied" | "expired" | "blocked" | "failed" | "outcome_unknown";

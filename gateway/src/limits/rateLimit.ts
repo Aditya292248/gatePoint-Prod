@@ -30,7 +30,7 @@ export type ToolCallBucket = "read" | "write";
 /** At most one rate_limit.exceeded audit row per key in this window; the rest are counted. */
 export const REFUSAL_AUDIT_WINDOW_MS = 60_000;
 /** How often one gateway process sweeps old rows (the sweep is idempotent across instances). */
-export const SWEEP_INTERVAL_MS = 10 * 60_000;
+const SWEEP_INTERVAL_MS = 10 * 60_000;
 
 const WRITE_TIERS: ReadonlySet<RiskTier> = new Set<RiskTier>(["WRITE", "DESTRUCTIVE"]);
 

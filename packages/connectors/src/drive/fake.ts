@@ -156,8 +156,6 @@ export class FakeDriveClient implements DriveClient {
     return { id: permissionId({ type: "user", emailAddress }), type: "user", role: "owner", emailAddress };
   }
 
-  // ---- Inspection, for tests and the demo ----
-
   get shares(): readonly FakeDriveShare[] {
     return this.shareLog.map((share) => ({ ...share, permission: { ...share.permission } }));
   }
@@ -182,8 +180,6 @@ export class FakeDriveClient implements DriveClient {
     const file = this.files.get(fileId);
     return file ? this.effectivePermissions(file) : [];
   }
-
-  // ---- Drive's rules ----
 
   private ancestors(file: FakeFile): FakeFile[] {
     const out: FakeFile[] = [];
@@ -264,8 +260,6 @@ export class FakeDriveClient implements DriveClient {
       ...(file.content !== null && !isGoogleType(file.mimeType) ? { size: file.content.length } : {}),
     };
   }
-
-  // ---- DriveClient ----
 
   async searchFiles(params: DriveSearchParams) {
     const text = params.text?.trim().toLowerCase() ?? "";

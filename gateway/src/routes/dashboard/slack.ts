@@ -10,7 +10,7 @@
 // /install also sets gp_slack_oauth, an HttpOnly cookie holding the state, scoped to the
 // callback path: the callback refuses a state that did not come with it, so an install link
 // cannot be completed from another browser.
-import express, { type Request, type Response } from "express";
+import express, { type Request } from "express";
 import { MembershipRole, type SlackInstallation } from "@prisma/client";
 import { z } from "zod";
 
@@ -35,8 +35,9 @@ import {
 } from "../../slack/install";
 import { AUDIT_EVENTS, extractAuditContext, logAuditEventAsync } from "../../services/auditLog";
 import { buildPortalCookieOptions, isSecureCookieRequest, readCookie } from "../../utils/sessionCookie";
+import { stringParam, userIdOf, webAppRedirect } from "../connections/shared";
 
-export const SLACK_STATE_COOKIE = "gp_slack_oauth";
+const SLACK_STATE_COOKIE = "gp_slack_oauth";
 
 const router = express.Router();
 
@@ -45,24 +46,7 @@ const signedInAdmin = requireTenantRole("ADMIN", { actors: ["session"] });
 // Managing it: an ADMIN session or the root token. PATs are for CLI agent setup.
 const admin = requireTenantRole("ADMIN", { actors: ["root", "session"] });
 
-function userIdOf(req: Request): string {
-  const { actor } = tenantOf(req);
-  if (actor.kind === "root") {
-    throw new Error("signedInAdmin must run before this handler.");
-  }
-  return actor.userId;
-}
-
-function stringParam(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-/** WEB_APP_URL/settings with `params` in its query. */
-function settingsRedirect(params: Record<string, string>): string {
-  const url = new URL(`${getConfig().webAppUrl}/settings`);
-  for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
-  return url.href;
-}
+const settingsRedirect = (params: Record<string, string>) => webAppRedirect(params, "/settings");
 
 function stateCookieOptions(req: Request) {
   return {
@@ -204,7 +188,7 @@ router.put(
   "/v1/dashboard/slack/channel",
   authenticateRootAdmin,
   admin,
-  asyncHandler(async (req: Request, res: Response) => {
+  asyncHandler(async (req, res) => {
     const tenant = tenantOf(req);
     const { channel_id: channelId } = channelBodySchema.parse(req.body);
     const current = await requireSlackInstallation(tenant.id);

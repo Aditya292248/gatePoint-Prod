@@ -1,5 +1,5 @@
-// Words and links the hosted demo's setup page uses, kept apart so tests can check them exactly.
-import type { DemoClient, ForwardStatus } from '../../../services/demoApi';
+// Words and links for the hosted demo's pages.
+import type { DemoClient, DemoProgress, ForwardStatus } from '../../../services/demoApi';
 import { CHATGPT_SETTINGS_URL, CLAUDE_SETTINGS_URL } from '../connect/clients';
 
 export const DEMO_SETUP_PATH = '/demo/setup';
@@ -28,31 +28,23 @@ export const CLIENT_REQUIREMENT: Record<DemoClient, string> = {
     'ChatGPT needs a Business, Enterprise or Edu workspace that lets you create plugins with MCP servers (your admin decides), on chatgpt.com. Pro accounts can only connect read-only servers, which cannot forward email.',
 };
 
-export interface ForwardCopy {
+interface ForwardCopy {
   title: string;
   body: string;
   tone: 'ask' | 'allow' | 'block' | 'neutral';
 }
 
-export interface ForwardFacts {
-  status: ForwardStatus;
-  blockedReason?: 'rule' | 'approval_limit' | null;
-  /** Whether a person was asked (an approval exists). */
-  approved?: boolean;
-  /** For "executed": whether the demo outbox still holds it; null when Gatepoint cannot check. */
-  inOutbox?: boolean | null;
-}
+type Forward = Pick<NonNullable<DemoProgress['forward']>, 'status' | 'blocked_reason' | 'approval_id' | 'in_outbox'>;
 
 /**
  * What the page says about the forward, for each status. "Sent" only after the connector ran it,
  * and "Sent to demo outbox" only when the outbox has it. `assistant` is the verified name of the
  * assistant that made the forward, or null to say "your assistant".
  */
-export function forwardCopy(facts: ForwardFacts, assistant: string | null): ForwardCopy {
-  const { status, blockedReason = null, approved = true, inOutbox = null } = facts;
+export function forwardCopy(forward: Forward, assistant: string | null): ForwardCopy {
   const client = assistant ?? 'your assistant';
   const Client = assistant ?? 'Your assistant';
-  switch (status) {
+  switch (forward.status) {
     case 'waiting':
       return {
         title: 'Waiting for your decision',
@@ -69,7 +61,7 @@ export function forwardCopy(facts: ForwardFacts, assistant: string | null): Forw
       return {
         title: 'Blocked: nothing was sent',
         body:
-          blockedReason === 'approval_limit'
+          forward.blocked_reason === 'approval_limit'
             ? 'Too many requests were already waiting for a decision, so Gatepoint refused this one without asking you.'
             : 'A rule in this workspace blocks forwarding, so Gatepoint refused it without asking you.',
         tone: 'block',
@@ -89,10 +81,11 @@ export function forwardCopy(facts: ForwardFacts, assistant: string | null): Forw
     case 'executing':
       return { title: 'Sending…', body: 'Gatepoint is running the approved forward.', tone: 'allow' };
     case 'executed': {
-      const ran = approved
-        ? 'Gatepoint ran the approved forward once.'
-        : 'A rule allowed the forward, so Gatepoint ran it once without asking you.';
-      if (inOutbox === false) {
+      const ran =
+        forward.approval_id !== null
+          ? 'Gatepoint ran the approved forward once.'
+          : 'A rule allowed the forward, so Gatepoint ran it once without asking you.';
+      if (forward.in_outbox === false) {
         return {
           title: 'Sent, but no longer in the demo outbox',
           body: `${ran} Its record says the simulated mailbox took it, but the outbox has been reset since (the gateway restarted). Nothing went to a real address.`,
@@ -100,7 +93,7 @@ export function forwardCopy(facts: ForwardFacts, assistant: string | null): Forw
         };
       }
       return {
-        title: inOutbox ? 'Sent to demo outbox' : 'Sent',
+        title: forward.in_outbox ? 'Sent to demo outbox' : 'Sent',
         body: `${ran} It went to the simulated mailbox’s outbox, not to a real address.`,
         tone: 'allow',
       };

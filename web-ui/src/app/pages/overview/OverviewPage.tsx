@@ -1,9 +1,5 @@
-// Overview, the signed-in home. The same page whatever is set up: one headline and one button
-// (Connect an agent), then the AI clients to add Gatepoint to, grouped by maker, each opening its steps
-// on Connect an agent; and beside them the server address and the Claude Code command to copy, and the
-// tools with an account connected. Approvals, activity, rules and accounts live on their own pages
-// (the sidebar's Approvals count says when something waits); this page only gets agents connected.
-// The one thing that comes and goes: a notice when an agent is connected but the user has no account
+// Overview, the signed-in home: the same page whatever is set up, and it only gets agents connected.
+// The one thing that comes and goes is a notice when an agent is connected but the user has no account
 // it can use, since connecting a client never waits for one (see the consent screen).
 import React from 'react';
 import { Link } from 'react-router-dom';

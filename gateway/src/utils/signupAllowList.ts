@@ -7,7 +7,7 @@
 //
 // Unset or empty means no list: anyone may sign up. Pure: config.ts parses it at startup, and
 // portal/signupGate.ts enforces it.
-import { splitAccountEmail as splitAddress } from "./accountEmail";
+import { splitAccountEmail } from "./accountEmail";
 
 export const SIGNUP_ALLOWED_EMAILS_VARIABLE = "SIGNUP_ALLOWED_EMAILS";
 
@@ -39,7 +39,7 @@ export function parseSignupAllowList(raw: string | undefined, issues: string[]):
     // Tolerate "a@x.com, b@y.com," and doubled commas: an empty piece names nobody.
     if (entry === "") continue;
 
-    const parts = splitAddress(entry);
+    const parts = splitAccountEmail(entry);
     const local = parts?.local ?? "";
     const valid =
       parts !== null &&
@@ -71,7 +71,7 @@ export function parseSignupAllowList(raw: string | undefined, issues: string[]):
 /** Whether `email` may create an account under `list` (null: no list, anyone may). */
 export function isEmailAllowedBy(list: SignupAllowList | null, email: string): boolean {
   if (list === null) return true;
-  const parts = splitAddress(email);
+  const parts = splitAccountEmail(email);
   if (parts === null || parts.local === "") return false;
   return list.domains.has(parts.domain) || list.emails.has(`${parts.local}@${parts.domain}`);
 }

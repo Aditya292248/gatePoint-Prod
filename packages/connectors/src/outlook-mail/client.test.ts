@@ -1,12 +1,19 @@
 // OutlookMailRestClient against a local stand-in for Microsoft Graph: headers, paths, bodies, paging,
 // the forward safety check, Graph's error envelope, throttling and the timeout. Nothing here reaches
 // the real Graph.
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAction } from "../types.js";
+import {
+  closedOrigin,
+  json,
+  startUpstream,
+  stopUpstream,
+  type RecordedRequest,
+  type UpstreamHandler,
+} from "../testServer.js";
 import { deleteMessage, forward, OutlookMailUnexpectedRecipientsError, send } from "./actions.js";
 import {
   createOutlookMailClient,
@@ -15,27 +22,13 @@ import {
   parseOutlookMailRetryAfter,
 } from "./client.js";
 
-interface Recorded {
-  method: string;
-  url: string;
-  headers: IncomingMessage["headers"];
-  body: string;
-}
-
-type Handler = (req: Recorded, res: ServerResponse) => void;
-
 let server: Server;
 let origin: string;
 let baseUrl: string;
-let requests: Recorded[];
-let handler: Handler;
+let requests: RecordedRequest[];
+let handler: UpstreamHandler;
 
 const TOKEN = "eyJ0eXAiOiJKV1QiLCJub25jZSI6InRlc3QifQ.test-token";
-
-function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
-  res.writeHead(status, { "Content-Type": "application/json", ...headers });
-  res.end(JSON.stringify(body));
-}
 
 function graphError(res: ServerResponse, status: number, code: string, message: string, headers = {}) {
   json(res, status, { error: { code, message, innerError: { "request-id": "req-123", date: "2026-12-02" } } }, headers);
@@ -70,24 +63,14 @@ beforeEach(async () => {
   requests = [];
   handler = (_req, res) =>
     graphError(res, 404, "ErrorItemNotFound", "The specified object was not found in the store.");
-  server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      const recorded = { method: req.method ?? "", url: req.url ?? "", headers: req.headers, body };
-      requests.push(recorded);
-      handler(recorded, res);
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  ({ server, origin } = await startUpstream((req, res) => {
+    requests.push(req);
+    handler(req, res);
+  }));
   baseUrl = `${origin}/v1.0`;
 });
 
-afterEach(async () => {
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
-});
+afterEach(() => stopUpstream(server));
 
 function client(options: { timeoutMs?: number; token?: () => string } = {}) {
   return new OutlookMailRestClient({
@@ -576,12 +559,7 @@ describe("errors", () => {
   });
 
   it("a server that cannot be reached is a 502", async () => {
-    const closed = createServer();
-    await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
-    const port = (closed.address() as AddressInfo).port;
-    await new Promise((resolve) => closed.close(resolve));
-
-    const outlook = new OutlookMailRestClient({ baseUrl: `http://127.0.0.1:${port}`, getAccessToken: () => "t" });
+    const outlook = new OutlookMailRestClient({ baseUrl: await closedOrigin(), getAccessToken: () => "t" });
     expect(await failure(outlook.getMessage("m1"))).toMatchObject({ status: 502, kind: "network" });
   });
 });

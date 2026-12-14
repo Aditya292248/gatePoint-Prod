@@ -1,6 +1,5 @@
 // Limits for the Logs page API (routes/dashboard/logs.ts): page sizes and how much of a call's
-// input and output a row preview and the detail view may show. Everything the logs code bounds
-// reads its number from here, so changing a limit is a one-line change.
+// input and output a row preview and the detail view may show.
 export const LOGS_CONFIG = {
   page: {
     /** Rows per page when the request names no limit. */

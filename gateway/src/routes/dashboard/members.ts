@@ -3,11 +3,11 @@
 // Any member can list the members. Only ADMINs see and manage invitations, change roles and remove
 // members. A workspace always keeps at least one ADMIN.
 //
-// Removing a member ends their access the way audit #1 does (deleting the membership): their
-// portal sessions and personal access tokens are refused from the next request (not_a_member), and
-// their agent grants are deleted with their OAuth codes and tokens (ON DELETE CASCADE). In the same
-// transaction their calls waiting for a reviewer, or approved but not run yet, are denied and
-// logged, and their person rows and own settings are removed (policies/layerCells.ts).
+// Removing a member deletes their membership: their portal sessions and personal access tokens are
+// refused from the next request (not_a_member), and their agent grants are deleted with their OAuth
+// codes and tokens (ON DELETE CASCADE). In the same transaction their calls waiting for a reviewer,
+// or approved but not run yet, are denied and logged, and their person rows and own settings are
+// removed (policies/layerCells.ts).
 import express from "express";
 import {
   ApprovalDecidedVia,
@@ -40,8 +40,9 @@ import {
 } from "../../portal/workspaceInvites";
 import { prisma } from "../../prisma";
 import { normalizeAccountEmail } from "../../utils/accountEmail";
+import { signedInUser } from "./shared";
 
-export const MEMBER_REMOVED = {
+const MEMBER_REMOVED = {
   code: "member_removed",
   message: "The person this call was made for was removed from the workspace, so it did not run.",
 };
@@ -60,13 +61,6 @@ const inviteSchema = z
 const resendSchema = z.object({ expires_in_days: ttlSchema }).strict("Unknown fields are not allowed");
 
 const roleChangeSchema = z.object({ role: roleSchema }).strict("Unknown fields are not allowed");
-
-function signedInUser(tenant: ReturnType<typeof tenantOf>, doing: string): string {
-  if (!tenant.actor.userId) {
-    throw new HttpError(403, "forbidden", `${doing} needs a signed-in user.`);
-  }
-  return tenant.actor.userId;
-}
 
 function inviteJson(invite: WorkspaceInvite, now: Date) {
   return {
@@ -260,8 +254,6 @@ router.delete(
     });
   }),
 );
-
-// ---------- Invitations ----------
 
 router.get(
   "/v1/dashboard/invites",

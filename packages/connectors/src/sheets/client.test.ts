@@ -1,34 +1,20 @@
 // SheetsRestClient against a local stand-in for the Sheets API: headers, paths, bodies, response
 // mapping, error mapping and the timeout. Nothing here reaches the real Google.
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runAction } from "../types.js";
+import { json, startUpstream, stopUpstream, type RecordedRequest, type UpstreamHandler } from "../testServer.js";
 import { updateRange } from "./actions.js";
 import { createSheetsClient, SHEETS_API_BASE_URL, SheetsApiError, SheetsRestClient } from "./client.js";
 
-interface Recorded {
-  method: string;
-  url: string;
-  headers: IncomingMessage["headers"];
-  body: string;
-}
-
-type Handler = (req: Recorded, res: ServerResponse) => void;
-
 let server: Server;
 let baseUrl: string;
-let requests: Recorded[];
-let handler: Handler;
+let requests: RecordedRequest[];
+let handler: UpstreamHandler;
 
 const ID = "1AcmeCustomersDemo4kJx9QpLw2Vn7Rt5Ys8Zb3Hd0";
-
-function json(res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { "Content-Type": "application/json" });
-  res.end(JSON.stringify(body));
-}
 
 function googleError(res: ServerResponse, status: number, message: string, reason?: string) {
   json(res, status, { error: { code: status, message, status: "X", ...(reason ? { errors: [{ reason }] } : {}) } });
@@ -37,23 +23,15 @@ function googleError(res: ServerResponse, status: number, message: string, reaso
 beforeEach(async () => {
   requests = [];
   handler = (_req, res) => googleError(res, 404, "Requested entity was not found.");
-  server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      const recorded = { method: req.method ?? "", url: req.url ?? "", headers: req.headers, body };
-      requests.push(recorded);
-      handler(recorded, res);
-    });
+  const upstream = await startUpstream((req, res) => {
+    requests.push(req);
+    handler(req, res);
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v4`;
+  server = upstream.server;
+  baseUrl = `${upstream.origin}/v4`;
 });
 
-afterEach(async () => {
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
-});
+afterEach(() => stopUpstream(server));
 
 function client(options: { timeoutMs?: number; token?: () => string | Promise<string> } = {}) {
   return new SheetsRestClient({

@@ -28,14 +28,13 @@ export function readThemePreference(): ThemePreference {
   }
 }
 
-/** Saves the choice; System is saved as no choice. Returns false when storage refused it. */
-function saveThemePreference(preference: ThemePreference): boolean {
+/** Saves the choice; System is saved as no choice. Blocked storage keeps it for this page only. */
+function saveThemePreference(preference: ThemePreference) {
   try {
     if (preference === 'system') window.localStorage.removeItem(THEME_KEY);
     else window.localStorage.setItem(THEME_KEY, preference);
-    return true;
   } catch {
-    return false;
+    // Storage blocked: the choice still applies until the page is reloaded.
   }
 }
 
@@ -58,7 +57,7 @@ export function applyThemePreference(preference: ThemePreference, root: HTMLElem
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', CHROME[resolveTheme(preference)]);
 }
 
-// ---------- A tiny store, so every toggle on the page shows the same choice ----------
+// A tiny store, so every toggle on the page shows the same choice.
 
 let current: ThemePreference | null = null;
 const listeners = new Set<() => void>();

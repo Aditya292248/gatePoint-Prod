@@ -32,12 +32,10 @@ const CONNECTOR_ID = "drive";
 
 const defineDriveAction = actionDefiner<DriveClient>();
 
-// ---- Argument schemas --------------------------------------------------------------------------
-
 // Drive file ids are URL-safe base64-ish ([A-Za-z0-9_-]); "root" is My Drive's root folder.
 const FILE_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/;
 
-export const driveFileIdSchema = z
+const driveFileIdSchema = z
   .string()
   .regex(FILE_ID_PATTERN, "Expected a Drive file id, as returned by drive.search_files")
   .describe("Drive file id, as returned by drive.search_files");
@@ -65,7 +63,7 @@ const MAX_TEXT_LENGTH = 100_000;
 const MAX_DOWNLOAD_BYTES = 2_000_000;
 
 // Friendly names for the Drive types an agent filters on.
-export const DRIVE_FILE_KINDS = {
+const DRIVE_FILE_KINDS = {
   folder: DRIVE_FOLDER_MIME_TYPE,
   document: DRIVE_DOC_MIME_TYPE,
   spreadsheet: DRIVE_SHEET_MIME_TYPE,
@@ -74,16 +72,14 @@ export const DRIVE_FILE_KINDS = {
 } as const;
 export type DriveFileKind = keyof typeof DRIVE_FILE_KINDS | "file";
 
-export function driveFileKind(mimeType: string): DriveFileKind {
+function driveFileKind(mimeType: string): DriveFileKind {
   const found = Object.entries(DRIVE_FILE_KINDS).find(([, mime]) => mime === mimeType);
   return found ? (found[0] as DriveFileKind) : "file";
 }
 
-export function isDriveFolder(file: Pick<DriveFile, "mimeType">): boolean {
+function isDriveFolder(file: Pick<DriveFile, "mimeType">): boolean {
   return file.mimeType === DRIVE_FOLDER_MIME_TYPE;
 }
-
-// ---- Upstream facts ----------------------------------------------------------------------------
 
 const upstreamPermissionSchema = z.object({
   type: z.enum(["user", "group", "domain", "anyone"]),
@@ -231,8 +227,6 @@ const FILE_FACTS = {
   ...ancestryFactDeclarations("it"),
 } as const satisfies Record<string, FactDeclaration>;
 
-// ---- drive.search_files ------------------------------------------------------------------------
-
 const fileSummarySchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -300,8 +294,6 @@ export const driveSearchFiles = defineDriveAction({
     };
   },
 });
-
-// ---- drive.get_file ----------------------------------------------------------------------------
 
 // The text format each Google Docs editors type exports to. Sheets export their first sheet only.
 const EXPORT_FORMATS: Record<string, string> = {
@@ -413,8 +405,6 @@ export const driveGetFile = defineDriveAction({
   },
 });
 
-// ---- drive.create_file -------------------------------------------------------------------------
-
 // What each create format uploads as, and the type Drive stores it as.
 const CREATE_FORMATS = {
   text: { mimeType: "text/plain", contentMimeType: "text/plain" },
@@ -517,9 +507,7 @@ export const driveCreateFile = defineDriveAction({
   },
 });
 
-// ---- drive.share_file --------------------------------------------------------------------------
-
-export const driveShareArgsSchema = z
+const driveShareArgsSchema = z
   .object({
     fileId: driveFileIdSchema,
     type: z
@@ -554,7 +542,7 @@ export const driveShareArgsSchema = z
 
 // The permission the arguments ask for, normalized (the address without a display name, the domain in
 // lowercase punycode). Arguments are validated before this runs.
-export function driveSharePermission(args: z.output<typeof driveShareArgsSchema>): DrivePermissionInput {
+function driveSharePermission(args: z.output<typeof driveShareArgsSchema>): DrivePermissionInput {
   if (args.type === "user") {
     const mailbox = parseMailbox(args.emailAddress ?? "");
     if (!mailbox) throw new Error("Cannot share with an invalid email address");
@@ -636,8 +624,6 @@ export const driveShareFile = defineDriveAction({
     };
   },
 });
-
-// ---- drive.delete_file -------------------------------------------------------------------------
 
 export const driveDeleteFile = defineDriveAction({
   id: "drive.delete_file",

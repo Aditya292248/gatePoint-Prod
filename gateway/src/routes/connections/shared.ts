@@ -1,4 +1,5 @@
-// Helpers shared by the "Connect <provider>" routes (oauth2.ts, github.ts).
+// Helpers shared by the "Connect <provider>" routes (oauth2.ts, github.ts); the query and redirect
+// helpers also serve the other browser-redirect flows (dashboard/slack.ts, portalGoogle.ts).
 //
 // /start and /callback are browser navigations, not XHR: /start answers 302 to the provider's
 // consent screen and /callback answers 302 to WEB_APP_URL/connections?connected=<connector id>, or

@@ -2,7 +2,14 @@
 // fetch-based implementation of it. The gateway builds a SheetsRestClient from the user's Google
 // access token; FakeSheetsClient (fake.ts) stands in for it in tests and the demo.
 import { z } from "zod";
-import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  fetchUpstream,
+  googleApiError,
+  parseJsonBody,
+  UpstreamApiError,
+  type UpstreamApi,
+} from "../http.js";
 
 // OAuth scopes, listed per action the way Gmail lists its own. Google classes both as "sensitive"
 // (not "restricted", like Gmail's): the app needs verification but no extra security assessment.
@@ -92,24 +99,16 @@ export interface SheetsClient {
   clearValues(params: { spreadsheetId: string; range: string }): Promise<{ clearedRange: string }>;
 }
 
-export type SheetsApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
-
-// An upstream failure. `status` is Google's HTTP status (404 for an unknown spreadsheet, 400 for a
-// range it cannot parse or one past the grid, 403 when the user cannot open or edit the file), 429 for
-// a rate limit (Google sends 429, or 403 with a rate-limit reason), 504 for a timeout and 502 when
-// Google could not be reached or answered with something that is not the API.
-export class SheetsApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly kind: SheetsApiErrorKind = "http",
-  ) {
-    super(message);
-    this.name = "SheetsApiError";
-  }
+// An upstream failure: 404 for an unknown spreadsheet, 400 for a range Google cannot parse or one past
+// the grid, 403 when the user cannot open or edit the file.
+export class SheetsApiError extends UpstreamApiError {
+  override name = "SheetsApiError";
 }
 
-// ---- REST implementation ----------------------------------------------------------------------
+const SHEETS_API: UpstreamApi = {
+  name: "Google Sheets",
+  error: (status, message, kind) => new SheetsApiError(status, message, kind),
+};
 
 export const SHEETS_API_BASE_URL = "https://sheets.googleapis.com/v4";
 const RATE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"]);
@@ -213,39 +212,16 @@ export class SheetsRestClient implements SheetsClient {
     const headers: Record<string, string> = { Accept: "application/json", Authorization: `Bearer ${token}` };
     if (body !== undefined) headers["Content-Type"] = "application/json";
 
-    const signal = AbortSignal.timeout(this.timeoutMs);
-    let response: Response;
-    let text: string;
-    try {
-      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-        method,
-        headers,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        signal,
-      });
-      text = await response.text();
-    } catch (error) {
-      if (signal.aborted) {
-        throw new SheetsApiError(504, `Google Sheets did not answer within ${this.timeoutMs} ms`, "timeout");
-      }
-      throw new SheetsApiError(502, `Could not reach Google Sheets: ${(error as Error).message}`, "network");
-    }
-
-    if (!response.ok) throw errorFromResponse(response, text);
-
-    let json: unknown = null;
-    if (text !== "") {
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new SheetsApiError(502, `Google Sheets answered ${method} with a body that is not JSON`, "network");
-      }
-    }
-    const parsed = schema.safeParse(json);
-    if (!parsed.success) {
-      throw new SheetsApiError(502, `Google Sheets answered ${method} in an unexpected shape`, "network");
-    }
-    return parsed.data;
+    const { response, body: text } = await fetchUpstream(
+      SHEETS_API,
+      this.fetchImpl,
+      `${this.baseUrl}${path}`,
+      { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) },
+      this.timeoutMs,
+      (res) => res.text(),
+    );
+    if (!response.ok) throw googleApiError(SHEETS_API, response, text, RATE_LIMIT_REASONS);
+    return parseJsonBody(SHEETS_API, method, text, schema);
   }
 
   async getSpreadsheet(params: { spreadsheetId: string }) {
@@ -314,27 +290,6 @@ export class SheetsRestClient implements SheetsClient {
     );
     return { clearedRange: json.clearedRange };
   }
-}
-
-// Google's error body is { error: { code, message, status, errors?: [{ reason }] } }. The message is
-// kept short and the token never appears in it (it is only ever in the request headers).
-function errorFromResponse(response: Response, text: string): SheetsApiError {
-  let message = "";
-  let reasons: string[] = [];
-  try {
-    const json = JSON.parse(text) as { error?: { message?: unknown; errors?: { reason?: unknown }[] } };
-    if (typeof json.error?.message === "string") message = json.error.message;
-    if (Array.isArray(json.error?.errors)) {
-      reasons = json.error.errors.map((e) => e?.reason).filter((r): r is string => typeof r === "string");
-    }
-  } catch {
-    // Not JSON: fall back to the status text.
-  }
-  message = (message || response.statusText || "Google Sheets request failed").slice(0, MAX_ERROR_MESSAGE_LENGTH);
-  const rateLimited =
-    response.status === 429 || (response.status === 403 && reasons.some((r) => RATE_LIMIT_REASONS.has(r)));
-  if (rateLimited) return new SheetsApiError(429, `Google Sheets rate limit: ${message}`, "rate_limited");
-  return new SheetsApiError(response.status, message);
 }
 
 // The REST client the gateway registers for the sheets connector.

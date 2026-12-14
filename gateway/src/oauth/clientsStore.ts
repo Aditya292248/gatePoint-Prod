@@ -47,7 +47,7 @@ const CIMD_MAX_TTL_SECONDS = 24 * 60 * 60;
 const TRANSIENT_FETCH_FAILURES = new Set<ClientMetadataFetchFailure>(["timeout", "network_error", "dns_failed"]);
 
 /** True when the client_id is a URL, i.e. should be resolved as a Client ID Metadata Document. */
-export function isUrlClientId(clientId: string): boolean {
+function isUrlClientId(clientId: string): boolean {
   return /^https?:\/\//i.test(clientId);
 }
 
@@ -61,7 +61,7 @@ export function isLoopbackRedirect(uri: string): boolean {
 }
 
 /** Why a redirect URI list is unacceptable, or undefined when every URI is fine. */
-export function redirectUriProblem(uris: readonly string[]): string | undefined {
+function redirectUriProblem(uris: readonly string[]): string | undefined {
   if (uris.length === 0) return "At least one redirect_uri is required.";
   for (const uri of uris) {
     let url: URL;
@@ -136,7 +136,7 @@ function clientIdUrlProblem(clientId: string): string | undefined {
 }
 
 /** Validates a fetched Client ID Metadata Document for `clientId`. */
-export function parseClientMetadataDocument(
+function parseClientMetadataDocument(
   clientId: string,
   document: unknown,
 ): { metadata: OAuthClientMetadata; name: string } {
@@ -216,7 +216,6 @@ export class PrismaClientsStore implements OAuthRegisteredClientsStore {
     const authMethod = full.client_secret ? "client_secret_post" : "none";
 
     const { client_secret: secret, client_secret_expires_at: _expiresAt, client_id: clientId, ...rest } = full;
-    void _expiresAt;
     const metadata = withSupportedGrantTypes({
       ...rest,
       token_endpoint_auth_method: authMethod,

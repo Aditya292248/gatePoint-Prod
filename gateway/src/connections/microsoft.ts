@@ -23,12 +23,12 @@ import { z } from "zod";
 import { providerCredentials } from "../providers/credentials";
 import {
   createOAuth2Provider,
+  fetchAccountJson,
   OAuth2AuthorizationError,
   type OAuth2Account,
   type OAuth2ClientConfig,
   type OAuth2ProviderDefinition,
 } from "./oauth2";
-import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
 import { connectCallbackPath } from "../providers/callbackPaths";
 import { getConfig } from "../config";
 
@@ -106,17 +106,12 @@ export async function identifyMicrosoftAccount(
   options: { graphUrl?: string; fetch?: typeof fetch } = {},
 ): Promise<OAuth2Account> {
   const graphUrl = (options.graphUrl ?? microsoftEndpoints().graphUrl).replace(/\/+$/, "");
-  let body: unknown;
-  try {
-    const response = await (options.fetch ?? fetch)(`${graphUrl}/me?$select=id,mail,userPrincipalName,displayName`, {
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
-      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    body = await response.json();
-  } catch {
-    throw new OAuth2AuthorizationError("account_lookup_failed", "Could not read the Microsoft account.");
-  }
+  const body = await fetchAccountJson(
+    `${graphUrl}/me?$select=id,mail,userPrincipalName,displayName`,
+    { headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" } },
+    "Could not read the Microsoft account.",
+    options.fetch,
+  );
   const parsed = meSchema.safeParse(body);
   if (!parsed.success) {
     throw new OAuth2AuthorizationError("account_lookup_failed", "Microsoft's account answer is malformed.");

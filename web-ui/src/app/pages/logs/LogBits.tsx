@@ -3,10 +3,10 @@ import React from 'react';
 import type { LogFinding, LogStatus } from '../../data/logs';
 import { Status } from '../../ui/kit';
 import { cx } from '../../ui/styles';
+import { LOG_STATUS } from './logsConfig';
 
 const chip =
   'inline-flex items-center whitespace-nowrap rounded-md border border-gp-fg-1/10 bg-gp-fg-1/[0.05] px-2 py-0.5 text-[13px]/5 font-medium text-gp-fg-2';
-import { LOG_STATUS } from './logsConfig';
 
 /** A row's status as a dot and words, e.g. "Asked → denied". The words carry it; color only repeats it. */
 export const LogStatusBadge: React.FC<{ status: LogStatus; className?: string }> = ({ status, className }) => {

@@ -3,11 +3,13 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionGlobalConfig } from 'framer-motion';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { SegmentedToggle, type Decision } from '.';
+import { DECISION_LABEL, DECISIONS, SegmentedToggle, type Decision } from '.';
 
 beforeAll(() => {
   MotionGlobalConfig.skipAnimations = true;
 });
+
+const OPTIONS = DECISIONS.map((value) => ({ value, label: DECISION_LABEL[value] }));
 
 const Harness: React.FC<{ initial?: Decision; onChange?: (value: Decision) => void }> = ({
   initial = 'ask',
@@ -19,6 +21,7 @@ const Harness: React.FC<{ initial?: Decision; onChange?: (value: Decision) => vo
       <button type="button">Before</button>
       <SegmentedToggle
         aria-label="Send email"
+        options={OPTIONS}
         value={value}
         onValueChange={(next) => {
           onChange?.(next);
@@ -101,8 +104,10 @@ describe('SegmentedToggle', () => {
 
   it('requires an accessible name at compile time', () => {
     // @ts-expect-error a radiogroup needs aria-label or aria-labelledby
-    render(<SegmentedToggle value="allow" onValueChange={() => undefined} />);
-    render(<SegmentedToggle aria-labelledby="cell-label" value="allow" onValueChange={() => undefined} />);
+    render(<SegmentedToggle options={OPTIONS} value="allow" onValueChange={() => undefined} />);
+    render(
+      <SegmentedToggle aria-labelledby="cell-label" options={OPTIONS} value="allow" onValueChange={() => undefined} />,
+    );
     expect(screen.getAllByRole('radiogroup')).toHaveLength(2);
   });
 

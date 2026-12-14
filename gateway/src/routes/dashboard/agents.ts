@@ -31,8 +31,6 @@ router.post(
     const tenant = tenantOf(req);
 
     const payload = dashboardCreateAgentSchema.parse(req.body ?? {});
-    const normalizedName = payload.name?.trim();
-    const agentName = normalizedName && normalizedName.length > 0 ? normalizedName : null;
     const agentId = randomUUID();
     const auditContext = extractAuditContext(req);
 
@@ -41,7 +39,7 @@ router.post(
         data: {
           id: agentId,
           tenantId: tenant.id,
-          name: agentName,
+          name: payload.name?.trim() || null,
         },
       });
 
@@ -89,11 +87,9 @@ router.delete(
   requireTenantRole("ADMIN", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
     const tenant = tenantOf(req);
-
-    const agentId = req.params.agentId;
     const auditContext = extractAuditContext(req);
 
-    const agentRecord = await prisma.agent.findFirst({ where: { id: agentId, tenantId: tenant.id } });
+    const agentRecord = await prisma.agent.findFirst({ where: { id: req.params.agentId, tenantId: tenant.id } });
 
     if (!agentRecord) {
       throw new HttpError(404, "agent_not_found", "Agent not found for this tenant.");
@@ -143,20 +139,19 @@ router.get(
   authenticateRootAdmin,
   requireTenantRole("VIEWER"),
   asyncHandler(async (req, res) => {
-    const tenantScope = tenantOf(req).id;
     const agents = await prisma.agent.findMany({
-      where: { tenantId: tenantScope },
+      where: { tenantId: tenantOf(req).id },
       select: { id: true, name: true, createdAt: true },
       orderBy: { createdAt: "desc" },
     });
 
-    const formattedAgents = agents.map((agent) => ({
-      id: agent.id,
-      name: agent.name || agent.id,
-      createdAt: agent.createdAt.toISOString(),
-    }));
-
-    res.json({ agents: formattedAgents });
+    res.json({
+      agents: agents.map((agent) => ({
+        id: agent.id,
+        name: agent.name || agent.id,
+        createdAt: agent.createdAt.toISOString(),
+      })),
+    });
   }),
 );
 

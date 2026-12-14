@@ -7,7 +7,7 @@ import type { StatusTone } from '../../ui/kit';
 /** Rows per page (the gateway allows up to 100). */
 export const LOGS_PAGE_SIZE = 50;
 
-export type LogColumnId = 'at' | 'input' | 'output' | 'type' | 'actor' | 'duration' | 'status' | 'findings';
+type LogColumnId = 'at' | 'input' | 'output' | 'type' | 'actor' | 'duration' | 'status' | 'findings';
 
 export interface LogColumn {
   id: LogColumnId;

@@ -11,7 +11,6 @@ import {
   type Approval,
   type MembershipRole,
   type Prisma,
-  type ToolCallStatus,
 } from "@prisma/client";
 import { z } from "zod";
 
@@ -83,8 +82,6 @@ function inboxStatus(row: Approval, now: Date): InboxStatus {
   if (row.status === ApprovalStatus.DENIED && row.decidedVia === ApprovalDecidedVia.SYSTEM) return "expired";
   return row.status === ApprovalStatus.APPROVED ? "approved" : "denied";
 }
-
-const outcome = (status: ToolCallStatus) => status.toLowerCase();
 
 interface People {
   emails: Map<string, string>;
@@ -211,7 +208,7 @@ function toItem(
       ? { user_id: row.decidedByUserId, email: people.emails.get(row.decidedByUserId) ?? null }
       : null,
     decided_via: row.decidedVia ? DECIDED_VIA[row.decidedVia] : null,
-    outcome: outcome(call.status),
+    outcome: call.status.toLowerCase(),
     imposed_by: row.imposedBy === PermissionLayer.SELF ? "self" : "admin",
     can_decide:
       decisionRefusal({ imposedBy: row.imposedBy, requesterUserId: call.userId }, decider, decider.anotherReviewer) ===

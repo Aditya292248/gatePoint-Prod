@@ -27,12 +27,7 @@ import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { hasTenantRole, requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 import { connectorRegistry } from "../../pipeline/connectors";
 import { readPageCursor } from "../../services/cursorRejections";
-
-const idSchema = z
-  .string()
-  .min(1)
-  .max(128)
-  .regex(/^[a-zA-Z0-9_-]+$/, "Expected an id");
+import { idSchema } from "./shared";
 
 /** A list of known values, repeated or comma-separated. */
 function listOf<T extends string>(known: readonly T[], name: string) {

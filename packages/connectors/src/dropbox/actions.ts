@@ -28,11 +28,9 @@ const defineDropboxAction = actionDefiner<DropboxClient>();
 // The largest file dropbox.upload_file writes, in UTF-8 bytes.
 const MAX_UPLOAD_BYTES = 1_000_000;
 // The largest file dropbox.get_file downloads to read as text.
-export const DROPBOX_MAX_DOWNLOAD_BYTES = 2_000_000;
+const DROPBOX_MAX_DOWNLOAD_BYTES = 2_000_000;
 // The longest file text returned to the model; the rest is cut and `truncated` is set.
 const MAX_TEXT_LENGTH = 100_000;
-
-// ---- Upstream facts ----------------------------------------------------------------------------
 
 // What `lookup` reads from Dropbox for the file or folder an action names.
 const entryUpstreamSchema = z.object({
@@ -106,7 +104,7 @@ function entryFacts(upstream: DropboxEntryUpstream) {
 // Dropbox's resolved_visibility values that mean anyone with the link can open it.
 const PUBLIC_VISIBILITIES = new Set(["public"]);
 
-export function isPublicDropboxLink(link: Pick<DropboxSharedLink, "visibility">): boolean {
+function isPublicDropboxLink(link: Pick<DropboxSharedLink, "visibility">): boolean {
   return PUBLIC_VISIBILITIES.has(link.visibility);
 }
 
@@ -125,8 +123,6 @@ const AUDIENCE_OPENNESS: Readonly<Record<DropboxLinkAudience, number>> = { no_on
 
 const opennessOf = (visibility: string) =>
   Object.prototype.hasOwnProperty.call(VISIBILITY_OPENNESS, visibility) ? VISIBILITY_OPENNESS[visibility] : 2;
-
-// ---- Results ------------------------------------------------------------------------------------
 
 const entrySummarySchema = z.object({
   type: z.enum(["file", "folder"]),
@@ -149,8 +145,6 @@ function summarize(entry: DropboxEntry): z.input<typeof entrySummarySchema> {
 }
 
 const listResultSchema = z.object({ entries: z.array(entrySummarySchema), hasMore: z.boolean() });
-
-// ---- dropbox.search_files ----------------------------------------------------------------------
 
 export const dropboxSearchFiles = defineDropboxAction({
   id: "dropbox.search_files",
@@ -184,8 +178,6 @@ export const dropboxSearchFiles = defineDropboxAction({
   },
 });
 
-// ---- dropbox.list_folder -----------------------------------------------------------------------
-
 export const dropboxListFolder = defineDropboxAction({
   id: "dropbox.list_folder",
   connectorId: CONNECTOR_ID,
@@ -216,8 +208,6 @@ export const dropboxListFolder = defineDropboxAction({
     return { entries: listed.entries.map(summarize), hasMore: listed.hasMore };
   },
 });
-
-// ---- dropbox.get_file --------------------------------------------------------------------------
 
 // The bytes as UTF-8 text, or null for binary content (a NUL byte or invalid UTF-8).
 function decodeText(bytes: Uint8Array): string | null {
@@ -284,8 +274,6 @@ export const dropboxGetFile = defineDropboxAction({
   },
 });
 
-// ---- dropbox.upload_file -----------------------------------------------------------------------
-
 export const dropboxUploadFile = defineDropboxAction({
   id: "dropbox.upload_file",
   connectorId: CONNECTOR_ID,
@@ -333,8 +321,6 @@ export const dropboxUploadFile = defineDropboxAction({
     return summarize(entry);
   },
 });
-
-// ---- dropbox.move_file -------------------------------------------------------------------------
 
 export const dropboxMoveFile = defineDropboxAction({
   id: "dropbox.move_file",
@@ -408,9 +394,7 @@ export const dropboxMoveFile = defineDropboxAction({
   },
 });
 
-// ---- dropbox.share_link ------------------------------------------------------------------------
-
-export const dropboxShareLinkArgsSchema = z
+const dropboxShareLinkArgsSchema = z
   .object({
     path: dropboxPathSchema.describe("The file or folder to share"),
     audience: z
@@ -488,8 +472,6 @@ export const dropboxShareLink = defineDropboxAction({
     return { path: args.path, url: usable.url, visibility: usable.visibility, existing: true };
   },
 });
-
-// ---- dropbox.delete_file -----------------------------------------------------------------------
 
 export const dropboxDeleteFile = defineDropboxAction({
   id: "dropbox.delete_file",

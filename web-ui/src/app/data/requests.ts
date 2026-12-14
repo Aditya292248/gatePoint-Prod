@@ -1,6 +1,6 @@
-// One agent request (a tool call) as Overview, request search and Activity show it: who asked for
-// what, what the policy decided, and, separately, what happened when it ran. Built from the decision
-// log's entries for the call (GET /v1/dashboard/audit), grouped by ../pages/activity/timeline.ts.
+// One agent request (a tool call) as Approvals, request search and Activity show it: what the policy
+// decided and, separately, what happened when it ran. Built from the call's decision log entries, or
+// from an approval (approvalExecution), in the same ExecutionState words.
 import type { StatusTone } from '../ui/kit';
 import { fetchAuditPage, type AuditEntry } from './audit';
 import { groupEntries, type AuditGroup } from '../pages/activity/timeline';
@@ -10,12 +10,9 @@ import type { ApprovalItem } from './types';
 export type PolicyDecision = 'allow' | 'ask' | 'block' | 'unknown';
 
 /**
- * What happened to the action itself.
- * awaiting_approval: held until a person decides. waiting_execution: approved, the agent has not
- * picked it up yet. executing: running now. completed / withheld: it ran (withheld: the agent did not
- * get the result). failed: it ran and failed. unknown_outcome: the gateway stopped while it ran, so it
- * may or may not have gone through. not_run: blocked before it ran. denied / expired: a person said no,
- * or nobody answered in time. not_recorded: no outcome is in the log.
+ * What happened to the action itself. waiting_execution: approved, the agent has not picked it up yet.
+ * withheld: it ran, but the agent did not get the result. unknown_outcome: the gateway stopped while it
+ * ran, so it may or may not have gone through. not_recorded: no outcome is in the log.
  */
 export type ExecutionState =
   | 'awaiting_approval'
@@ -126,7 +123,7 @@ export function toRequest(group: AuditGroup, now: number = Date.now()): AgentReq
   };
 }
 
-/** The execution state the approvals API reports for a held call, in the same words. */
+/** The execution state of a held call, from the approvals API's status and the call's outcome. */
 export function approvalExecution(item: Pick<ApprovalItem, 'status' | 'outcome'>): ExecutionState {
   if (item.status === 'pending') return 'awaiting_approval';
   if (item.status === 'denied') return 'denied';
@@ -152,7 +149,7 @@ export const requestHref = (request: Pick<AgentRequest, 'id' | 'approvalId'>) =>
     : `/activity?request=${encodeURIComponent(request.id)}`;
 
 /** Decision log kinds that belong to a tool call. */
-export const CALL_KINDS = [
+const CALL_KINDS = [
   'call.requested',
   'policy.decided',
   'approval.requested',

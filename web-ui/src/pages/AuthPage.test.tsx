@@ -76,7 +76,7 @@ describe('sign-in with returnTo', () => {
 
       await signIn();
 
-      expect(await screen.findByTestId('landed')).toHaveTextContent('/home');
+      expect(await screen.findByTestId('landed')).toHaveTextContent('/overview');
       const body = calls.find((call) => call.path === '/v1/portal/login')?.body as Record<string, unknown>;
       expect(body.return_to).toBeUndefined();
     },
@@ -234,7 +234,7 @@ describe('sign-up allow-list', () => {
   });
 });
 
-// A gateway with SIGNUP_ALLOWED_EMAILS needs a sign-up invitation for password sign-up (audit #8).
+// A gateway with SIGNUP_ALLOWED_EMAILS needs a sign-up invitation for password sign-up.
 // The operator's link is /dashboard#signup_invite=<secret>: the secret stays out of request URLs.
 describe('sign-up invitation link', () => {
   const SECRET = `gpsi_${'a'.repeat(43)}`;
@@ -281,7 +281,7 @@ describe('sign-up invitation link', () => {
     expect(window.location.pathname).toBe('/dashboard');
     await fillSignup();
 
-    expect(await screen.findByTestId('landed')).toHaveTextContent('/home');
+    expect(await screen.findByTestId('landed')).toHaveTextContent('/overview');
     const signup = calls.find((call) => call.path === '/v1/portal/signup')!;
     expect(signup.body).toMatchObject({ email: 'priya@acme.com', invitation: SECRET });
     expect(calls.every((call) => !call.url.includes(SECRET))).toBe(true);
@@ -300,7 +300,7 @@ describe('sign-up invitation link', () => {
     expect(email.readOnly).toBe(true);
     await fillSignup({ typeEmail: false });
 
-    expect(await screen.findByTestId('landed')).toHaveTextContent('/home');
+    expect(await screen.findByTestId('landed')).toHaveTextContent('/overview');
     const signup = calls.find((call) => call.path === '/v1/portal/signup')!;
     expect(signup.body).toMatchObject({ email: 'priya@acme.com', invitation: SECRET });
   });
@@ -321,7 +321,7 @@ describe('sign-up invitation link', () => {
     expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('priya@acme.com');
     await fillSignup({ typeEmail: false });
 
-    expect(await screen.findByTestId('landed')).toHaveTextContent('/home');
+    expect(await screen.findByTestId('landed')).toHaveTextContent('/overview');
     expect(calls.find((call) => call.path === '/v1/portal/signup')!.body).toMatchObject({ invitation: SECRET });
     // Used up: the next visit in this tab is an ordinary sign-in page.
     expect(window.sessionStorage.length).toBe(0);

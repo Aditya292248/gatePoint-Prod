@@ -7,7 +7,7 @@ import { VaultError } from "./errors";
 import type { VaultKeyring } from "./keyring";
 
 /** The models whose rows own a vaulted credential. */
-export const VAULT_OWNER_TYPES = ["connection", "slack_installation"] as const;
+const VAULT_OWNER_TYPES = ["connection", "slack_installation"] as const;
 export type VaultOwnerType = (typeof VAULT_OWNER_TYPES)[number];
 
 /** Identifies one credential. Every vault call is scoped to `tenantId`. */

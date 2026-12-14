@@ -48,30 +48,20 @@ const returnToValidator = z
   })
   .optional();
 
-type MembershipWithTenant = Prisma.TenantMembershipGetPayload<{
-  include: {
-    tenant: {
-      select: {
-        id: true;
-        name: true;
-      };
-    };
-  };
-}>;
+const passwordValidator = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
+  .max(128, "Password must be at most 128 characters");
+
+const WITH_TENANT = { tenant: { select: { id: true, name: true } } } satisfies Prisma.TenantMembershipInclude;
+type MembershipWithTenant = Prisma.TenantMembershipGetPayload<{ include: typeof WITH_TENANT }>;
 
 const portalSignupSchema = z
   .object({
     // Required, unless the account joins a workspace through `workspace_invite`.
-    tenant_name: z
-      .string()
-      .min(3, "Tenant name must be at least 3 characters")
-      .max(128, "Tenant name must be at most 128 characters")
-      .optional(),
+    tenant_name: tenantNameValidator.optional(),
     email: z.string().email("A valid email address is required"),
-    password: z
-      .string()
-      .min(8, "Password must be at least 8 characters")
-      .max(128, "Password must be at most 128 characters"),
+    password: passwordValidator,
     name: z
       .string()
       .min(1, "Name must be at least 1 character")
@@ -97,10 +87,7 @@ const portalLoginSchema = z
     tenant_id: tenantIdValidator.optional(),
     tenant_name: tenantNameValidator.optional(),
     email: z.string().email("A valid email address is required"),
-    password: z
-      .string()
-      .min(8, "Password must be at least 8 characters")
-      .max(128, "Password must be at most 128 characters"),
+    password: passwordValidator,
     return_to: returnToValidator,
   })
   .strict("Unknown fields are not allowed");
@@ -238,81 +225,39 @@ router.post(
       throw new HttpError(401, "invalid_credentials", "Invalid email or password.");
     }
 
-    let membership: MembershipWithTenant | null = null;
-    let membershipsForUser: MembershipWithTenant[] | null = null;
-
     const requestedTenantId = payload.tenant_id?.trim();
     const requestedTenantName = payload.tenant_name?.trim();
+    let membership: MembershipWithTenant | null;
+    // Signing in without naming a workspace picks the oldest membership and lists every one.
+    let membershipsForUser: MembershipWithTenant[] | undefined;
 
     if (requestedTenantId) {
       membership = await prisma.tenantMembership.findUnique({
-        where: {
-          tenantId_userId: {
-            tenantId: requestedTenantId,
-            userId: user.id,
-          },
-        },
-        include: {
-          tenant: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-        },
+        where: { tenantId_userId: { tenantId: requestedTenantId, userId: user.id } },
+        include: WITH_TENANT,
       });
-
-      if (!membership) {
-        throw new HttpError(403, "no_membership", "You do not have access to this tenant.");
-      }
-
-      if (requestedTenantName && membership.tenant?.name !== requestedTenantName) {
-        throw new HttpError(400, "bad_request", "tenant_id and tenant_name do not reference the same tenant.");
-      }
     } else if (requestedTenantName) {
       membership = await prisma.tenantMembership.findFirst({
-        where: {
-          userId: user.id,
-          tenant: {
-            name: requestedTenantName,
-          },
-        },
-        include: {
-          tenant: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-        },
+        where: { userId: user.id, tenant: { name: requestedTenantName } },
+        include: WITH_TENANT,
       });
-
-      if (!membership) {
-        throw new HttpError(403, "no_membership", "You do not have access to this tenant.");
-      }
     } else {
       membershipsForUser = await prisma.tenantMembership.findMany({
         where: { userId: user.id },
-        include: {
-          tenant: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-        },
+        include: WITH_TENANT,
         orderBy: { createdAt: "asc" },
       });
-
-      if (!membershipsForUser || membershipsForUser.length === 0) {
+      if (membershipsForUser.length === 0) {
         throw new HttpError(403, "no_membership", "You do not have access to any tenants.");
       }
-
-      [membership] = membershipsForUser;
+      membership = membershipsForUser[0];
     }
 
     if (!membership) {
-      throw new HttpError(500, "membership_not_found", "Unable to resolve tenant membership for this user.");
+      throw new HttpError(403, "no_membership", "You do not have access to this tenant.");
+    }
+    if (requestedTenantId && requestedTenantName && membership.tenant.name !== requestedTenantName) {
+      throw new HttpError(400, "bad_request", "tenant_id and tenant_name do not reference the same tenant.");
     }
 
     const session = await createPortalSession({
@@ -321,25 +266,20 @@ router.post(
       role: membership.role,
     });
 
-    const availableTenants =
-      !payload.tenant_id && membershipsForUser
-        ? membershipsForUser.map((record) => ({
-            tenant_id: record.tenantId,
-            tenant_name: record.tenant?.name ?? record.tenantId,
-            role: record.role,
-          }))
-        : undefined;
-
     setPortalSessionCookies(req, res, session, getConfig().cookieSecure);
 
     res.json({
       tenant_id: membership.tenantId,
-      tenant_name: membership.tenant?.name ?? membership.tenantId,
+      tenant_name: membership.tenant.name,
       user_id: user.id,
       email,
       expires_at: session.expiresAt.toISOString(),
       role: membership.role,
-      available_tenants: availableTenants,
+      available_tenants: membershipsForUser?.map((record) => ({
+        tenant_id: record.tenantId,
+        tenant_name: record.tenant.name,
+        role: record.role,
+      })),
       ...(payload.return_to ? { return_to: payload.return_to } : {}),
     });
   }),

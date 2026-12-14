@@ -23,13 +23,13 @@ import { compileGridCell, gridPolicyIdentifier, type GridCell } from "./compileG
 import { isCustomCell, orgCellKey, POLICY_TO_GRID_EFFECT } from "./gridCells";
 
 /** How many of an action's most recent calls a preview looks at. */
-export const PREVIEW_CALL_LIMIT = 50;
+const PREVIEW_CALL_LIMIT = 50;
 
 /**
  * What a preview cannot tell, sent with every response so the page never has to guess. Words, not
  * codes: the page shows them as they are.
  */
-export const PREVIEW_LIMITS = [
+const PREVIEW_LIMITS = [
   "Long text is shortened when a request is stored, so a condition on a very long field (such as a message body) may decide differently than it would have.",
   "Requests from before previews existed have no stored copy and are skipped.",
   "A preview shows what your rules would decide. It does not show what happened upstream (a request the rules allowed can still have failed) or how many approvals were waiting at the time.",

@@ -13,6 +13,7 @@ import { EmptyState, Skeleton } from '../../../ui';
 import { fetchApprovals } from '../../data/api';
 import { EXECUTION_STATUS, approvalExecution } from '../../data/requests';
 import type { ApprovalItem } from '../../data/types';
+import { asError } from '../../data/useResource';
 import PageHead from '../../shell/PageHead';
 import { usePendingApprovals } from '../../shell/pendingApprovals';
 import { Count, Status, Tabs } from '../../ui/kit';
@@ -65,7 +66,7 @@ function useInbox() {
       setError(null);
     } catch (err) {
       if (active.current && request >= shown.current) {
-        setError(err instanceof Error ? err : new Error(String(err)));
+        setError(asError(err));
       }
     }
   }, []);
@@ -118,7 +119,7 @@ const ListItem: React.FC<{ item: ApprovalItem; selected: boolean; view: View; no
             </span>
           ) : (
             <Status tone={state.tone} className="!text-[13px]">
-              {item.status === 'approved' ? state.label : item.status === 'denied' ? 'Denied' : 'Expired'}
+              {state.label}
             </Status>
           )}
           {item.flags.length && item.status === 'pending' ? (

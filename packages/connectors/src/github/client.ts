@@ -2,7 +2,15 @@
 // implementation of it. The gateway builds a GitHubRestClient from the user's vaulted GitHub App token;
 // FakeGitHubClient (fake.ts) stands in for it in tests and the demo.
 import { z } from "zod";
-import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH, DEFAULT_USER_AGENT } from "../http.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  DEFAULT_USER_AGENT,
+  errorMessage,
+  fetchUpstream,
+  parseJsonBody,
+  UpstreamApiError,
+  type UpstreamApi,
+} from "../http.js";
 
 // GitHub App permissions ("<permission>:<access>"), listed per action the way Gmail lists OAuth scopes.
 // `metadata:read` is granted to every GitHub App; it is listed where an action reads repository details.
@@ -90,23 +98,15 @@ export interface GitHubClient {
   deleteBranch(params: GitHubRepoRef & { branch: string }): Promise<void>;
 }
 
-export type GitHubApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
-
-// An upstream failure. `status` is GitHub's HTTP status (404 for an unknown repository or file, 409 or
-// 422 for a conflicting write), 429 for a rate limit (GitHub sends 403 or 429), 504 for a timeout and
-// 502 when GitHub could not be reached or answered with something that is not the API.
-export class GitHubApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly kind: GitHubApiErrorKind = "http",
-  ) {
-    super(message);
-    this.name = "GitHubApiError";
-  }
+// An upstream failure: 404 for an unknown repository or file, 409 or 422 for a conflicting write.
+export class GitHubApiError extends UpstreamApiError {
+  override name = "GitHubApiError";
 }
 
-// ---- REST implementation ----------------------------------------------------------------------
+const GITHUB_API: UpstreamApi = {
+  name: "GitHub",
+  error: (status, message, kind) => new GitHubApiError(status, message, kind),
+};
 
 export const GITHUB_API_BASE_URL = "https://api.github.com";
 const API_VERSION = "2022-11-28";
@@ -209,39 +209,16 @@ export class GitHubRestClient implements GitHubClient {
     };
     if (body !== undefined) headers["Content-Type"] = "application/json";
 
-    const signal = AbortSignal.timeout(this.timeoutMs);
-    let response: Response;
-    let text: string;
-    try {
-      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-        method,
-        headers,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        signal,
-      });
-      text = await response.text();
-    } catch (error) {
-      if (signal.aborted) {
-        throw new GitHubApiError(504, `GitHub did not answer within ${this.timeoutMs} ms`, "timeout");
-      }
-      throw new GitHubApiError(502, `Could not reach GitHub: ${(error as Error).message}`, "network");
-    }
-
+    const { response, body: text } = await fetchUpstream(
+      GITHUB_API,
+      this.fetchImpl,
+      `${this.baseUrl}${path}`,
+      { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) },
+      this.timeoutMs,
+      (res) => res.text(),
+    );
     if (!response.ok) throw errorFromResponse(response, text);
-
-    let json: unknown = null;
-    if (response.status !== 204 && text !== "") {
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new GitHubApiError(502, `GitHub answered ${method} ${path} with a body that is not JSON`, "network");
-      }
-    }
-    const parsed = schema.safeParse(json);
-    if (!parsed.success) {
-      throw new GitHubApiError(502, `GitHub answered ${method} ${path} in an unexpected shape`, "network");
-    }
-    return parsed.data;
+    return parseJsonBody(GITHUB_API, `${method} ${path}`, text, schema);
   }
 
   async listRepos(params: { perPage: number; page: number }) {
@@ -361,8 +338,7 @@ export class GitHubRestClient implements GitHubClient {
   }
 }
 
-// GitHub's error body is { message, documentation_url, errors? }. The message is kept short and the
-// token never appears in it (it is only ever in the request headers).
+// GitHub's error body is { message, documentation_url, errors? }.
 function errorFromResponse(response: Response, text: string): GitHubApiError {
   let message = "";
   try {
@@ -371,7 +347,7 @@ function errorFromResponse(response: Response, text: string): GitHubApiError {
   } catch {
     // Not JSON: fall back to the status text.
   }
-  message = (message || response.statusText || "GitHub request failed").slice(0, MAX_ERROR_MESSAGE_LENGTH);
+  message = errorMessage(GITHUB_API, response, message);
   const rateLimited =
     response.status === 429 ||
     (response.status === 403 &&

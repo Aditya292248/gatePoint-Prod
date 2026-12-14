@@ -21,10 +21,7 @@ describe('groupEntries', () => {
     expect(forward).toMatchObject({
       title: 'Claude · Priya asked to forward an email to billing@evil-payments.com',
       agentName: 'Claude',
-      outcome: { tone: 'block', label: 'Denied' },
     });
-    expect(groups[0].outcome).toEqual({ tone: 'allow', label: 'Done' });
-    expect(groups[2].outcome).toBeNull();
   });
 
   it('orders a group by its latest entry, so a call decided later moves up', () => {
@@ -38,16 +35,7 @@ describe('groupEntries', () => {
     const middle = auditEntry(5, 'rule.changed', 'Priya changed a rule', 'info');
     const groups = groupEntries([late, middle, early]);
     expect(groups.map((group) => group.key)).toEqual(['call:call-old', 'seq:5']);
-    expect(groups[0]).toMatchObject({ title: 'Claude asked to forward an email', outcome: { label: 'Approved' } });
-  });
-
-  it('labels where a call ended up', () => {
-    const last = (kind: string, tone: 'allow' | 'ask' | 'block', payload: unknown = {}) =>
-      groupEntries([auditEntry(1, kind, 'x', tone, { toolCallId: 'c', payload })])[0].outcome?.label;
-    expect(last('policy.decided', 'block')).toBe('Blocked');
-    expect(last('approval.requested', 'ask')).toBe('Waiting for approval');
-    expect(last('call.executed', 'block')).toBe('Failed');
-    expect(last('call.outcome_unknown', 'ask')).toBe('Outcome unknown');
+    expect(groups[0]).toMatchObject({ title: 'Claude asked to forward an email' });
   });
 });
 

@@ -126,8 +126,8 @@ function mergedConfig(files, args = []) {
   });
   if (result.status !== 0) {
     throw new Error(
-      `docker compose ${composeVersion()} could not merge ${files.join(" + ")}: ${result.stderr.trim()}
-` + "docker-compose.prod.yml needs Docker Compose 2.24.4 or newer (`!reset`).",
+      `docker compose ${composeVersion()} could not merge ${files.join(" + ")}: ${result.stderr.trim()}\n` +
+        "docker-compose.prod.yml needs Docker Compose 2.24.4 or newer (`!reset`).",
     );
   }
   return JSON.parse(result.stdout);
