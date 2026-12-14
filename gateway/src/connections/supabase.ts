@@ -22,6 +22,7 @@
  * setup (SUPABASE_SETUP), read on every request so a save applies at once. The API address is
  * SUPABASE_API_URL (config.supabase).
  */
+import { SUPABASE_SCOPES } from "@gatepoint/connectors";
 import { z } from "zod";
 
 import { getConfig } from "../config";
@@ -97,6 +98,19 @@ const projectEntrySchema = z
 
 const HTTP_TIMEOUT_MS = 10_000;
 
+/** Supabase's own error text ({"message": ...}), one bounded line, or "" when it sent none. */
+async function supabaseMessage(response: Response): Promise<string> {
+  try {
+    const text = (await response.text()).slice(0, 2_000);
+    const parsed: unknown = JSON.parse(text);
+    const message =
+      typeof parsed === "object" && parsed !== null ? (parsed as { message?: unknown }).message : undefined;
+    return typeof message === "string" ? message.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Which Supabase organization an access token is for, from what its own scopes can read. The token
  * response names no organization, and GET /v1/profile has no OAuth scope (an OAuth app's token is
@@ -105,14 +119,38 @@ const HTTP_TIMEOUT_MS = 10_000;
  * slug. The slug is both the account id and the label, so reconnecting the same organization updates
  * the same connection. Every failure says what Supabase answered (never a token or a project's
  * data), which the callback logs.
+ *
+ * Reading the projects needs projects:read. A grant without it (the scope is not saved on the OAuth
+ * app, or was added after the person first authorized, which keeps the old grant) is refused as
+ * required_scope_missing before any call; Supabase documents a 403 as the answer to a call whose scope
+ * the grant lacks, so a 403 is refused the same way, with Supabase's own message.
  */
 export async function identifySupabaseAccount(
   accessToken: string,
-  options: { apiUrl: string; fetch?: typeof fetch },
+  options: {
+    apiUrl: string;
+    fetch?: typeof fetch;
+    /** The scopes the token response granted; checked for projects:read before any call. */
+    grantedScopes?: readonly string[];
+    /** The token response's project_refs: null for every project, else the granted ones. */
+    projectRefs?: unknown;
+  },
 ): Promise<OAuth2Account> {
   const fail = (reason: string): never => {
     throw new OAuth2AuthorizationError("account_lookup_failed", reason);
   };
+  // What the grant holds, for the log line of a refusal: scopes and project refs are not secrets.
+  const granted = () => {
+    const scopes = options.grantedScopes?.length ? options.grantedScopes.join(" ") : "none reported";
+    const refs = Array.isArray(options.projectRefs) ? `${options.projectRefs.length} project(s)` : "all projects";
+    return `The grant's scopes: ${scopes}; it covers ${refs}.`;
+  };
+  if (options.grantedScopes && !options.grantedScopes.includes(SUPABASE_SCOPES.projectsRead)) {
+    throw new OAuth2AuthorizationError(
+      "required_scope_missing",
+      `The grant lacks ${SUPABASE_SCOPES.projectsRead}, which reading its projects needs. ${granted()} Give the OAuth app Projects: read, then remove Gatepoint under the organization's Authorized apps and connect again.`,
+    );
+  }
   const url = `${options.apiUrl}/v1/projects`;
   let response: Response | undefined;
   try {
@@ -124,7 +162,11 @@ export async function identifySupabaseAccount(
     fail("Could not reach Supabase to read the projects of this grant (GET /v1/projects).");
   }
   if (!response!.ok) {
-    fail(`Supabase answered HTTP ${response!.status} to GET /v1/projects, so the grant's organization is unknown.`);
+    const status = response!.status;
+    const said = await supabaseMessage(response!);
+    const reason = `Supabase answered HTTP ${status} to GET /v1/projects${said ? `: "${said}"` : ""}, so the grant's organization is unknown. ${granted()}`;
+    if (status === 403) throw new OAuth2AuthorizationError("required_scope_missing", reason);
+    fail(reason);
   }
   let body: unknown;
   try {
@@ -195,7 +237,12 @@ export function supabaseDefinition(
     clientAuth: "basic",
     scopesInAuthorizeUrl: false,
     grantedScopes: supabaseGrantedScopes,
-    identifyAccount: (tokens) => identifySupabaseAccount(tokens.accessToken, { apiUrl: endpoints().apiUrl }),
+    identifyAccount: (tokens) =>
+      identifySupabaseAccount(tokens.accessToken, {
+        apiUrl: endpoints().apiUrl,
+        grantedScopes: supabaseGrantedScopes(tokens),
+        projectRefs: tokens.body.project_refs,
+      }),
     refreshToken: "required",
     revokeToken: {
       with: "refresh_token",

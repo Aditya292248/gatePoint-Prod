@@ -63,7 +63,7 @@ Optional settings (defaults in brackets):
 
 People choose **Connect** on the Supabase card under **Connections**, then pick the organization and projects on Supabase's consent screen. The connection is named after the organization, read from the projects it was granted (`GET /v1/projects`); Gatepoint never asks Supabase who the person is, since an OAuth app's token cannot read the profile.
 
-If connecting ends with "Gatepoint couldn't confirm which Supabase account this is", the gateway's log line `Supabase connection refused` gives the reason: what Supabase answered to `GET /v1/projects`. Most often the grant holds no project (pick the organization's projects on the consent screen, or create one first), or the app is missing the **Projects: read** scope. With `CONNECTOR_MODE=fake`, the card connects an in-memory demo project (`acmeprodprojectref01`) and a preview branch of it, with no Supabase app.
+If connecting says Supabase "didn't give Gatepoint a permission it needs", the grant lacks **Projects: read**: Supabase answers 403 to the project list without it. Check that the OAuth app has **Projects: read** saved. Scopes added after someone first authorized the app don't reach their old grant, so remove Gatepoint under your organization's **OAuth Apps → Authorized apps** and connect again. If it says Gatepoint "couldn't confirm which Supabase account this is", the gateway's log line `Supabase connection refused` gives the reason: what Supabase answered to `GET /v1/projects`, and the scopes and projects the grant holds. Most often the grant holds no project (pick the organization's projects on the consent screen, or create one first).
 
 ## What agents can do
 

@@ -157,6 +157,8 @@ export type OAuth2AuthorizationErrorCode =
   | "no_refresh_token"
   | "invalid_id_token"
   | "account_lookup_failed"
+  /** The provider granted the connect, but without a scope reading the account needs (Supabase's projects:read). */
+  | "required_scope_missing"
   | "scope_not_granted";
 
 /**

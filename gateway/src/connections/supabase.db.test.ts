@@ -99,13 +99,17 @@ describe("Supabase provider wiring", () => {
 });
 
 describe("identifySupabaseAccount: the organization from the granted projects, never the profile", () => {
-  const answer = (status: number, body: unknown) => {
+  const ALL = ["projects:read", "database:read", "database:write", "environment:read"];
+  const answer = (status: number, body: unknown, grant: { grantedScopes?: string[]; projectRefs?: unknown } = {}) => {
     const calls: string[] = [];
     const fetchImpl = (async (url: string | URL | Request) => {
       calls.push(String(url));
       return new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
     }) as unknown as typeof fetch;
-    return { calls, identify: () => identifySupabaseAccount("token", { apiUrl: "https://sb.test", fetch: fetchImpl }) };
+    return {
+      calls,
+      identify: () => identifySupabaseAccount("token", { apiUrl: "https://sb.test", fetch: fetchImpl, ...grant }),
+    };
   };
   const project = (extra: Record<string, unknown>) => ({ ref: "acmeprodprojectref01", name: "Acme", ...extra });
 
@@ -129,7 +133,7 @@ describe("identifySupabaseAccount: the organization from the granted projects, n
   });
 
   it.each([
-    ["an error status", 403, { message: "Forbidden" }, /HTTP 403 to GET \/v1\/projects/],
+    ["an error status", 500, { message: "Internal error" }, /HTTP 500 to GET \/v1\/projects: "Internal error"/],
     ["an answer that is not JSON", 200, "<html>", /not JSON/],
     ["an answer that is not a list", 200, { projects: [] }, /not a list \(it is an object with projects\)/],
     ["no project", 200, [], /holds no project/],
@@ -140,6 +144,30 @@ describe("identifySupabaseAccount: the organization from the granted projects, n
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(OAuth2AuthorizationError);
     expect(error).toMatchObject({ code: "account_lookup_failed", message: expect.stringMatching(reason) });
+  });
+
+  it("NEGATIVE: refuses a grant without projects:read before any call, naming what it holds", async () => {
+    const { calls, identify } = answer(200, [project({ organization_slug: "acme" })], {
+      grantedScopes: ["database:read", "database:write"],
+      projectRefs: ["acmeprodprojectref01"],
+    });
+    const error = await identify().catch((caught: unknown) => caught);
+    expect(error).toMatchObject({
+      code: "required_scope_missing",
+      message: expect.stringMatching(/lacks projects:read.*scopes: database:read database:write; it covers 1 project/),
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("NEGATIVE: refuses Supabase's 403 as a missing scope, with Supabase's own message and the grant", async () => {
+    const said = "Your account does not have the necessary privileges to access this endpoint.";
+    const error = await answer(403, { message: said }, { grantedScopes: ALL, projectRefs: null })
+      .identify()
+      .catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "required_scope_missing" });
+    expect((error as Error).message).toContain(`HTTP 403 to GET /v1/projects: "${said}"`);
+    expect((error as Error).message).toContain(`scopes: ${ALL.join(" ")}; it covers all projects`);
+    expect((error as Error).message).not.toContain("token");
   });
 });
 
