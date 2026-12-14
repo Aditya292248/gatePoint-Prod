@@ -21,4 +21,14 @@ const tenantNameValidator = z
   .min(3, "Tenant name must be at least 3 characters")
   .max(128, "Tenant name must be at most 128 characters");
 
-export { tenantIdValidator, tenantNameValidator, agentIdValidator };
+/**
+ * A run id an MCP client labels its calls with (request _meta "dev.gatepoint/execution_id"): 1 to 64
+ * of [A-Za-z0-9_-], the shape of an approval_id. Client-chosen: it groups calls, and nothing else.
+ */
+const executionIdValidator = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9_-]+$/, "Expected a run id: 1 to 64 letters, digits, underscores or hyphens");
+
+export { tenantIdValidator, tenantNameValidator, agentIdValidator, executionIdValidator };

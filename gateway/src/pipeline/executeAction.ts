@@ -74,6 +74,12 @@ export interface ExecuteActionInput {
   actionId: string;
   /** The agent's raw arguments. Validated here; nothing else from the agent is trusted. */
   args: unknown;
+  /**
+   * The run the caller labeled the call with (mcp/server.ts requestedExecutionId), already
+   * validated. Stored on the ToolCall for grouping only: it is not in the policy payload, the args
+   * hash, the decision log or anything the call runs with.
+   */
+  executionId?: string;
 }
 
 export interface ExecuteActionDeps {
@@ -175,7 +181,10 @@ export function boundForStorage(value: unknown): unknown {
 
 const asJson = (value: unknown) => value as Prisma.InputJsonValue;
 
-/** What policy evaluates, in both phases. argsHash covers the args alone; the target sits beside them. */
+/**
+ * What policy evaluates, in both phases. argsHash covers the args alone; the target sits beside them.
+ * Built field by field from the caller, so a client label such as the run id never reaches policy.
+ */
 export function requestPayloadFor(
   caller: { tenantId: string; agentId: string; userId: string },
   action: AnyActionDefinition,
@@ -423,6 +432,7 @@ export async function executeAction(
     args: storedArgs,
     evaluatedPayload: asJson(boundForStorage(requestPayload)),
     meta: asJson({ decision }),
+    executionId: input.executionId ?? null,
   };
   const auditBase = { actionId: action.id, connectionId: connection.id, derived, ...withTarget, decision };
 

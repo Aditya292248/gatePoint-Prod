@@ -8,7 +8,9 @@
 // another grant (other agent, other user, other tenant) cannot wait on or run someone's approval
 // and learns nothing about it; tampered stored args are refused without sending; with LISTEN
 // unavailable the polling fallback still delivers the decision; a `_meta` hold_ms above the
-// configured hold does not extend it, and an invalid one is ignored.
+// configured hold does not extend it, and an invalid one is ignored; a `_meta` execution_id labels
+// the call and an invalid one is ignored, and neither changes the decision or the args hash; two
+// approve-alls of a run at once approve each call once, and each runs once.
 import type { AddressInfo } from "net";
 import type { Server as HttpServer } from "http";
 import { randomBytes, randomUUID } from "crypto";
@@ -189,6 +191,7 @@ describe.skipIf(!databaseUrl)("approvals: hold, decide and execute once (real da
     return { result, elapsedMs: Date.now() - startedAt };
   }
   const holdMs = (value: unknown) => ({ "dev.gatepoint/hold_ms": value });
+  const executionId = (value: unknown) => ({ "dev.gatepoint/execution_id": value });
 
   /** The agent's approval, once its held call has created it. */
   async function pendingApproval(agentId: string) {
@@ -382,6 +385,87 @@ describe.skipIf(!databaseUrl)("approvals: hold, decide and execute once (real da
     expect(again.structuredContent).toEqual(result.structuredContent);
     expect(outbox()).toHaveLength(0);
     expect(executorCalls).toBe(0);
+  });
+
+  it("_meta execution_id is stored on the call; an invalid one is ignored; neither changes policy, args hash or approval", async () => {
+    Object.assign(approvals, { holdMs: 0 });
+    const { token } = await askingAgent();
+    const client = await connect(token);
+    const run = `script-${randomBytes(4).toString("hex")}`;
+
+    const labeled = await timedCall(client, "gmail_forward", forwardArgs, { ...holdMs(0), ...executionId(run) });
+    const plain = await timedCall(client, "gmail_forward", forwardArgs, holdMs(0));
+    const invalid: Array<{ result: CallToolResult }> = [];
+    for (const value of ["has space", "x".repeat(65), "", "run/1", 42, null, { id: run }]) {
+      invalid.push(await timedCall(client, "gmail_forward", forwardArgs, { ...holdMs(0), ...executionId(value) }));
+    }
+
+    const calls = [];
+    for (const { result } of [labeled, plain, ...invalid]) {
+      // The same decision whatever the label: Ask, held for approval.
+      expect(result.structuredContent).toMatchObject({ status: "approval_pending" });
+      calls.push(await toolCall((result.structuredContent as { tool_call_id: string }).tool_call_id));
+    }
+    expect(calls.map((call) => call.executionId)).toEqual([run, ...calls.slice(1).map(() => null)]);
+    for (const call of calls.slice(1)) {
+      // The label is not part of the args hash, what policy evaluated, its decision or the approval.
+      expect(call.argsHash).toBe(calls[0].argsHash);
+      expect(call.approvals[0].argsHash).toBe(calls[0].approvals[0].argsHash);
+      expect(call.evaluatedPayload).toEqual(calls[0].evaluatedPayload);
+      expect(call.meta).toEqual(calls[0].meta);
+      expect(call.args).toEqual(calls[0].args);
+    }
+    expect(JSON.stringify([calls[0].evaluatedPayload, calls[0].meta, calls[0].args])).not.toContain(run);
+    const entries = await prisma.decisionLog.findMany({ where: { tenantId: t.tenantId }, orderBy: { seq: "asc" } });
+    const ofLabeled = entries.filter((entry) => (entry.payload as { toolCallId?: string }).toolCallId === calls[0].id);
+    expect(ofLabeled.map((entry) => entry.kind)).toEqual(["call.requested", "policy.decided", "approval.requested"]);
+    expect(JSON.stringify(ofLabeled.map((entry) => entry.payload))).not.toContain(run);
+  });
+
+  it("two approve-alls of a run at once: each call is approved once and runs exactly once", async () => {
+    Object.assign(approvals, { holdMs: 0 });
+    const { token } = await askingAgent();
+    const client = await connect(token);
+    const run = `script-${randomBytes(4).toString("hex")}`;
+    const pending: Array<{ approval_id: string; tool_call_id: string }> = [];
+    for (let i = 0; i < 3; i++) {
+      const { result } = await timedCall(client, "gmail_forward", forwardArgs, { ...holdMs(0), ...executionId(run) });
+      pending.push(result.structuredContent as { approval_id: string; tool_call_id: string });
+    }
+    const ids = pending.map((item) => item.approval_id);
+
+    const responses = await Promise.all(
+      [t.tokens.reviewer, t.tokens.reviewer].map((reviewerToken) =>
+        request(app).post("/v1/dashboard/approvals/run/approve").set(as(reviewerToken)).send({ approval_ids: ids }),
+      ),
+    );
+    const approvedBy = new Map<string, number>();
+    for (const response of responses) {
+      expect(response.status).toBe(200);
+      for (const result of response.body.results as Array<{ approval_id: string; outcome: string }>) {
+        if (result.outcome === "approved")
+          approvedBy.set(result.approval_id, (approvedBy.get(result.approval_id) ?? 0) + 1);
+      }
+    }
+    expect(ids.map((id) => approvedBy.get(id))).toEqual([1, 1, 1]);
+    expect(outbox()).toHaveLength(0);
+
+    // Every approved call is then picked up twice at once (two clients waiting on it): each runs once.
+    Object.assign(approvals, { holdMs: 5_000, pollMs: 50 });
+    const other = await connect(token);
+    const results = await Promise.all(ids.flatMap((id) => [awaitApproval(client, id), awaitApproval(other, id)]));
+    for (const result of results) {
+      expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toMatchObject({ forwardedMessageId: DEMO_INVOICE_MESSAGE_IDS[0] });
+    }
+    expect(outbox()).toHaveLength(3);
+    expect(executorCalls).toBe(3);
+    for (const { tool_call_id: toolCallId } of pending) {
+      const kinds = await chainKinds(toolCallId);
+      expect(kinds.filter((kind) => kind === "approval.decided")).toHaveLength(1);
+      expect(kinds.filter((kind) => kind === "call.executed")).toHaveLength(1);
+      expect((await toolCall(toolCallId)).status).toBe("SUCCEEDED");
+    }
   });
 
   it("two concurrent approves: exactly one 200, one 409, and exactly one email sent", async () => {

@@ -39,6 +39,8 @@ export interface LogFilters {
   agentId?: string;
   userId?: string;
   connectorId?: string;
+  /** Only the calls labeled with this run id (ToolCall.executionId). */
+  executionId?: string;
   statuses?: LogStatus[];
   from?: Date;
   to?: Date;
@@ -69,6 +71,7 @@ const LIST_SELECT = {
   userId: true,
   toolId: true,
   actionId: true,
+  executionId: true,
   status: true,
   evaluatedPayload: true,
   meta: true,
@@ -163,6 +166,7 @@ function filterWhere(tenantId: string, filters: LogFilters): Prisma.ToolCallWher
   if (filters.agentId) and.push({ agentId: filters.agentId });
   if (filters.userId) and.push({ userId: filters.userId });
   if (filters.connectorId) and.push({ actionId: { in: actionIdsOf(filters.connectorId) } });
+  if (filters.executionId) and.push({ executionId: filters.executionId });
   if (filters.from || filters.to) {
     and.push({
       createdAt: { ...(filters.from ? { gte: filters.from } : {}), ...(filters.to ? { lt: filters.to } : {}) },
@@ -303,6 +307,7 @@ function toEntry(call: CallRow, args: unknown, names: Names, showResults: boolea
     connector: connector ? { id: connector.manifest.id, name: connector.manifest.name } : null,
     durationMs: call.durationMs,
     status,
+    executionId: call.executionId,
   };
 }
 

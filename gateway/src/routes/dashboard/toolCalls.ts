@@ -5,11 +5,10 @@ import { ApprovalKind } from "@prisma/client";
 import { decide, type ApprovalDecision } from "../../approvals/decide";
 import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
-import { sendWebhook } from "../../utils/webhook";
+import { sendDecisionWebhook } from "../../utils/webhook";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
-import { logger } from "../../lib/logger";
 
 const router = express.Router();
 
@@ -52,26 +51,7 @@ function decisionRoute(decision: ApprovalDecision) {
       throw error;
     }
     const { toolCall } = decided;
-
-    sendWebhook({
-      event: decision === "approved" ? "approval.approved" : "approval.denied",
-      timestamp: new Date().toISOString(),
-      data: {
-        toolCallId: toolCall.id,
-        tenantId: toolCall.tenantId,
-        agentId: toolCall.agentId,
-        toolId: toolCall.toolId,
-        status: toolCall.status,
-        args: toolCall.args,
-        meta: toolCall.meta,
-        result: toolCall.response,
-      },
-    }).catch((error) => {
-      logger.error(
-        { err: error instanceof Error ? error.message : String(error) },
-        "Failed to send the approval webhook",
-      );
-    });
+    sendDecisionWebhook(decision, toolCall);
 
     res.json({ success: true, toolCall });
   });
