@@ -116,8 +116,6 @@ export type GridCondition = z.infer<typeof gridConditionSchema>;
 
 export const gridConditionsSchema = z.array(gridConditionSchema).max(25);
 
-// ---- Condition fields --------------------------------------------------------------------------
-//
 // Every field the condition builder offers has a kind, and each kind allows a few operators with
 // one value shape. The gateway accepts only these combinations, so a saved row is always one the
 // builder can show in words and edit again. Anything else (presence checks, a domain operator on a
@@ -180,8 +178,6 @@ export function gridConditionKindProblem(condition: GridCondition, kind: GridFie
   }
 }
 
-// ---- Value formats -----------------------------------------------------------------------------
-//
 // Some text facts are derived in a canonical form, such as a repository's lowercased owner/name. A
 // condition on one must use that form too: the engine compares text exactly, so "Acme/Web" or
 // "acme/web/" would never match, and a Block row written that way would silently let the call

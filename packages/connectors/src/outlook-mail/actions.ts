@@ -23,8 +23,6 @@ const CONNECTOR_ID = "outlook_mail";
 
 const defineOutlookMailAction = actionDefiner<OutlookMailClient>();
 
-// ---- Argument schemas --------------------------------------------------------------------------
-
 // Graph message ids are base64 (immutable ids included): letters, digits, "-", "_", "+", "/" and "="
 // padding. Anything else is never an id; the client also URL-encodes it.
 export const messageIdSchema = z
@@ -85,8 +83,6 @@ const composeShape = {
   attachments: attachmentListSchema,
 };
 
-// ---- Facts -------------------------------------------------------------------------------------
-
 const RECIPIENT_FACTS = {
   external_recipients: {
     kind: "boolean",
@@ -129,8 +125,6 @@ function upstreamOf<T extends z.ZodTypeAny>(schema: T, actionId: string, ctx: De
   return parsed.data;
 }
 
-// ---- Helpers -----------------------------------------------------------------------------------
-
 // Validated recipients as Graph addresses, with the domain normalized the way the facts saw it.
 function toAddresses(list: readonly string[]): OutlookEmailAddress[] {
   return list.map((recipient) => {
@@ -156,8 +150,6 @@ function formatAddresses(list: readonly OutlookEmailAddress[]): string {
 function bodyText(message: OutlookMessage): string {
   return message.body.contentType === "html" ? htmlToText(message.body.content) : message.body.content;
 }
-
-// ---- outlook_mail.search_messages --------------------------------------------------------------
 
 const messageSummarySchema = z.object({
   id: z.string(),
@@ -223,8 +215,6 @@ export const searchMessages = defineOutlookMailAction({
     };
   },
 });
-
-// ---- outlook_mail.get_message ------------------------------------------------------------------
 
 const attachmentInfoSchema = z.object({
   filename: z.string(),
@@ -293,8 +283,6 @@ export const getMessage = defineOutlookMailAction({
   },
 });
 
-// ---- outlook_mail.create_draft -----------------------------------------------------------------
-
 function newMessage(args: {
   to: string[];
   cc: string[];
@@ -345,8 +333,6 @@ export const createDraft = defineOutlookMailAction({
     return { messageId: draft.id, conversationId: draft.conversationId };
   },
 });
-
-// ---- outlook_mail.forward ----------------------------------------------------------------------
 
 // Addresses on the forward draft that the agent did not ask for.
 function unexpectedRecipients(draft: OutlookMessage, requested: ReadonlySet<string>): string[] {
@@ -471,8 +457,6 @@ export const forward = defineOutlookMailAction({
   },
 });
 
-// ---- outlook_mail.send -------------------------------------------------------------------------
-
 export const send = defineOutlookMailAction({
   id: "outlook_mail.send",
   connectorId: CONNECTOR_ID,
@@ -502,8 +486,6 @@ export const send = defineOutlookMailAction({
     return { sent: true as const };
   },
 });
-
-// ---- outlook_mail.delete_message ---------------------------------------------------------------
 
 export const deleteMessage = defineOutlookMailAction({
   id: "outlook_mail.delete_message",

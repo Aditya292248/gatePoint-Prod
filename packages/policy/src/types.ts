@@ -8,8 +8,6 @@ export type PolicyEffect = z.infer<typeof policyEffectSchema>;
 
 export const policyPhaseSchema = z.enum(["request", "response", "both"]);
 
-export type PolicyPhase = z.infer<typeof policyPhaseSchema>;
-
 export const policyRuleOperatorSchema = z.enum([
   "equals",
   "not_equals",
@@ -45,6 +43,30 @@ const jsonPathSchema = z
   .min(1)
   .regex(SIMPLE_JSONPATH, "jsonpath must be a simple path like $.a.b, $.a[0], $.a[*] or $['key']");
 
+const NEEDS_VALUE: ReadonlySet<PolicyRuleOperator> = new Set([
+  "equals",
+  "not_equals",
+  "prefix",
+  "suffix",
+  "regex",
+  "greater_than",
+  "greater_than_or_equal",
+  "less_than",
+  "less_than_or_equal",
+  "length_greater_than",
+  "length_less_than",
+  "contains",
+  "hostname_in",
+]);
+
+const NEEDS_VALUES: ReadonlySet<PolicyRuleOperator> = new Set([
+  "in",
+  "not_in",
+  "contains_any",
+  "any_domain_in",
+  "any_domain_not_in",
+]);
+
 const policyRuleMatchConditionSchema = z
   .object({
     jsonpath: jsonPathSchema,
@@ -54,31 +76,7 @@ const policyRuleMatchConditionSchema = z
     flags: z.string().max(6).optional(),
   })
   .superRefine((val, ctx) => {
-    const needsValue = new Set<PolicyRuleOperator>([
-      "equals",
-      "not_equals",
-      "prefix",
-      "suffix",
-      "regex",
-      "greater_than",
-      "greater_than_or_equal",
-      "less_than",
-      "less_than_or_equal",
-      "length_greater_than",
-      "length_less_than",
-      "contains",
-      "hostname_in",
-    ]);
-
-    const needsValues = new Set<PolicyRuleOperator>([
-      "in",
-      "not_in",
-      "contains_any",
-      "any_domain_in",
-      "any_domain_not_in",
-    ]);
-
-    if (needsValue.has(val.operator) && typeof val.value === "undefined") {
+    if (NEEDS_VALUE.has(val.operator) && typeof val.value === "undefined") {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: `operator ${val.operator} requires a value`,
@@ -86,7 +84,7 @@ const policyRuleMatchConditionSchema = z
       });
     }
 
-    if (needsValues.has(val.operator) && (!Array.isArray(val.values) || val.values.length === 0)) {
+    if (NEEDS_VALUES.has(val.operator) && (!Array.isArray(val.values) || val.values.length === 0)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: `operator ${val.operator} requires a non-empty values array`,
@@ -184,7 +182,6 @@ export const policyDocumentSchema = z
 export type PolicyRule = z.infer<typeof policyRuleSchema>;
 export type PolicyDocument = z.infer<typeof policyDocumentSchema>;
 export type PolicyRuleMatchCondition = z.infer<typeof policyRuleMatchConditionSchema>;
-export type PolicyRuleRedaction = z.infer<typeof policyRuleRedactionSchema>;
 
 export interface AppliedRedaction {
   policyId: string;

@@ -6,7 +6,15 @@
 // workspace, and a database is one table (not the 2025-09-03 split into databases and data sources).
 // Actions see Notion's objects reduced to plain text, never Notion's raw JSON.
 import { z } from "zod";
-import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  errorMessage,
+  fetchUpstream,
+  parseJsonBody,
+  UpstreamApiError,
+  type ApiErrorKind,
+  type UpstreamApi,
+} from "../http.js";
 
 // Notion has no OAuth scopes. A public integration declares capabilities once, in its settings, and the
 // person installing it picks which pages it may reach. Actions list the capabilities they need the way
@@ -164,7 +172,7 @@ export interface NotionClient {
 }
 
 // Notion's error codes (the `code` of an error body), per its status-code reference.
-export const NOTION_ERROR_CODES = [
+const NOTION_ERROR_CODES = [
   "invalid_json",
   "invalid_request_url",
   "invalid_request",
@@ -185,26 +193,28 @@ export const NOTION_ERROR_CODES = [
 ] as const;
 export type NotionErrorCode = (typeof NOTION_ERROR_CODES)[number];
 
-export type NotionApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
+// An upstream failure: 404 object_not_found for a page that does not exist or is not shared with the
+// integration, 403 restricted_resource for a missing capability, 409 conflict_error; Notion signals a
+// rate limit with 429 rate_limited or 529 service_overload. `code` is Notion's error code when it sent one.
+export class NotionApiError extends UpstreamApiError {
+  override name = "NotionApiError";
 
-// An upstream failure. `status` is Notion's HTTP status (404 object_not_found for a page that does not
-// exist or is not shared with the integration, 403 restricted_resource for a missing capability, 409
-// conflict_error), 429 for a rate limit (Notion sends 429 rate_limited, or 529 service_overload), 504 for
-// a timeout and 502 when Notion could not be reached or answered with something that is not the API.
-// `code` is Notion's error code when it sent one.
-export class NotionApiError extends Error {
   constructor(
-    readonly status: number,
+    status: number,
     message: string,
-    readonly kind: NotionApiErrorKind = "http",
+    kind?: ApiErrorKind,
     readonly code?: NotionErrorCode,
     // From Retry-After on a rate limit, in seconds.
     readonly retryAfterSeconds?: number,
   ) {
-    super(message);
-    this.name = "NotionApiError";
+    super(status, message, kind);
   }
 }
+
+const NOTION_API: UpstreamApi = {
+  name: "Notion",
+  error: (status, message, kind) => new NotionApiError(status, message, kind),
+};
 
 // The page or parent is gone, or the integration was never given access to it. Notion answers both
 // the same way so an integration cannot probe for pages it was not shared.
@@ -214,8 +224,6 @@ export function isNotFoundOrRestricted(error: unknown): boolean {
     (error.code === "object_not_found" || error.code === "restricted_resource" || error.status === 404)
   );
 }
-
-// ---- Ids -----------------------------------------------------------------------------------------
 
 const DASHED_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COMPACT_UUID = /^[0-9a-f]{32}$/i;
@@ -251,9 +259,7 @@ function canonicalId(raw: string): string {
   return id;
 }
 
-// ---- REST implementation ----------------------------------------------------------------------
-
-export const NOTION_API_BASE_URL = "https://api.notion.com/v1";
+const NOTION_API_BASE_URL = "https://api.notion.com/v1";
 export const NOTION_API_VERSION = "2022-06-28";
 // Notion's limit on one text object's content.
 const MAX_TEXT_CONTENT = 2_000;
@@ -472,7 +478,7 @@ function toBlock(json: z.infer<typeof blockJson>): NotionBlock {
 }
 
 // Notion caps one text object at 2,000 characters, so longer runs are split (same link on each piece).
-export function richTextJsonOf(runs: readonly NotionRichText[]): unknown[] {
+function richTextJsonOf(runs: readonly NotionRichText[]): unknown[] {
   const items: unknown[] = [];
   for (const run of runs) {
     for (let i = 0; i < run.text.length; i += MAX_TEXT_CONTENT) {
@@ -523,37 +529,16 @@ export class NotionRestClient implements NotionClient {
     };
     if (body !== undefined) headers["Content-Type"] = "application/json";
 
-    const signal = AbortSignal.timeout(this.timeoutMs);
-    let response: Response;
-    let text: string;
-    try {
-      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-        method,
-        headers,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        signal,
-      });
-      text = await response.text();
-    } catch (error) {
-      if (signal.aborted) {
-        throw new NotionApiError(504, `Notion did not answer within ${this.timeoutMs} ms`, "timeout");
-      }
-      throw new NotionApiError(502, `Could not reach Notion: ${(error as Error).message}`, "network");
-    }
-
+    const { response, body: text } = await fetchUpstream(
+      NOTION_API,
+      this.fetchImpl,
+      `${this.baseUrl}${path}`,
+      { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) },
+      this.timeoutMs,
+      (res) => res.text(),
+    );
     if (!response.ok) throw errorFromResponse(response, text);
-
-    let json: unknown;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      throw new NotionApiError(502, `Notion answered ${method} ${path} with a body that is not JSON`, "network");
-    }
-    const parsed = schema.safeParse(json);
-    if (!parsed.success) {
-      throw new NotionApiError(502, `Notion answered ${method} ${path} in an unexpected shape`, "network");
-    }
-    return parsed.data;
+    return parseJsonBody(NOTION_API, `${method} ${path}`, text, schema);
   }
 
   async search(params: { query: string; filter?: "page" | "database"; pageSize: number; startCursor?: string }) {
@@ -646,8 +631,7 @@ export class NotionRestClient implements NotionClient {
   }
 }
 
-// Notion's error body is { object: "error", status, code, message }. The message is kept short and the
-// token never appears in it (it is only ever in the request headers).
+// Notion's error body is { object: "error", status, code, message }.
 function errorFromResponse(response: Response, text: string): NotionApiError {
   let message = "";
   let code: NotionErrorCode | undefined;
@@ -660,7 +644,7 @@ function errorFromResponse(response: Response, text: string): NotionApiError {
   } catch {
     // Not JSON: fall back to the status text.
   }
-  message = (message || response.statusText || "Notion request failed").slice(0, MAX_ERROR_MESSAGE_LENGTH);
+  message = errorMessage(NOTION_API, response, message);
   if (response.status === 429 || response.status === 529 || code === "rate_limited" || code === "service_overload") {
     const retryAfter = Number.parseInt(response.headers.get("retry-after") ?? "", 10);
     return new NotionApiError(

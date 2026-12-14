@@ -2,7 +2,14 @@
 // implementation of it. The gateway builds a HubSpotRestClient from the connection's OAuth access token
 // (a public app with refresh tokens); FakeHubSpotClient (fake.ts) stands in for it in tests and the demo.
 import { z } from "zod";
-import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  errorMessage,
+  fetchUpstream,
+  parseJsonBody,
+  UpstreamApiError,
+  type UpstreamApi,
+} from "../http.js";
 
 // HubSpot OAuth scopes (developers.hubspot.com, "Scopes"). Notes are engagements, which HubSpot
 // covers with the contacts scopes; reading deal pipelines is covered by the deals read scope.
@@ -110,20 +117,16 @@ export interface HubSpotClient {
   dealPipelines(): Promise<HubSpotPipeline[]>;
 }
 
-export type HubSpotApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
-
-export class HubSpotApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly kind: HubSpotApiErrorKind = "http",
-  ) {
-    super(message);
-    this.name = "HubSpotApiError";
-  }
+export class HubSpotApiError extends UpstreamApiError {
+  override name = "HubSpotApiError";
 }
 
-export const HUBSPOT_API_BASE_URL = "https://api.hubapi.com";
+const HUBSPOT_API: UpstreamApi = {
+  name: "HubSpot",
+  error: (status, message, kind) => new HubSpotApiError(status, message, kind),
+};
+
+const HUBSPOT_API_BASE_URL = "https://api.hubapi.com";
 
 export interface HubSpotRestClientOptions {
   getAccessToken: () => string | Promise<string>;
@@ -172,7 +175,7 @@ function toStage(json: z.infer<typeof stageJson>): HubSpotStage {
   return { id: json.id, label: json.label, archived: json.archived, isClosed: closed === true || closed === "true" };
 }
 
-export class HubSpotRestClient implements HubSpotClient {
+class HubSpotRestClient implements HubSpotClient {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
@@ -194,39 +197,16 @@ export class HubSpotRestClient implements HubSpotClient {
     const headers: Record<string, string> = { Accept: "application/json", Authorization: `Bearer ${token}` };
     if (body !== undefined) headers["Content-Type"] = "application/json";
 
-    const signal = AbortSignal.timeout(this.timeoutMs);
-    let response: Response;
-    let text: string;
-    try {
-      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-        method,
-        headers,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        signal,
-      });
-      text = await response.text();
-    } catch (error) {
-      if (signal.aborted) {
-        throw new HubSpotApiError(504, `HubSpot did not answer within ${this.timeoutMs} ms`, "timeout");
-      }
-      throw new HubSpotApiError(502, `Could not reach HubSpot: ${(error as Error).message}`, "network");
-    }
-
+    const { response, body: text } = await fetchUpstream(
+      HUBSPOT_API,
+      this.fetchImpl,
+      `${this.baseUrl}${path}`,
+      { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) },
+      this.timeoutMs,
+      (res) => res.text(),
+    );
     if (!response.ok) throw errorFromResponse(response, text);
-
-    let json: unknown = null;
-    if (response.status !== 204 && text !== "") {
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new HubSpotApiError(502, `HubSpot answered ${method} with a body that is not JSON`, "network");
-      }
-    }
-    const parsed = schema.safeParse(json);
-    if (!parsed.success) {
-      throw new HubSpotApiError(502, `HubSpot answered ${method} in an unexpected shape`, "network");
-    }
-    return parsed.data;
+    return parseJsonBody(HUBSPOT_API, method, text, schema);
   }
 
   async search(objectType: HubSpotObjectType, params: HubSpotSearchParams): Promise<HubSpotSearchResult> {
@@ -312,7 +292,7 @@ function errorFromResponse(response: Response, text: string): HubSpotApiError {
   } catch {
     // Not JSON: fall back to the status text.
   }
-  message = (message || response.statusText || "HubSpot request failed").slice(0, MAX_ERROR_MESSAGE_LENGTH);
+  message = errorMessage(HUBSPOT_API, response, message);
   if (response.status === 429 || errorType === "RATE_LIMIT" || errorType === "RATE_LIMITS") {
     return new HubSpotApiError(429, `HubSpot rate limit: ${message}`, "rate_limited");
   }

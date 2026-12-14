@@ -108,7 +108,7 @@ type AnyNode = FakePage | FakeDatabase | FakeBlock;
 
 const FAKE_CLOCK = "2026-12-01T12:00:00.000Z";
 const SEED_CLOCK = "2026-11-20T09:00:00.000Z";
-export const FAKE_NOTION_WORKSPACE_HOST = "acme.notion.site";
+const FAKE_NOTION_WORKSPACE_HOST = "acme.notion.site";
 
 function slug(title: string): string {
   return (
@@ -240,8 +240,6 @@ export class FakeNotionClient implements NotionClient {
     return node;
   }
 
-  // ---- Inspection, for tests and the demo ----
-
   get writes(): readonly FakeNotionWrite[] {
     return [...this.writeLog];
   }
@@ -268,8 +266,6 @@ export class FakeNotionClient implements NotionClient {
     if (!page || page.object !== "page") throw new Error(`No page ${pageId}`);
     page.published = published;
   }
-
-  // ---- Access ----
 
   // Shared directly, or under something shared.
   private accessible(node: AnyNode): boolean {
@@ -344,8 +340,6 @@ export class FakeNotionClient implements NotionClient {
       ...(node.checked !== undefined ? { checked: node.checked } : {}),
     };
   }
-
-  // ---- NotionClient ----
 
   async search(params: { query: string; filter?: "page" | "database"; pageSize: number; startCursor?: string }) {
     const query = params.query.trim().toLowerCase();

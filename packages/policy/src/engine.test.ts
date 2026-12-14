@@ -245,3 +245,45 @@ describe("policy jsonpath safety", () => {
     expect(payload).toEqual({ user: { ssn: "[X]" }, items: [{ token: "[X]" }, { token: "[X]" }] });
   });
 });
+
+describe("comparison operators", () => {
+  // Whether a deny rule with one condition on $.v matches the payload { v }.
+  function matches(operator: string, value: unknown, v: unknown): boolean {
+    const policies = toLoadedPolicies([
+      row("p", doc("p", "allow", [{ id: "r", match: [{ jsonpath: "$.v", operator, value }], effect: "deny" }])),
+    ]);
+    return evaluate(policies, { v }).decision.effect === "deny";
+  }
+
+  it.each([
+    ["greater_than", 10, 11, true],
+    ["greater_than", 10, 10, false],
+    ["greater_than", "10", "11", true],
+    ["greater_than", 10, " ", false],
+    ["greater_than", 10, "abc", false],
+    ["greater_than", "x", 11, false],
+    ["greater_than", 10, [20], false],
+    ["greater_than_or_equal", 10, 10, true],
+    ["greater_than_or_equal", 10, 9, false],
+    ["less_than", 10, 9, true],
+    ["less_than", 10, 10, false],
+    ["less_than", 10, true, false],
+    ["less_than_or_equal", 10, 10, true],
+    ["less_than_or_equal", 10, 11, false],
+    ["length_greater_than", 2, "abc", true],
+    ["length_greater_than", 3, "abc", false],
+    ["length_greater_than", "2", "abc", true],
+    ["length_greater_than", "x", "abc", false],
+    ["length_greater_than", 0, 123, false],
+    ["length_greater_than", 1, ["a", "b"], true],
+    ["length_less_than", 4, "abc", true],
+    ["length_less_than", 3, "abc", false],
+    ["hostname_in", "acme.com", "https://acme.com/x", true],
+    ["hostname_in", ["evil.com", "acme.com"], "https://acme.com/x", true],
+    ["hostname_in", "acme.com", "https://sub.acme.com/x", false],
+    ["hostname_in", "acme.com", "acme.com", false],
+    ["hostname_in", "acme.com", 7, false],
+  ])("%s %j against %j: %s", (operator, value, v, expected) => {
+    expect(matches(operator, value, v)).toBe(expected);
+  });
+});

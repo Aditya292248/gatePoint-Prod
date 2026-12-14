@@ -33,10 +33,8 @@ const CONNECTOR_ID = "notion";
 
 const defineNotionAction = actionDefiner<NotionClient>();
 
-// ---- Argument schemas --------------------------------------------------------------------------
-
 // A page or database id: a UUID with or without dashes, or a Notion URL. Parsed to the dashed form.
-export const notionIdSchema = z
+const notionIdSchema = z
   .string()
   .max(2_000)
   .transform((value, ctx) => {
@@ -62,8 +60,6 @@ const titleSchema = z
 const MAX_PAGE_TEXT_LENGTH = 100_000;
 // How far up the parent chain the walk goes before giving up (and failing closed).
 export const MAX_ANCESTOR_DEPTH = 64;
-
-// ---- Where a page sits ---------------------------------------------------------------------------
 
 const PARENT_TYPES = ["workspace", "page", "database"] as const;
 type ParentType = (typeof PARENT_TYPES)[number];
@@ -245,8 +241,6 @@ function writtenRuns(blocks: readonly BlockArg[], title?: string): NotionRichTex
   return title === undefined ? runs : [...parseInlineLinks(title), ...runs];
 }
 
-// ---- notion.search -----------------------------------------------------------------------------
-
 const searchResultSchema = z.object({
   id: z.string(),
   object: z.enum(["page", "database"]),
@@ -305,8 +299,6 @@ export const searchNotion = defineNotionAction({
     };
   },
 });
-
-// ---- notion.get_page ---------------------------------------------------------------------------
 
 const blockResultSchema = z.object({
   id: z.string(),
@@ -390,8 +382,6 @@ export const getNotionPage = defineNotionAction({
   },
 });
 
-// ---- notion.create_page ------------------------------------------------------------------------
-
 const contentSchema = z.array(blockArgSchema).max(MAX_BLOCKS_PER_WRITE);
 
 export const createNotionPage = defineNotionAction({
@@ -447,8 +437,6 @@ export const createNotionPage = defineNotionAction({
   },
 });
 
-// ---- notion.append_blocks ----------------------------------------------------------------------
-
 export const appendNotionBlocks = defineNotionAction({
   id: "notion.append_blocks",
   connectorId: CONNECTOR_ID,
@@ -486,8 +474,6 @@ export const appendNotionBlocks = defineNotionAction({
     return { pageId: args.pageId, blockIds: blocks.map((block) => block.id) };
   },
 });
-
-// ---- notion.archive_page -----------------------------------------------------------------------
 
 export const archiveNotionPage = defineNotionAction({
   id: "notion.archive_page",

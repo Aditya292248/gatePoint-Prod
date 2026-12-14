@@ -32,7 +32,7 @@ const GRAPH_DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "fri
 
 // The demo's id for one occurrence of a series: "<series id>-<start date, UTC, as YYYYMMDD>". Graph's own
 // occurrence ids are opaque; nothing parses these.
-export function outlookCalendarOccurrenceId(seriesId: string, start: Date): string {
+function outlookCalendarOccurrenceId(seriesId: string, start: Date): string {
   return `${seriesId}-${start.toISOString().slice(0, 10).replace(/-/g, "")}`;
 }
 

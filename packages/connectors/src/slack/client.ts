@@ -6,7 +6,7 @@
 // turns each into a SlackApiError with an HTTP-style status, so the gateway reads it like any other
 // connector's error.
 import { z } from "zod";
-import { DEFAULT_TIMEOUT_MS, DEFAULT_USER_AGENT } from "../http.js";
+import { DEFAULT_TIMEOUT_MS, DEFAULT_USER_AGENT, UpstreamApiError, type ApiErrorKind } from "../http.js";
 
 // Slack user scopes (docs.slack.dev, each method's "Scopes" section). One scope per conversation
 // type for reading and listing: channels (public), groups (private), im (DMs), mpim (group DMs).
@@ -159,22 +159,21 @@ export interface SlackClient {
   groupDmMembers(channelId: string): Promise<string[]>;
 }
 
-export type SlackApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
+// An upstream failure. `status` is HTTP-style, as Slack answers most failures with 200 and ok: false:
+// 400 for input Slack refused, 401 for a bad, expired or revoked token, 403 for a missing scope or a
+// conversation the user may not post in, 404 for an unknown conversation, message or user, 409 for a
+// reaction already added, 502 when Slack failed itself. `code` is Slack's own error string
+// ("channel_not_found", ...) when it sent one.
+export class SlackApiError extends UpstreamApiError {
+  override name = "SlackApiError";
 
-// An upstream failure. `status` is an HTTP-style status: 400 for input Slack refused, 401 for a bad,
-// expired or revoked token, 403 for a missing scope or a conversation the user may not post in, 404
-// for an unknown conversation, message or user, 409 for a reaction already added, 429 for a rate
-// limit, 504 for a timeout and 502 when Slack could not be reached or failed itself. `code` is
-// Slack's own error string ("channel_not_found", ...) when it sent one.
-export class SlackApiError extends Error {
   constructor(
-    readonly status: number,
+    status: number,
     message: string,
-    readonly kind: SlackApiErrorKind = "http",
+    kind?: ApiErrorKind,
     readonly code?: string,
   ) {
-    super(message);
-    this.name = "SlackApiError";
+    super(status, message, kind);
   }
 }
 
@@ -213,8 +212,6 @@ export function slackError(method: string, code: string): SlackApiError {
   if (UPSTREAM_FAILURE_CODES.has(code)) return new SlackApiError(502, message, "network", code);
   return new SlackApiError(400, message, "http", code);
 }
-
-// ---- Web API implementation ---------------------------------------------------------------------
 
 export const SLACK_API_URL = "https://slack.com/api";
 // Channel names are looked up through conversations.list, at most this many pages of 200.
@@ -309,7 +306,7 @@ const searchMatchJson = z
 
 const cursorJson = z.object({ next_cursor: z.string().optional() }).passthrough().optional();
 
-export function toSlackChannel(json: z.infer<typeof channelJson>): SlackChannel {
+function toSlackChannel(json: z.infer<typeof channelJson>): SlackChannel {
   const kind: SlackChannelKind = json.is_im
     ? "im"
     : json.is_mpim

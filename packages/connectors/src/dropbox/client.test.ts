@@ -1,20 +1,18 @@
 // The Dropbox REST client against a local stand-in for both Dropbox hosts: auth header, endpoints, JSON
 // bodies, the Dropbox-API-Arg header, the download size cap, response mapping, error mapping and the
 // timeout. Nothing here reaches Dropbox.
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { deriveFacts } from "../types.js";
+import { json, startUpstream, stopUpstream, type RecordedRequest } from "../testServer.js";
 import { dropboxShareLink } from "./actions.js";
 import { dropboxConnector } from "./manifest.js";
 import { createDropboxClient, DropboxApiError, dropboxApiArg, type DropboxClient } from "./client.js";
 
-interface Recorded {
-  method: string;
+interface Recorded extends Omit<RecordedRequest, "body"> {
   path: string;
-  headers: IncomingMessage["headers"];
   body: Buffer;
 }
 
@@ -24,11 +22,6 @@ let server: Server;
 let baseUrl: string;
 let requests: Recorded[];
 let handler: Handler;
-
-function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
-  res.writeHead(status, { "Content-Type": "application/json", ...headers });
-  res.end(JSON.stringify(body));
-}
 
 function dropboxError(res: ServerResponse, status: number, summary: string, headers: Record<string, string> = {}) {
   json(res, status, { error_summary: summary, error: { ".tag": summary.split("/")[0] } }, headers);
@@ -49,28 +42,14 @@ const FOLDER = { ".tag": "folder", id: "id:folder1", name: "Work", path_lower: "
 beforeEach(async () => {
   requests = [];
   handler = (_req, res) => dropboxError(res, 409, "path/not_found/..");
-  server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
-      const recorded = {
-        method: req.method ?? "",
-        path: new URL(req.url ?? "/", "http://localhost").pathname,
-        headers: req.headers,
-        body: Buffer.concat(chunks),
-      };
-      requests.push(recorded);
-      handler(recorded, res);
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  ({ server, origin: baseUrl } = await startUpstream((req, res) => {
+    const recorded = { ...req, path: new URL(req.url, "http://localhost").pathname, body: req.bytes };
+    requests.push(recorded);
+    handler(recorded, res);
+  }));
 });
 
-afterEach(async () => {
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
-});
+afterEach(() => stopUpstream(server));
 
 function client(options: { timeoutMs?: number; token?: () => string } = {}): DropboxClient {
   return createDropboxClient({

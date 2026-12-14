@@ -62,11 +62,11 @@ export interface JiraSeed {
 }
 
 export const JIRA_DEMO_TENANT_DOMAINS: readonly string[] = DEMO_TENANT_DOMAINS;
-export const JIRA_DEMO_VIEWER_EMAIL = "alice@acme.com";
-export const JIRA_DEMO_COLLEAGUE_EMAIL = "bob@acme.com";
+const JIRA_DEMO_VIEWER_EMAIL = "alice@acme.com";
+const JIRA_DEMO_COLLEAGUE_EMAIL = "bob@acme.com";
 export const JIRA_DEMO_OUTSIDE_EMAIL = "eve@contractor.example";
-export const JIRA_DEMO_ENGINEERING_PROJECT = "ENG";
-export const JIRA_DEMO_SECURITY_PROJECT = "SEC";
+const JIRA_DEMO_ENGINEERING_PROJECT = "ENG";
+const JIRA_DEMO_SECURITY_PROJECT = "SEC";
 // An issue whose description tries to instruct the agent.
 export const JIRA_DEMO_INJECTION_ISSUE = "ENG-3";
 

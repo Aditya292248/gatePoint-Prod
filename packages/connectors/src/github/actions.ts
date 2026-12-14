@@ -20,13 +20,11 @@ const CONNECTOR_ID = "github";
 
 const defineGitHubAction = actionDefiner<GitHubClient>();
 
-// ---- Argument schemas --------------------------------------------------------------------------
-
 // GitHub's own rules: an owner is 1-39 letters, digits and single hyphens; a repository name is up to
 // 100 of [A-Za-z0-9._-] and never "." or "..".
 const REPO_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}\/[A-Za-z0-9._-]{1,100}$/;
 
-export const repoSchema = z
+const repoSchema = z
   .string()
   .regex(REPO_PATTERN, 'Expected a repository as "owner/name", for example "acme/web"')
   .refine((value) => !/\/\.{1,2}$/.test(value), "Expected a repository name, not . or ..")
@@ -43,7 +41,7 @@ function hasControlCharacter(value: string): boolean {
 
 // git check-ref-format, plus no "refs/" prefix and no "HEAD": a plain branch name such as
 // "main" or "feature/login".
-export function isValidBranchName(name: string): boolean {
+function isValidBranchName(name: string): boolean {
   if (name.length === 0 || name.length > 255) return false;
   // Control characters, space and the characters git forbids in ref names.
   if (hasControlCharacter(name) || /[ ~^:?*[\\]/.test(name)) return false;
@@ -53,19 +51,19 @@ export function isValidBranchName(name: string): boolean {
   return name.split("/").every((segment) => segment !== "" && !segment.startsWith("."));
 }
 
-export const branchSchema = z
+const branchSchema = z
   .string()
   .max(255)
   .refine(isValidBranchName, 'Expected a branch name such as "main" or "feature/login"');
 
 // A file in the repository: relative, "/"-separated, with no empty, "." or ".." segments.
-export function isValidFilePath(path: string): boolean {
+function isValidFilePath(path: string): boolean {
   if (path.length === 0 || path.length > 1024) return false;
   if (hasControlCharacter(path) || path.includes("\\")) return false;
   return path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
 
-export const filePathSchema = z
+const filePathSchema = z
   .string()
   .max(1024)
   .refine(isValidFilePath, 'Expected a file path inside the repository, such as "src/index.ts" (no leading /)');
@@ -86,12 +84,10 @@ const MAX_ISSUE_BODY_LENGTH = 4_000;
 // The largest file github.commit_file writes, in UTF-8 bytes.
 const MAX_COMMIT_BYTES = 1_000_000;
 
-export function splitRepo(repo: string): GitHubRepoRef {
+function splitRepo(repo: string): GitHubRepoRef {
   const slash = repo.indexOf("/");
   return { owner: repo.slice(0, slash), repo: repo.slice(slash + 1) };
 }
-
-// ---- Upstream facts ----------------------------------------------------------------------------
 
 // What `lookup` reads from GitHub for the repository an action names.
 const repoUpstreamSchema = z.object({
@@ -123,7 +119,7 @@ function repoUpstream(actionId: string, ctx: DeriveContext): GitHubRepoUpstream 
 
 // Branch names compare case-insensitively, so "Main" counts as the default branch "main": a rule on
 // the default branch then errs toward applying.
-export function isDefaultBranch(branch: string, defaultBranch: string): boolean {
+function isDefaultBranch(branch: string, defaultBranch: string): boolean {
   return branch.toLowerCase() === defaultBranch.toLowerCase();
 }
 
@@ -171,8 +167,6 @@ const WORKFLOW_FACTS = {
   },
 } as const satisfies Record<string, FactDeclaration>;
 
-// ---- github.list_repos -------------------------------------------------------------------------
-
 const repoSummarySchema = z.object({
   repo: z.string(),
   defaultBranch: z.string(),
@@ -219,8 +213,6 @@ export const listRepos = defineGitHubAction({
     };
   },
 });
-
-// ---- github.get_file ---------------------------------------------------------------------------
 
 // The file's text, or null for binary content (a NUL byte or invalid UTF-8).
 function decodeText(contentBase64: string): string | null {
@@ -289,8 +281,6 @@ export const getFile = defineGitHubAction({
     };
   },
 });
-
-// ---- github.search_issues ----------------------------------------------------------------------
 
 const issueSummarySchema = z.object({
   repo: z.string(),
@@ -368,8 +358,6 @@ export const searchIssues = defineGitHubAction({
   },
 });
 
-// ---- github.create_issue -----------------------------------------------------------------------
-
 export const createIssue = defineGitHubAction({
   id: "github.create_issue",
   connectorId: CONNECTOR_ID,
@@ -406,8 +394,6 @@ export const createIssue = defineGitHubAction({
   },
 });
 
-// ---- github.comment_issue ----------------------------------------------------------------------
-
 export const commentIssue = defineGitHubAction({
   id: "github.comment_issue",
   connectorId: CONNECTOR_ID,
@@ -442,8 +428,6 @@ export const commentIssue = defineGitHubAction({
   },
 });
 
-// ---- Branch targets ----------------------------------------------------------------------------
-
 // Where a branch write lands: the repository GitHub named in lookup, and the branch the agent named or,
 // when it named none, the default branch lookup read. It is the same branch the target_branch fact
 // holds, so the write lands where policy decided even if the default branch changes before it runs.
@@ -472,8 +456,6 @@ function decidedBranchTarget(
   }
   return parsed.data;
 }
-
-// ---- github.create_pull_request ----------------------------------------------------------------
 
 export const createPullRequest = defineGitHubAction({
   id: "github.create_pull_request",
@@ -523,8 +505,6 @@ export const createPullRequest = defineGitHubAction({
     return { repo: args.repo, number: pull.number, base, htmlUrl: pull.htmlUrl };
   },
 });
-
-// ---- github.commit_file ------------------------------------------------------------------------
 
 export const commitFile = defineGitHubAction({
   id: "github.commit_file",
@@ -610,8 +590,6 @@ export const commitFile = defineGitHubAction({
     };
   },
 });
-
-// ---- github.delete_branch ----------------------------------------------------------------------
 
 export const deleteBranch = defineGitHubAction({
   id: "github.delete_branch",

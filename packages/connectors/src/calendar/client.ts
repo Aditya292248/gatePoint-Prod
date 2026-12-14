@@ -2,7 +2,14 @@
 // fetch-based implementation of it. The gateway builds a CalendarRestClient from the user's Google
 // access token; FakeCalendarClient (fake.ts) stands in for it in tests and the demo.
 import { z } from "zod";
-import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  fetchUpstream,
+  googleApiError,
+  parseJsonBody,
+  UpstreamApiError,
+  type UpstreamApi,
+} from "../http.js";
 
 // OAuth scopes, listed per action the way Gmail lists its own. Both are narrower than the full
 // `calendar` scope: neither can change calendar settings, sharing or the calendar list.
@@ -99,25 +106,17 @@ export interface CalendarClient {
   deleteEvent(params: { calendarId: string; eventId: string; sendUpdates: CalendarSendUpdates }): Promise<void>;
 }
 
-export type CalendarApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
-
-// An upstream failure. `status` is Google's HTTP status (404 for an unknown event, 410 for a deleted
-// one, 400 for an invalid event), 429 for a rate limit (Google sends 403 or 429), 504 for a timeout
-// and 502 when Google could not be reached or answered with something that is not the API.
-export class CalendarApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly kind: CalendarApiErrorKind = "http",
-  ) {
-    super(message);
-    this.name = "CalendarApiError";
-  }
+// An upstream failure: 404 for an unknown event, 410 for a deleted one, 400 for an invalid event.
+export class CalendarApiError extends UpstreamApiError {
+  override name = "CalendarApiError";
 }
 
-// ---- REST implementation ----------------------------------------------------------------------
+const CALENDAR_API: UpstreamApi = {
+  name: "Google Calendar",
+  error: (status, message, kind) => new CalendarApiError(status, message, kind),
+};
 
-export const CALENDAR_API_BASE_URL = "https://www.googleapis.com/calendar/v3";
+const CALENDAR_API_BASE_URL = "https://www.googleapis.com/calendar/v3";
 // Google's reasons for a 403 that is really a rate limit.
 const RATE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"]);
 
@@ -216,39 +215,16 @@ export class CalendarRestClient implements CalendarClient {
     const headers: Record<string, string> = { Accept: "application/json", Authorization: `Bearer ${token}` };
     if (body !== undefined) headers["Content-Type"] = "application/json";
 
-    const signal = AbortSignal.timeout(this.timeoutMs);
-    let response: Response;
-    let text: string;
-    try {
-      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-        method,
-        headers,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        signal,
-      });
-      text = await response.text();
-    } catch (error) {
-      if (signal.aborted) {
-        throw new CalendarApiError(504, `Google Calendar did not answer within ${this.timeoutMs} ms`, "timeout");
-      }
-      throw new CalendarApiError(502, `Could not reach Google Calendar: ${(error as Error).message}`, "network");
-    }
-
-    if (!response.ok) throw errorFromResponse(response, text);
-
-    let json: unknown = null;
-    if (response.status !== 204 && text !== "") {
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new CalendarApiError(502, `Google Calendar answered ${method} with a body that is not JSON`, "network");
-      }
-    }
-    const parsed = schema.safeParse(json);
-    if (!parsed.success) {
-      throw new CalendarApiError(502, `Google Calendar answered ${method} in an unexpected shape`, "network");
-    }
-    return parsed.data;
+    const { response, body: text } = await fetchUpstream(
+      CALENDAR_API,
+      this.fetchImpl,
+      `${this.baseUrl}${path}`,
+      { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) },
+      this.timeoutMs,
+      (res) => res.text(),
+    );
+    if (!response.ok) throw googleApiError(CALENDAR_API, response, text, RATE_LIMIT_REASONS);
+    return parseJsonBody(CALENDAR_API, method, text, schema);
   }
 
   async listEvents(params: {
@@ -304,27 +280,6 @@ export class CalendarRestClient implements CalendarClient {
     const query = new URLSearchParams({ sendUpdates: params.sendUpdates });
     await this.request("DELETE", `${eventsPath(params.calendarId, params.eventId)}?${query}`, z.null());
   }
-}
-
-// Google's error body is { error: { code, message, errors: [{ reason }], status } }. The message is
-// kept short and the token never appears in it (it is only ever in the request headers).
-function errorFromResponse(response: Response, text: string): CalendarApiError {
-  let message = "";
-  let reasons: string[] = [];
-  try {
-    const json = JSON.parse(text) as { error?: { message?: unknown; errors?: { reason?: unknown }[] } };
-    if (typeof json.error?.message === "string") message = json.error.message;
-    if (Array.isArray(json.error?.errors)) {
-      reasons = json.error.errors.map((e) => e?.reason).filter((r): r is string => typeof r === "string");
-    }
-  } catch {
-    // Not JSON: fall back to the status text.
-  }
-  message = (message || response.statusText || "Google Calendar request failed").slice(0, MAX_ERROR_MESSAGE_LENGTH);
-  const rateLimited =
-    response.status === 429 || (response.status === 403 && reasons.some((r) => RATE_LIMIT_REASONS.has(r)));
-  if (rateLimited) return new CalendarApiError(429, `Google Calendar rate limit: ${message}`, "rate_limited");
-  return new CalendarApiError(response.status, message);
 }
 
 // The REST client the gateway registers for the calendar connector.

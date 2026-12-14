@@ -8,7 +8,7 @@
 // account is the same on every run.
 import type { SeedRepo } from "./fake.js";
 
-export const GITHUB_DEMO_OWNER = "acme";
+const GITHUB_DEMO_OWNER = "acme";
 // The private app repository the injection targets.
 export const GITHUB_DEMO_REPO = "acme/web";
 // A public repository, so visibility rules have both kinds to act on.

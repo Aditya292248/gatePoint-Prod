@@ -23,6 +23,8 @@ export type PolicyLayer = "admin" | "self";
  */
 export type DecisionLayer = "default" | "person" | "agent" | "self";
 
+type DecisionEffect = "allow" | "deny" | "require_approval";
+
 export interface LoadedPolicy {
   dbId: string;
   tenantId: string;
@@ -34,7 +36,7 @@ export interface LoadedPolicy {
   version: number;
   identifier: string;
   name: string;
-  defaultEffect: "allow" | "deny" | "require_approval";
+  defaultEffect: DecisionEffect;
   ruleSet: PolicyDocument["rules"];
   document: PolicyDocument | null;
   // Set when the stored policyJson failed validation; evaluation then fails closed.
@@ -71,7 +73,7 @@ export interface PolicyEvaluationContext {
 
 export interface EvaluationResult {
   decision: {
-    effect: "allow" | "deny" | "require_approval";
+    effect: DecisionEffect;
     reason?: string;
     policy?: LoadedPolicy;
     rule?: PolicyRule;
@@ -81,7 +83,7 @@ export interface EvaluationResult {
   redactions: AppliedRedaction[];
 }
 
-const EFFECT_PRIORITY: Record<"allow" | "deny" | "require_approval", number> = {
+const EFFECT_PRIORITY: Record<DecisionEffect, number> = {
   allow: 0,
   require_approval: 1,
   deny: 2,
@@ -90,35 +92,33 @@ const EFFECT_PRIORITY: Record<"allow" | "deny" | "require_approval", number> = {
 class InvalidRegexError extends Error {}
 class InvalidJsonPathError extends Error {}
 
-function normalizePhase(rule: PolicyRule): ("request" | "response")[] {
-  if (rule.phase === "both") {
-    return ["request", "response"];
-  }
-
-  return [rule.phase];
-}
-
-function ensureArray(value: unknown): unknown[] {
-  if (Array.isArray(value)) {
-    return value;
-  }
-
-  return [value];
-}
+const ensureArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : [value]);
 
 function toNumber(value: unknown): number | undefined {
-  if (typeof value === "number") {
-    return value;
-  }
-
+  if (typeof value === "number") return value;
   if (typeof value === "string" && value.trim() !== "") {
     const parsed = Number(value);
-    if (!Number.isNaN(parsed)) {
-      return parsed;
-    }
+    if (!Number.isNaN(parsed)) return parsed;
   }
-
   return undefined;
+}
+
+// Whether any value and the condition's value are both numbers (or numeric strings) that `compare` holds for.
+function compareNumbers(values: unknown[], expected: unknown, compare: (value: number, target: number) => boolean) {
+  return values.some((value) => {
+    const numeric = toNumber(value);
+    const target = toNumber(expected);
+    return numeric !== undefined && target !== undefined && compare(numeric, target);
+  });
+}
+
+// Whether any value is a string or array whose length `compare` holds for against the condition's value.
+function compareLengths(values: unknown[], expected: unknown, compare: (length: number, target: number) => boolean) {
+  const target = toNumber(expected);
+  return (
+    target !== undefined &&
+    values.some((value) => (typeof value === "string" || Array.isArray(value)) && compare(value.length, target))
+  );
 }
 
 function getValues(condition: PolicyRuleMatchCondition, payload: Record<string, unknown>): unknown[] {
@@ -131,30 +131,28 @@ function getValues(condition: PolicyRuleMatchCondition, payload: Record<string, 
 }
 
 function hostnameFromValue(value: unknown): string | null {
-  if (typeof value !== "string") {
-    return null;
-  }
-
+  if (typeof value !== "string") return null;
   try {
-    const url = new URL(value);
-    return url.hostname;
+    return new URL(value).hostname;
   } catch {
     return null;
   }
 }
 
-/** DEBUG_POLICIES=true logs each policy, rule and condition the engine evaluates. */
-const debugEnabled = (): boolean => process.env.DEBUG_POLICIES === "true";
+// DEBUG_POLICIES=true logs each policy, rule and condition the engine evaluates. The message is built
+// only when it is logged.
+function debugLog(message: () => string): void {
+  if (process.env.DEBUG_POLICIES === "true") console.log(`[PolicyEngine] ${message()}`);
+}
 
 function matchesCondition(condition: PolicyRuleMatchCondition, payload: Record<string, unknown>): boolean {
   const values = getValues(condition, payload);
 
-  if (debugEnabled()) {
-    console.log(
-      `[PolicyEngine] Condition check: JSONPath="${condition.jsonpath}", Operator="${condition.operator}", Value=${JSON.stringify(condition.value)}`,
-    );
-    console.log(`[PolicyEngine] Extracted values: ${JSON.stringify(values)}`);
-  }
+  debugLog(
+    () =>
+      `Condition check: JSONPath="${condition.jsonpath}", Operator="${condition.operator}", Value=${JSON.stringify(condition.value)}`,
+  );
+  debugLog(() => `Extracted values: ${JSON.stringify(values)}`);
 
   switch (condition.operator) {
     case "exists":
@@ -180,15 +178,8 @@ function matchesCondition(condition: PolicyRuleMatchCondition, payload: Record<s
       );
     case "contains":
       return values.some((value) => {
-        if (typeof condition.value === "string" && typeof value === "string") {
-          return value.includes(condition.value);
-        }
-
-        if (Array.isArray(value)) {
-          return value.includes(condition.value);
-        }
-
-        return false;
+        if (typeof condition.value === "string" && typeof value === "string") return value.includes(condition.value);
+        return Array.isArray(value) && value.includes(condition.value);
       });
     case "contains_any": {
       const checks = ensureArray(condition.values ?? []);
@@ -196,12 +187,7 @@ function matchesCondition(condition: PolicyRuleMatchCondition, payload: Record<s
         if (typeof value === "string") {
           return checks.some((needle) => typeof needle === "string" && value.includes(needle));
         }
-
-        if (Array.isArray(value)) {
-          return checks.some((needle) => value.includes(needle));
-        }
-
-        return false;
+        return Array.isArray(value) && checks.some((needle) => value.includes(needle));
       });
     }
     case "regex": {
@@ -217,63 +203,21 @@ function matchesCondition(condition: PolicyRuleMatchCondition, payload: Record<s
       return values.some((value) => typeof value === "string" && regex.test(value));
     }
     case "greater_than":
-      return values.some((value) => {
-        const numeric = toNumber(value);
-        const target = toNumber(condition.value);
-        return typeof numeric === "number" && typeof target === "number" && numeric > target;
-      });
+      return compareNumbers(values, condition.value, (value, target) => value > target);
     case "greater_than_or_equal":
-      return values.some((value) => {
-        const numeric = toNumber(value);
-        const target = toNumber(condition.value);
-        return typeof numeric === "number" && typeof target === "number" && numeric >= target;
-      });
+      return compareNumbers(values, condition.value, (value, target) => value >= target);
     case "less_than":
-      return values.some((value) => {
-        const numeric = toNumber(value);
-        const target = toNumber(condition.value);
-        return typeof numeric === "number" && typeof target === "number" && numeric < target;
-      });
+      return compareNumbers(values, condition.value, (value, target) => value < target);
     case "less_than_or_equal":
-      return values.some((value) => {
-        const numeric = toNumber(value);
-        const target = toNumber(condition.value);
-        return typeof numeric === "number" && typeof target === "number" && numeric <= target;
-      });
+      return compareNumbers(values, condition.value, (value, target) => value <= target);
     case "length_greater_than":
-      return values.some((value) => {
-        const target = toNumber(condition.value);
-        if (typeof target !== "number") {
-          return false;
-        }
-
-        if (typeof value === "string" || Array.isArray(value)) {
-          return value.length > target;
-        }
-
-        return false;
-      });
+      return compareLengths(values, condition.value, (length, target) => length > target);
     case "length_less_than":
-      return values.some((value) => {
-        const target = toNumber(condition.value);
-        if (typeof target !== "number") {
-          return false;
-        }
-
-        if (typeof value === "string" || Array.isArray(value)) {
-          return value.length < target;
-        }
-
-        return false;
-      });
+      return compareLengths(values, condition.value, (length, target) => length < target);
     case "hostname_in":
       return values.some((value) => {
         const hostname = hostnameFromValue(value);
-        if (!hostname) {
-          return false;
-        }
-
-        return ensureArray(condition.value).some((candidate) => candidate === hostname);
+        return Boolean(hostname) && ensureArray(condition.value).some((candidate) => candidate === hostname);
       });
     case "any_domain_in": {
       const listed = domainSet(condition.values);
@@ -294,43 +238,30 @@ function evaluateRule(
   policy: LoadedPolicy,
   context: PolicyEvaluationContext,
 ): { effect: PolicyEffect; reason?: string; redactions?: AppliedRedaction[] } | undefined {
-  const phases = normalizePhase(rule);
-
-  if (!phases.includes(context.phase)) {
-    if (debugEnabled()) {
-      console.log(
-        `[PolicyEngine] Rule ${rule.id}: Skipping - phase mismatch (rule: ${rule.phase}, context: ${context.phase})`,
-      );
-    }
+  if (rule.phase !== "both" && rule.phase !== context.phase) {
+    debugLog(() => `Rule ${rule.id}: Skipping - phase mismatch (rule: ${rule.phase}, context: ${context.phase})`);
     return undefined;
   }
 
-  if (debugEnabled()) {
-    console.log(`[PolicyEngine] Evaluating rule: ${rule.id} (${policy.identifier})`);
-    console.log(`[PolicyEngine] Rule effect: ${rule.effect}, Phase: ${rule.phase}`);
-    console.log(`[PolicyEngine] Match conditions: ${rule.match.length}`);
-  }
+  debugLog(() => `Evaluating rule: ${rule.id} (${policy.identifier})`);
+  debugLog(() => `Rule effect: ${rule.effect}, Phase: ${rule.phase}`);
+  debugLog(() => `Match conditions: ${rule.match.length}`);
 
   const matches = rule.match.every((condition) => {
     const result = matchesCondition(condition, context.payload);
-    if (debugEnabled()) {
-      console.log(
-        `[PolicyEngine] Condition ${condition.jsonpath} ${condition.operator} ${JSON.stringify(condition.value)}: ${result ? "✓ MATCH" : "✗ NO MATCH"}`,
-      );
-    }
+    debugLog(
+      () =>
+        `Condition ${condition.jsonpath} ${condition.operator} ${JSON.stringify(condition.value)}: ${result ? "✓ MATCH" : "✗ NO MATCH"}`,
+    );
     return result;
   });
 
   if (!matches) {
-    if (debugEnabled()) {
-      console.log(`[PolicyEngine] Rule ${rule.id}: No match - not all conditions satisfied`);
-    }
+    debugLog(() => `Rule ${rule.id}: No match - not all conditions satisfied`);
     return undefined;
   }
 
-  if (debugEnabled()) {
-    console.log(`[PolicyEngine] ✓ Rule ${rule.id} MATCHED! Effect: ${rule.effect}`);
-  }
+  debugLog(() => `✓ Rule ${rule.id} MATCHED! Effect: ${rule.effect}`);
 
   if (rule.effect === "redact") {
     const redactions: AppliedRedaction[] = (rule.redactions ?? []).map((redaction) => ({
@@ -348,33 +279,15 @@ function evaluateRule(
   return { effect: rule.effect, reason: rule.reason };
 }
 
-function applyDefaultEffect(policy: LoadedPolicy): { effect: PolicyEffect; reason?: string } {
-  return {
-    effect: policy.defaultEffect,
-    reason: `Default policy effect (${policy.defaultEffect}) for ${policy.identifier}`,
-  };
-}
-
 // Within a layer: an agent's own policy beats a person's, which beats one for everyone; then a
 // tool's own beats one for every tool; then the higher version.
 function comparePolicySpecificity(a: LoadedPolicy, b: LoadedPolicy): number {
-  const agentScore = Number(Boolean(b.agentId)) - Number(Boolean(a.agentId));
-  if (agentScore !== 0) {
-    return agentScore;
-  }
-
-  const userScore = Number(Boolean(b.userId)) - Number(Boolean(a.userId));
-  if (userScore !== 0) {
-    return userScore;
-  }
-
-  const toolScore = Number(Boolean(b.toolId)) - Number(Boolean(a.toolId));
-  if (toolScore !== 0) {
-    return toolScore;
-  }
-
-  // Higher version takes precedence when specificity is equal
-  return b.version - a.version;
+  return (
+    Number(Boolean(b.agentId)) - Number(Boolean(a.agentId)) ||
+    Number(Boolean(b.userId)) - Number(Boolean(a.userId)) ||
+    Number(Boolean(b.toolId)) - Number(Boolean(a.toolId)) ||
+    b.version - a.version
+  );
 }
 
 // Pure parse step: invalid documents are kept as marked entries, never skipped.
@@ -414,8 +327,7 @@ export function toLoadedPolicies(rows: StoredPolicyRow[]): LoadedPolicy[] {
     };
   });
 
-  // Sort by specificity (agent/tool specificity)
-  return results.sort((a, b) => comparePolicySpecificity(a, b));
+  return results.sort(comparePolicySpecificity);
 }
 
 type CallScope = Pick<PolicyEvaluationContext, "tenantId" | "agentId" | "userId" | "toolId">;
@@ -436,13 +348,7 @@ function appliesToCall(policy: LoadedPolicy, context: CallScope): boolean {
 function mostSpecificPolicy(policies: LoadedPolicy[]): LoadedPolicy {
   return policies.reduce((best, policy) => {
     const order = comparePolicySpecificity(policy, best);
-    if (order < 0) {
-      return policy;
-    }
-    if (order === 0 && EFFECT_PRIORITY[policy.defaultEffect] > EFFECT_PRIORITY[best.defaultEffect]) {
-      return policy;
-    }
-    return best;
+    return order < 0 || (order === 0 && isStricter(policy.defaultEffect, best.defaultEffect)) ? policy : best;
   });
 }
 
@@ -455,7 +361,7 @@ export function decisionLayerOf(policy: LoadedPolicy): DecisionLayer {
 }
 
 /** Whether `candidate` is stricter than `current` (deny > require_approval > allow). */
-function isStricter(candidate: "allow" | "deny" | "require_approval", current: "allow" | "deny" | "require_approval") {
+function isStricter(candidate: DecisionEffect, current: DecisionEffect): boolean {
   return EFFECT_PRIORITY[candidate] > EFFECT_PRIORITY[current];
 }
 
@@ -467,7 +373,7 @@ function isStricter(candidate: "allow" | "deny" | "require_approval", current: "
 //    b. If no rule matched, the request phase uses the default_effect of the layer's most specific
 //       policy only (agent > person > everyone). The response phase has no default: without a
 //       matching rule the response passes (with redactions).
-//    c. Invalid policies, regexes and jsonpaths deny, as before.
+//    c. Invalid policies, regexes and jsonpaths deny.
 // 3. No admin policy means deny. No self policy means the self layer restricts nothing.
 // 4. The stricter of the two layers decides; on a tie the admin layer does (so an Ask both layers
 //    impose is the admin's Ask, which a reviewer decides). A self policy can therefore never let
@@ -480,9 +386,7 @@ export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvalua
     context,
   );
   const selfPolicies = applicable.filter((policy) => policy.layer === "self");
-  if (selfPolicies.length === 0) {
-    return admin;
-  }
+  if (selfPolicies.length === 0) return admin;
 
   const self = evaluateLayer(selfPolicies, policies.length, context);
   const decision = isStricter(self.decision.effect, admin.decision.effect) ? self.decision : admin.decision;
@@ -527,11 +431,10 @@ function evaluateLayerPolicies(
     };
   }
 
-  if (debugEnabled()) {
-    console.log(
-      `[PolicyEngine] Evaluating ${applicable.length} of ${totalPolicies} policy(ies) for tool_id="${context.toolId}", phase="${context.phase}"`,
-    );
-  }
+  debugLog(
+    () =>
+      `Evaluating ${applicable.length} of ${totalPolicies} policy(ies) for tool_id="${context.toolId}", phase="${context.phase}"`,
+  );
 
   if (applicable.length === 0) {
     return {
@@ -544,11 +447,10 @@ function evaluateLayerPolicies(
   }
 
   for (const policy of applicable) {
-    if (debugEnabled()) {
-      console.log(
-        `[PolicyEngine] Processing policy: ${policy.identifier} (${policy.ruleSet.length} rules, default: ${policy.defaultEffect})`,
-      );
-    }
+    debugLog(
+      () =>
+        `Processing policy: ${policy.identifier} (${policy.ruleSet.length} rules, default: ${policy.defaultEffect})`,
+    );
 
     for (const rule of policy.ruleSet) {
       let outcome: ReturnType<typeof evaluateRule>;
@@ -581,9 +483,7 @@ function evaluateLayerPolicies(
           redactions: [],
         };
       }
-      if (!outcome) {
-        continue;
-      }
+      if (!outcome) continue;
 
       // A redact rule adds redactions but does not decide the effect.
       if (outcome.effect === "redact") {
@@ -594,13 +494,10 @@ function evaluateLayerPolicies(
       const effect = outcome.effect;
       const reason = outcome.reason ?? `Policy ${policy.identifier} rule ${rule.id} triggered`;
 
-      if (!decision || EFFECT_PRIORITY[effect] > EFFECT_PRIORITY[decision.effect]) {
+      if (!decision || isStricter(effect, decision.effect)) {
         decision = { effect, reason, policy, rule };
       }
-
-      if (effect === "deny") {
-        return { decision, redactions };
-      }
+      if (effect === "deny") return { decision, redactions };
     }
   }
 
@@ -609,28 +506,23 @@ function evaluateLayerPolicies(
       decision = { effect: "allow", reason: "No response rule matched; defaults apply to requests only" };
     } else {
       const policy = mostSpecificPolicy(applicable);
-      const defaultOutcome = applyDefaultEffect(policy);
       decision = {
-        effect: defaultOutcome.effect === "redact" ? "allow" : defaultOutcome.effect,
-        reason: defaultOutcome.reason,
+        effect: policy.defaultEffect,
+        reason: `Default policy effect (${policy.defaultEffect}) for ${policy.identifier}`,
         policy,
         rule: undefined,
       };
     }
   }
 
-  if (debugEnabled()) {
-    console.log(
-      `[PolicyEngine] Final decision: ${decision.effect.toUpperCase()}${decision.reason ? ` - ${decision.reason}` : ""}`,
-    );
-  }
+  debugLog(() => `Final decision: ${decision.effect.toUpperCase()}${decision.reason ? ` - ${decision.reason}` : ""}`);
 
   return { decision, redactions };
 }
 
 export interface RequestPolicySummary {
   /** The request-phase effect when no rule matches (deny when no policy applies or one is invalid). */
-  defaultEffect: "allow" | "deny" | "require_approval";
+  defaultEffect: DecisionEffect;
   /** The policy that default comes from; undefined when none applies. */
   policy?: LoadedPolicy;
   /**
@@ -643,21 +535,16 @@ export interface RequestPolicySummary {
    * The effects request rules can lead to other than the default, from every applicable policy
    * (rules combine across policies at evaluation), strictest first. Empty when nothing applies.
    */
-  exceptions: Array<"allow" | "deny" | "require_approval">;
+  exceptions: DecisionEffect[];
 }
 
 const EXCEPTION_ORDER = ["deny", "require_approval", "allow"] as const;
 
-type Effect = "allow" | "deny" | "require_approval";
-
 const DENY_EVERYTHING: RequestPolicySummary = { defaultEffect: "deny", hardBlocked: true, exceptions: [] };
 
-/** One layer's summary; null for an empty self layer (it restricts nothing). */
+// One layer's summary: no applicable policy, or an invalid one, denies everything.
 function summarizeLayer(applicable: LoadedPolicy[]): RequestPolicySummary {
-  if (applicable.some((policy) => policy.invalidReason !== undefined)) {
-    return DENY_EVERYTHING;
-  }
-  if (applicable.length === 0) {
+  if (applicable.length === 0 || applicable.some((policy) => policy.invalidReason !== undefined)) {
     return DENY_EVERYTHING;
   }
   const policy = mostSpecificPolicy(applicable);
@@ -672,16 +559,12 @@ function summarizeLayer(applicable: LoadedPolicy[]): RequestPolicySummary {
       (rule) => rule.phase !== "response" && (rule.effect === "allow" || rule.effect === "require_approval"),
     ),
   );
-  return {
-    defaultEffect: policy.defaultEffect,
-    policy,
-    hardBlocked: policy.defaultEffect === "deny" && !escapable,
-    exceptions: policy.defaultEffect === "deny" && !escapable ? [] : exceptions,
-  };
+  const hardBlocked = policy.defaultEffect === "deny" && !escapable;
+  return { defaultEffect: policy.defaultEffect, policy, hardBlocked, exceptions: hardBlocked ? [] : exceptions };
 }
 
 /** The effects a layer can end in: its default and its exceptions. */
-const outcomesOf = (summary: RequestPolicySummary): Effect[] => [summary.defaultEffect, ...summary.exceptions];
+const outcomesOf = (summary: RequestPolicySummary): DecisionEffect[] => [summary.defaultEffect, ...summary.exceptions];
 
 // What evaluatePolicies would do for a tool before seeing any payload: the default effect and
 // whether any request can get past a deny default (a rule that allows or asks may match). With a
@@ -693,17 +576,13 @@ export function summarizeRequestPolicies(
   const applicable = policies.filter((policy) => appliesToCall(policy, context));
   const admin = summarizeLayer(applicable.filter((policy) => policy.layer === "admin"));
   const selfPolicies = applicable.filter((policy) => policy.layer === "self");
-  if (selfPolicies.length === 0 || admin.hardBlocked) {
-    return admin;
-  }
+  if (selfPolicies.length === 0 || admin.hardBlocked) return admin;
 
   const self = summarizeLayer(selfPolicies);
-  if (self.hardBlocked) {
-    return self;
-  }
+  if (self.hardBlocked) return self;
   const winner = isStricter(self.defaultEffect, admin.defaultEffect) ? self : admin;
   // Every pairing of an admin outcome with a self outcome, each resolved strictest-wins.
-  const outcomes = new Set<Effect>();
+  const outcomes = new Set<DecisionEffect>();
   for (const adminEffect of outcomesOf(admin)) {
     for (const selfEffect of outcomesOf(self)) {
       outcomes.add(isStricter(selfEffect, adminEffect) ? selfEffect : adminEffect);
@@ -729,15 +608,8 @@ export function applyRedactionsToPayload(target: Record<string, unknown>, redact
       }) as unknown[];
 
       for (const match of matches) {
-        if (!match || typeof match !== "object") {
-          continue;
-        }
-
-        const candidate = match as {
-          parent?: Record<string, unknown>;
-          parentProperty?: string | number;
-        };
-
+        if (!match || typeof match !== "object") continue;
+        const candidate = match as { parent?: Record<string, unknown>; parentProperty?: string | number };
         if (
           candidate.parent &&
           (typeof candidate.parentProperty === "string" || typeof candidate.parentProperty === "number")

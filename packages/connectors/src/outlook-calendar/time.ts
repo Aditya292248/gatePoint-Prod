@@ -40,7 +40,7 @@ const UTC_NAMES = new Set([
   "coordinated universal time",
 ]);
 
-export function isUtcZone(timeZone: string): boolean {
+function isUtcZone(timeZone: string): boolean {
   return UTC_NAMES.has(timeZone.trim().toLowerCase());
 }
 

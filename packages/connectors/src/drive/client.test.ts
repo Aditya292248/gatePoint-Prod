@@ -1,21 +1,17 @@
 // DriveRestClient against a local stand-in for the Drive API: auth header, paths, query strings, bodies,
 // response mapping, error mapping and the timeout. Nothing here reaches Google.
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { deriveFacts } from "../types.js";
+import { json, startUpstream, stopUpstream, type RecordedRequest } from "../testServer.js";
 import { driveShareFile } from "./actions.js";
 import { createDriveClient, DriveApiError, DriveRestClient, driveSearchQuery } from "./client.js";
 
-interface Recorded {
-  method: string;
-  url: string;
+interface Recorded extends RecordedRequest {
   path: string;
   query: URLSearchParams;
-  headers: IncomingMessage["headers"];
-  body: string;
 }
 
 type Handler = (req: Recorded, res: ServerResponse) => void;
@@ -24,11 +20,6 @@ let server: Server;
 let baseUrl: string;
 let requests: Recorded[];
 let handler: Handler;
-
-function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
-  res.writeHead(status, { "Content-Type": "application/json", ...headers });
-  res.end(JSON.stringify(body));
-}
 
 function googleError(res: ServerResponse, status: number, message: string, reason: string) {
   json(res, status, { error: { code: status, message, errors: [{ reason, message }] } });
@@ -49,31 +40,15 @@ const FILE = {
 beforeEach(async () => {
   requests = [];
   handler = (_req, res) => googleError(res, 404, "File not found: x.", "notFound");
-  server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      const url = new URL(req.url ?? "/", "http://localhost");
-      const recorded = {
-        method: req.method ?? "",
-        url: req.url ?? "",
-        path: url.pathname,
-        query: url.searchParams,
-        headers: req.headers,
-        body,
-      };
-      requests.push(recorded);
-      handler(recorded, res);
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  ({ server, origin: baseUrl } = await startUpstream((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    const recorded = { ...req, path: url.pathname, query: url.searchParams };
+    requests.push(recorded);
+    handler(recorded, res);
+  }));
 });
 
-afterEach(async () => {
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
-});
+afterEach(() => stopUpstream(server));
 
 function client(options: { timeoutMs?: number; token?: () => string } = {}) {
   return new DriveRestClient({

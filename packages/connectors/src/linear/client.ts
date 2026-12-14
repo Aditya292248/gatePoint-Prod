@@ -2,7 +2,15 @@
 // implementation of it. The gateway builds a LinearGraphQLClient from the user's vaulted Linear OAuth
 // token; FakeLinearClient (fake.ts) stands in for it in tests and the demo.
 import { z } from "zod";
-import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH, DEFAULT_USER_AGENT } from "../http.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  DEFAULT_USER_AGENT,
+  errorMessage,
+  fetchUpstream,
+  UpstreamApiError,
+  type ApiErrorKind,
+  type UpstreamApi,
+} from "../http.js";
 
 // Linear OAuth scopes. `read` is needed by every action (the gateway reads the issue and its team before
 // policy runs). `issues:create` covers creating and updating issues and `comments:create` creating
@@ -163,26 +171,27 @@ export interface LinearClient {
   archiveIssue(id: string): Promise<void>;
 }
 
-export type LinearApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
+// An upstream failure. `status` is HTTP-style, as Linear answers most failures with 200 or 400: 400 for
+// input Linear refused, 401 for a bad or revoked token, 403 for a missing scope or team access, 404 for
+// an unknown issue, team, user or project, 429 for a rate or complexity limit. `code` is Linear's
+// extensions.code ("RATELIMITED", "AUTHENTICATION_ERROR", ...) when it sent one.
+export class LinearApiError extends UpstreamApiError {
+  override name = "LinearApiError";
 
-// An upstream failure. `status` is an HTTP-style status: 400 for input Linear refused, 401 for a bad
-// or revoked token, 403 for a missing scope or team access, 404 for an unknown issue, team, user or
-// project, 429 for a rate or complexity limit, 504 for a timeout and 502 when Linear could not be
-// reached or answered with something that is not the API. `code` is Linear's extensions.code
-// ("RATELIMITED", "AUTHENTICATION_ERROR", ...) when it sent one.
-export class LinearApiError extends Error {
   constructor(
-    readonly status: number,
+    status: number,
     message: string,
-    readonly kind: LinearApiErrorKind = "http",
+    kind?: ApiErrorKind,
     readonly code?: string,
   ) {
-    super(message);
-    this.name = "LinearApiError";
+    super(status, message, kind);
   }
 }
 
-// ---- GraphQL implementation --------------------------------------------------------------------
+const LINEAR_API: UpstreamApi = {
+  name: "Linear",
+  error: (status, message, kind) => new LinearApiError(status, message, kind),
+};
 
 export const LINEAR_GRAPHQL_URL = "https://api.linear.app/graphql";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -317,11 +326,11 @@ export class LinearGraphQLClient implements LinearClient {
     schema: T,
   ): Promise<z.output<T>> {
     const token = await this.options.getAccessToken();
-    const signal = AbortSignal.timeout(this.timeoutMs);
-    let response: Response;
-    let text: string;
-    try {
-      response = await this.fetchImpl(this.endpoint, {
+    const { response, body: text } = await fetchUpstream(
+      LINEAR_API,
+      this.fetchImpl,
+      this.endpoint,
+      {
         method: "POST",
         headers: {
           Accept: "application/json",
@@ -330,21 +339,16 @@ export class LinearGraphQLClient implements LinearClient {
           "User-Agent": this.userAgent,
         },
         body: JSON.stringify({ query, variables, operationName: operation }),
-        signal,
-      });
-      text = await response.text();
-    } catch (error) {
-      if (signal.aborted) {
-        throw new LinearApiError(504, `Linear did not answer within ${this.timeoutMs} ms`, "timeout");
-      }
-      throw new LinearApiError(502, `Could not reach Linear: ${(error as Error).message}`, "network");
-    }
+      },
+      this.timeoutMs,
+      (res) => res.text(),
+    );
 
     let json: unknown;
     try {
       json = JSON.parse(text);
     } catch {
-      if (!response.ok) throw errorFromStatus(response, "");
+      if (!response.ok) throw errorFromStatus(response);
       throw new LinearApiError(502, `Linear answered ${operation} with a body that is not JSON`, "network");
     }
 
@@ -354,7 +358,7 @@ export class LinearGraphQLClient implements LinearClient {
     if (body.success && body.data.errors && body.data.errors.length > 0) {
       throw errorFromGraphQL(response, body.data.errors);
     }
-    if (!response.ok) throw errorFromStatus(response, "");
+    if (!response.ok) throw errorFromStatus(response);
     if (!body.success) {
       throw new LinearApiError(502, `Linear answered ${operation} in an unexpected shape`, "network");
     }
@@ -556,8 +560,6 @@ export class LinearGraphQLClient implements LinearClient {
   }
 }
 
-// ---- Error mapping -----------------------------------------------------------------------------
-
 // Linear's extensions.code values, mapped to an HTTP-style status.
 const CODE_STATUS: Record<string, number> = {
   AUTHENTICATION_ERROR: 401,
@@ -570,10 +572,6 @@ const CODE_STATUS: Record<string, number> = {
   INPUT_ERROR: 400,
 };
 
-function shorten(message: string): string {
-  return message.slice(0, MAX_ERROR_MESSAGE_LENGTH);
-}
-
 function isRateLimited(response: Response, codes: readonly string[]): boolean {
   return (
     response.status === 429 ||
@@ -584,13 +582,11 @@ function isRateLimited(response: Response, codes: readonly string[]): boolean {
 }
 
 // Linear answers most failures with HTTP 400 (or 200) and errors[]: the first error's code decides the
-// status. The token never appears in a message (it is only ever in the request headers).
+// status.
 function errorFromGraphQL(response: Response, errors: z.infer<typeof graphQLErrorJson>[]): LinearApiError {
   const codes = errors.map((error) => error.extensions?.code ?? "").filter(Boolean);
   const first = errors[0];
-  const message = shorten(
-    first.extensions?.userPresentableMessage || first.message || response.statusText || "Linear request failed",
-  );
+  const message = errorMessage(LINEAR_API, response, first.extensions?.userPresentableMessage || first.message || "");
   if (isRateLimited(response, codes)) {
     return new LinearApiError(429, `Linear rate limit: ${message}`, "rate_limited", "RATELIMITED");
   }
@@ -607,8 +603,8 @@ function errorFromGraphQL(response: Response, errors: z.infer<typeof graphQLErro
   return new LinearApiError(status, message, "http", code);
 }
 
-function errorFromStatus(response: Response, detail: string): LinearApiError {
-  const message = shorten(detail || response.statusText || "Linear request failed");
+function errorFromStatus(response: Response): LinearApiError {
+  const message = errorMessage(LINEAR_API, response, "");
   if (isRateLimited(response, [])) return new LinearApiError(429, `Linear rate limit: ${message}`, "rate_limited");
   return new LinearApiError(response.status >= 500 ? 502 : response.status, message);
 }

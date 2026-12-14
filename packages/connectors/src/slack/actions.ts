@@ -34,8 +34,6 @@ const CONNECTOR_ID = "slack";
 
 const defineSlackAction = actionDefiner<SlackClient>();
 
-// ---- Argument schemas --------------------------------------------------------------------------
-
 // Slack conversation ids: C (public), G (private or group DM), D (DM), then upper-case letters and digits.
 const CHANNEL_ID_PATTERN = /^[CGD][A-Z0-9]{6,20}$/;
 // Slack channel names: lower case letters, digits, hyphens, underscores and periods, at most 80.
@@ -43,11 +41,11 @@ const CHANNEL_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 // A message timestamp, Slack's message id within a channel: "1765000300.000100".
 const TS_PATTERN = /^\d{1,12}\.\d{1,8}$/;
 
-export function isSlackChannelRef(value: string): boolean {
+function isSlackChannelRef(value: string): boolean {
   return CHANNEL_ID_PATTERN.test(value) || CHANNEL_NAME_PATTERN.test(value.replace(/^#/, "").toLowerCase());
 }
 
-export const channelRefSchema = z
+const channelRefSchema = z
   .string()
   .trim()
   .max(81)
@@ -70,11 +68,10 @@ const messageTextSchema = z
 // The longest message text returned per message.
 const MAX_RETURNED_TEXT_LENGTH = 4_000;
 
-// ---- Resolving the conversation -----------------------------------------------------------------
 // lookup and execute both go through these. Lookup runs before policy, so nothing it throws may tell
 // an agent more than it already knows: an unknown channel is "Unknown channel" whatever the reason.
 
-export async function resolveChannel(client: SlackClient, ref: string): Promise<SlackChannel> {
+async function resolveChannel(client: SlackClient, ref: string): Promise<SlackChannel> {
   if (CHANNEL_ID_PATTERN.test(ref)) {
     try {
       return await client.getChannel(ref);
@@ -218,8 +215,6 @@ export function mentionsEveryone(text: string): boolean {
   return EVERYONE_MENTION.test(text);
 }
 
-// ---- Results -----------------------------------------------------------------------------------
-
 const channelSummarySchema = z.object({
   id: z.string(),
   // Without "#"; "" for a DM.
@@ -254,8 +249,6 @@ function summarizeChannel(channel: SlackChannel): z.input<typeof channelSummaryS
 function truncate(text: string, max: number): { text: string; truncated: boolean } {
   return { text: text.slice(0, max), truncated: text.length > max };
 }
-
-// ---- slack.list_channels -----------------------------------------------------------------------
 
 const LIST_KINDS = ["public", "private", "dm", "group_dm"] as const;
 const LIST_KIND_TO_SLACK: Record<(typeof LIST_KINDS)[number], SlackChannelKind> = {
@@ -326,8 +319,6 @@ export const listChannels = defineSlackAction({
     };
   },
 });
-
-// ---- slack.read_history ------------------------------------------------------------------------
 
 const messageSummarySchema = z.object({
   ts: z.string(),
@@ -404,14 +395,12 @@ export const readHistory = defineSlackAction({
   },
 });
 
-// ---- slack.search_messages ---------------------------------------------------------------------
-
 // search_messages: the channel searched, or null for every channel.
 const searchUpstreamSchema = z.object({ scoped: channelUpstreamSchema.nullable() });
 
 // A match an unscoped search withholds: from a private channel, a DM or group DM, a channel shared
 // with another organization, or a channel whose flags Slack left out. No channel rule saw any of them.
-export function isWithheldSearchMatch(match: SlackSearchMatch): boolean {
+function isWithheldSearchMatch(match: SlackSearchMatch): boolean {
   const { channel } = match;
   return !channel.flagsKnown || channel.isPrivate || channel.isIm || channel.isMpim || channel.isExtShared;
 }
@@ -533,8 +522,6 @@ export const searchMessages = defineSlackAction({
   },
 });
 
-// ---- slack.post_message ------------------------------------------------------------------------
-
 const postResultSchema = z.object({ channel: z.string(), ts: z.string() });
 
 const WRITE_SCOPES = [...SLACK_CONVERSATION_READ_SCOPES, SLACK_SCOPES.usersRead];
@@ -572,8 +559,6 @@ export const postMessage = defineSlackAction({
     return ctx.client.postMessage({ channel: targetChannel(ctx, "slack.post_message"), text: args.text });
   },
 });
-
-// ---- slack.reply_in_thread ---------------------------------------------------------------------
 
 export const replyInThread = defineSlackAction({
   id: "slack.reply_in_thread",
@@ -631,8 +616,6 @@ export const replyInThread = defineSlackAction({
     });
   },
 });
-
-// ---- slack.add_reaction ------------------------------------------------------------------------
 
 // An emoji name with or without colons ("thumbsup", ":tada:", "+1::skin-tone-3"), stored without them.
 const reactionNameSchema = z
