@@ -13,7 +13,13 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { GRID_KIND_OPERATORS, GRID_LIST_OPERATORS } from "@gatepoint/policy";
+import {
+  GRID_KIND_OPERATORS,
+  GRID_LIST_OPERATORS,
+  gridConditionFormatProblem,
+  gridConditionKindProblem,
+  gridConditionSchema,
+} from "@gatepoint/policy";
 import { describe, expect, it } from "vitest";
 
 import { CONNECTORS } from "./connectors.js";
@@ -179,6 +185,17 @@ describe.each(byAction(actions))("%s", (id, manifest, action) => {
     }
     const presetIds = (action.presets ?? []).map((preset) => preset.id);
     expect(new Set(presetIds).size).toBe(presetIds.length);
+  });
+
+  it("starts from default rows the Permissions page could have saved", () => {
+    const fields = conditionFields(action);
+    for (const [index, condition] of (action.defaultCell?.conditions ?? []).entries()) {
+      expect(gridConditionSchema.safeParse(condition).success, `${id} default row ${index + 1}`).toBe(true);
+      const field = fields.find((candidate) => candidate.field === condition.field);
+      expect(field, `${id} default row ${index + 1} tests ${condition.field}`).toBeDefined();
+      expect(gridConditionKindProblem(condition, field!.kind)).toBeNull();
+      if (field!.format) expect(gridConditionFormatProblem(condition, field!.format)).toBeNull();
+    }
   });
 
   it("declares facts the gateway can explain and re-check", () => {

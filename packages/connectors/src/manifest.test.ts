@@ -260,6 +260,7 @@ describe("CONNECTORS", () => {
       "jira",
       "dropbox",
       "hubspot",
+      "supabase",
     ]);
     for (const manifest of CONNECTORS) {
       expect(manifest.connect, manifest.id).toBeDefined();

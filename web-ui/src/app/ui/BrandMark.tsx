@@ -23,6 +23,7 @@ import openai from '../../assets/logos/openai.svg';
 import outlook from '../../assets/logos/outlook.png';
 import sheets from '../../assets/logos/sheets.svg';
 import slack from '../../assets/logos/slack.png';
+import supabase from '../../assets/logos/supabase.svg';
 import { cx } from './styles';
 
 const LOGOS: Record<string, string> = {
@@ -40,6 +41,7 @@ const LOGOS: Record<string, string> = {
   jira,
   dropbox,
   hubspot,
+  supabase,
   claude,
   'claude-code': claudeCode,
   // OpenAI's own mark (from openai.com/brand) for ChatGPT, and the Codex app icon; see the README in assets/logos.

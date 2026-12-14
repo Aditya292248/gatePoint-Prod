@@ -22,6 +22,7 @@ import {
   MICROSOFT_SETUP,
   NOTION_SETUP,
   SLACK_SETUP,
+  SUPABASE_SETUP,
   type ProviderSetupSpec,
 } from "../providers/setup";
 import type { Logger } from "../lib/logger";
@@ -37,6 +38,7 @@ import { microsoftProvider } from "./microsoft";
 import { notionProvider } from "./notion";
 import { oauth2ConnectionFailure, type OAuth2Provider } from "./oauth2";
 import { slackConnectProvider } from "./slack";
+import { supabaseProvider } from "./supabase";
 
 export interface ConnectProviderEntry {
   /** "Google": how the dashboard and messages name the account. */
@@ -75,6 +77,11 @@ export interface ConnectProviderEntry {
    * config.ts.
    */
   setup?: ProviderSetupSpec;
+  /**
+   * Settings this gateway's configuration gives the connectors' clients for this provider (an API
+   * address, result limits), as ConnectorClientOptions.settings; also handed to their fakes.
+   */
+  clientSettings?(config: Config): Readonly<Record<string, string | number>>;
 }
 
 /** The entry for a provider on the generic OAuth 2.0 helper. */
@@ -112,6 +119,12 @@ export const CONNECT_PROVIDER_REGISTRY: Readonly<Partial<Record<ConnectProvider,
   microsoft: { ...oauth2Entry(microsoftProvider), setup: MICROSOFT_SETUP },
   notion: { ...oauth2Entry(notionProvider), setup: NOTION_SETUP },
   linear: { ...oauth2Entry(linearProvider), setup: LINEAR_SETUP },
+  // An OAuth grant on one Supabase organization; its SQL runs through the Management API.
+  supabase: {
+    ...oauth2Entry(supabaseProvider),
+    setup: SUPABASE_SETUP,
+    clientSettings: (config) => ({ ...config.supabase }),
+  },
 };
 
 /**

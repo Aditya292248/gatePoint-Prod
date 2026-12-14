@@ -11,6 +11,7 @@
  */
 import type { ConnectorManifest, UpstreamErrorKind } from "@gatepoint/connectors";
 
+import { getConfig } from "../../config";
 import { providerEntry } from "../../connections/providers";
 import type { Logger } from "../../lib/logger";
 import { prisma } from "../../prisma";
@@ -77,6 +78,8 @@ export function kitRegistration(manifest: ConnectorManifest): RegisteredConnecto
     throw new Error(`Connector ${manifest.id} needs manifest.fake and manifest.client, or a gateway adapter.`);
   }
   const provider = connect.provider;
+  // The provider's settings from this gateway's configuration (an API address, limits), if it has any.
+  const settings = () => providerEntry(provider)?.clientSettings?.(getConfig());
 
   return defineConnector({
     manifest,
@@ -85,7 +88,9 @@ export function kitRegistration(manifest: ConnectorManifest): RegisteredConnecto
       const accessToken = providerEntry(provider)?.accessToken;
       if (!accessToken) throw new Error(`Provider ${provider} cannot hand out access tokens for ${manifest.id}.`);
       let forceRefresh = false;
+      const clientSettings = settings();
       const upstream = client.create({
+        ...(clientSettings ? { settings: clientSettings } : {}),
         async getAccessToken(options) {
           const token = await accessToken(ref, { log, forceRefresh: forceRefresh || options?.forceRefresh });
           forceRefresh = false;
@@ -109,7 +114,7 @@ export function kitRegistration(manifest: ConnectorManifest): RegisteredConnecto
     },
     fakeClient: (ref: ConnectionRef) => {
       const key = fakeKey(manifest.id, ref);
-      if (!fakes.has(key)) fakes.set(key, fake());
+      if (!fakes.has(key)) fakes.set(key, fake(settings()));
       return fakes.get(key);
     },
     upstreamFailure: (error: unknown): UpstreamFailure | undefined => {

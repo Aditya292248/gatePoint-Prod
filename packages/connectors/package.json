@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@gatepoint/policy": "workspace:*",
+    "libpg-query": "^18.3.0",
     "zod-to-json-schema": "^3.25.2"
   },
   "peerDependencies": {

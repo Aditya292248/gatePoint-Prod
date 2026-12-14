@@ -20,3 +20,4 @@ export * from "./outlook-mail/index.js";
 export * from "./outlook-calendar/index.js";
 export * from "./notion/index.js";
 export * from "./linear/index.js";
+export * from "./supabase/index.js";
