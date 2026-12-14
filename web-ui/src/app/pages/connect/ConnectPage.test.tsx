@@ -3,11 +3,12 @@
 // public HTTPS (with the README's tunnel steps), the chooser switches the panel to each client's own steps, settings link and
 // commands, ?client= deep links (also while the page is open) pick the client, and the requirements,
 // token setup and other help sit in "Requirements and connection help". Admins can add a token agent
-// there and go straight on to its token.
+// there and go straight on to its token. The Claude tab has the silent tutorial video, muted and not
+// autoplaying.
 // Negative cases: a public HTTPS URL gets no warning, nor does Claude Code on a local one; a failed
-// load shows no address or commands to copy; only the chosen client's steps
-// show; a member gets no New token agent (and is told who can); a refused create shows the gateway's
-// reason and creates no token.
+// load shows no address or commands to copy; only the chosen client's steps show; no other tab has
+// the video; a member gets no New token agent (and is told who can); a refused create shows the
+// gateway's reason and creates no token.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionGlobalConfig } from 'framer-motion';
@@ -16,7 +17,13 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { OnboardingState } from '../../../services/dashboardApi';
 import { apiError, json, stubFetch } from '../../../test/fetchStub';
-import { CHATGPT_SETTINGS_URL, CLAUDE_SETTINGS_URL, TUNNEL_DOCS_URL, publicHttpsProblem } from './clients';
+import {
+  CHATGPT_SETTINGS_URL,
+  CLAUDE_SETTINGS_URL,
+  CLAUDE_VIDEO,
+  TUNNEL_DOCS_URL,
+  publicHttpsProblem,
+} from './clients';
 import ConnectPage from './ConnectPage';
 
 const MCP_URL = 'https://gatepoint.example.test/mcp';
@@ -139,6 +146,34 @@ describe('ConnectPage', () => {
     );
     expect(screen.queryByRole('region', { name: 'Connect ChatGPT' })).not.toBeInTheDocument();
     expect(screen.queryByText('Open Plugins')).not.toBeInTheDocument();
+  });
+
+  it('shows the Claude tutorial video on the Claude tab, muted, with controls and nothing playing on its own', async () => {
+    renderPage('/connect?client=claude');
+
+    const region = await panel('Claude');
+    const figure = within(region).getByRole('figure', { name: CLAUDE_VIDEO.label });
+    const video = figure.querySelector('video') as HTMLVideoElement;
+    expect(video).not.toBeNull();
+    expect(video).toHaveAttribute('src', CLAUDE_VIDEO.src);
+    expect(video).toHaveAttribute('poster', CLAUDE_VIDEO.poster);
+    expect(video).toHaveAttribute('controls');
+    expect(video).toHaveAttribute('playsinline');
+    expect(video).toHaveAttribute('preload', 'metadata');
+    expect(video.muted).toBe(true);
+    expect(video).not.toHaveAttribute('autoplay');
+  });
+
+  it.each(['ChatGPT', 'Claude Code', 'Custom client'])('shows no tutorial video on the %s tab', async (tab) => {
+    const user = userEvent.setup();
+    renderPage('/connect?client=claude');
+    await panel('Claude');
+
+    await user.click(choice(tab));
+
+    const region = await panel(tab === 'Custom client' ? 'a custom client' : tab);
+    expect(region.querySelector('video')).toBeNull();
+    expect(within(region).queryByText(CLAUDE_VIDEO.label)).not.toBeInTheDocument();
   });
 
   it('shows the Claude Code command, and the token variant under connection help', async () => {

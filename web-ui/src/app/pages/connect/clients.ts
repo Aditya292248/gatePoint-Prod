@@ -43,7 +43,25 @@ export interface ClientGuide {
   requirements: string[];
   /** A command that sends a token header instead of signing in, for clients that can use one. */
   tokenCommand?: ClientCommand;
+  /** A short screen recording of the whole setup, shown under the steps. */
+  video?: ClientVideo;
 }
+
+/** A silent tutorial video served from web-ui/public/, with its captions burned in. */
+export interface ClientVideo {
+  src: string;
+  /** The first frame worth showing: the step 1 caption. */
+  poster: string;
+  /** The line above the video, which also names it. */
+  label: string;
+}
+
+/** Copy the URL, add it in claude.ai as a custom connector, allow it on Gatepoint, see it in Agents. */
+export const CLAUDE_VIDEO: ClientVideo = {
+  src: '/videos/connect-claude.mp4',
+  poster: '/videos/connect-claude-poster.jpg',
+  label: 'Watch: connect Claude in 30 seconds',
+};
 
 export const CHATGPT_SETTINGS_URL = 'https://chatgpt.com/plugins';
 export const CLAUDE_SETTINGS_URL = 'https://claude.ai/customize/connectors';
@@ -153,6 +171,7 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
           body: 'Press Connect next to Gatepoint and press Allow on Gatepoint’s screen. In a chat, turn Gatepoint on under + then Connectors.',
         },
       ],
+      video: CLAUDE_VIDEO,
     },
     {
       id: 'claude-code',
