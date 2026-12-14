@@ -9,7 +9,8 @@
  *   secret as HTTP Basic), PKCE with S256;
  * - the app's scopes are set on the app in the organization's settings, and the authorize URL's
  *   `scope` parameter is deprecated, so none is sent; the token response's `scope` lists what was
- *   granted, and leaves it out when nothing was, which the callback refuses (scope_not_granted);
+ *   granted, and leaves it out when nothing was, which the callback refuses as lacking
+ *   projects:read (required_scope_missing), the scope it needs first;
  * - access tokens are short-lived (read `expires_in`) and come with a refresh token;
  * - disconnect revokes the refresh token at <api>/v1/oauth/revoke (JSON: client id, secret, token);
  * - the token response names no organization, and GET /v1/profile has no OAuth scope: the account is

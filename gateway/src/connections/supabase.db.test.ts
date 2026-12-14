@@ -204,13 +204,13 @@ describe.skipIf(!databaseUrl)("Supabase on the OAuth 2.0 helper (real database, 
     return {
       url,
       // By default the callback comes from the browser that started the connect, which holds
-      // the state /start bound to it.
-      completed: (boundState: string | undefined = state) =>
+      // the state /start bound to it; null is a browser that holds none.
+      completed: (boundState: string | null = state) =>
         provider.complete({
           tenantId: t.tenantId,
           userId,
           query: { code: "the-code", state },
-          boundState,
+          boundState: boundState ?? undefined,
         }),
     };
   }
@@ -254,10 +254,12 @@ describe.skipIf(!databaseUrl)("Supabase on the OAuth 2.0 helper (real database, 
     expect(JSON.stringify(row)).not.toContain("sb-access-1");
   });
 
-  it("NEGATIVE: refuses a grant with no scopes, storing nothing", async () => {
+  it("NEGATIVE: refuses a grant with no scopes as lacking projects:read, storing nothing", async () => {
     delete tokenBody.scope;
     const { completed } = await connect(t.userIds.reviewer);
-    await expect(completed()).rejects.toMatchObject({ code: "scope_not_granted" });
+    await expect(completed()).rejects.toMatchObject({ code: "required_scope_missing" });
+    // Refused before asking Supabase anything with the token.
+    expect(recorded.some((request) => request.path === "/v1/projects")).toBe(false);
     expect(await prisma.connection.count({ where: { tenantId: t.tenantId, userId: t.userIds.reviewer } })).toBe(
       await prisma.connection.count({
         where: { tenantId: t.tenantId, userId: t.userIds.reviewer, NOT: { connectorId: "supabase" } },
@@ -268,7 +270,7 @@ describe.skipIf(!databaseUrl)("Supabase on the OAuth 2.0 helper (real database, 
   it("NEGATIVE: refuses a callback from a browser that didn't start the connect, before any exchange", async () => {
     const { completed } = await connect(t.userIds.reviewer);
     recorded.length = 0;
-    await expect(completed(undefined)).rejects.toMatchObject({ code: "invalid_state" });
+    await expect(completed(null)).rejects.toMatchObject({ code: "invalid_state" });
     expect(recorded.some((request) => request.path === "/v1/oauth/token")).toBe(false);
   });
 
