@@ -314,6 +314,7 @@ export function createSupabaseClient(options: SupabaseClientOptions): SupabaseCl
   async function request(method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
     const token = await options.getAccessToken();
     let response: Response;
+    let text: string;
     try {
       response = await doFetch(`${settings.apiUrl}${path}`, {
         method,
@@ -325,7 +326,10 @@ export function createSupabaseClient(options: SupabaseClientOptions): SupabaseCl
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(settings.timeoutMs),
       });
+      // The timeout covers reading the body too: a slow body aborts here as well.
+      text = await readBounded(response, settings.maxResponseBytes);
     } catch (error) {
+      if (error instanceof SupabaseApiError) throw error;
       const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
       throw new SupabaseApiError(
         0,
@@ -333,7 +337,6 @@ export function createSupabaseClient(options: SupabaseClientOptions): SupabaseCl
         timedOut ? "timeout" : "network",
       );
     }
-    const text = await readBounded(response, settings.maxResponseBytes);
     let parsed: unknown;
     try {
       parsed = text ? JSON.parse(text) : undefined;

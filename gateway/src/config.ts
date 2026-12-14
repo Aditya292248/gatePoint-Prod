@@ -913,7 +913,8 @@ function parseSupabase(source: NodeJS.ProcessEnv, issues: string[]): SupabaseCon
     issues,
   );
   const maxResultBytes = whole("SUPABASE_MAX_RESULT_BYTES", SUPABASE_DEFAULTS.maxResultBytes, 67_108_864);
-  const maxResponseBytes = whole("SUPABASE_MAX_RESPONSE_BYTES", SUPABASE_DEFAULTS.maxResponseBytes, 268_435_456);
+  // An answer is held a few times over while it is decoded and parsed, so the ceiling stays low.
+  const maxResponseBytes = whole("SUPABASE_MAX_RESPONSE_BYTES", SUPABASE_DEFAULTS.maxResponseBytes, 67_108_864);
   if (maxResponseBytes < maxResultBytes) {
     issues.push("SUPABASE_MAX_RESPONSE_BYTES must be at least SUPABASE_MAX_RESULT_BYTES.");
   }

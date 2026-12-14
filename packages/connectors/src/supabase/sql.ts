@@ -89,11 +89,6 @@ export const SIDE_EFFECT_FUNCTIONS: ReadonlySet<string> = new Set([
   "pg_create_logical_replication_slot",
   "pg_create_physical_replication_slot",
   "pg_drop_replication_slot",
-  "dblink",
-  "dblink_exec",
-  "dblink_connect",
-  "dblink_connect_u",
-  "dblink_send_query",
   "http",
   "http_get",
   "http_post",
@@ -101,12 +96,40 @@ export const SIDE_EFFECT_FUNCTIONS: ReadonlySet<string> = new Set([
   "http_patch",
   "http_delete",
   "http_head",
+  // These run SQL handed to them as text, which the parser cannot see into: what they read or
+  // write is hidden from the facts.
+  "query_to_xml",
+  "query_to_xmlschema",
+  "query_to_xml_and_xmlschema",
+  "cursor_to_xml",
+  "cursor_to_xmlschema",
+  "table_to_xml",
+  "table_to_xmlschema",
+  "table_to_xml_and_xmlschema",
+  "schema_to_xml",
+  "schema_to_xmlschema",
+  "schema_to_xml_and_xmlschema",
+  "database_to_xml",
+  "database_to_xmlschema",
+  "database_to_xml_and_xmlschema",
+  "ts_stat",
 ]);
-const SIDE_EFFECT_PREFIXES = ["pg_advisory", "pg_try_advisory", "net."];
+// Matched against the function's own name, so any dblink_* and the advisory locks count.
+const SIDE_EFFECT_PREFIXES = ["pg_advisory", "pg_try_advisory", "dblink"];
+// Every function in these schemas has side effects (pg_net's outbound HTTP).
+const SIDE_EFFECT_SCHEMAS: ReadonlySet<string> = new Set(["net"]);
 
+// Judged by the function's own name, whatever schema it is called through: Supabase installs
+// extensions such as http and dblink in `extensions`, and a call may name any schema.
 function isSideEffectFunction(name: string): boolean {
-  const bare = name.startsWith("pg_catalog.") ? name.slice("pg_catalog.".length) : name;
-  return SIDE_EFFECT_FUNCTIONS.has(bare) || SIDE_EFFECT_PREFIXES.some((prefix) => bare.startsWith(prefix));
+  const parts = name.split(".");
+  const bare = parts[parts.length - 1] ?? "";
+  const schema = parts.length > 1 ? parts[parts.length - 2] : undefined;
+  return (
+    SIDE_EFFECT_FUNCTIONS.has(bare) ||
+    SIDE_EFFECT_PREFIXES.some((prefix) => bare.startsWith(prefix)) ||
+    (schema !== undefined && SIDE_EFFECT_SCHEMAS.has(schema))
+  );
 }
 
 // The risk tier a query's statements add up to: reads only, writes, or something destructive (a
@@ -331,7 +354,23 @@ function parseError(error: unknown): string {
 }
 
 // The facts of a SQL text, or why there are none.
+// A run_query call analyses the same text several times (validating its arguments, deriving its
+// facts, running it), and the parser is synchronous: recent answers are kept so it parses once.
+const RECENT_ANALYSES_KEPT = 32;
+const recentAnalyses = new Map<string, SqlAnalysisResult>();
+
 export function analyzeSql(query: string): SqlAnalysisResult {
+  const kept = recentAnalyses.get(query);
+  if (kept) return structuredClone(kept);
+  const result = analyzeUncached(query);
+  if (recentAnalyses.size >= RECENT_ANALYSES_KEPT) {
+    recentAnalyses.delete(recentAnalyses.keys().next().value!);
+  }
+  recentAnalyses.set(query, result);
+  return structuredClone(result);
+}
+
+function analyzeUncached(query: string): SqlAnalysisResult {
   let tree: { stmts?: unknown };
   try {
     tree = parseSync(query) as { stmts?: unknown };

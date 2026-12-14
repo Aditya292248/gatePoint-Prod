@@ -120,6 +120,16 @@ describe("analyzeSql: the fact table", () => {
       "select net.http_post('https://example.com', '{}'::jsonb)",
       "select nextval('orders_id_seq')",
       "select pg_advisory_lock(1)",
+      // Called through a schema: Supabase installs http and dblink in `extensions`.
+      "select extensions.http_get('http://example.com')",
+      `select "extensions"."http_post"('http://example.com', '', 'text/plain')`,
+      "select public.nextval('orders_id_seq')",
+      "select extensions.dblink_exec('dbname=x', 'delete from t')",
+      "select postgres.net.http_get('https://example.com')",
+      // SQL handed over as text, which the parser cannot see into.
+      "select query_to_xml('select * from auth.users', true, false, '')",
+      "select table_to_xml('auth.users', true, false, '')",
+      "select * from ts_stat('select body from public.notes')",
     ]) {
       const analysis = facts(query);
       expect(analysis.callsSideEffectFunction, query).toBe(true);
@@ -174,5 +184,13 @@ describe("withRowLimit", () => {
     ]) {
       expect(withRowLimit(query, 10), query).toBeNull();
     }
+  });
+
+  it("gives each caller its own copy of a repeated analysis", () => {
+    const query = "select id from public.orders where id = 1";
+    const first = facts(query);
+    first.tables.push("auth.users");
+    first.isReadOnly = false;
+    expect(facts(query)).toMatchObject({ tables: ["public.orders"], isReadOnly: true });
   });
 });

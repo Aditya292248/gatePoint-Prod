@@ -146,7 +146,8 @@ const QUERY_FACTS = {
   },
   calls_side_effect_function: {
     kind: "boolean",
-    label: "It calls a function with side effects (sleep, locks, sequences, outbound HTTP, server signals)",
+    label:
+      "It calls a function with side effects (sleep, locks, sequences, outbound HTTP, server signals) or one that runs SQL given as text",
     falseLabel: "It calls no function with side effects",
     askReason: "when it calls a function with side effects",
   },

@@ -102,6 +102,24 @@ describe("createSupabaseClient", () => {
     await expect(client(slow, { timeoutMs: 5 }).listProjects()).rejects.toMatchObject({ kind: "timeout" });
   });
 
+  it("maps a body that stalls past the timeout to a timeout", async () => {
+    // The headers arrive at once; the body never ends, and the timeout aborts reading it.
+    const stalls = (async (_url: string, init?: RequestInit) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("["));
+          init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+        },
+      });
+      return new Response(body, { status: 200 });
+    }) as unknown as typeof fetch;
+    const error = await client(stalls, { timeoutMs: 5 })
+      .listProjects()
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SupabaseApiError);
+    expect(error).toMatchObject({ kind: "timeout" });
+  });
+
   it("refuses an answer larger than maxResponseBytes without reading it all", async () => {
     const { fetchImpl } = stubFetch([{ status: 201, body: [{ blob: "x".repeat(5_000) }] }]);
     await expect(

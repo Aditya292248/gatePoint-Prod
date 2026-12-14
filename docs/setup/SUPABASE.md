@@ -50,14 +50,14 @@ SUPABASE_CLIENT_SECRET=<client secret>
 
 Optional settings (defaults in brackets):
 
-| Variable                      | What it sets                                                                   |
-| ----------------------------- | ------------------------------------------------------------------------------ |
-| `SUPABASE_API_URL`            | The Management API (`https://api.supabase.com`). OAuth endpoints are under it. |
-| `SUPABASE_MAX_ROWS`           | The most rows `run_query` returns (1000; at most 100000).                      |
-| `SUPABASE_MAX_RESULT_BYTES`   | The most bytes of rows, as JSON, `run_query` returns (1 MiB).                  |
-| `SUPABASE_MAX_RESPONSE_BYTES` | The most bytes read from one Supabase answer; a larger one fails (16 MiB).     |
-| `SUPABASE_TIMEOUT_MS`         | How long one Supabase request may take (30000).                                |
-| `SUPABASE_REDIRECT_URI`       | The callback, if it is not under `PUBLIC_BASE_URL`.                            |
+| Variable                      | What it sets                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `SUPABASE_API_URL`            | The Management API (`https://api.supabase.com`). OAuth endpoints are under it.             |
+| `SUPABASE_MAX_ROWS`           | The most rows `run_query` returns (1000; at most 100000).                                  |
+| `SUPABASE_MAX_RESULT_BYTES`   | The most bytes of rows, as JSON, `run_query` returns (1 MiB).                              |
+| `SUPABASE_MAX_RESPONSE_BYTES` | The most bytes read from one Supabase answer; a larger one fails (16 MiB; at most 64 MiB). |
+| `SUPABASE_TIMEOUT_MS`         | How long one Supabase request may take (30000).                                            |
+| `SUPABASE_REDIRECT_URI`       | The callback, if it is not under `PUBLIC_BASE_URL`.                                        |
 
 ## 3. Connect
 
@@ -82,27 +82,27 @@ The gateway parses the SQL with [libpg-query](https://github.com/constructive-io
 
 From the parse tree, never from the agent, the gateway derives these facts, which the Permissions page offers as conditions:
 
-| Fact                                                          | Meaning                                                                                                                                                                                      |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `statement_types`                                             | Every kind of statement, nested ones included: `select`, `insert`, `update`, `delete`, `ddl` or `other`. A `DELETE` inside a `WITH` clause, or the statement `EXPLAIN ANALYZE` runs, counts. |
-| `risk_tier`                                                   | `READ`, `WRITE` or `DESTRUCTIVE` (a delete or DDL).                                                                                                                                          |
-| `is_multi_statement`, `statement_count`                       | Whether the text holds more than one statement.                                                                                                                                              |
-| `tables`, `schemas`                                           | Tables it names, as `schema.table` (an unqualified name is `public`'s).                                                                                                                      |
-| `has_where`, `deletes_without_where`, `updates_without_where` | Whether every `UPDATE` and `DELETE` has a `WHERE`. A `MERGE` has none.                                                                                                                       |
-| `calls_side_effect_function`                                  | It calls a function that does more than compute: `pg_sleep`, advisory locks, `nextval`, `pg_terminate_backend`, `dblink`, `net.http_post`, and others.                                       |
-| `is_read_only`                                                | Only `SELECT`s and no such function.                                                                                                                                                         |
-| `project_ref`, `is_branch`                                    | The project, and whether Supabase lists it as a preview branch (a project it can't place counts as production).                                                                              |
-| `row_limit`                                                   | The most rows it returns.                                                                                                                                                                    |
+| Fact                                                          | Meaning                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `statement_types`                                             | Every kind of statement, nested ones included: `select`, `insert`, `update`, `delete`, `ddl` or `other`. A `DELETE` inside a `WITH` clause, or the statement `EXPLAIN ANALYZE` runs, counts.                                                                                                     |
+| `risk_tier`                                                   | `READ`, `WRITE` or `DESTRUCTIVE` (a delete or DDL).                                                                                                                                                                                                                                              |
+| `is_multi_statement`, `statement_count`                       | Whether the text holds more than one statement.                                                                                                                                                                                                                                                  |
+| `tables`, `schemas`                                           | Tables it names, as `schema.table` (an unqualified name is `public`'s).                                                                                                                                                                                                                          |
+| `has_where`, `deletes_without_where`, `updates_without_where` | Whether every `UPDATE` and `DELETE` has a `WHERE`. A `MERGE` has none.                                                                                                                                                                                                                           |
+| `calls_side_effect_function`                                  | It calls a function that does more than compute: `pg_sleep`, advisory locks, `nextval`, `pg_terminate_backend`, `dblink`, `net.http_post`, functions that run SQL given as text (`query_to_xml`), and others. Matched by the function's own name in any schema, so `extensions.http_get` counts. |
+| `is_read_only`                                                | Only `SELECT`s and no such function.                                                                                                                                                                                                                                                             |
+| `project_ref`, `is_branch`                                    | The project, and whether Supabase lists it as a preview branch (a project it can't place counts as production).                                                                                                                                                                                  |
+| `row_limit`                                                   | The most rows it returns.                                                                                                                                                                                                                                                                        |
 
 `ddl` is anything that changes the schema, privileges or server: `CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `GRANT`, `SELECT ... INTO`, and any statement kind the gateway doesn't know yet. `other` is the rest: transaction control, `SET`, `COPY`, `LOCK`, `VACUUM`, and `DO` blocks and `CALL`, which run code already in the database.
 
 Every workspace starts with these rows on `run_query`'s **All agents** cell, which is Allow:
 
-| Rows                                                                                                                                      | Effect |
-| ----------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| An `insert`, `update`, `delete` or `other` statement; several statements; a side-effect function; a table in the `auth` or `vault` schema | Ask    |
-| A `ddl` statement; a `DELETE` with no `WHERE`                                                                                             | Block  |
+| Rows                                                                                                                                                                                                          | Effect |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| An `insert`, `update`, `delete` or `other` statement; several statements; a side-effect function (including one that runs SQL given as text, such as `query_to_xml`); a table in the `auth` or `vault` schema | Ask    |
+| A `ddl` statement; a `DELETE` with no `WHERE`                                                                                                                                                                 | Block  |
 
 When rows disagree, the strictest wins. They are ordinary rows: change or remove any of them on the Permissions page. Presets there add more, such as **Read only**, **Ask before using production**, **Never these tables** and **Only these projects**.
 
-What the facts cannot see: what a view or function does inside (a view is a table name here), and which rows a `WHERE` matches. Supabase does not document which database role the Management API's SQL runs as, so assume Row Level Security does not apply to it: the rules above, and the scopes you gave the app, are what stand between an agent and your data.
+What the facts cannot see: what a view or function does inside (a view is a table name here), and which rows a `WHERE` matches. A function the list above does not name (one of your own, or `vault.create_secret`) counts as a plain `SELECT`: it is sent read-only, so the database refuses a write, but the tables it reads are not in `tables` or `schemas`. Supabase does not document which database role the Management API's SQL runs as, so assume Row Level Security does not apply to it: the rules above, and the scopes you gave the app, are what stand between an agent and your data.
