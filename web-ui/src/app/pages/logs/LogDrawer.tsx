@@ -3,9 +3,11 @@
 // denied it and when, its timing, the decision log's lines and the tool call id. Fetched by id
 // (GET /v1/dashboard/logs/:logId), so it always shows the gateway's current record.
 import React, { useEffect, useState } from 'react';
+import { Plug } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { fetchLogEntry, type LogDetail, type LogEntry } from '../../data/logs';
 import { Drawer, Skeleton } from '../../../ui';
+import BrandMark from '../../ui/BrandMark';
 import CopyField from '../../ui/CopyField';
 import { LoadError } from '../../ui/kit';
 import { textLink } from '../../ui/styles';
@@ -86,7 +88,16 @@ const Body: React.FC<{ entry: LogDetail }> = ({ entry }) => {
           {entry.actor.agent ? ` · ${entry.actor.agent.name}` : ''}
           {entry.actor.person ? ` for ${entry.actor.person.name}` : ''}
         </Field>
-        <Field label="Connector">{entry.connector?.name ?? 'Unknown connector'}</Field>
+        <Field label="Connector">
+          {entry.connector ? (
+            <span className="inline-flex items-center gap-2">
+              <BrandMark id={entry.connector.id} fallback={Plug} size="xs" />
+              {entry.connector.name}
+            </span>
+          ) : (
+            'Unknown connector'
+          )}
+        </Field>
         <Field label="Rule">{entry.rule ?? <span className="text-gp-fg-3">No rule was recorded</span>}</Field>
         {entry.findings?.length ? (
           <Field label="Detectors">

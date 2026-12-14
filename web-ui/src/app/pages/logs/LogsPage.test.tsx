@@ -401,3 +401,28 @@ describe('LogsPage: review fixes', () => {
     expect(calls.filter((call) => call.path === `/v1/dashboard/logs/${DETAIL.id}`)).toHaveLength(2);
   });
 });
+
+describe('LogsPage: connector logos', () => {
+  it("shows each row's connector logo, and a plain mark for a connector without one", async () => {
+    standard({
+      'GET /v1/dashboard/logs': () =>
+        json(200, {
+          entries: [
+            entry('allowed', 0),
+            entry('allowed', 1, { id: 'call-new', connector: { id: 'brand-new', name: 'Brand new' } }),
+          ],
+          nextCursor: null,
+        }),
+    });
+    renderPage();
+
+    const [gmail, unknown] = await bodyRows();
+    // Decorative: the connector's name is in the same cell.
+    const logo = gmail.querySelector('[data-logo="gmail"]');
+    expect(logo).not.toBeNull();
+    expect(logo).toHaveAttribute('aria-hidden', 'true');
+    expect(within(gmail).getByText('for Priya · Gmail')).toBeInTheDocument();
+    expect(unknown.querySelector('[data-logo]')).toBeNull();
+    expect(unknown.querySelector('svg.lucide-plug')).not.toBeNull();
+  });
+});

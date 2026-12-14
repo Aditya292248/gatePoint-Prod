@@ -9,7 +9,7 @@
 // directly, one row each, sorted and filtered on the server. Activity links here, and the drawer
 // links back to a call's record in Activity.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Eye, ScrollText } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Eye, Plug, ScrollText } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
   fetchLogFilters,
@@ -20,6 +20,7 @@ import {
   type LogStatus,
 } from '../../data/logs';
 import PageHead from '../../shell/PageHead';
+import BrandMark from '../../ui/BrandMark';
 import { Button, EmptyState, Skeleton } from '../../../ui';
 import { LoadError, Panel, Select } from '../../ui/kit';
 import { button, cx, fieldControl, tableScroll } from '../../ui/styles';
@@ -123,14 +124,18 @@ const Cell: React.FC<{ column: LogColumn; entry: LogEntry }> = ({ column, entry 
       return <span className="whitespace-nowrap text-gp-fg-1">{LOG_TYPE_LABEL[entry.type] ?? entry.type}</span>;
     case 'actor':
       return (
-        <span className="block min-w-0">
-          <span className="block truncate text-gp-fg-1">
-            <span className="text-gp-fg-2">{ACTOR_LABEL[entry.actor.kind]} · </span>
-            {entry.actor.agent?.name ?? 'Unknown agent'}
-          </span>
-          <span className="block truncate text-gp-fg-2">
-            {entry.actor.person ? `for ${entry.actor.person.name}` : 'No person recorded'}
-            {entry.connector ? ` · ${entry.connector.name}` : ''}
+        <span className="flex min-w-0 items-start gap-2.5">
+          {/* The connector's logo; decorative, as its name is in the line below. */}
+          {entry.connector ? <BrandMark id={entry.connector.id} fallback={Plug} size="xs" className="mt-0.5" /> : null}
+          <span className="block min-w-0">
+            <span className="block truncate text-gp-fg-1">
+              <span className="text-gp-fg-2">{ACTOR_LABEL[entry.actor.kind]} · </span>
+              {entry.actor.agent?.name ?? 'Unknown agent'}
+            </span>
+            <span className="block truncate text-gp-fg-2">
+              {entry.actor.person ? `for ${entry.actor.person.name}` : 'No person recorded'}
+              {entry.connector ? ` · ${entry.connector.name}` : ''}
+            </span>
           </span>
         </span>
       );

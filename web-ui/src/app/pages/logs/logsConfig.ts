@@ -27,7 +27,7 @@ export const LOG_COLUMNS: readonly LogColumn[] = [
   { id: 'input', label: 'Input', className: 'max-lg:min-w-[14rem]' },
   { id: 'output', label: 'Output', className: 'max-lg:min-w-[14rem]' },
   { id: 'type', label: 'Type', className: 'w-[5.5rem]' },
-  { id: 'actor', label: 'Actor', className: 'w-[11rem]' },
+  { id: 'actor', label: 'Actor', className: 'w-[12.5rem]' },
   { id: 'duration', label: 'Duration', sort: 'duration', align: 'right', className: 'w-[6.25rem]' },
   { id: 'status', label: 'Status', className: 'w-[9.5rem]' },
   {
