@@ -62,7 +62,7 @@ describe("the served copy", () => {
   });
 
   it("nginx serves both with text types", () => {
-    const nginx = read(path.join(ROOT, "web-ui/nginx.conf"));
+    const nginx = read(path.join(ROOT, "web-ui/nginx.conf.template"));
     assert.match(nginx, /location = \/setup\.md \{[^}]*\{ \}[^}]*default_type "text\/markdown; charset=utf-8";/);
     assert.match(nginx, /location = \/llms\.txt \{[^}]*\{ \}[^}]*default_type "text\/plain; charset=utf-8";/);
   });
