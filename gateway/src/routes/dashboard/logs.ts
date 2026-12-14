@@ -1,6 +1,8 @@
 // /v1/dashboard/logs: the Logs page, a table of every tool call with redacted previews of its input
 // and output (logs/toolCallLogs.ts, logs/preview.ts). Read-only, VIEWER+ like Activity, and scoped
-// by the caller's tenant: another tenant's call id answers 404, as an unknown one does.
+// by the caller's tenant: another tenant's call id answers 404, as an unknown one does. Tool
+// results (output previews and the full output) are for REVIEWER and up; a VIEWER gets
+// outputKind "restricted", as Activity shows a VIEWER no results either.
 //
 // GET /v1/dashboard/logs?limit=&cursor=&sort=&order=&agent_id=&user_id=&connector_id=&status=&from=&to=
 //   sort, order   time (default) or duration; desc (default) or asc. Calls without a duration come last.
@@ -22,7 +24,7 @@ import { LOGS_CONFIG } from "../../logs/config";
 import { getToolCallLog, listToolCallLogs, logFilterOptions } from "../../logs/toolCallLogs";
 import { LOG_STATUSES, type LogStatus } from "../../logs/types";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
-import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
+import { hasTenantRole, requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 import { connectorRegistry } from "../../pipeline/connectors";
 import { readPageCursor } from "../../services/cursorRejections";
 
@@ -102,6 +104,7 @@ router.get(
       order: query.order,
       limit: query.limit,
       after,
+      showResults: hasTenantRole(tenant.role, "REVIEWER"),
     });
 
     res.json({
@@ -128,8 +131,11 @@ router.get(
   authenticateRootAdmin,
   requireTenantRole("VIEWER"),
   asyncHandler(async (req, res) => {
+    const tenant = tenantOf(req);
     const parsed = idSchema.safeParse(req.params.logId);
-    const entry = parsed.success ? await getToolCallLog(tenantOf(req).id, parsed.data) : null;
+    const entry = parsed.success
+      ? await getToolCallLog(tenant.id, parsed.data, { showResults: hasTenantRole(tenant.role, "REVIEWER") })
+      : null;
     if (!entry) {
       throw new HttpError(404, "log_not_found", "No log entry with this id in this workspace.");
     }

@@ -13,7 +13,7 @@ import { exactTime } from '../activity/timeline';
 import { FindingChips, LogStatusBadge } from './LogBits';
 import { ACTOR_LABEL, LOG_TYPE_LABEL, formatDuration } from './logsConfig';
 
-/** A finished load, for `key` (the row id and the attempt); any other key is still loading. */
+/** A finished load, for `key` (the row id, the opening and the attempt); any other key is still loading. */
 type Loaded = { key: string; status: 'ready'; entry: LogDetail } | { key: string; status: 'error'; error: Error };
 
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
@@ -128,6 +128,10 @@ const Body: React.FC<{ entry: LogDetail }> = ({ entry }) => {
       <Section title="Output">
         {entry.outputFull ? (
           <Json label="Output, redacted" value={entry.outputFull} />
+        ) : entry.outputKind === 'restricted' ? (
+          <p className="text-[15px]/normal text-gp-fg-2">
+            Only workspace reviewers and admins can see what a tool call returned.
+          </p>
         ) : entry.error ? (
           <p className="text-[15px]/normal text-gp-fg-1">
             {entry.error.code ? (
@@ -193,17 +197,21 @@ const Body: React.FC<{ entry: LogDetail }> = ({ entry }) => {
   );
 };
 
-/** `shown` is the row the drawer is for; it stays set while the drawer animates closed. */
-const LogDrawer: React.FC<{ open: boolean; shown: LogEntry | null; onClose: () => void }> = ({
+/**
+ * `shown` is the row the drawer is for; it stays set while the drawer animates closed. `openCount`
+ * changes each time it opens, so every opening fetches the record again.
+ */
+const LogDrawer: React.FC<{ open: boolean; shown: LogEntry | null; openCount: number; onClose: () => void }> = ({
   open,
   shown,
+  openCount,
   onClose,
 }) => {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [attempt, setAttempt] = useState(0);
   const id = shown?.id ?? null;
 
-  const key = id ? `${id}:${attempt}` : null;
+  const key = id ? `${id}:${openCount}:${attempt}` : null;
 
   useEffect(() => {
     if (!id || !key || !open) return;

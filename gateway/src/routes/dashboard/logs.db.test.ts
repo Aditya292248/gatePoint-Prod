@@ -3,9 +3,10 @@
 // read) and from direct inserts for the other statuses, with fixed times so paging is predictable.
 //
 // Negative cases: tenant B lists, filters and opens none of tenant A's rows, even with A's ids as
-// filters or in the path, and A's cursor is refused for B and for other filters; a VIEWER gets
-// exactly what an ADMIN gets and no raw args, result or meta; previews and the detail never hold a
-// string past their bound, attachment content, or email text.
+// filters or in the path, and A's cursor is refused for B and for other filters; a VIEWER gets the
+// same rows as an ADMIN but no tool results (Activity shows a VIEWER none), and nobody gets raw
+// args, result or meta; previews and the detail never hold a string past their bound, attachment
+// content, or email text; a call whose result did not validate is failed, not allowed.
 import { randomBytes, randomUUID } from "crypto";
 import { DEMO_INJECTION_MESSAGE_ID, DEMO_INVOICE_MESSAGE_IDS, GMAIL_SCOPES } from "@gatepoint/connectors";
 import type { Express } from "express";
@@ -71,7 +72,7 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
     const pages: Entry[][] = [];
     let cursor: string | undefined;
     for (let guard = 0; guard < 50; guard++) {
-      const response = await list(a.tokens.viewer, { ...query, limit: String(limit), ...(cursor ? { cursor } : {}) });
+      const response = await list(a.tokens.reviewer, { ...query, limit: String(limit), ...(cursor ? { cursor } : {}) });
       expect(response.status, JSON.stringify(response.body)).toBe(200);
       pages.push(response.body.entries);
       if (!response.body.nextCursor) return pages;
@@ -253,6 +254,12 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
       },
       16,
     );
+    // Ran upstream, but the result did not validate: stored SUCCEEDED with an error code.
+    await insertCall(
+      "invalid",
+      { errorCode: "result_invalid", errorMessage: "The result did not match the action's schema", durationMs: 70 },
+      17,
+    );
     // The seeded Ask call (APPROVAL_PENDING) is the oldest.
     await prisma.toolCall.update({ where: { id: ids.seededAsk }, data: { createdAt: at(30) } });
   }, 90_000);
@@ -266,7 +273,7 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
 
   describe("GET /v1/dashboard/logs", () => {
     it("lists the tenant's tool calls newest first with status, actor, connector and previews", async () => {
-      const response = await list(a.tokens.viewer);
+      const response = await list(a.tokens.reviewer);
       expect(response.status, JSON.stringify(response.body)).toBe(200);
       const entries: Entry[] = response.body.entries;
       expect(response.body.nextCursor).toBeNull();
@@ -280,6 +287,7 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
         ids.approved,
         ids.expired,
         ids.big,
+        ids.invalid,
         ids.seededAsk,
       ]);
       expect(Object.fromEntries(entries.map((entry) => [entry.id, entry.status]))).toEqual({
@@ -292,6 +300,7 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
         [ids.approved]: "approved",
         [ids.expired]: "expired",
         [ids.big]: "allowed",
+        [ids.invalid]: "failed",
         [ids.seededAsk]: "asked",
       });
 
@@ -330,9 +339,9 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
 
     it("pages with a keyset cursor without gaps or repeats, newest first", async () => {
       const pages = await allPages(3);
-      expect(pages.map((page) => page.length)).toEqual([3, 3, 3, 1]);
+      expect(pages.map((page) => page.length)).toEqual([3, 3, 3, 2]);
       const all = pages.flat();
-      expect(new Set(all.map((entry) => entry.id)).size).toBe(10);
+      expect(new Set(all.map((entry) => entry.id)).size).toBe(11);
       const times = all.map((entry) => Date.parse(entry.at));
       expect(times).toEqual([...times].sort((x, y) => y - x));
     });
@@ -343,7 +352,7 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
       expect(oldest.at(-1)?.id).toBe(ids.allowed);
 
       const slowest = (await allPages(2, { sort: "duration", order: "desc" })).flat();
-      expect(slowest).toHaveLength(10);
+      expect(slowest).toHaveLength(11);
       const durations = slowest.map((entry) => entry.durationMs);
       const timed = durations.filter((ms): ms is number => ms !== null);
       expect(durations.slice(0, timed.length)).toEqual(timed);
@@ -363,7 +372,7 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
       ["denied", ["denied"]],
       ["expired", ["expired"]],
       ["blocked", ["blocked", "withheld"]],
-      ["failed", ["failed"]],
+      ["failed", ["failed", "invalid"]],
       ["outcome_unknown", ["unknown"]],
     ])("filters status %s to exactly its rows", async (status, names) => {
       const rows = (await allPages(100, { status })).flat();
@@ -373,14 +382,14 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
 
     it("takes several statuses, an agent, a person, a connector and a date range", async () => {
       const several = (await allPages(100, { status: "failed,denied" })).flat();
-      expect(several.map((row) => row.id).sort()).toEqual([ids.failed, ids.denied].sort());
+      expect(several.map((row) => row.id).sort()).toEqual([ids.failed, ids.invalid, ids.denied].sort());
 
       const reader = (await allPages(100, { agent_id: readerId })).flat();
       expect(reader.map((row) => row.id).sort()).toEqual([ids.allowed, ids.big].sort());
 
       const vik = (await allPages(100, { user_id: a.userIds.viewer })).flat();
       expect(vik.map((row) => row.id).sort()).toEqual(
-        ["blocked", "withheld", "failed", "unknown", "approved", "expired"].map((name) => ids[name]).sort(),
+        ["blocked", "withheld", "failed", "unknown", "approved", "expired", "invalid"].map((name) => ids[name]).sort(),
       );
 
       const github = (await allPages(100, { connector_id: "github" })).flat();
@@ -401,19 +410,19 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
         { from: at(1).toISOString(), to: at(2).toISOString() },
         { limit: String(LOGS_CONFIG.page.maxSize + 1) },
       ]) {
-        const response = await list(a.tokens.viewer, query);
+        const response = await list(a.tokens.reviewer, query);
         expect(response.status, JSON.stringify(query)).toBe(400);
       }
     });
 
     it("refuses a cursor issued for other filters or another order", async () => {
-      const first = await list(a.tokens.viewer, { limit: "2", status: "blocked,failed,denied" });
+      const first = await list(a.tokens.reviewer, { limit: "2", status: "blocked,failed,denied" });
       const cursor = first.body.nextCursor as string;
       expect(cursor).toBeTruthy();
       // The same statuses in another order are the same filter.
-      expect((await list(a.tokens.viewer, { limit: "2", status: "denied,failed,blocked", cursor })).status).toBe(200);
+      expect((await list(a.tokens.reviewer, { limit: "2", status: "denied,failed,blocked", cursor })).status).toBe(200);
       for (const query of [{ status: "failed" }, { status: "blocked,failed,denied", order: "asc" }, {}]) {
-        const response = await list(a.tokens.viewer, { limit: "2", ...query, cursor });
+        const response = await list(a.tokens.reviewer, { limit: "2", ...query, cursor });
         expect(response.status).toBe(400);
         expect(response.body.error.code).toBe("invalid_cursor");
       }
@@ -422,7 +431,7 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
 
   describe("GET /v1/dashboard/logs/:logId", () => {
     it("shows the full redacted input and output, derived facts, the rule, the approval and timing", async () => {
-      const response = await open(a.tokens.viewer, ids.denied);
+      const response = await open(a.tokens.reviewer, ids.denied);
       expect(response.status, JSON.stringify(response.body)).toBe(200);
       const { entry } = response.body;
       expect(entry).toMatchObject({
@@ -449,11 +458,11 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
     });
 
     it("shows a result for an allowed call and who decided an expired one", async () => {
-      const allowed = await open(a.tokens.viewer, ids.allowed);
+      const allowed = await open(a.tokens.reviewer, ids.allowed);
       expect(allowed.body.entry.outputFull.truncated).toBe(false);
       expect(allowed.body.entry.rule).toMatch(/ is set to Allow for Reader$/);
 
-      const expired = await open(a.tokens.viewer, ids.expired);
+      const expired = await open(a.tokens.reviewer, ids.expired);
       expect(expired.body.entry.approval).toMatchObject({
         status: "expired",
         decidedBy: "Gatepoint (nobody answered in time)",
@@ -463,7 +472,7 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
 
     it("answers 404 for an unknown or malformed id", async () => {
       for (const id of ["does-not-exist", "a".repeat(200), "bad%20id"]) {
-        const response = await open(a.tokens.viewer, id);
+        const response = await open(a.tokens.reviewer, id);
         expect(response.status).toBe(404);
         expect(response.body.error.code).toBe("log_not_found");
       }
@@ -478,7 +487,7 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
           if (text !== null) expect(text.length).toBeLessThanOrEqual(LOGS_CONFIG.preview.maxChars);
         }
       }
-      const big = await open(a.tokens.viewer, ids.big);
+      const big = await open(a.tokens.reviewer, ids.big);
       expect(big.status).toBe(200);
       const body = JSON.stringify(big.body);
       for (const text of strings(big.body)) expect(text.length).toBeLessThanOrEqual(LOGS_CONFIG.detail.maxTotalChars);
@@ -500,14 +509,28 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
   });
 
   describe("roles", () => {
-    it("gives a VIEWER exactly what an ADMIN gets, and no raw args, result or meta", async () => {
+    it("gives a VIEWER the same rows as an ADMIN, without tool results or raw fields", async () => {
       const [viewerList, adminList] = await Promise.all([list(a.tokens.viewer), list(a.tokens.admin)]);
       expect(viewerList.status).toBe(200);
-      expect(viewerList.body).toEqual(adminList.body);
+      const shape = (entries: Entry[]) => entries.map((entry) => [entry.id, entry.status, entry.input, entry.actor]);
+      expect(shape(viewerList.body.entries)).toEqual(shape(adminList.body.entries));
+
+      const row = (entries: Entry[], id: string) => entries.find((entry) => entry.id === id)!;
+      // A result is for reviewers and admins only.
+      expect(row(adminList.body.entries, ids.approved)).toMatchObject({
+        outputKind: "result",
+        output: '{"id":"sent-1"}',
+      });
+      expect(row(viewerList.body.entries, ids.approved)).toMatchObject({ outputKind: "restricted", output: null });
+      // Errors and decisions are what Activity shows a VIEWER too.
+      expect(row(viewerList.body.entries, ids.failed)).toEqual(row(adminList.body.entries, ids.failed));
+      expect(row(viewerList.body.entries, ids.denied)).toEqual(row(adminList.body.entries, ids.denied));
 
       const [viewerOne, adminOne] = await Promise.all([open(a.tokens.viewer, ids.big), open(a.tokens.admin, ids.big)]);
       expect(viewerOne.status).toBe(200);
-      expect(viewerOne.body).toEqual(adminOne.body);
+      expect(viewerOne.body.entry).toMatchObject({ outputKind: "restricted", outputFull: null });
+      expect(adminOne.body.entry.outputFull).not.toBeNull();
+      expect(viewerOne.body.entry.inputFull).toEqual(adminOne.body.entry.inputFull);
       for (const key of ["args", "response", "meta", "evaluatedPayload", "argsHash", "can_decide"]) {
         expect(viewerOne.body.entry).not.toHaveProperty(key);
         expect(viewerList.body.entries[0]).not.toHaveProperty(key);
@@ -551,14 +574,14 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
     }, 30_000);
 
     it("refuses tenant A's cursor for tenant B", async () => {
-      const first = await list(a.tokens.viewer, { limit: "2" });
+      const first = await list(a.tokens.reviewer, { limit: "2" });
       const response = await list(b.tokens.admin, { limit: "2", cursor: first.body.nextCursor });
       expect(response.status).toBe(400);
       expect(response.body.error.code).toBe("invalid_cursor");
     });
 
     it("offers only the tenant's own agents and people as filters", async () => {
-      const own = await request(app).get("/v1/dashboard/logs/filters").set(as(a.tokens.viewer));
+      const own = await request(app).get("/v1/dashboard/logs/filters").set(as(a.tokens.reviewer));
       expect(own.status).toBe(200);
       expect(own.body.agents.map((agent: { name: string }) => agent.name)).toEqual(
         expect.arrayContaining(["Claude", "Reader"]),

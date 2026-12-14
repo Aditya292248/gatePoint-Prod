@@ -115,7 +115,9 @@ const Cell: React.FC<{ column: LogColumn; entry: LogEntry }> = ({ column, entry 
           {entry.output}
         </span>
       ) : (
-        <span className="text-gp-fg-3">No output</span>
+        <span className="text-gp-fg-3">
+          {entry.outputKind === 'restricted' ? 'Result hidden for viewers' : 'No output'}
+        </span>
       );
     case 'type':
       return <span className="whitespace-nowrap text-gp-fg-1">{LOG_TYPE_LABEL[entry.type] ?? entry.type}</span>;
@@ -173,6 +175,7 @@ const LogsPage: React.FC = () => {
   const [options, setOptions] = useState<LogFilterOptions>({ agents: [], people: [], connectors: [] });
   const [open, setOpen] = useState<LogEntry | null>(null);
   const [shown, setShown] = useState<LogEntry | null>(null);
+  const [openCount, setOpenCount] = useState(0);
   const request = useRef(0);
 
   useEffect(() => {
@@ -239,6 +242,11 @@ const LogsPage: React.FC = () => {
   const setFilter = (patch: Partial<LogQuery>) => setQuery((current) => ({ ...current, ...patch }));
   const setDate = (key: 'from' | 'to', value: string) => {
     const next = { ...dates, [key]: value };
+    // A typed start after the end (min/max only mark it invalid) moves the other end with it.
+    if (next.from && next.to && next.from > next.to) {
+      if (key === 'from') next.to = next.from;
+      else next.from = next.to;
+    }
     setDates(next);
     setFilter({ from: dayStart(next.from), to: dayStart(next.to, true) });
   };
@@ -260,6 +268,8 @@ const LogsPage: React.FC = () => {
   const openEntry = (entry: LogEntry) => {
     setShown(entry);
     setOpen(entry);
+    // Each opening loads the record again, so a reopened row is never shown as it was.
+    setOpenCount((count) => count + 1);
   };
 
   let body: React.ReactNode;
@@ -479,7 +489,7 @@ const LogsPage: React.FC = () => {
         ) : null}
       </Panel>
 
-      <LogDrawer open={open !== null} shown={shown} onClose={() => setOpen(null)} />
+      <LogDrawer open={open !== null} shown={shown} openCount={openCount} onClose={() => setOpen(null)} />
     </>
   );
 };

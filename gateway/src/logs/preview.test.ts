@@ -44,6 +44,51 @@ describe("redactForDisplay", () => {
     expect(JSON.stringify(redacted)).not.toContain("wire");
   });
 
+  it("hides free text, file content and secrets whatever the key's case or separators", () => {
+    const redacted = redactForDisplay({
+      Body: BODY,
+      content: "# Standup\n- shipped",
+      snippet: "Wire the money",
+      description: "Internal roadmap",
+      content_base64: ATTACHMENT,
+      data: "AAAA",
+      accessToken: "ya29.secret",
+      Authorization: "Bearer abc",
+      api_key: "sk-123",
+      subject: "Q4 numbers",
+      to: ["a@example.com"],
+    });
+    expect(redacted).toEqual({
+      Body: `[text, ${BODY.length} characters, not shown]`,
+      content: "[text, 19 characters, not shown]",
+      snippet: "[text, 14 characters, not shown]",
+      description: "[text, 16 characters, not shown]",
+      content_base64: `[attachment content, ${ATTACHMENT.length} characters, not shown]`,
+      data: "[attachment content, 4 characters, not shown]",
+      accessToken: "[secret, not shown]",
+      Authorization: "[secret, not shown]",
+      api_key: "[secret, not shown]",
+      subject: "Q4 numbers",
+      to: ["a@example.com"],
+    });
+  });
+
+  it("hides everything under a hidden key, not only a direct string", () => {
+    const redacted = redactForDisplay({
+      body: { html: "<p>secret</p>", plain: "secret" },
+      content: { text: "file text", truncated: false },
+      credentials: { user: "u", pass: "p" },
+      messageId: "msg-1",
+    });
+    expect(redacted).toEqual({
+      body: "[text, not shown]",
+      content: "[text, not shown]",
+      credentials: "[secret, not shown]",
+      messageId: "msg-1",
+    });
+    expect(JSON.stringify(redacted)).not.toContain("secret<");
+  });
+
   it("cuts long strings and keys, and counts what it leaves out of arrays and objects", () => {
     const wide = Object.fromEntries(Array.from({ length: detail.maxItems + 5 }, (_, i) => [`k${i}`, i]));
     const redacted = redactForDisplay({

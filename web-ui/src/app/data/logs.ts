@@ -24,7 +24,8 @@ export interface LogEntry {
   at: string;
   input: string | null;
   output: string | null;
-  outputKind: 'result' | 'error' | 'decision' | 'none';
+  /** restricted: there is a result, but results are for reviewers and admins only. */
+  outputKind: 'result' | 'error' | 'decision' | 'none' | 'restricted';
   actor: {
     kind: LogActorKind;
     agent: { id: string; name: string } | null;

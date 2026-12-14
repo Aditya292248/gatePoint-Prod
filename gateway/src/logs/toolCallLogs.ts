@@ -3,6 +3,9 @@
  * in the detail, its decision log entries. Every query is scoped by the caller's tenant; names
  * resolve only to this tenant's agents and members.
  *
+ * Tool results are shown only to REVIEWER and up (`showResults`); a VIEWER sees what Activity
+ * shows: the request, the decision, errors and timing.
+ *
  * Status is derived from the call's status, its error code and its approval (statusOf), and the
  * status filter is the same rule written as a Prisma where (whereForStatus); logs.db.test.ts checks
  * that a filtered page only holds rows of that status.
@@ -54,7 +57,6 @@ const APPROVAL_SELECT = {
   decidedAt: true,
   decidedByUserId: true,
   createdAt: true,
-  expiresAt: true,
 } satisfies Prisma.ApprovalSelect;
 
 type ApprovalRow = Pick<Approval, keyof typeof APPROVAL_SELECT>;
@@ -89,10 +91,6 @@ type CallRow = Pick<ToolCall, Exclude<keyof typeof LIST_SELECT, "approvals">> & 
 
 // ---------- Status ----------
 
-const isWithheld = (errorCode: string | null) => errorCode === RESPONSE_WITHHELD;
-const notWithheld: Prisma.ToolCallWhereInput = {
-  OR: [{ errorCode: null }, { errorCode: { not: RESPONSE_WITHHELD } }],
-};
 const approvedByPerson: Prisma.ApprovalWhereInput = {
   kind: ApprovalKind.PRE_EXECUTION,
   status: ApprovalStatus.APPROVED,
@@ -112,8 +110,11 @@ export function statusOf(call: Pick<CallRow, "status" | "errorCode">, approval: 
       if (call.errorCode === APPROVAL_EXPIRED.code) return "expired";
       return "blocked";
     default:
-      // SUCCEEDED, EXECUTING, APPROVED and the legacy PENDING.
-      if (isWithheld(call.errorCode)) return "blocked";
+      // SUCCEEDED, EXECUTING, APPROVED and the legacy PENDING. A SUCCEEDED call with an error code
+      // ran upstream, but its result was withheld by a response rule (blocked) or did not validate
+      // (result_invalid: failed); see executeAction.ts recordOutcome.
+      if (call.errorCode === RESPONSE_WITHHELD) return "blocked";
+      if (call.errorCode !== null) return "failed";
       return approval?.status === ApprovalStatus.APPROVED ? "approved" : "allowed";
   }
 }
@@ -125,7 +126,12 @@ export function whereForStatus(status: LogStatus): Prisma.ToolCallWhereInput {
     case "asked":
       return { status: ToolCallStatus.APPROVAL_PENDING };
     case "failed":
-      return { status: ToolCallStatus.FAILED };
+      return {
+        OR: [
+          { status: ToolCallStatus.FAILED },
+          { status: { in: ran }, errorCode: { not: null }, NOT: { errorCode: RESPONSE_WITHHELD } },
+        ],
+      };
     case "outcome_unknown":
       return { status: ToolCallStatus.OUTCOME_UNKNOWN };
     case "denied":
@@ -143,9 +149,9 @@ export function whereForStatus(status: LogStatus): Prisma.ToolCallWhereInput {
         ],
       };
     case "approved":
-      return { AND: [{ status: { in: ran }, approvals: { some: approvedByPerson } }, notWithheld] };
+      return { status: { in: ran }, errorCode: null, approvals: { some: approvedByPerson } };
     case "allowed":
-      return { AND: [{ status: { in: ran }, approvals: { none: approvedByPerson } }, notWithheld] };
+      return { status: { in: ran }, errorCode: null, approvals: { none: approvedByPerson } };
   }
 }
 
@@ -248,10 +254,17 @@ function ruleLine(call: CallRow, names: Names): string | null {
   return describeEntry("policy.decided", decision, names).line;
 }
 
-function outputOf(call: CallRow, status: LogStatus, names: Names): Pick<LogEntry, "output" | "outputKind"> {
+function outputOf(
+  call: CallRow,
+  status: LogStatus,
+  names: Names,
+  showResults: boolean,
+): Pick<LogEntry, "output" | "outputKind"> {
   switch (status) {
     case "allowed":
     case "approved": {
+      if (call.response === null) return { output: null, outputKind: "none" };
+      if (!showResults) return { output: null, outputKind: "restricted" };
       const output = previewOf(call.response);
       return output ? { output, outputKind: "result" } : { output: null, outputKind: "none" };
     }
@@ -274,7 +287,7 @@ function outputOf(call: CallRow, status: LogStatus, names: Names): Pick<LogEntry
   }
 }
 
-function toEntry(call: CallRow, args: unknown, names: Names): LogEntry {
+function toEntry(call: CallRow, args: unknown, names: Names, showResults: boolean): LogEntry {
   const approval = call.approvals[0] ?? null;
   const status = statusOf(call, approval);
   const actionId = call.actionId ?? call.toolId;
@@ -288,7 +301,7 @@ function toEntry(call: CallRow, args: unknown, names: Names): LogEntry {
     type: "tool_call",
     at: call.createdAt.toISOString(),
     input: previewOf(args),
-    ...outputOf(call, status, names),
+    ...outputOf(call, status, names, showResults),
     actor: {
       kind: "agent",
       agent: { id: call.agentId, name: agentName ?? "Removed agent" },
@@ -314,8 +327,10 @@ export async function listToolCallLogs(options: {
   order: LogOrder;
   limit: number;
   after: LogPosition | null;
+  /** REVIEWER and up: include result previews. */
+  showResults: boolean;
 }): Promise<LogPage> {
-  const { tenantId, sort, order, limit, after } = options;
+  const { tenantId, sort, order, limit, after, showResults } = options;
   const where = filterWhere(tenantId, options.filters);
   const rows = await prisma.toolCall.findMany({
     where: after ? { AND: [where, afterWhere(sort, order, after)] } : where,
@@ -330,7 +345,7 @@ export async function listToolCallLogs(options: {
     page.flatMap((row) => (row.userId ? [row.userId] : [])),
   );
   return {
-    entries: page.map((row) => toEntry(row, storedArgs(row) ?? null, names)),
+    entries: page.map((row) => toEntry(row, storedArgs(row) ?? null, names, showResults)),
     next: rows.length > limit ? positionOf(sort, page[page.length - 1]) : null,
   };
 }
@@ -343,10 +358,10 @@ const DECIDED_VIA: Record<ApprovalDecidedVia, "dashboard" | "slack" | "system"> 
   SYSTEM: "system",
 };
 
-function approvalStatus(approval: ApprovalRow, now: Date): NonNullable<LogDetail["approval"]>["status"] {
-  if (approval.status === ApprovalStatus.PENDING) {
-    return approval.expiresAt && approval.expiresAt > now ? "pending" : "expired";
-  }
+// A PENDING approval past its expiry stays "pending" until the sweeper denies it, as the row's
+// status stays "asked": the list and the drawer always agree.
+function approvalStatus(approval: ApprovalRow): NonNullable<LogDetail["approval"]>["status"] {
+  if (approval.status === ApprovalStatus.PENDING) return "pending";
   if (approval.status === ApprovalStatus.DENIED && approval.decidedVia === ApprovalDecidedVia.SYSTEM) return "expired";
   return approval.status === ApprovalStatus.APPROVED ? "approved" : "denied";
 }
@@ -365,7 +380,24 @@ interface EventRow {
 }
 
 /** One tool call of this tenant, with everything the drawer shows; null when the tenant has no such call. */
-export async function getToolCallLog(tenantId: string, id: string, now = new Date()): Promise<LogDetail | null> {
+// The decision log kinds of a tool call: with the call's time, they let Postgres use the
+// (tenantId, kind, at) index instead of reading the tenant's whole log.
+const CALL_EVENT_KINDS = [
+  "call.requested",
+  "policy.decided",
+  "approval.requested",
+  "approval.decided",
+  "call.executed",
+  "call.outcome_unknown",
+];
+// Entries carry the gateway's clock and createdAt the database's: allow for skew between them.
+const CLOCK_SKEW_MS = 5 * 60_000;
+
+export async function getToolCallLog(
+  tenantId: string,
+  id: string,
+  options: { showResults: boolean },
+): Promise<LogDetail | null> {
   const call = await prisma.toolCall.findFirst({
     where: { id, tenantId },
     select: { ...LIST_SELECT, args: true },
@@ -375,7 +407,10 @@ export async function getToolCallLog(tenantId: string, id: string, now = new Dat
   const events = await prisma.$queryRaw<EventRow[]>`
     SELECT d."at", d."kind", d."payload"
     FROM "DecisionLog" d
-    WHERE d."tenantId" = ${tenantId} AND d."payload"->>'toolCallId' = ${id}
+    WHERE d."tenantId" = ${tenantId}
+      AND d."kind" IN (${Prisma.join(CALL_EVENT_KINDS)})
+      AND d."at" >= ${new Date(call.createdAt.getTime() - CLOCK_SKEW_MS)}
+      AND d."payload"->>'toolCallId' = ${id}
     ORDER BY d."seq" ASC
     LIMIT ${LOGS_CONFIG.maxEventsPerCall}
   `;
@@ -388,7 +423,7 @@ export async function getToolCallLog(tenantId: string, id: string, now = new Dat
   const names = await loadNames(tenantId, [call.agentId], userIds);
 
   const args = storedArgs(call) ?? call.args;
-  const entry = toEntry(call, args, names);
+  const entry = toEntry(call, args, names, options.showResults);
   const ctx: DescribeContext = {
     ...names,
     call: {
@@ -405,7 +440,7 @@ export async function getToolCallLog(tenantId: string, id: string, now = new Dat
   }));
   // The decision log's own line for the decision, else the one rebuilt from the call's stored decision.
   const decided = logEvents.find((event) => event.kind === "policy.decided");
-  const hasOutput = entry.status === "allowed" || entry.status === "approved";
+  const hasOutput = entry.outputKind === "result";
   const failedOrRefused = call.errorCode !== null || call.errorMessage !== null;
 
   return {
@@ -422,7 +457,7 @@ export async function getToolCallLog(tenantId: string, id: string, now = new Dat
     rule: decided?.line ?? ruleLine(call, names),
     approval: approval
       ? {
-          status: approvalStatus(approval, now),
+          status: approvalStatus(approval),
           requestedAt: approval.createdAt.toISOString(),
           decidedAt: approval.decidedAt?.toISOString() ?? null,
           decidedBy: decidedBy(approval, names),
@@ -445,11 +480,8 @@ export async function getToolCallLog(tenantId: string, id: string, now = new Dat
 export async function logFilterOptions(tenantId: string) {
   const [agents, users] = await Promise.all([
     prisma.agent.findMany({ where: { tenantId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.toolCall.findMany({
-      where: { tenantId, userId: { not: null } },
-      distinct: ["userId"],
-      select: { userId: true },
-    }),
+    // GROUP BY in Postgres (findMany's distinct is applied in memory, over every row).
+    prisma.toolCall.groupBy({ by: ["userId"], where: { tenantId, userId: { not: null } } }),
   ]);
   const names = await loadNames(
     tenantId,

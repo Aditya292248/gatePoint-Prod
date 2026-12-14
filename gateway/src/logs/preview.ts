@@ -1,8 +1,10 @@
 /**
  * What of a call's input (its args) and output (its result) the Logs page may show. Both came from
  * an agent or an upstream API, so before they leave the gateway:
- *  - email text (body, note, text, html) and attachment content (contentBase64, raw) are replaced by
- *    their length, the fields the approvals inbox hides too (approvals/summary.ts);
+ *  - free text and file or attachment content are replaced by a marker with their length: the
+ *    fields the approvals inbox hides (approvals/summary.ts) plus the free-text and content keys
+ *    connectors use, matched whatever their case or separators, the whole value under them;
+ *  - anything under a secret-looking key (token, password, authorization...) is replaced too;
  *  - every other string is stripped of control and direction characters and cut to a bound;
  *  - deep, long or wide values are cut and the cut is said in a marker;
  *  - the whole value has a size bound.
@@ -21,11 +23,32 @@ function cut(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, Math.max(0, max - 1))}…` : text;
 }
 
-function hiddenField(key: string | undefined, value: string): string | null {
+/** "contentBase64", "content_base64" and "Content-Base64" all read "contentbase64". */
+const normalizeKey = (key: string) => key.toLowerCase().replace(/[\s_-]/g, "");
+
+const TEXT_KEYS = new Set(
+  [...BODY_FIELDS, "content", "snippet", "description", "message", "comment"].map(normalizeKey),
+);
+const CONTENT_KEYS = new Set([...CONTENT_FIELDS, "data", "base64", "bytes"].map(normalizeKey));
+const SECRET_KEY = /token|secret|password|passwd|authorization|credential|apikey|cookie|privatekey/;
+
+type Hidden = "secret" | "content" | "text";
+
+function hiddenKind(key: string | undefined): Hidden | null {
   if (!key) return null;
-  if (CONTENT_FIELDS.has(key)) return `[attachment content, ${value.length} characters, not shown]`;
-  if (BODY_FIELDS.has(key)) return `[text, ${value.length} characters, not shown]`;
+  const normalized = normalizeKey(key);
+  if (SECRET_KEY.test(normalized)) return "secret";
+  if (CONTENT_KEYS.has(normalized)) return "content";
+  if (TEXT_KEYS.has(normalized)) return "text";
   return null;
+}
+
+const HIDDEN_LABEL: Record<Hidden, string> = { secret: "secret", content: "attachment content", text: "text" };
+
+/** The marker for a hidden value: its length when it is a string. */
+function hiddenMarker(kind: Hidden, value: unknown): string {
+  const size = typeof value === "string" && kind !== "secret" ? `, ${value.length} characters` : "";
+  return `[${HIDDEN_LABEL[kind]}${size}, not shown]`;
 }
 
 interface WalkLimits extends DisplayLimits {
@@ -39,7 +62,10 @@ function clean(text: string, limits: WalkLimits): string {
 }
 
 function walk(value: unknown, limits: WalkLimits, depth: number, key?: string): unknown {
-  if (typeof value === "string") return hiddenField(key, value) ?? clean(value, limits);
+  const hidden = hiddenKind(key);
+  // Under a hidden key nothing is shown; an array's items are each marked, so the count still shows.
+  if (hidden && value !== null && value !== undefined && !Array.isArray(value)) return hiddenMarker(hidden, value);
+  if (typeof value === "string") return clean(value, limits);
   if (value === null || typeof value === "number" || typeof value === "boolean") return value;
   if (typeof value !== "object") return null;
   if (depth >= limits.maxDepth) return "[nested too deep, not shown]";

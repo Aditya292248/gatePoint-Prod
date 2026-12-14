@@ -59,8 +59,11 @@ export interface LogEntry {
   input: string | null;
   /** Redacted one-line preview of the result, or the error or decision text. */
   output: string | null;
-  /** What `output` holds. */
-  outputKind: "result" | "error" | "decision" | "none";
+  /**
+   * What `output` holds. restricted: the call returned a result, but results are shown only to
+   * REVIEWER and up (Activity never shows a VIEWER tool results).
+   */
+  outputKind: "result" | "error" | "decision" | "none" | "restricted";
   actor: {
     kind: LogActorKind;
     agent: { id: string; name: string } | null;

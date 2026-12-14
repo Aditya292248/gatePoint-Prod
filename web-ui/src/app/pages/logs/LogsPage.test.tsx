@@ -324,3 +324,80 @@ describe('LogsPage: sorting, filters and paging', () => {
     expect(screen.getByText('That is every call that matches.')).toBeInTheDocument();
   });
 });
+
+describe('LogsPage: review fixes', () => {
+  it('says a result is hidden for viewers, in the table and the drawer', async () => {
+    const restricted = entry('allowed', 0, { output: null, outputKind: 'restricted' });
+    standard({
+      'GET /v1/dashboard/logs': () => json(200, { entries: [restricted], nextCursor: null }),
+      [`GET /v1/dashboard/logs/${restricted.id}`]: () =>
+        json(200, { entry: { ...DETAIL, ...restricted, outputFull: null, error: null } }),
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    const [row] = await bodyRows();
+    expect(within(row).getByText('Result hidden for viewers')).toBeInTheDocument();
+    await user.click(within(row).getByRole('button', { name: /^View details/ }));
+    const drawer = await screen.findByRole('dialog');
+    expect(
+      await within(drawer).findByText('Only workspace reviewers and admins can see what a tool call returned.'),
+    ).toBeInTheDocument();
+  });
+
+  it('moves the end date with a start typed after it, so the gateway never gets a reversed range', async () => {
+    const { calls } = standard();
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+
+    await user.type(screen.getByLabelText('to'), '2026-12-05');
+    await user.type(screen.getByLabelText('From'), '2026-12-08');
+
+    await waitFor(() =>
+      expect(params(listCalls(calls).at(-1)!)).toMatchObject({
+        from: new Date(2026, 11, 8).toISOString(),
+        to: new Date(2026, 11, 9).toISOString(),
+      }),
+    );
+    for (const call of listCalls(calls)) {
+      const { from, to } = params(call);
+      if (from && to) expect(Date.parse(from)).toBeLessThan(Date.parse(to));
+    }
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('loads the record again when the same row is reopened, without showing the old one meanwhile', async () => {
+    const oldRule = "Rule 'external recipients' matched → Ask";
+    const newRule = 'Gmail forward is set to Block for all agents';
+    let release: () => void = () => {};
+    let opened = 0;
+    const { calls } = standard({
+      [`GET /v1/dashboard/logs/${DETAIL.id}`]: async () => {
+        opened += 1;
+        if (opened === 1) return json(200, { entry: DETAIL });
+        // The second load waits until the test has looked at the drawer.
+        await new Promise<void>((resolve) => (release = resolve));
+        return json(200, { entry: { ...DETAIL, rule: newRule } });
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    const eye = within((await bodyRows())[3]).getByRole('button', { name: /^View details/ });
+    await user.click(eye);
+    await within(await screen.findByRole('dialog')).findByText(oldRule);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(eye);
+    const drawer = await screen.findByRole('dialog');
+    await waitFor(() => expect(opened).toBe(2));
+    expect(within(drawer).queryByText(oldRule)).not.toBeInTheDocument();
+    expect(within(drawer).getByLabelText('Loading the log entry')).toBeInTheDocument();
+
+    release();
+    expect(await within(drawer).findByText(newRule)).toBeInTheDocument();
+    expect(calls.filter((call) => call.path === `/v1/dashboard/logs/${DETAIL.id}`)).toHaveLength(2);
+  });
+});
