@@ -1,11 +1,18 @@
-# Deploys the branch picked under Actions > Deploy staging > Run workflow to https://gatepoint-staging.fly.dev.
-# There is one staging slot: each run replaces whatever branch was there. docs/deploy-fly.md#staging has the
-# one-time setup (the two staging apps, their database and secrets, and the two deploy tokens below).
+# Deploys a branch to https://gatepoint-staging.fly.dev: Actions > Deploy staging > Run workflow, keep "Use workflow
+# from" on main, and type the branch in the box. The branch's code is built with this run's deploy files (the
+# staging fly.toml files, the web image's Dockerfile, nginx template and password script), so any branch can go
+# to staging, including one cut before staging existed. There is one staging slot: each run replaces whatever
+# branch was there. docs/deploy-fly.md#staging has the one-time setup.
 name: Deploy staging
-run-name: Deploy ${{ github.ref_name }} to staging
+run-name: Deploy ${{ inputs.branch || github.ref_name }} to staging
 
 on:
   workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to deploy (empty deploys the branch picked above)
+        required: false
+        type: string
 
 # One deploy at a time. A second run waits for the first instead of cancelling it mid-migration.
 concurrency:
@@ -28,7 +35,47 @@ jobs:
       name: staging
       url: https://gatepoint-staging.fly.dev
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the branch to deploy
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.branch || github.ref }}
+
+      # The deploy files come from the commit this workflow runs from (main, normally), not from the branch, so a
+      # branch without them still deploys the same way. llms.txt, which Fly's health check on the web app fetches,
+      # is added only when the branch has none.
+      - name: Check out the deploy files
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .staging-kit
+          sparse-checkout: |
+            deploy/fly/staging-gateway
+            deploy/fly/staging-web
+            web-ui/Dockerfile
+            web-ui/nginx.conf.template
+            web-ui/docker-entrypoint.d
+            web-ui/public/llms.txt
+          sparse-checkout-cone-mode: false
+
+      - name: Use the deploy files
+        id: target
+        run: |
+          kit=.staging-kit
+          # The images need the pnpm workspace and the gateway's Dockerfile (since 4 November 2026).
+          for needed in pnpm-workspace.yaml gateway/Dockerfile web-ui/package.json; do
+            if [ ! -e "$needed" ]; then
+              echo "::error::This branch has no $needed: it is older than the Docker setup and can't be built. Merge main into it first."
+              exit 1
+            fi
+          done
+          rm -rf deploy/fly/staging-gateway deploy/fly/staging-web web-ui/docker-entrypoint.d
+          mkdir -p deploy/fly web-ui/public
+          cp -R "$kit/deploy/fly/staging-gateway" "$kit/deploy/fly/staging-web" deploy/fly/
+          cp "$kit/web-ui/Dockerfile" "$kit/web-ui/nginx.conf.template" web-ui/
+          cp -R "$kit/web-ui/docker-entrypoint.d" web-ui/
+          [ -e web-ui/public/llms.txt ] || cp "$kit/web-ui/public/llms.txt" web-ui/public/
+          rm -rf "$kit"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: superfly/flyctl-actions/setup-flyctl@v1
 
@@ -74,8 +121,8 @@ jobs:
       - name: Summary
         if: always()
         env:
-          REF: ${{ github.ref_name }}
-          SHA: ${{ github.sha }}
+          REF: ${{ inputs.branch || github.ref_name }}
+          SHA: ${{ steps.target.outputs.sha || github.sha }}
           SMOKE: ${{ steps.smoke.outcome }}
           GATE: ${{ steps.gate.outcome }}
         run: |

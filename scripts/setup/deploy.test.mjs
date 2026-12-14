@@ -549,6 +549,34 @@ describe("deploy/fly: the staging apps", () => {
     assert.doesNotMatch(workflow, /deploy\/fly\/(gateway|web)\//, "staging never deploys the production configs");
   });
 
+  it("the workflow builds any branch with its own deploy files, so a branch without them still deploys", () => {
+    assert.match(workflow, /^ {6}branch:\n {8}description: .+\n {8}required: false\n {8}type: string$/m);
+    assert.ok(workflow.includes("ref: ${{ inputs.branch || github.ref }}"), "checks out the branch typed in");
+    assert.ok(workflow.includes("ref: ${{ github.sha }}"), "the deploy files come from the workflow's own commit");
+    const kit = workflow.slice(workflow.indexOf("sparse-checkout: |"), workflow.indexOf("sparse-checkout-cone-mode"));
+    // Everything the staging configs build from, and everything the web image takes from web-ui/ besides the app.
+    const dockerfile = read("web-ui/Dockerfile");
+    const webFiles = [...dockerfile.matchAll(/^COPY (web-ui\/\S+) /gm)]
+      .map((m) => m[1].replace(/\/$/, ""))
+      .filter((file) => file !== "web-ui" && file !== "web-ui/package.json");
+    assert.ok(webFiles.length >= 2, `found ${webFiles.join(", ")}`);
+    for (const needed of [
+      "deploy/fly/staging-gateway",
+      "deploy/fly/staging-web",
+      "web-ui/Dockerfile",
+      "web-ui/public/llms.txt",
+      ...webFiles.map((file) => file.replace(/\/[^/]+\.sh$/, "")),
+    ]) {
+      assert.match(
+        kit,
+        new RegExp(`^ {12}${needed.replaceAll(".", "\\.")}$`, "m"),
+        `${needed} is not in the deploy files`,
+      );
+    }
+    // Fly's health check on the web app fetches it, and the password gate must leave it open.
+    assert.equal(stagingWeb.http_service.checks[0].path, "/llms.txt");
+  });
+
   it("the password gate covers the web UI and /v1, and leaves out what MCP clients and health checks call", () => {
     const template = read("web-ui/nginx.conf.template");
     const exempt = Object.fromEntries(
