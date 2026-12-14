@@ -333,7 +333,7 @@ async function prepare(
       ...(actionTarget ? { target: actionTarget } : {}),
     },
     // The response phase uses the tenant's policies as they are now.
-    policies: await loadActivePolicies(call.tenantId, call.agentId, action.id),
+    policies: await loadActivePolicies(call.tenantId, call.agentId, action.id, call.userId ?? undefined),
   };
 }
 

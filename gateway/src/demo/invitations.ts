@@ -25,7 +25,7 @@ import { GRID_ANY_AGENT, type GridEffect } from "@gatepoint/policy";
 import { GOOGLE_PROVIDER_ID } from "../connections/google";
 import { HttpError } from "../lib/errors";
 import { compileGridCell, gridPolicyIdentifier } from "../policies/compileGrid";
-import { GRID_SYSTEM_USER } from "../policies/gridCells";
+import { GRID_SYSTEM_USER, orgCellKey } from "../policies/gridCells";
 import { insertPortalAccount } from "../portal/accounts";
 import { prisma } from "../prisma";
 import { savePolicyVersion } from "../utils/policyUpdate";
@@ -315,7 +315,7 @@ export async function provisionDemoWorkspace(db: Db, options: { expiresAt: Date 
 export async function applyDemoPolicy(db: Db, tenantId: string): Promise<void> {
   for (const [actionId, effect] of Object.entries(DEMO_GRID)) {
     const key = { tenantId, agentKey: GRID_ANY_AGENT, actionId };
-    const existing = await db.ruleGridCell.findUnique({ where: { tenantId_agentKey_actionId: key } });
+    const existing = await db.ruleGridCell.findUnique({ where: orgCellKey(key) });
     if (existing && existing.effect === effect && !existing.custom) continue;
     await savePolicyVersion(db, tenantId, compileGridCell({ ...key, effect, conditions: [] }), {
       createIfMissing: true,
@@ -329,7 +329,7 @@ export async function applyDemoPolicy(db: Db, tenantId: string): Promise<void> {
       updatedByUserId: GRID_SYSTEM_USER,
     };
     await db.ruleGridCell.upsert({
-      where: { tenantId_agentKey_actionId: key },
+      where: orgCellKey(key),
       create: { ...key, ...data },
       update: data,
     });

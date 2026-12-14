@@ -79,7 +79,6 @@ describe('old screens redirect to their replacements', () => {
     ['/agents/agent-1', '/agents'],
     ['/agents/agent-1/settings', '/agents'],
     ['/agents/agent-1/monitor', '/activity'],
-    ['/workspace/people', '/overview'],
     ['/home', '/overview'],
     ['/home?connected=gmail', '/overview?connected=gmail'],
   ])('%s goes to %s', async (from, to) => {
@@ -107,12 +106,13 @@ describe('old screens redirect to their replacements', () => {
 });
 
 describe('navigation', () => {
-  it('has no entry for an unbuilt page, and Settings holds Slack and access tokens', async () => {
+  it('links People and My permissions, and Settings holds Slack and access tokens', async () => {
     stubFetch(baseRoutes);
     renderAt('/workspace/settings');
 
     const sidebar = await screen.findByRole('complementary', { name: 'Main' });
-    expect(within(sidebar).queryByRole('link', { name: /people/i })).not.toBeInTheDocument();
+    expect(within(sidebar).getByRole('link', { name: /^people/i })).toHaveAttribute('href', '/workspace/people');
+    expect(within(sidebar).getByRole('link', { name: /my permissions/i })).toHaveAttribute('href', '/my-permissions');
     expect(within(sidebar).getByRole('link', { name: /settings/i })).toHaveAttribute('href', '/workspace/settings');
 
     expect(await screen.findByRole('heading', { name: 'Personal API tokens' })).toBeInTheDocument();

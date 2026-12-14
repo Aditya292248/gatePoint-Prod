@@ -5,7 +5,7 @@
 // DELETE is the only way left to change one: it takes the policy out so the grid decides again (see
 // removeCustomPolicy for what replaces it).
 import express from "express";
-import { Prisma } from "@prisma/client";
+import { MembershipRole, Prisma } from "@prisma/client";
 
 import { CHAIN_TX_OPTIONS } from "../../audit/chain";
 import { HttpError } from "../../lib/errors";
@@ -23,12 +23,16 @@ router.get(
   authenticateRootAdmin,
   requireTenantRole("VIEWER", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
-    const tenantId = tenantOf(req).id;
+    const tenant = tenantOf(req);
+    const tenantId = tenant.id;
     const agentId = req.query.agent_id as string | undefined;
 
     const where: Prisma.PolicyWhereInput = {
       tenantId,
       isEnabled: true,
+      // A person's row and their own settings are for admins and that person only (the same as
+      // GET /v1/dashboard/people/:userId/permissions); everyone else sees the workspace's policies.
+      ...(tenant.role === MembershipRole.ADMIN ? {} : { OR: [{ userId: null }, { userId: tenant.actor.userId }] }),
     };
 
     if (agentId) {

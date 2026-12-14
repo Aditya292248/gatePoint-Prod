@@ -274,7 +274,8 @@ describe.skipIf(!databaseUrl)(
           tenantId: t.tenantId,
           approvalId: outcome.approvalId,
           decision: "approved",
-          reviewer: { role: "ADMIN", actor: { kind: "session", userId } },
+          // Someone else reviews: the call was made for the ADMIN.
+          reviewer: { role: "REVIEWER", actor: { kind: "session", userId: t.userIds.reviewer } },
           via: "dashboard",
         });
         const ran = await executeApprovedCall({ tenantId: t.tenantId, toolCallId: outcome.toolCallId }, { log });

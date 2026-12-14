@@ -10,10 +10,26 @@ import {
 } from "./types.js";
 import { UNRECOGNIZED, domainSet, recipientDomains } from "./domains.js";
 
+/**
+ * Who set a policy. "admin" policies are the workspace's rules. "self" policies are a member's own
+ * restrictions: they are evaluated as a separate layer and the stricter of the two layers wins, so a
+ * self policy can make a call stricter but never looser (see evaluatePolicies).
+ */
+export type PolicyLayer = "admin" | "self";
+
+/**
+ * Which layer decided a call: the workspace default ("*" for every person and agent), an admin's
+ * setting for the person, an admin's setting for the agent, or the person's own (self) setting.
+ */
+export type DecisionLayer = "default" | "person" | "agent" | "self";
+
 export interface LoadedPolicy {
   dbId: string;
   tenantId: string;
   agentId: string | null;
+  /** The person (portal user) the policy applies to, on any of their agents; null for everyone. */
+  userId: string | null;
+  layer: PolicyLayer;
   toolId: string | null;
   version: number;
   identifier: string;
@@ -29,6 +45,10 @@ export interface StoredPolicyRow {
   id: string;
   tenantId: string;
   agentId: string | null;
+  /** Policy.userId; missing or null applies to every person. */
+  userId?: string | null;
+  /** Policy.layer ("ADMIN" | "SELF"); missing means ADMIN. */
+  layer?: string | null;
   toolId: string | null;
   version: number;
   policyIdentifier: string;
@@ -39,6 +59,11 @@ export interface StoredPolicyRow {
 export interface PolicyEvaluationContext {
   tenantId: string;
   agentId: string;
+  /**
+   * The person the agent acts for. Person-scoped policies (an admin's person row, the person's own
+   * self layer) apply only when it is given and matches.
+   */
+  userId?: string;
   toolId: string;
   phase: "request" | "response";
   payload: Record<string, unknown>;
@@ -50,6 +75,8 @@ export interface EvaluationResult {
     reason?: string;
     policy?: LoadedPolicy;
     rule?: PolicyRule;
+    /** The layer of the policy that decided; undefined when no policy did (nothing applies). */
+    layer?: DecisionLayer;
   };
   redactions: AppliedRedaction[];
 }
@@ -328,10 +355,17 @@ function applyDefaultEffect(policy: LoadedPolicy): { effect: PolicyEffect; reaso
   };
 }
 
+// Within a layer: an agent's own policy beats a person's, which beats one for everyone; then a
+// tool's own beats one for every tool; then the higher version.
 function comparePolicySpecificity(a: LoadedPolicy, b: LoadedPolicy): number {
   const agentScore = Number(Boolean(b.agentId)) - Number(Boolean(a.agentId));
   if (agentScore !== 0) {
     return agentScore;
+  }
+
+  const userScore = Number(Boolean(b.userId)) - Number(Boolean(a.userId));
+  if (userScore !== 0) {
+    return userScore;
   }
 
   const toolScore = Number(Boolean(b.toolId)) - Number(Boolean(a.toolId));
@@ -350,6 +384,8 @@ export function toLoadedPolicies(rows: StoredPolicyRow[]): LoadedPolicy[] {
       dbId: row.id,
       tenantId: row.tenantId,
       agentId: row.agentId ?? null,
+      userId: row.userId ?? null,
+      layer: row.layer?.toLowerCase() === "self" ? ("self" as const) : ("admin" as const),
       toolId: row.toolId ?? null,
       version: row.version,
     };
@@ -382,11 +418,15 @@ export function toLoadedPolicies(rows: StoredPolicyRow[]): LoadedPolicy[] {
   return results.sort((a, b) => comparePolicySpecificity(a, b));
 }
 
-// A policy applies to a call when its tenant matches and its agent/tool are either the call's or "*" (null).
-function appliesToCall(policy: LoadedPolicy, context: PolicyEvaluationContext): boolean {
+type CallScope = Pick<PolicyEvaluationContext, "tenantId" | "agentId" | "userId" | "toolId">;
+
+// A policy applies to a call when its tenant matches and its agent/person/tool are either the call's
+// or "*" (null). A person-scoped policy never applies to a call made for nobody in particular.
+function appliesToCall(policy: LoadedPolicy, context: CallScope): boolean {
   return (
     policy.tenantId === context.tenantId &&
     (policy.agentId === null || policy.agentId === context.agentId) &&
+    (policy.userId === null || (context.userId !== undefined && policy.userId === context.userId)) &&
     (policy.toolId === null || policy.toolId === context.toolId)
   );
 }
@@ -406,17 +446,66 @@ function mostSpecificPolicy(policies: LoadedPolicy[]): LoadedPolicy {
   });
 }
 
+/** Which layer a policy speaks for when it decides. */
+export function decisionLayerOf(policy: LoadedPolicy): DecisionLayer {
+  if (policy.layer === "self") return "self";
+  if (policy.agentId !== null) return "agent";
+  if (policy.userId !== null) return "person";
+  return "default";
+}
+
+/** Whether `candidate` is stricter than `current` (deny > require_approval > allow). */
+function isStricter(candidate: "allow" | "deny" | "require_approval", current: "allow" | "deny" | "require_approval") {
+  return EFFECT_PRIORITY[candidate] > EFFECT_PRIORITY[current];
+}
+
 // How policies combine (see README "Evaluation"):
-// 1. Only policies for this tenant, agent and tool take part. None means deny.
-// 2. Matched rules from all of them combine: deny > require_approval > allow. Redactions accumulate.
-// 3. If no rule matched, the request phase uses the default_effect of the most specific policy only.
-//    The response phase has no default: without a matching rule the response passes (with redactions).
-// Invalid policies, regexes and jsonpaths deny, as before.
+// 1. Only policies for this tenant, agent, person and tool take part.
+// 2. The admin layer and the self layer are evaluated separately, each as follows:
+//    a. Matched rules from all of the layer's policies combine: deny > require_approval > allow.
+//       Redactions accumulate.
+//    b. If no rule matched, the request phase uses the default_effect of the layer's most specific
+//       policy only (agent > person > everyone). The response phase has no default: without a
+//       matching rule the response passes (with redactions).
+//    c. Invalid policies, regexes and jsonpaths deny, as before.
+// 3. No admin policy means deny. No self policy means the self layer restricts nothing.
+// 4. The stricter of the two layers decides; on a tie the admin layer does (so an Ask both layers
+//    impose is the admin's Ask, which a reviewer decides). A self policy can therefore never let
+//    through what the admin layer would not, whatever it says.
 export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvaluationContext): EvaluationResult {
+  const applicable = policies.filter((policy) => appliesToCall(policy, context));
+  const admin = evaluateLayer(
+    applicable.filter((policy) => policy.layer === "admin"),
+    policies.length,
+    context,
+  );
+  const selfPolicies = applicable.filter((policy) => policy.layer === "self");
+  if (selfPolicies.length === 0) {
+    return admin;
+  }
+
+  const self = evaluateLayer(selfPolicies, policies.length, context);
+  const decision = isStricter(self.decision.effect, admin.decision.effect) ? self.decision : admin.decision;
+  return { decision, redactions: [...admin.redactions, ...self.redactions] };
+}
+
+function evaluateLayer(
+  applicable: LoadedPolicy[],
+  totalPolicies: number,
+  context: PolicyEvaluationContext,
+): EvaluationResult {
+  const result = evaluateLayerPolicies(applicable, totalPolicies, context);
+  const { policy } = result.decision;
+  return policy ? { ...result, decision: { ...result.decision, layer: decisionLayerOf(policy) } } : result;
+}
+
+function evaluateLayerPolicies(
+  applicable: LoadedPolicy[],
+  totalPolicies: number,
+  context: PolicyEvaluationContext,
+): EvaluationResult {
   let decision: EvaluationResult["decision"] | null = null;
   const redactions: AppliedRedaction[] = [];
-
-  const applicable = policies.filter((policy) => appliesToCall(policy, context));
 
   const invalidPolicies = applicable.filter((policy) => policy.invalidReason !== undefined);
   if (invalidPolicies.length > 0) {
@@ -440,7 +529,7 @@ export function evaluatePolicies(policies: LoadedPolicy[], context: PolicyEvalua
 
   if (debugEnabled()) {
     console.log(
-      `[PolicyEngine] Evaluating ${applicable.length} of ${policies.length} policy(ies) for tool_id="${context.toolId}", phase="${context.phase}"`,
+      `[PolicyEngine] Evaluating ${applicable.length} of ${totalPolicies} policy(ies) for tool_id="${context.toolId}", phase="${context.phase}"`,
     );
   }
 
@@ -559,18 +648,17 @@ export interface RequestPolicySummary {
 
 const EXCEPTION_ORDER = ["deny", "require_approval", "allow"] as const;
 
-// What evaluatePolicies would do for a tool before seeing any payload: the default effect and
-// whether any request can get past a deny default (a rule that allows or asks may match).
-export function summarizeRequestPolicies(
-  policies: LoadedPolicy[],
-  context: Omit<PolicyEvaluationContext, "phase" | "payload">,
-): RequestPolicySummary {
-  const applicable = policies.filter((policy) => appliesToCall(policy, { ...context, phase: "request", payload: {} }));
+type Effect = "allow" | "deny" | "require_approval";
+
+const DENY_EVERYTHING: RequestPolicySummary = { defaultEffect: "deny", hardBlocked: true, exceptions: [] };
+
+/** One layer's summary; null for an empty self layer (it restricts nothing). */
+function summarizeLayer(applicable: LoadedPolicy[]): RequestPolicySummary {
   if (applicable.some((policy) => policy.invalidReason !== undefined)) {
-    return { defaultEffect: "deny", hardBlocked: true, exceptions: [] };
+    return DENY_EVERYTHING;
   }
   if (applicable.length === 0) {
-    return { defaultEffect: "deny", hardBlocked: true, exceptions: [] };
+    return DENY_EVERYTHING;
   }
   const policy = mostSpecificPolicy(applicable);
   const ruleEffects = new Set(
@@ -589,6 +677,43 @@ export function summarizeRequestPolicies(
     policy,
     hardBlocked: policy.defaultEffect === "deny" && !escapable,
     exceptions: policy.defaultEffect === "deny" && !escapable ? [] : exceptions,
+  };
+}
+
+/** The effects a layer can end in: its default and its exceptions. */
+const outcomesOf = (summary: RequestPolicySummary): Effect[] => [summary.defaultEffect, ...summary.exceptions];
+
+// What evaluatePolicies would do for a tool before seeing any payload: the default effect and
+// whether any request can get past a deny default (a rule that allows or asks may match). With a
+// self layer, the two layers combine as evaluatePolicies combines them: the stricter one wins.
+export function summarizeRequestPolicies(
+  policies: LoadedPolicy[],
+  context: Omit<PolicyEvaluationContext, "phase" | "payload">,
+): RequestPolicySummary {
+  const applicable = policies.filter((policy) => appliesToCall(policy, context));
+  const admin = summarizeLayer(applicable.filter((policy) => policy.layer === "admin"));
+  const selfPolicies = applicable.filter((policy) => policy.layer === "self");
+  if (selfPolicies.length === 0 || admin.hardBlocked) {
+    return admin;
+  }
+
+  const self = summarizeLayer(selfPolicies);
+  if (self.hardBlocked) {
+    return self;
+  }
+  const winner = isStricter(self.defaultEffect, admin.defaultEffect) ? self : admin;
+  // Every pairing of an admin outcome with a self outcome, each resolved strictest-wins.
+  const outcomes = new Set<Effect>();
+  for (const adminEffect of outcomesOf(admin)) {
+    for (const selfEffect of outcomesOf(self)) {
+      outcomes.add(isStricter(selfEffect, adminEffect) ? selfEffect : adminEffect);
+    }
+  }
+  return {
+    defaultEffect: winner.defaultEffect,
+    policy: winner.policy,
+    hardBlocked: false,
+    exceptions: EXCEPTION_ORDER.filter((effect) => effect !== winner.defaultEffect && outcomes.has(effect)),
   };
 }
 

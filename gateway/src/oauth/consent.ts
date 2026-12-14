@@ -22,7 +22,7 @@ import { connectAvailable } from "../connections/providers";
 import { HttpError } from "../lib/errors";
 import { availableActionsFor } from "../mcp/tools";
 import { connectorRegistry } from "../pipeline/connectors";
-import { storedConditions } from "../policies/gridCells";
+import { ORG_CELLS, storedConditions } from "../policies/gridCells";
 import { prisma } from "../prisma";
 import { AUDIT_EVENTS, logAuditEventAsync, type AuditLogContext } from "../services/auditLog";
 import { membershipIdFor } from "../utils/membership";
@@ -123,9 +123,21 @@ function hasExceptions(summary: RequestPolicySummary): boolean {
  * own (both apply, see policies/compileGrid.ts). Custom cells are left out: their policy was written
  * as JSON, so their rows may not say what the policy does.
  */
-async function gridConditionsFor(tenantId: string, agentId: string | null): Promise<Map<string, GridCondition[]>> {
+async function gridConditionsFor(
+  tenantId: string,
+  agentId: string | null,
+  userId: string,
+): Promise<Map<string, GridCondition[]>> {
   const cells = await prisma.ruleGridCell.findMany({
-    where: { tenantId, custom: false, agentKey: { in: agentId ? [GRID_ANY_AGENT, agentId] : [GRID_ANY_AGENT] } },
+    where: {
+      tenantId,
+      custom: false,
+      OR: [
+        { ...ORG_CELLS, agentKey: { in: agentId ? [GRID_ANY_AGENT, agentId] : [GRID_ANY_AGENT] } },
+        // The person's own row and their own settings apply to every agent of theirs.
+        { subjectType: "USER", subjectId: userId },
+      ],
+    },
     select: { actionId: true, conditions: true },
   });
   const byAction = new Map<string, GridCondition[]>();
@@ -158,7 +170,7 @@ export async function describeAuthorizationRequest(request: PendingRequest, acto
     { tenantId: actor.tenantId, userId: actor.userId, agentId: agent?.id ?? NOT_YET_CREATED_AGENT },
     { includeHardBlocked: true },
   );
-  const conditions = await gridConditionsFor(actor.tenantId, agent?.id ?? null);
+  const conditions = await gridConditionsFor(actor.tenantId, agent?.id ?? null, actor.userId);
   // Every registered connector, with the connection a tool call would run through (a newer one in
   // ERROR never hides an ACTIVE one) and what the client could do with it.
   const accounts = describeConnectorAccounts(

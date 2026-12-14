@@ -25,8 +25,13 @@ router.get(
       throw new HttpError(404, "tenant_not_found", "Tenant could not be found.");
     }
 
-    // The caller's own role in this workspace: the web app's sidebar shows it.
-    res.json({ tenant: { id: tenantRecord.id, name: tenantRecord.name }, role: tenant.role });
+    // The caller's own role in this workspace (the web app's sidebar shows it) and their user id
+    // (their own permissions live at /v1/dashboard/people/:userId).
+    res.json({
+      tenant: { id: tenantRecord.id, name: tenantRecord.name },
+      role: tenant.role,
+      user_id: tenant.actor.userId ?? null,
+    });
   }),
 );
 

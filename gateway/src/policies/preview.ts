@@ -20,7 +20,7 @@ import { displayText } from "../approvals/summary";
 import { connectorRegistry } from "../pipeline/connectors";
 import { HttpError } from "../lib/errors";
 import { compileGridCell, gridPolicyIdentifier, type GridCell } from "./compileGrid";
-import { isCustomCell, POLICY_TO_GRID_EFFECT } from "./gridCells";
+import { isCustomCell, orgCellKey, POLICY_TO_GRID_EFFECT } from "./gridCells";
 
 /** How many of an action's most recent calls a preview looks at. */
 export const PREVIEW_CALL_LIMIT = 50;
@@ -67,7 +67,7 @@ export interface PreviewResult {
   limits: readonly string[];
 }
 
-type CallRow = Pick<ToolCall, "id" | "agentId" | "createdAt" | "status" | "meta" | "evaluatedPayload">;
+type CallRow = Pick<ToolCall, "id" | "agentId" | "userId" | "createdAt" | "status" | "meta" | "evaluatedPayload">;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -121,7 +121,7 @@ export async function previewGridCell(
 
   const [policies, existingCell, newest] = await Promise.all([
     db.policy.findMany({ where: { tenantId, isEnabled: true } }),
-    db.ruleGridCell.findUnique({ where: { tenantId_agentKey_actionId: { tenantId, agentKey, actionId } } }),
+    db.ruleGridCell.findUnique({ where: orgCellKey({ tenantId, agentKey, actionId }) }),
     // Disabled versions keep their numbers, so the next version is after the highest one (savePolicyVersion).
     db.policy.findFirst({
       where: { tenantId, policyIdentifier: identifier },
@@ -153,7 +153,15 @@ export async function previewGridCell(
     where: { ...where, evaluatedPayload: { not: Prisma.DbNull } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: PREVIEW_CALL_LIMIT,
-    select: { id: true, agentId: true, createdAt: true, status: true, meta: true, evaluatedPayload: true },
+    select: {
+      id: true,
+      agentId: true,
+      userId: true,
+      createdAt: true,
+      status: true,
+      meta: true,
+      evaluatedPayload: true,
+    },
   });
   const usable = snapshots.filter((call) => isRecord(call.evaluatedPayload));
 
@@ -181,6 +189,8 @@ export async function previewGridCell(
     const evaluation = evaluatePolicies(candidateSet, {
       tenantId,
       agentId: call.agentId,
+      // The person's own row and self settings applied to the call too.
+      userId: call.userId ?? undefined,
       toolId: actionId,
       phase: "request",
       payload,

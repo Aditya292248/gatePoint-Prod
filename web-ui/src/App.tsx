@@ -19,6 +19,12 @@ const ConnectPage = lazy(() => import('./app/pages/connect/ConnectPage'));
 const ConnectionsPage = lazy(() => import('./app/pages/connections/ConnectionsPage'));
 const AgentsPage = lazy(() => import('./app/pages/agents/AgentsPage'));
 const SettingsPage = lazy(() => import('./app/pages/settings/SettingsPage'));
+const MembersPage = lazy(() => import('./app/pages/people/MembersPage'));
+const PersonPermissionsPage = lazy(() => import('./app/pages/people/PersonPermissionsPage'));
+const MyPermissionsPage = lazy(() =>
+  import('./app/pages/people/PersonPermissionsPage').then((module) => ({ default: module.MyPermissionsPage })),
+);
+const JoinWorkspacePage = lazy(() => import('./pages/JoinWorkspacePage'));
 
 /** Sends an old address to the page that replaced it, keeping the query (the gateway's Slack callback adds one). */
 function Moved({ to }: { to: string }) {
@@ -34,6 +40,7 @@ export function AppRoutes() {
         <Route path="/docs" element={<DocsPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/connect/consent" element={<ConsentPage />} />
+        <Route path="/join" element={<JoinWorkspacePage />} />
         <Route path="/demo" element={<DemoWelcome />} />
         <Route
           element={
@@ -53,11 +60,13 @@ export function AppRoutes() {
           <Route path="/approvals/:approvalId" element={<ApprovalsPage />} />
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/workspace/settings" element={<SettingsPage />} />
+          <Route path="/workspace/people" element={<MembersPage />} />
+          <Route path="/workspace/people/:userId" element={<PersonPermissionsPage />} />
+          <Route path="/my-permissions" element={<MyPermissionsPage />} />
         </Route>
         {/* Screens from the old dashboard, and where their replacements live. */}
         <Route path="/home" element={<Moved to="/overview" />} />
         <Route path="/settings" element={<Moved to="/workspace/settings" />} />
-        <Route path="/workspace/people" element={<Moved to="/overview" />} />
         <Route path="/agents/:agentId" element={<Moved to="/agents" />} />
         <Route path="/agents/:agentId/settings" element={<Moved to="/agents" />} />
         <Route path="/agents/:agentId/monitor" element={<Moved to="/activity" />} />

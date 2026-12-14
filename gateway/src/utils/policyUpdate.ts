@@ -1,4 +1,4 @@
-import { Prisma, type Policy } from "@prisma/client";
+import { Prisma, type PermissionLayer, type Policy } from "@prisma/client";
 import { policyDocumentSchema } from "@gatepoint/policy";
 
 import { appendDecision, hashJson } from "../audit/chain";
@@ -41,7 +41,12 @@ export async function savePolicyVersion(
   tx: Prisma.TransactionClient,
   tenantId: string,
   document: unknown,
-  options: { createIfMissing: boolean; recordAs: RecordAs | null },
+  options: {
+    createIfMissing: boolean;
+    recordAs: RecordAs | null;
+    /** For a person row or a self setting: the person (Policy.userId) and the layer (Policy.layer). */
+    person?: { userId: string; layer: PermissionLayer };
+  },
 ): Promise<SavedPolicyVersion> {
   const policy = policyDocumentSchema.parse(document);
   const previous = await tx.policy.findFirst(latestEnabledPolicyQuery(tenantId, policy.policy_id));
@@ -71,6 +76,7 @@ export async function savePolicyVersion(
       tenantId,
       agentId: policy.scope.agent_id === "*" ? null : policy.scope.agent_id,
       toolId: policy.scope.tool_id === "*" ? null : policy.scope.tool_id,
+      ...(options.person ? { userId: options.person.userId, layer: options.person.layer } : {}),
       name: policy.name,
       description: policy.description,
       schemaVersion: policy.schema_version,
@@ -93,6 +99,7 @@ export async function savePolicyVersion(
         enabled: created.isEnabled,
         agentId: created.agentId,
         toolId: created.toolId,
+        ...(created.userId ? { userId: created.userId, layer: created.layer } : {}),
         documentHash: hashJson(document),
         changedByUserId: options.recordAs.userId,
         ...(options.recordAs.reason ? { reason: options.recordAs.reason } : {}),
@@ -138,6 +145,7 @@ export async function disablePolicyVersion(
       enabled: false,
       agentId: previous.agentId,
       toolId: previous.toolId,
+      ...(previous.userId ? { userId: previous.userId, layer: previous.layer } : {}),
       documentHash: hashJson(previous.policyJson),
       changedByUserId: options.recordAs.userId,
       ...(options.recordAs.reason ? { reason: options.recordAs.reason } : {}),

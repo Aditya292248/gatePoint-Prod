@@ -18,6 +18,11 @@
 //   Block cell, says nothing about searching everywhere, which keeps the cell's effect.
 // Within the cell this only ever makes a decision stricter than the row read alone. A "*" cell's
 // widened Ask row also applies over an agent's own Block cell, as the "*" row's own matches already do.
+//
+// A person row (an admin's setting for one person on all of their agents) becomes the ADMIN policy
+// person:<userId>:<actionId>, and a member's own restrict-only setting the SELF policy
+// self:<userId>:<actionId>. Both are scoped to every agent; the person lives on the policy row
+// (Policy.userId, Policy.layer), set by savePolicyVersion, so the document itself is unchanged.
 import type { FactDeclaration } from "@gatepoint/connectors";
 import {
   GRID_ANY_AGENT,
@@ -43,6 +48,11 @@ export interface GridCell {
   actionId: string;
   effect: GridEffect;
   conditions: readonly GridCondition[];
+  /**
+   * Set for a cell about one person (agentKey is then "*"): an admin's person row (layer ADMIN) or
+   * the person's own setting (layer SELF).
+   */
+  person?: { userId: string; layer: "ADMIN" | "SELF" };
 }
 
 /** A policy document as written (before schema defaults are filled in). */
@@ -54,6 +64,24 @@ export function gridPolicyIdentifier(agentKey: string, actionId: string): string
 
 export function isGridPolicyIdentifier(policyIdentifier: string): boolean {
   return policyIdentifier.startsWith("grid:");
+}
+
+/** An admin's person row: person:<userId>:<actionId>. */
+export function personPolicyIdentifier(userId: string, actionId: string): string {
+  return `person:${userId}:${actionId}`;
+}
+
+/** A member's own (self layer) setting: self:<userId>:<actionId>. */
+export function selfPolicyIdentifier(userId: string, actionId: string): string {
+  return `self:${userId}:${actionId}`;
+}
+
+/** The policy a cell compiles to. */
+export function cellPolicyIdentifier(cell: Pick<GridCell, "agentKey" | "actionId" | "person">): string {
+  if (!cell.person) return gridPolicyIdentifier(cell.agentKey, cell.actionId);
+  return cell.person.layer === "SELF"
+    ? selfPolicyIdentifier(cell.person.userId, cell.actionId)
+    : personPolicyIdentifier(cell.person.userId, cell.actionId);
 }
 
 type FactDeclarations = Readonly<Record<string, Pick<FactDeclaration, "alsoChecks" | "emptyMeansAll">>>;
@@ -131,16 +159,25 @@ export function compileGridCell(
   cell: GridCell,
   facts: FactDeclarations = connectorRegistry.findAction(cell.actionId)?.facts ?? {},
 ): CompiledGridPolicy {
-  const agentLabel = cell.agentKey === GRID_ANY_AGENT ? "every agent" : `agent ${cell.agentKey}`;
+  const agentLabel = cell.person
+    ? cell.person.layer === "SELF"
+      ? `person ${cell.person.userId} (their own setting)`
+      : `person ${cell.person.userId}`
+    : cell.agentKey === GRID_ANY_AGENT
+      ? "every agent"
+      : `agent ${cell.agentKey}`;
+  if (cell.person && cell.agentKey !== GRID_ANY_AGENT) {
+    throw new Error("A person's cell applies to all of their agents (agentKey must be *).");
+  }
 
   const document: CompiledGridPolicy = {
-    policy_id: gridPolicyIdentifier(cell.agentKey, cell.actionId),
+    policy_id: cellPolicyIdentifier(cell),
     schema_version: GRID_SCHEMA_VERSION,
     name: `Grid: ${cell.actionId} for ${agentLabel}`,
     scope: { tenant_id: cell.tenantId, agent_id: cell.agentKey, tool_id: cell.actionId },
     default_effect: GRID_POLICY_EFFECT[cell.effect],
     rules: cell.conditions.flatMap((condition, index) => conditionRules(condition, index, facts, cell.effect)),
-    metadata: { source: "grid" },
+    metadata: cell.person ? { source: "grid", layer: cell.person.layer.toLowerCase() } : { source: "grid" },
   };
 
   // The grid schema should only produce valid documents; this catches a drift between the two.
