@@ -80,7 +80,7 @@ Docker Compose reads its settings from `.env` in the repository root. Create it 
 node scripts/setup/env.mjs
 ```
 
-Success: it prints `Created .env from .env.example`, a `Generated (not shown):` line naming the three generated variables, and `Set GATEPOINT_CONNECTOR_MODE=fake`.
+Success: it prints `Created .env from .env.example`, a `Generated (not shown):` line naming the two generated secrets, and `Set GATEPOINT_CONNECTOR_MODE=fake`.
 
 The script generates the root admin token and the credential vault key (32 random bytes, base64) on this machine and writes them to `.env` without printing them. Running it again keeps existing values. To check what is set without showing values:
 
@@ -184,7 +184,7 @@ Success: `/readyz` answers `{"status":"ready"}` through the tunnel. The MCP URL 
 
 A permanent URL on your own server, which survives restarts, is a different setup: see [docs/deploy.md](https://github.com/Aditya292248/gatePoint-Prod/blob/main/docs/deploy.md), and ask the user before starting it.
 
-Signing in through OAuth needs a Gmail connection, so it works after step 9. A quick tunnel gets a new URL each time the `tunnel` container restarts: repeat this step, and clients sign in again. See [Connect Claude or ChatGPT through a tunnel](https://github.com/Aditya292248/gatePoint-Prod/blob/main/README.md#connect-claude-or-chatgpt-through-a-tunnel) in the README.
+To sign in through OAuth before step 9, the human uses the demo account from step 6 (`.gatepoint/demo-account.txt`), which already has the demo mailbox and repositories. A quick tunnel gets a new URL each time the `tunnel` container restarts: repeat this step, and clients sign in again. See [Connect Claude or ChatGPT through a tunnel](https://github.com/Aditya292248/gatePoint-Prod/blob/main/README.md#connect-claude-or-chatgpt-through-a-tunnel) in the README.
 
 ## 9. Optional, HUMAN-ONLY: connect real Gmail
 
@@ -209,8 +209,6 @@ The human, in the [Google Cloud console](https://console.cloud.google.com/):
    With the tunnel from step 8, add `https://<name>.trycloudflare.com/v1/connections/google/callback` and `https://<name>.trycloudflare.com/v1/portal/google/callback` as well (a new tunnel URL needs new entries).
 
 7. Open `.env` in the repository root in their own editor and fill in `GATEPOINT_GOOGLE_CLIENT_ID=` and `GATEPOINT_GOOGLE_CLIENT_SECRET=` from the client they just created. With the tunnel, also set `GATEPOINT_GOOGLE_REDIRECT_URI=https://<name>.trycloudflare.com/v1/connections/google/callback`. Save the file.
-
-(An in-app setup screen may replace this `.env` edit later.)
 
 When the human says it is done, check without showing values, switch to real Gmail and recreate the gateway:
 

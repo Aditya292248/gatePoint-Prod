@@ -1,6 +1,6 @@
 # Gateway Webhooks
 
-The gateway can POST a notification to one URL whenever a pending tool call is approved or denied. Use it to let your own backend react to approval decisions without polling.
+The gateway can POST a notification to one URL whenever a reviewer approves or denies a held tool call in the dashboard. Approvals that expire send nothing.
 
 ## Configuration
 
@@ -44,16 +44,16 @@ Body:
     "toolCallId": "abc123",
     "tenantId": "<tenant id>",
     "agentId": "<agent id>",
-    "toolId": "<tool id>",
-    "status": "SUCCEEDED",
+    "toolId": "gmail.forward",
+    "status": "APPROVED",
     "args": {},
     "meta": {},
-    "result": {}
+    "result": null
   }
 }
 ```
 
-`args`, `meta` and `result` are the tool call's stored arguments, metadata and response, and may be `null`.
+`toolId` is the connector action. The webhook is sent at the decision, before an approved call runs, so `status` is `APPROVED` or `DENIED` and `result` is normally `null`. `args`, `meta` and `result` are the tool call's stored arguments, metadata and response, and may be `null`.
 
 ## Verifying the signature
 

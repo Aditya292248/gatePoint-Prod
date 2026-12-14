@@ -22,7 +22,7 @@ import { parseEnv } from "./env.mjs";
 import { DEFAULT_PORTS, ROOT } from "./paths.mjs";
 
 const OUT_DIR = path.join(ROOT, ".gatepoint");
-export const TOKEN_FILE = path.join(OUT_DIR, "demo-agent-token");
+const TOKEN_FILE = path.join(OUT_DIR, "demo-agent-token");
 const ACCOUNT_FILE = path.join(OUT_DIR, "demo-account.txt");
 
 const GMAIL_SCOPES = [
@@ -56,11 +56,8 @@ const GITHUB_COMMIT_RULE = {
 };
 
 /**
- * The demo agent's permission-grid rules (PUT /v1/dashboard/rules/:agentKey/:actionId bodies):
- * - Gmail: every action allowed, but mail to anyone outside the workspace waits for approval;
- * - GitHub: commits allowed to a feature branch of the demo repositories, but a commit to a default
- *   branch or a workflow file waits for approval; the other GitHub actions keep the workspace
- *   defaults (reads allowed, issues and pull requests ask, deleting a branch blocked).
+ * The demo agent's grid rules, as PUT /v1/dashboard/rules/:agentKey/:actionId bodies. GitHub actions
+ * other than commit_file get none, so they keep the workspace defaults (deleting a branch stays blocked).
  */
 export function demoRules(actionIds) {
   return actionIds.flatMap((actionId) => {
