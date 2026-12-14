@@ -31,8 +31,9 @@ export interface ActionSummary {
 }
 
 // Fields whose string value is (part of) an email's text, and the base64 content of attachments.
-const BODY_FIELDS = new Set(["body", "note", "text", "html"]);
-const CONTENT_FIELDS = new Set(["contentBase64", "raw"]);
+// The Logs page (logs/preview.ts) hides the same fields.
+export const BODY_FIELDS: ReadonlySet<string> = new Set(["body", "note", "text", "html"]);
+export const CONTENT_FIELDS: ReadonlySet<string> = new Set(["contentBase64", "raw"]);
 
 /** One line of agent-supplied text, safe to show (see @gatepoint/connectors displayText). */
 export { displayText };

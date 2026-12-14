@@ -4,7 +4,7 @@
 // Overview and request search). "Audit tools" holds the chain check and the signed checkpoints.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { History, ShieldAlert } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AUDIT_KINDS, fetchAgentOptions, fetchAuditPage, type AuditEntry, type AuditFilters } from '../../data/audit';
 import {
   DECISION_STATUS,
@@ -16,7 +16,7 @@ import {
 import PageHead from '../../shell/PageHead';
 import { Button, EmptyState, Skeleton } from '../../../ui';
 import { LoadError, Notice, Panel, Select, Status } from '../../ui/kit';
-import { cellSub, cellTitle, cx, rowHover, table, tableScroll, td, th } from '../../ui/styles';
+import { button, cellSub, cellTitle, cx, rowHover, table, tableScroll, td, th } from '../../ui/styles';
 import { useChainCheck } from './activityData';
 import AuditTools from './AuditTools';
 import RequestInspector, { type Inspection } from './RequestInspector';
@@ -364,9 +364,15 @@ const ActivityPage: React.FC = () => {
         title="Activity"
         lede="Follow a request from policy decision to execution."
         actions={
-          <Button variant="secondary" onClick={() => setToolsOpen(true)}>
-            Audit tools
-          </Button>
+          <>
+            {/* Every tool call as a table, with input and output previews (/logs). */}
+            <Link to="/logs" className={button('default')}>
+              Logs
+            </Link>
+            <Button variant="secondary" onClick={() => setToolsOpen(true)}>
+              Audit tools
+            </Button>
+          </>
         }
       />
 

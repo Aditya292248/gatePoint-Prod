@@ -55,6 +55,8 @@ const logoOf = (id: string): string | undefined =>
   Object.prototype.hasOwnProperty.call(LOGOS, id) ? LOGOS[id] : undefined;
 
 const SIZES = {
+  // Dense table rows (the Logs page).
+  xs: { tile: 'h-6 w-6 rounded', mark: 'h-[14px] w-[14px]', icon: '[&_svg]:h-3.5 [&_svg]:w-3.5' },
   sm: { tile: 'h-8 w-8 rounded-md', mark: 'h-[18px] w-[18px]', icon: '[&_svg]:h-4 [&_svg]:w-4' },
   md: { tile: 'h-10 w-10 rounded-lg', mark: 'h-[22px] w-[22px]', icon: '[&_svg]:h-[18px] [&_svg]:w-[18px]' },
   lg: { tile: 'h-14 w-14 rounded-xl', mark: 'h-8 w-8', icon: '[&_svg]:h-6 [&_svg]:w-6' },
