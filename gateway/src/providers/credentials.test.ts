@@ -247,9 +247,10 @@ describe("providerCallbackUrlList: the URLs Gateway setup lists are the ones the
       "https://gatepoint.example.test/v1/connections/google/callback",
     );
     expect(credentials.providerCallbackUrlList("github")).toEqual([credentials.providerConfig("github")?.redirectUri]);
-    // Slack is not configured: the URL its flow will send once it is.
+    // Slack is not configured: the URLs its flows (approvals install, Connect Slack) will send once it is.
     expect(credentials.providerCallbackUrlList("slack")).toEqual([
       "https://gatepoint.example.test/v1/dashboard/slack/callback",
+      "https://gatepoint.example.test/v1/connections/slack/callback",
     ]);
   });
 
