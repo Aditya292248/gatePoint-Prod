@@ -330,9 +330,10 @@ It's the production setup with these differences:
 
 ### Run it
 
-**Actions → Deploy staging → Run workflow**, pick the branch, **Run workflow**. It deploys the gateway (the release command migrates the staging database), then the web app, then waits for `https://gatepoint-staging.fly.dev/readyz`.
+**Actions → Deploy staging → Run workflow**. Leave **Use workflow from** on `main`, type the branch to deploy in **Branch to deploy**, and click **Run workflow**. It deploys the gateway (the release command migrates the staging database), then the web app, then waits for `https://gatepoint-staging.fly.dev/readyz`.
 
-- **The branch must contain this workflow and the staging fly.toml files.** GitHub runs the workflow from the branch you pick, so a branch cut before staging existed won't start. Merge `main` into it first.
+- **Any branch works**, including one cut before staging existed. The run builds the branch's code with `main`'s deploy files: the staging fly.toml files, `web-ui/Dockerfile`, `web-ui/nginx.conf.template`, the password script, and `web-ui/public/llms.txt` when the branch has none. Leave the box empty to deploy the branch picked under **Use workflow from** (that branch must then contain this workflow).
+- **A much older branch can still fail.** One from before 4 November 2026 (the pnpm workspace and Docker setup) can't be built, and the run says so. Otherwise, its migrations run against a staging database that newer branches may have migrated further, and its code may not build with `main`'s web Dockerfile. Merge `main` into it, or [reset the database](#reset-the-database).
 - **Only one run happens at a time.** A second run waits for the first, but GitHub keeps only one waiting run: starting a third cancels the one that was waiting.
 
 By hand, from the repository root:
