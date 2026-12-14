@@ -182,7 +182,7 @@ Open `https://gatepoint.example.com`, sign up with an allow-listed email through
 
 The MCP URL is `https://gatepoint.example.com/mcp`. Each person adds it once and signs in through the consent screen, where they can connect their own Gmail (or do it later in Connections; until then the app has no tools).
 
-- **claude.ai**: Settings, Connectors, **Add custom connector**, paste the URL, **Connect**.
+- **claude.ai**: in a chat, **+**, **Plugins**, **Add or manage plugins**, then **Add**, **Add custom connector**, paste the URL, **Continue**, **Add**.
 - **ChatGPT**: Settings, Apps & Connectors, Advanced settings, turn on **Developer mode**, create a connector with the URL and OAuth.
 - **Claude Code**: `claude mcp add --transport http gatepoint https://gatepoint.example.com/mcp`, then `/mcp` and **Authenticate**.
 

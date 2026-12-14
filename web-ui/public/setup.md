@@ -178,7 +178,7 @@ curl -fsS https://<name>.trycloudflare.com/readyz
 
 Success: `/readyz` answers `{"status":"ready"}` through the tunnel. The MCP URL is `https://<name>.trycloudflare.com/mcp`:
 
-- **claude.ai**: Settings, Connectors, **Add custom connector**, paste the URL, **Connect**.
+- **claude.ai**: in a chat, **+**, **Plugins**, **Add or manage plugins**, then **Add**, **Add custom connector**, paste the URL, **Continue**, **Add**.
 - **ChatGPT**: Settings, Apps & Connectors, Advanced settings, turn on **Developer mode**, then create a connector with the URL and OAuth.
 - **Claude Code**: `claude mcp add --transport http gatepoint https://<name>.trycloudflare.com/mcp`, then `/mcp` and **Authenticate**.
 

@@ -105,7 +105,7 @@ describe('DemoSetupPage', () => {
     expect(await screen.findByRole('heading', { name: 'Try Gatepoint with Claude' })).toBeInTheDocument();
     expect(screen.getByText(MCP_URL)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy server URL' })).toBeInTheDocument();
-    expect(screen.getByText(/open Customize, then Connectors/)).toBeInTheDocument();
+    expect(screen.getByText(/then Plugins, then Add or manage plugins/)).toBeInTheDocument();
     expect(screen.getByText(/organization owner has to add custom connectors/)).toBeInTheDocument();
     const open = screen.getByRole('link', { name: /Open Claude/ });
     expect(open).toHaveAttribute('href', 'https://claude.ai/customize/connectors');

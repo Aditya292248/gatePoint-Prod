@@ -138,7 +138,7 @@ describe('ConnectPage', () => {
     const region = await panel('Claude');
     expect(choice('Claude')).toHaveAttribute('aria-selected', 'true');
     expect(choice('ChatGPT')).toHaveAttribute('aria-selected', 'false');
-    expect(steps(region)).toEqual(['Open connector settings', 'Add a custom connector', 'Connect and sign in']);
+    expect(steps(region)).toEqual(['Open plugins in Claude', 'Add a custom connector', 'Sign in and allow']);
     expect(steps(region)).not.toEqual(before);
     expect(within(region).getByRole('link', { name: /Open Claude settings/ })).toHaveAttribute(
       'href',
