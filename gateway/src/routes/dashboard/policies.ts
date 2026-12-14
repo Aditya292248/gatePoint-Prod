@@ -8,13 +8,12 @@ import express from "express";
 import { MembershipRole, Prisma } from "@prisma/client";
 
 import { CHAIN_TX_OPTIONS } from "../../audit/chain";
-import { HttpError } from "../../lib/errors";
 import { prisma } from "../../prisma";
-import { isConcurrentPolicyWrite } from "../../utils/policyUpdate";
 import { removeCustomPolicy } from "../../policies/gridCells";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
+import { conflictOnConcurrentWrite, signedInUser } from "./shared";
 
 const router = express.Router();
 
@@ -24,20 +23,16 @@ router.get(
   requireTenantRole("VIEWER", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
     const tenant = tenantOf(req);
-    const tenantId = tenant.id;
     const agentId = req.query.agent_id as string | undefined;
 
     const where: Prisma.PolicyWhereInput = {
-      tenantId,
+      tenantId: tenant.id,
       isEnabled: true,
+      ...(agentId ? { agentId } : {}),
       // A person's row and their own settings are for admins and that person only (the same as
       // GET /v1/dashboard/people/:userId/permissions); everyone else sees the workspace's policies.
       ...(tenant.role === MembershipRole.ADMIN ? {} : { OR: [{ userId: null }, { userId: tenant.actor.userId }] }),
     };
-
-    if (agentId) {
-      where.agentId = agentId;
-    }
 
     const policies = await prisma.policy.findMany({
       where,
@@ -80,10 +75,7 @@ router.delete(
   asyncHandler(async (req, res) => {
     const tenant = tenantOf(req);
     const { policyId } = req.params;
-    const userId = tenant.actor.userId;
-    if (!userId) {
-      throw new HttpError(403, "forbidden", "Removing a policy needs a signed-in user.");
-    }
+    const userId = signedInUser(tenant, "Removing a policy");
 
     const removed = await prisma
       .$transaction(async (tx) => {
@@ -105,12 +97,7 @@ router.delete(
         });
         return result;
       }, CHAIN_TX_OPTIONS)
-      .catch((error: unknown) => {
-        if (isConcurrentPolicyWrite(error)) {
-          throw new HttpError(409, "conflict", "This policy was changed concurrently. Reload and try again.");
-        }
-        throw error;
-      });
+      .catch(conflictOnConcurrentWrite("This policy was changed concurrently. Reload and try again."));
 
     res.json({
       removed: {

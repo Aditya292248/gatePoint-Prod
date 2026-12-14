@@ -13,7 +13,7 @@ import { createGmailRestClient, GmailTimeoutError } from "../gmailRestClient";
 export type GmailClientFactory = ClientFactory<GmailClient>;
 
 /** The real client: Gmail REST, tokens from getGoogleAccessToken (cached in memory, never logged). */
-export function realGmailClientFactory(baseUrl: string = getConfig().connectors.gmailApiUrl): GmailClientFactory {
+function realGmailClientFactory(baseUrl: string = getConfig().connectors.gmailApiUrl): GmailClientFactory {
   return (ref, log) =>
     createGmailRestClient({
       baseUrl,

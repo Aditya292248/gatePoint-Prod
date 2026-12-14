@@ -8,7 +8,6 @@
  *  - every other string is stripped of control and direction characters and cut to a bound;
  *  - deep, long or wide values are cut and the cut is said in a marker;
  *  - the whole value has a size bound.
- * The guardrails pipeline is adding redaction at the source; this stays as the display bound.
  */
 import { displayText } from "@gatepoint/connectors";
 

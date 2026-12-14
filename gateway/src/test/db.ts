@@ -5,7 +5,10 @@
 // Import this module before anything that loads src/prisma.ts, and load the app with a
 // dynamic import() after calling useTestDatabase(), so Prisma picks up the test URL.
 import { createHash, randomBytes, randomUUID } from "crypto";
+import type { Server } from "http";
+import type { AddressInfo } from "net";
 import { MembershipRole, type PrismaClient } from "@prisma/client";
+import type request from "supertest";
 
 export const ROOT_TOKEN = "test-root-admin-token";
 
@@ -15,6 +18,20 @@ export const ROOT_TOKEN = "test-root-admin-token";
  */
 export function connectStateCookieHeader(state: string, value: string = state): string {
   return `gp_connect_oauth_${createHash("sha256").update(state).digest("hex").slice(0, 16)}=${value}`;
+}
+
+/** The value a response sets for cookie `name` (URI-decoded); undefined when it is unset or cleared. */
+export function cookieValue(response: request.Response, name: string): string | undefined {
+  const cookie = ([] as string[])
+    .concat(response.headers["set-cookie"] ?? [])
+    .find((value) => value.startsWith(`${name}=`));
+  const value = cookie?.split(";")[0].slice(name.length + 1);
+  return value ? decodeURIComponent(value) : undefined;
+}
+
+/** Starts `server` on a free loopback port and returns the port. */
+export function listen(server: Server): Promise<number> {
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
 }
 
 /**

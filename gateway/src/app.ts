@@ -59,9 +59,6 @@ const AUTH_RATE_LIMITED_PATHS = [
  * Building the app has no side effects: it does not listen on a port, open a database
  * connection (Prisma connects lazily on the first query) or start timers. server.ts
  * does those; tests call createApp() and drive it with supertest.
- *
- * Middleware order matters: the request logger first, then helmet and the OAuth
- * authorization server before CORS.
  */
 export function createApp(options: AppOptions = {}): Express {
   const config = getConfig();

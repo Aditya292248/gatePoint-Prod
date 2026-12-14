@@ -37,7 +37,7 @@ export interface McpRouterOptions {
 }
 
 /** A single tools/call request whose client asked for progress notifications. */
-export function wantsProgressStream(body: unknown): boolean {
+function wantsProgressStream(body: unknown): boolean {
   if (!body || typeof body !== "object" || Array.isArray(body)) return false;
   const message = body as { method?: unknown; params?: { _meta?: { progressToken?: unknown } } };
   const token = message.params?._meta?.progressToken;

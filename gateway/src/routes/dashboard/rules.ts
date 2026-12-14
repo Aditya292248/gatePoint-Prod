@@ -19,7 +19,7 @@ import {
   type GridEffect,
   type LoadedPolicy,
 } from "@gatepoint/policy";
-import { actionInputSchema, conditionFields, type AnyActionDefinition } from "@gatepoint/connectors";
+import { actionInputSchema, conditionFields } from "@gatepoint/connectors";
 
 import { CHAIN_TX_OPTIONS } from "../../audit/chain";
 import { connectAvailable } from "../../connections/providers";
@@ -44,7 +44,7 @@ import {
   type SavedGridCell,
 } from "../../policies/gridCells";
 import { previewGridCell } from "../../policies/preview";
-import { isConcurrentPolicyWrite } from "../../utils/policyUpdate";
+import { actionOr404, conflictOnConcurrentWrite, signedInUser } from "./shared";
 
 const saveCellSchema = z
   .object({
@@ -255,14 +255,6 @@ type Tx = Prisma.TransactionClient;
 
 type CellPayload = z.infer<typeof saveCellSchema>;
 
-function actionOr404(actionId: string): AnyActionDefinition {
-  const action = connectorRegistry.findAction(actionId);
-  if (!action) {
-    throw new HttpError(404, "unknown_action", `There is no action called ${actionId}.`);
-  }
-  return action;
-}
-
 /** 404 unless the agent key is the "*" row or one of this tenant's agents. */
 async function assertAgentKey(tenantId: string, agentKey: string): Promise<void> {
   if (agentKey === GRID_ANY_AGENT) return;
@@ -272,21 +264,7 @@ async function assertAgentKey(tenantId: string, agentKey: string): Promise<void>
   }
 }
 
-function signedInUser(tenant: ReturnType<typeof tenantOf>, doing: string): string {
-  const userId = tenant.actor.userId;
-  if (!userId) {
-    throw new HttpError(403, "forbidden", `${doing} needs a signed-in user.`);
-  }
-  return userId;
-}
-
-/** A concurrent save of the same cell is a 409 the caller can retry; anything else is rethrown. */
-function conflictOnConcurrentWrite(error: unknown): never {
-  if (isConcurrentPolicyWrite(error)) {
-    throw new HttpError(409, "conflict", "This cell was saved concurrently. Reload and try again.");
-  }
-  throw error;
-}
+const cellConflict = conflictOnConcurrentWrite("This cell was saved concurrently. Reload and try again.");
 
 /** Saves one cell, compiles it and writes the audit log row, all in the caller's transaction. */
 async function saveCellInTx(
@@ -384,7 +362,7 @@ router.put(
         (tx) => saveCellInTx(tx, { tenantId: tenant.id, agentKey, actionId }, payload, userId),
         CHAIN_TX_OPTIONS,
       )
-      .catch(conflictOnConcurrentWrite);
+      .catch(cellConflict);
 
     res.json({ cell: savedCellJson(saved), previous_version: saved.previousVersion });
   }),
@@ -487,7 +465,7 @@ router.patch(
         }
         return { saved, cleared, unchanged };
       }, CHAIN_TX_OPTIONS)
-      .catch(conflictOnConcurrentWrite);
+      .catch(cellConflict);
 
     res.json({
       agent_key: agentKey,
@@ -539,7 +517,7 @@ router.delete(
 
     const cleared = await prisma
       .$transaction((tx) => clearCellInTx(tx, { tenantId: tenant.id, agentKey, actionId }, userId), CHAIN_TX_OPTIONS)
-      .catch(conflictOnConcurrentWrite);
+      .catch(cellConflict);
 
     res.json({ cleared: clearedCellJson(cleared) });
   }),

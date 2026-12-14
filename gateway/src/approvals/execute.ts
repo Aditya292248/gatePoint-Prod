@@ -1,25 +1,17 @@
 /**
- * Runs an approved call, at most once.
+ * Runs an approved call, at most once: a Gmail send is not idempotent, and several requests may race
+ * for the same call (the held tools/call, gatepoint_await_approval, a second instance).
  *
- * Gmail send is not idempotent, so an approved call must never run twice, however many
- * requests race for it (the held tools/call, gatepoint_await_approval, a second instance):
+ * The claim is a compare-and-set: UPDATE ToolCall SET status = EXECUTING WHERE status = APPROVED.
+ * Postgres serializes claimers on the row lock, so exactly one sees 1 row; the others wait for its
+ * outcome. The claimer runs the call only as approved: the stored args must still hash to the
+ * approved argsHash (else args_mismatch), and for an action whose facts are read upstream, the facts
+ * and resolved target read again must equal the ones the reviewer saw (else facts_changed). The call
+ * then writes to that approved target without resolving it again, so a change upstream after this
+ * check cannot move the write.
  *
- *   1. claim:   UPDATE ToolCall SET status = EXECUTING WHERE id = ? AND status = APPROVED.
- *               Postgres row locks make this a compare-and-set: exactly one claimer sees 1 row;
- *               everyone else sees 0 and does not execute (they wait for the outcome instead).
- *   2. verify:  the stored args still hash to the argsHash the reviewer approved, on both the
- *               ToolCall and the Approval, and still pass the action's schema. Anything else
- *               fails closed (args_mismatch) without calling upstream. For an action whose
- *               facts are read upstream (`lookup`), they are read again and must equal the
- *               ones the reviewer saw, or it fails closed (facts_changed). So must the action's
- *               resolved target (evaluatedPayload.target, e.g. the branch an omitted one meant).
- *   3. execute: runUpstream with those args and the approved target, through the call's own
- *               connection. execute writes to that target and does not resolve it again, so a
- *               change upstream after this last check cannot move the write.
- *   4. record:  SUCCEEDED / FAILED with the result, call.executed, and a NOTIFY for waiters.
- *
- * If the process dies between 1 and 4 the row stays EXECUTING. It is never retried: the sweeper
- * (sweeper.ts) marks it OUTCOME_UNKNOWN, because the email may or may not have been sent.
+ * If the process dies between the claim and the recorded outcome, the row stays EXECUTING and is
+ * never retried: the sweeper (sweeper.ts) marks it OUTCOME_UNKNOWN.
  */
 import {
   factDriftExplained,
@@ -44,10 +36,13 @@ import { TOO_MANY_PENDING_APPROVALS } from "../pipeline/approvalCap";
 import {
   derivePolicyFacts,
   hashArgs,
+  INTERNAL_FAILURE,
   recordOutcome,
+  requestPayloadFor,
   runUpstream,
   type ExecuteActionResult,
   type ExecutionFailureCode,
+  type RequestPayload,
   type UpstreamOutcome,
 } from "../pipeline/executeAction";
 
@@ -72,11 +67,11 @@ type Claimed = ToolCall & { userId: string; actionId: string; connectionId: stri
  * starts_within_hours) may have drifted by exactly what `elapsedMs` since the request explains;
  * any other difference counts.
  */
-export function changedFacts(
+function changedFacts(
   approved: DerivedFacts | null,
   current: DerivedFacts,
-  declarations: Readonly<Record<string, FactDeclaration>> = {},
-  elapsedMs = 0,
+  declarations: Readonly<Record<string, FactDeclaration>>,
+  elapsedMs: number,
 ): string[] {
   if (!approved) return Object.keys(current).length > 0 ? Object.keys(current).sort() : ["(no stored facts)"];
   const names = new Set([...Object.keys(approved), ...Object.keys(current)]);
@@ -90,7 +85,7 @@ export function changedFacts(
 }
 
 /** Whether the approved target and the one read again are the same. A missing one never matches. */
-export function sameTarget(approved: ActionTarget | null, current: ActionTarget | undefined): boolean {
+function sameTarget(approved: ActionTarget | null, current: ActionTarget | undefined): boolean {
   return approved !== null && current !== undefined && canonicalize(approved) === canonicalize(current);
 }
 
@@ -119,7 +114,7 @@ export async function executeApprovedCall(
   });
   // From here on this caller owns the call. Anything that fails before upstream is reached is
   // recorded as FAILED (nothing was sent), so the row does not sit in EXECUTING.
-  let prepared: Awaited<ReturnType<typeof prepare>>;
+  let prepared: Prepared;
   try {
     prepared = await prepare(target, deps.clients, log);
   } catch (error) {
@@ -128,7 +123,7 @@ export async function executeApprovedCall(
       ok: false,
       call: null,
       approvalId: null,
-      outcome: stopped("internal_error", "The action failed inside the gateway."),
+      outcome: stopped(INTERNAL_FAILURE.code, INTERNAL_FAILURE.message),
     };
   }
 
@@ -213,7 +208,7 @@ type Prepared =
       tenantVerifiedDomains: readonly string[];
       connectionId: string;
       derived: DerivedFacts;
-      requestPayload: Record<string, unknown> & { agent_id: string };
+      requestPayload: RequestPayload;
       policies: LoadedPolicy[];
     }
   | { ok: false; call: ToolCall | null; approvalId: string | null; outcome: UpstreamOutcome };
@@ -301,8 +296,7 @@ async function prepare(
         Date.now() - call.createdAt.getTime(),
       )
     : [];
-  // The same goes for the target (the branch an omitted one resolved to). The call then runs on the
-  // approved target, which this read has just confirmed, and execute does not resolve it again.
+  // The same goes for the target (the branch an omitted one resolved to).
   const approvedTarget = storedTarget(call.evaluatedPayload);
   if (action.target && !sameTarget(approvedTarget, facts.target)) changed.push("target");
   if (changed.length > 0) {
@@ -322,18 +316,15 @@ async function prepare(
     tenantVerifiedDomains,
     connectionId: connection.id,
     derived,
-    requestPayload: {
-      tenant_id: call.tenantId,
-      agent_id: call.agentId,
-      user_id: call.userId,
-      connector_id: action.connectorId,
-      action_id: action.id,
+    requestPayload: requestPayloadFor(
+      { tenantId: call.tenantId, agentId: call.agentId, userId: call.userId },
+      action,
       args,
       derived,
-      ...(actionTarget ? { target: actionTarget } : {}),
-    },
+      actionTarget,
+    ),
     // The response phase uses the tenant's policies as they are now.
-    policies: await loadActivePolicies(call.tenantId, call.agentId, action.id, call.userId ?? undefined),
+    policies: await loadActivePolicies(call.tenantId, call.agentId, action.id, call.userId),
   };
 }
 

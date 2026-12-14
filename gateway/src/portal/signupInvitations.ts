@@ -41,8 +41,6 @@ const SECRET_PATTERN = /^gpsi_[A-Za-z0-9_-]{43}$/;
 /** Longest value POST /v1/portal/signup accepts as `invitation` (a secret is 48 characters). */
 export const INVITATION_FIELD_MAX_LENGTH = 128;
 
-export const hashInvitationSecret = (secret: string) => sha256Hex(secret);
-
 /** Password sign-up needs an invitation exactly when sign-up is limited to a list. */
 export function signupNeedsInvitation(): boolean {
   return getConfig().signupAllowList !== null;
@@ -106,7 +104,7 @@ export async function createSignupInvitation(options: {
   const secret = `${SECRET_PREFIX}${randomBytes(32).toString("base64url")}`;
   const invitation = await prisma.signupInvitation.create({
     data: {
-      secretHash: hashInvitationSecret(secret),
+      secretHash: sha256Hex(secret),
       email,
       label: options.label?.trim() || null,
       expiresAt: new Date(Date.now() + validForMs),
@@ -117,7 +115,7 @@ export async function createSignupInvitation(options: {
 
 function usableWhere(secret: string, email: string, now: Date): Prisma.SignupInvitationWhereInput {
   return {
-    secretHash: hashInvitationSecret(secret),
+    secretHash: sha256Hex(secret),
     email: normalizeAccountEmail(email),
     usedAt: null,
     revokedAt: null,

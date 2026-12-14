@@ -38,14 +38,9 @@ import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole"
 import { prisma } from "../../prisma";
 import { AUDIT_EVENTS, extractAuditContext, logAuditEventAsync } from "../../services/auditLog";
 import { readPageCursor } from "../../services/cursorRejections";
+import { idSchema } from "./shared";
 
 const KNOWN_KINDS = new Set<string>([GENESIS_KIND, ...DECISION_KINDS]);
-
-const idSchema = z
-  .string()
-  .min(1)
-  .max(128)
-  .regex(/^[a-zA-Z0-9_-]+$/, "Expected an id");
 
 const kindSchema = z
   .union([z.string(), z.array(z.string())])

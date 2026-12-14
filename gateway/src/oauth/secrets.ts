@@ -11,8 +11,8 @@
 import { randomBytes, timingSafeEqual } from "crypto";
 import { sha256Hex } from "../lib/hash";
 
-export const ACCESS_TOKEN_PREFIX = "gp_oat_";
-export const REFRESH_TOKEN_PREFIX = "gp_ort_";
+const ACCESS_TOKEN_PREFIX = "gp_oat_";
+const REFRESH_TOKEN_PREFIX = "gp_ort_";
 
 export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 export const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;

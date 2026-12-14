@@ -20,8 +20,13 @@ import { z } from "zod";
 
 import { getConfig, type Config } from "../config";
 import { providerCredentials } from "../providers/credentials";
-import { createOAuth2Provider, OAuth2AuthorizationError, revokeRequest, type OAuth2ClientConfig } from "./oauth2";
-import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
+import {
+  createOAuth2Provider,
+  fetchAccountJson,
+  OAuth2AuthorizationError,
+  revokeRequest,
+  type OAuth2ClientConfig,
+} from "./oauth2";
 import { connectCallbackPath } from "../providers/callbackPaths";
 
 /** Connection.connectorId of a Dropbox connection. */
@@ -64,18 +69,11 @@ const currentAccountSchema = z.object({
 
 /** Which Dropbox account signed in: users/get_current_account with the new access token. */
 async function currentAccount(accessToken: string, expectedAccountId: unknown) {
-  let body: unknown;
-  try {
-    const response = await fetch(`${endpoints().apiUrl}/2/users/get_current_account`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    body = await response.json();
-  } catch {
-    throw new OAuth2AuthorizationError("account_lookup_failed", "Could not read the Dropbox account.");
-  }
+  const body = await fetchAccountJson(
+    `${endpoints().apiUrl}/2/users/get_current_account`,
+    { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } },
+    "Could not read the Dropbox account.",
+  );
   const parsed = currentAccountSchema.safeParse(body);
   if (!parsed.success) {
     throw new OAuth2AuthorizationError("account_lookup_failed", "Dropbox's account answer is malformed.");

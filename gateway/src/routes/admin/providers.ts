@@ -56,7 +56,7 @@ const putSchema = z.object({ values: z.record(z.unknown()), skip_verification: z
 type FieldValue = string | null | { set: boolean };
 
 /** One provider as GET lists it (and PUT/DELETE answer). Never contains a secret. */
-export function providerJson(id: string, spec: ProviderSetupSpec) {
+function providerJson(id: string, spec: ProviderSetupSpec) {
   const publicBaseUrl = getConfig().oauth.publicBaseUrl;
   const source = credentialSource(id);
   const values = providerCredentials(id);

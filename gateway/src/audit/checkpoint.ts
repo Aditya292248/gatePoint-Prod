@@ -28,8 +28,8 @@ import type { Ed25519SigningKey } from "../lib/ed25519";
 import { prisma as defaultPrisma } from "../prisma";
 import { verifyChainThrough } from "./chain";
 
-export const CHECKPOINT_TYPE = "gatepoint.decision-log.checkpoint";
-export const CHECKPOINT_VERSION = 1;
+const CHECKPOINT_TYPE = "gatepoint.decision-log.checkpoint";
+const CHECKPOINT_VERSION = 1;
 
 const hex64 = z.string().regex(/^[0-9a-f]{64}$/, "Expected 64 lowercase hex characters");
 const base64 = z
@@ -37,7 +37,7 @@ const base64 = z
   .max(128)
   .regex(/^[A-Za-z0-9+/]+={0,2}$/, "Expected standard Base64");
 
-export const checkpointStatementSchema = z
+const checkpointStatementSchema = z
   .object({
     type: z.literal(CHECKPOINT_TYPE),
     version: z.literal(CHECKPOINT_VERSION),
@@ -61,7 +61,7 @@ export type CheckpointStatement = z.infer<typeof checkpointStatementSchema>;
 export type Checkpoint = z.infer<typeof checkpointSchema>;
 
 /** The bytes a checkpoint's signature covers. */
-export function checkpointMessage(statement: CheckpointStatement): Uint8Array {
+function checkpointMessage(statement: CheckpointStatement): Uint8Array {
   return new TextEncoder().encode(canonicalize(statement));
 }
 

@@ -35,7 +35,7 @@ import {
   webAppRedirect,
 } from "./shared";
 
-export const GITHUB_STATE_COOKIE = "gp_github_oauth";
+const GITHUB_STATE_COOKIE = "gp_github_oauth";
 
 const router = express.Router();
 

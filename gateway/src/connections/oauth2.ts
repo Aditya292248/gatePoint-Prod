@@ -142,6 +142,25 @@ export async function revokeRequest(url: string, init: RequestInit, fetchImpl: t
   return response.ok;
 }
 
+/**
+ * A provider API call that says which account a new token is for (identifyAccount), with the helper's
+ * timeout. A network failure, a non-2xx answer or a body that is not JSON is account_lookup_failed.
+ */
+export async function fetchAccountJson(
+  url: string,
+  init: RequestInit,
+  failure: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<unknown> {
+  try {
+    const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } catch {
+    throw new OAuth2AuthorizationError("account_lookup_failed", failure);
+  }
+}
+
 export type OAuth2AuthorizationErrorCode =
   | "invalid_state"
   | "state_expired"

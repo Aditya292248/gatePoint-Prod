@@ -20,12 +20,12 @@ import { z } from "zod";
 import { providerCredentials } from "../providers/credentials";
 import {
   createOAuth2Provider,
+  fetchAccountJson,
   OAuth2AuthorizationError,
   revokeRequest,
   type OAuth2Account,
   type OAuth2ClientConfig,
 } from "./oauth2";
-import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
 import { connectCallbackPath } from "../providers/callbackPaths";
 import { getConfig } from "../config";
 
@@ -93,17 +93,12 @@ export async function identifyHubSpotAccount(
   options: { tokenInfoUrl?: string; fetch?: typeof fetch } = {},
 ): Promise<OAuth2Account> {
   const url = `${options.tokenInfoUrl ?? HUBSPOT_ENDPOINTS.tokenInfoUrl}/${encodeURIComponent(accessToken)}`;
-  let body: unknown;
-  try {
-    const response = await (options.fetch ?? fetch)(url, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error(`status ${response.status}`);
-    body = await response.json();
-  } catch {
-    throw new OAuth2AuthorizationError("account_lookup_failed", "HubSpot did not say which account signed in.");
-  }
+  const body = await fetchAccountJson(
+    url,
+    { headers: { Accept: "application/json" } },
+    "HubSpot did not say which account signed in.",
+    options.fetch,
+  );
   const parsed = tokenInfoSchema.safeParse(body);
   if (!parsed.success) {
     throw new OAuth2AuthorizationError("account_lookup_failed", "HubSpot's account details are missing or malformed.");

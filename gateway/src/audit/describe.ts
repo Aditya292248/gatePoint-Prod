@@ -11,8 +11,7 @@ import { actionNoun as nounOf, actionPhrase } from "@gatepoint/connectors";
 
 import { providerEntry } from "../connections/providers";
 import { connectorRegistry } from "../pipeline/connectors";
-import type { DecisionKind } from "./chain";
-import { GENESIS_KIND } from "./chain";
+import { GENESIS_KIND, type DecisionKind } from "./chain";
 
 export type EntryTone = "allow" | "ask" | "block" | "info" | "neutral";
 
@@ -53,6 +52,15 @@ function actionNoun(actionId: string | null): string {
   if (!actionId) return "the action";
   const action = connectorRegistry.findAction(actionId);
   return action ? nounOf(action) : actionId;
+}
+
+/** The action a grid policy (grid:<agentKey>:<actionId>) sets, and for whom; `agent` names an unknown agent. */
+function gridPolicy(policy: string, ctx: DescribeContext, agent: string): { noun: string; target: string } {
+  const [, agentKey, actionId] = policy.split(":");
+  return {
+    noun: actionNoun(actionId ?? null),
+    target: agentKey === "*" ? "all agents" : (ctx.agentName(agentKey) ?? agent),
+  };
 }
 
 const EFFECT_LABELS: Record<string, string> = { allow: "Allow", require_approval: "Ask", deny: "Block" };
@@ -120,9 +128,8 @@ function describePolicy(payload: Payload, ctx: DescribeContext): DescribedEntry 
   if (str(payload.reason) === "too_many_pending_approvals") return describeApprovalCap(payload);
   if (ruleId) return { line: `Rule ${quote(ruleLabel(ruleId, str(payload.reason)))} matched → ${label}`, tone };
   if (policy?.startsWith("grid:")) {
-    const [, agentKey, actionId] = policy.split(":");
-    const target = agentKey === "*" ? "all agents" : (ctx.agentName(agentKey) ?? "this agent");
-    return { line: `${actionNoun(actionId ?? null)} is set to ${label} for ${target}`, tone };
+    const { noun, target } = gridPolicy(policy, ctx, "this agent");
+    return { line: `${noun} is set to ${label} for ${target}`, tone };
   }
   const person = personLayerPolicy(policy);
   if (person) {
@@ -179,19 +186,14 @@ function describeRuleChange(payload: Payload, ctx: DescribeContext): DescribedEn
   if (str(payload.reason) === "custom_removed") {
     // An admin removed a hand-written policy: a custom grid rule became Block, any other one stopped applying.
     if (policy?.startsWith("grid:")) {
-      const [, agentKey, actionId] = policy.split(":");
-      const target = agentKey === "*" ? "all agents" : (ctx.agentName(agentKey) ?? "an agent");
-      return {
-        line: `${by} removed the custom ${actionNoun(actionId ?? null)} rule for ${target}; it now blocks`,
-        tone: "info",
-      };
+      const { noun, target } = gridPolicy(policy, ctx, "an agent");
+      return { line: `${by} removed the custom ${noun} rule for ${target}; it now blocks`, tone: "info" };
     }
     return { line: `${by} removed custom policy ${quote(policy ?? "unnamed")}`, tone: "info" };
   }
   if (policy?.startsWith("grid:")) {
-    const [, agentKey, actionId] = policy.split(":");
-    const target = agentKey === "*" ? "all agents" : (ctx.agentName(agentKey) ?? "an agent");
-    return { line: `${by} ${verb} the ${actionNoun(actionId ?? null)} permission for ${target}`, tone: "info" };
+    const { noun, target } = gridPolicy(policy, ctx, "an agent");
+    return { line: `${by} ${verb} the ${noun} permission for ${target}`, tone: "info" };
   }
   const person = personLayerPolicy(policy ?? null);
   if (person) {

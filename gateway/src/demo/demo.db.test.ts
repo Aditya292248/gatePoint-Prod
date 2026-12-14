@@ -12,13 +12,12 @@
 // retire repeated on an invitation left half-retired closing the workspace after all; one visitor's session
 // reading the other's approval; a link printed for a non-https WEB_APP_URL; and the secret never
 // reaching the database or the logs.
-import type { AddressInfo } from "net";
-import http, { type Server as HttpServer } from "http";
+import http from "http";
 import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { cleanupTenants, useTestDatabase } from "../test/db";
+import { cleanupTenants, listen, useTestDatabase } from "../test/db";
 import {
   authorizeClient,
   newBrowserKey,
@@ -29,10 +28,6 @@ import {
   type BrowserSession,
 } from "../test/demoFlow";
 import { connectToGatepoint } from "../../../examples/inbox-agent/src/gatepoint";
-
-function listen(server: HttpServer): Promise<number> {
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
-}
 
 const databaseUrl = useTestDatabase();
 const gatewayServer = http.createServer();

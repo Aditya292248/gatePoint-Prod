@@ -1,10 +1,11 @@
 // Creating a portal account: a new tenant, its first user, that user's ADMIN membership and the
-// tenant's risk-tier permission grid defaults, in one transaction. Used by /v1/portal/signup (email and password) and by "Sign in with
-// Google" for a Google account seen for the first time. Both check SIGNUP_ALLOWED_EMAILS first
-// (portal/signupGate.ts); this checks it again so no caller can create an unlisted account. With
-// the list set it also needs proof the person owns the address: a sign-up invitation,
-// claimed in the same transaction (portal/signupInvitations.ts), or Google's word that the address
-// is a Gmail address or managed by its domain's Google Workspace (googleVouchesForAddress).
+// tenant's risk-tier permission grid defaults, in one transaction. Used by /v1/portal/signup (email
+// and password) and by "Sign in with Google" for a Google account seen for the first time. Both
+// check SIGNUP_ALLOWED_EMAILS first (portal/signupGate.ts); this checks it again so no caller can
+// create an unlisted account. With the list set it also needs proof the person owns the address: a
+// sign-up invitation, claimed in the same transaction (portal/signupInvitations.ts), or Google's
+// word that the address is a Gmail address or managed by its domain's Google Workspace
+// (googleVouchesForAddress).
 //
 // A unique violation (tenant name, email, Google account) aborts the whole transaction in
 // Postgres, so it is not retried in here: it leaves as Prisma's P2002 and the caller decides
@@ -78,21 +79,27 @@ function signupInvitationToClaim(
   ownership?: EmailOwnership,
 ): string | null {
   if (!isSignupAllowed(input.email)) throw new SignupNotAllowedError();
-  let invitation: string | null = null;
-  if (signupNeedsInvitation()) {
-    if (ownership?.kind === "invitation") {
-      invitation = ownership.secret;
-    } else if (!(
-      ownership?.kind === "google" &&
-      // Google's word covers a Google-only account, never one that also gets a password.
-      input.googleSub &&
-      input.passwordHash === null &&
-      googleVouchesForAddress(input.email, ownership.hostedDomain)
-    )) {
-      throw new InvitationRequiredError();
-    }
-  }
-  return invitation;
+  if (!signupNeedsInvitation()) return null;
+  if (ownership?.kind === "invitation") return ownership.secret;
+  const googleVouches =
+    ownership?.kind === "google" &&
+    // Google's word covers a Google-only account, never one that also gets a password.
+    input.googleSub &&
+    input.passwordHash === null &&
+    googleVouchesForAddress(input.email, ownership.hostedDomain);
+  if (!googleVouches) throw new InvitationRequiredError();
+  return null;
+}
+
+function createUser(tx: Prisma.TransactionClient, input: Omit<NewPortalAccount, "tenantName">): Promise<PortalUser> {
+  return tx.portalUser.create({
+    data: {
+      email: input.email,
+      passwordHash: input.passwordHash,
+      displayName: input.displayName,
+      googleSub: input.googleSub ?? null,
+    },
+  });
 }
 
 export async function createPortalAccount(
@@ -127,14 +134,7 @@ export async function createInvitedPortalAccount(
 ): Promise<JoinedPortalAccount> {
   const invitation = signupInvitationToClaim(input, ownership);
   return prisma.$transaction(async (tx) => {
-    const user = await tx.portalUser.create({
-      data: {
-        email: input.email,
-        passwordHash: input.passwordHash,
-        displayName: input.displayName,
-        googleSub: input.googleSub ?? null,
-      },
-    });
+    const user = await createUser(tx, input);
     const joined = await claimWorkspaceInvite(tx, workspaceInvite, input.email, user.id);
     if (invitation !== null) await claimSignupInvitation(tx, invitation, input.email, user.id);
     return { tenant: joined.tenant, user, role: joined.invite.role };
@@ -172,14 +172,7 @@ export async function insertPortalAccount(
   // end) never does, nor a root-created tenant (no users, routes/tenants.ts).
   if (!workspace.accessEndsAt) await claimInstanceOwnerIfFirst(tx, tenant.id);
 
-  const user = await tx.portalUser.create({
-    data: {
-      email: input.email,
-      passwordHash: input.passwordHash,
-      displayName: input.displayName,
-      googleSub: input.googleSub ?? null,
-    },
-  });
+  const user = await createUser(tx, input);
 
   await tx.tenantMembership.create({
     data: { tenantId: tenant.id, userId: user.id, role: MembershipRole.ADMIN },

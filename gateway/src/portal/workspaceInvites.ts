@@ -11,10 +11,11 @@
 //   existing account signed in with the invited address (/v1/portal/invites/accept).
 // - Claiming happens in the transaction that adds the membership, guarded on "still open", so two
 //   concurrent accepts add one member and a failed one leaves the invitation usable.
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 import { MembershipRole, Prisma, type WorkspaceInvite } from "@prisma/client";
 
 import { HttpError } from "../lib/errors";
+import { sha256Hex } from "../lib/hash";
 import { normalizeAccountEmail } from "../utils/accountEmail";
 import { DAY_MS } from "./signupInvitations";
 
@@ -40,8 +41,6 @@ export class WorkspaceInviteInvalidError extends HttpError {
   }
 }
 
-export const hashWorkspaceInviteSecret = (secret: string) => createHash("sha256").update(secret).digest("hex");
-
 const newSecret = () => `${SECRET_PREFIX}${randomBytes(32).toString("base64url")}`;
 
 /** The link the admin sends: the secret and address are in the fragment, never in a request. */
@@ -49,8 +48,6 @@ export function workspaceInviteLink(webAppUrl: string, secret: string, email: st
   const fragment = new URLSearchParams({ workspace_invite: secret, email });
   return `${webAppUrl.replace(/\/+$/, "")}/join#${fragment.toString()}`;
 }
-
-export type InviteStatus = "pending" | "accepted" | "revoked" | "expired";
 
 export function inviteStatus(invite: Pick<WorkspaceInvite, "acceptedAt" | "revokedAt" | "expiresAt">, now: Date) {
   if (invite.acceptedAt) return "accepted" as const;
@@ -108,7 +105,7 @@ export async function createWorkspaceInvite(
         tenantId: input.tenantId,
         email,
         role: input.role,
-        tokenHash: hashWorkspaceInviteSecret(secret),
+        tokenHash: sha256Hex(secret),
         invitedByUserId: input.invitedByUserId,
         sentAt: now,
         expiresAt: new Date(now.getTime() + input.ttlDays * DAY_MS),
@@ -136,7 +133,7 @@ export async function resendWorkspaceInvite(
   const { count } = await db.workspaceInvite.updateMany({
     where: { id: inviteId, tenantId, acceptedAt: null, revokedAt: null },
     data: {
-      tokenHash: hashWorkspaceInviteSecret(secret),
+      tokenHash: sha256Hex(secret),
       sentAt: now,
       expiresAt: new Date(now.getTime() + ttlDays * DAY_MS),
     },
@@ -171,7 +168,7 @@ async function notOpen(db: Db, tenantId: string, inviteId: string): Promise<Http
 export async function findUsableWorkspaceInvite(db: Pick<Db, "workspaceInvite">, secret: string, now = new Date()) {
   if (!SECRET_PATTERN.test(secret)) return null;
   return db.workspaceInvite.findFirst({
-    where: { tokenHash: hashWorkspaceInviteSecret(secret), acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
+    where: { tokenHash: sha256Hex(secret), acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
     include: { tenant: { select: { id: true, name: true } } },
   });
 }
@@ -190,7 +187,7 @@ export async function claimWorkspaceInvite(
 ): Promise<{ invite: WorkspaceInvite; membershipId: string; tenant: { id: string; name: string } }> {
   if (!SECRET_PATTERN.test(secret)) throw new WorkspaceInviteInvalidError();
   const where = {
-    tokenHash: hashWorkspaceInviteSecret(secret),
+    tokenHash: sha256Hex(secret),
     email: normalizeAccountEmail(email),
     acceptedAt: null,
     revokedAt: null,
