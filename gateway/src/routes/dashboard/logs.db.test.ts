@@ -389,7 +389,10 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
 
       const vik = (await allPages(100, { user_id: a.userIds.viewer })).flat();
       expect(vik.map((row) => row.id).sort()).toEqual(
-        ["blocked", "withheld", "failed", "unknown", "approved", "expired", "invalid"].map((name) => ids[name]).sort(),
+        // The seeded Ask call is made for the VIEWER too (test/db.ts).
+        ["blocked", "withheld", "failed", "unknown", "approved", "expired", "invalid", "seededAsk"]
+          .map((name) => ids[name])
+          .sort(),
       );
 
       const github = (await allPages(100, { connector_id: "github" })).flat();
@@ -586,7 +589,7 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
       expect(own.body.agents.map((agent: { name: string }) => agent.name)).toEqual(
         expect.arrayContaining(["Claude", "Reader"]),
       );
-      expect(own.body.people.map((person: { name: string }) => person.name).sort()).toEqual(["Aditya", "Priya", "Vik"]);
+      expect(own.body.people.map((person: { name: string }) => person.name).sort()).toEqual(["Priya", "Vik"]);
       expect(own.body.connectors).toEqual(expect.arrayContaining([{ id: "gmail", name: "Gmail" }]));
 
       const other = await request(app).get("/v1/dashboard/logs/filters").set(as(b.tokens.viewer));
