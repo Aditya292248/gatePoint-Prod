@@ -4,7 +4,11 @@
 // status nothing returns any more), or when a status object stops matching the schema the SDK client
 // validates it with.
 //
-// Negative case: a status object with a status outside the list does not validate.
+// Every error result with a status also ends its text with a `gatepoint_status:` line, the same JSON,
+// for clients that keep only an error's text (Code Mode throws it as an Error message).
+//
+// Negative cases: a status object with a status outside the list does not validate; an error
+// without a status, and a result that is not an error, get no status line.
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
@@ -12,7 +16,14 @@ import { describe, expect, it } from "vitest";
 import { storedOutcome, type HeldOutcome } from "../approvals/execute";
 import { ExecuteActionError } from "../pipeline/executeAction";
 import { GATEPOINT_OUTCOME_STATUSES, GATEPOINT_STATUS_SCHEMA } from "./outputSchema";
-import { errorResult, heldResult, outcomeResult, rateLimitedResult, rejectionResult } from "./results";
+import {
+  errorResult,
+  heldResult,
+  outcomeResult,
+  rateLimitedResult,
+  rejectionResult,
+  STATUS_LINE_PREFIX,
+} from "./results";
 
 const TOOL = "gmail_forward";
 const URL = "https://app.example.test/connections";
@@ -135,5 +146,39 @@ describe("MCP results and the outputSchema status list", () => {
 
     expect(storedOutcome(row("policy_denied"))).toMatchObject({ code: "policy_denied", phase: "request" });
     expect(storedOutcome(row("approval_denied"))).toMatchObject({ code: "approval_denied", phase: "approval" });
+  });
+
+  it("an error with a status ends its text with that status as one line of JSON, as a thrown Error keeps it", () => {
+    const withStatus = everyResult().filter((result) => result.isError && statusOf(result) !== null);
+    expect(new Set(withStatus.map(statusOf))).toEqual(
+      new Set(["denied", "expired", "failed", "outcome_unknown", "connection_required", "rate_limited"]),
+    );
+    for (const result of withStatus) {
+      // What Code Mode's McpConnector throws: the text parts joined, structuredContent dropped.
+      const thrown = new Error(result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n"));
+      const last = thrown.message.split("\n").at(-1)!;
+      expect(last.startsWith(STATUS_LINE_PREFIX), statusOf(result)!).toBe(true);
+      expect(JSON.parse(last.slice(STATUS_LINE_PREFIX.length))).toEqual(result.structuredContent);
+    }
+
+    const limited = rateLimitedResult(TOOL, { bucket: "read", retryAfterSeconds: 1 });
+    expect(limited.content).toEqual([
+      {
+        type: "text",
+        text: expect.stringMatching(
+          /\ngatepoint_status: \{"status":"rate_limited","retry_after_seconds":1,"message":"[^"\n]+"\}$/,
+        ),
+      },
+    ]);
+  });
+
+  it("an error without a status, and a result that is not an error, get no status line", () => {
+    for (const result of everyResult()) {
+      if (result.isError && statusOf(result) !== null) continue;
+      expect(JSON.stringify(result.content)).not.toContain(STATUS_LINE_PREFIX);
+    }
+    expect(errorResult("Something failed inside Gatepoint.").content).toEqual([
+      { type: "text", text: "Something failed inside Gatepoint." },
+    ]);
   });
 });

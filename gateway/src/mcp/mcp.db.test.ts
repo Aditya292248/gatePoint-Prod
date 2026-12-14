@@ -343,6 +343,8 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
       expect(textOf(result)).toMatch(/blocked/i);
       expect(textOf(result)).toMatch(/do not retry/i);
       expect(result.structuredContent).toMatchObject({ status: "denied" });
+      // The status again as the text's last line, for clients that keep only an error's text.
+      expect(textOf(result).split("\n").at(-1)).toBe(`gatepoint_status: ${JSON.stringify(result.structuredContent)}`);
       expect(executorCalls).toBe(0);
       expect(fakeGmailClientFor({ tenantId: t.tenantId, connectionId }).sent).toHaveLength(0);
       expect((await toolCallsOf(agentId)).map((c) => c.status)).toEqual(["DENIED"]);

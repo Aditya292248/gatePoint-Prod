@@ -201,10 +201,11 @@ describe.skipIf(!databaseUrl)("approval cap (real database, fake Gmail)", () => 
     // The agent is told why, and not to retry.
     const result = outcomeResult("gmail_forward", outcome, "http://localhost:5173/connections");
     expect(result.isError).toBe(true);
+    // The text ends with the status as JSON, for clients that keep only an error's text.
     expect(result.content).toEqual([
       {
         type: "text",
-        text: `gmail_forward did not run: ${TOO_MANY_PENDING_APPROVALS.message} Do not retry it or try another way around; tell the user.`,
+        text: `gmail_forward did not run: ${TOO_MANY_PENDING_APPROVALS.message} Do not retry it or try another way around; tell the user.\ngatepoint_status: ${JSON.stringify(result.structuredContent)}`,
       },
     ]);
     expect(result.structuredContent).toMatchObject({ status: "denied", reason: TOO_MANY_PENDING_APPROVALS.message });

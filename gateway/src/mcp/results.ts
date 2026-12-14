@@ -14,9 +14,21 @@ export function text(value: string): CallToolResult["content"] {
   return [{ type: "text", text: value }];
 }
 
-/** An error result; any structuredContent is a Gatepoint status object (outputSchema.ts). */
+/** Prefix of the last text line of an error result that has a status: `gatepoint_status: {...}`. */
+export const STATUS_LINE_PREFIX = "gatepoint_status: ";
+
+/**
+ * An error result; any structuredContent is a Gatepoint status object (outputSchema.ts). The status
+ * is also the text's last line, as compact JSON, for clients that keep only the text of an error:
+ * Code Mode throws an Error whose message is the text and drops structuredContent.
+ */
 export function errorResult(message: string, structured?: GatepointStatusContent): CallToolResult {
-  return { isError: true, content: text(message), ...(structured ? { structuredContent: structured } : {}) };
+  if (!structured) return { isError: true, content: text(message) };
+  return {
+    isError: true,
+    content: text(`${message}\n${STATUS_LINE_PREFIX}${JSON.stringify(structured)}`),
+    structuredContent: structured,
+  };
 }
 
 function describeIssues(issues: readonly ZodIssue[]): string {

@@ -7,7 +7,8 @@
 // (the fake outbox has exactly 1 message); an expired approval cannot be approved and never runs;
 // another grant (other agent, other user, other tenant) cannot wait on or run someone's approval
 // and learns nothing about it; tampered stored args are refused without sending; with LISTEN
-// unavailable the polling fallback still delivers the decision.
+// unavailable the polling fallback still delivers the decision; a `_meta` hold_ms above the
+// configured hold does not extend it, and an invalid one is ignored.
 import type { AddressInfo } from "net";
 import type { Server as HttpServer } from "http";
 import { randomBytes, randomUUID } from "crypto";
@@ -172,6 +173,23 @@ describe.skipIf(!databaseUrl)("approvals: hold, decide and execute once (real da
   const awaitApproval = (client: Client, approvalId: string) =>
     callTool(client, "gatepoint_await_approval", { approval_id: approvalId });
 
+  /** A tools/call with a request `_meta`, and how long it took. */
+  async function timedCall(
+    client: Client,
+    name: string,
+    args: Record<string, unknown>,
+    meta?: Record<string, unknown>,
+  ) {
+    const startedAt = Date.now();
+    const result = (await client.callTool(
+      { name, arguments: args, ...(meta ? { _meta: meta } : {}) },
+      CallToolResultSchema,
+      { timeout: 30_000 },
+    )) as CallToolResult;
+    return { result, elapsedMs: Date.now() - startedAt };
+  }
+  const holdMs = (value: unknown) => ({ "dev.gatepoint/hold_ms": value });
+
   /** The agent's approval, once its held call has created it. */
   async function pendingApproval(agentId: string) {
     for (let attempt = 0; attempt < 200; attempt++) {
@@ -285,6 +303,85 @@ describe.skipIf(!databaseUrl)("approvals: hold, decide and execute once (real da
     const result = await awaitApproval(client, pending.approval_id);
     expect(result.structuredContent).toMatchObject({ status: "approval_pending", approval_id: pending.approval_id });
     expect(outbox()).toHaveLength(0);
+  });
+
+  it("_meta hold_ms 0 answers approval_pending at once, for the call and await_approval; without it the call holds", async () => {
+    Object.assign(approvals, { holdMs: 2_000, pollMs: 50 });
+    const { token } = await askingAgent();
+    const client = await connect(token);
+
+    const now = await timedCall(client, "gmail_forward", forwardArgs, holdMs(0));
+    expect(now.elapsedMs).toBeLessThan(1_500);
+    expect(now.result.isError).toBeFalsy();
+    const pending = now.result.structuredContent as { status: string; approval_id: string };
+    expect(pending.status).toBe("approval_pending");
+
+    const awaited = await timedCall(
+      client,
+      "gatepoint_await_approval",
+      { approval_id: pending.approval_id },
+      holdMs(0),
+    );
+    expect(awaited.elapsedMs).toBeLessThan(1_500);
+    expect(awaited.result.structuredContent).toMatchObject({
+      status: "approval_pending",
+      approval_id: pending.approval_id,
+    });
+
+    // The negative case: with no _meta the same call is held for the configured 2 s.
+    const held = await timedCall(client, "gmail_forward", forwardArgs);
+    expect(held.elapsedMs).toBeGreaterThanOrEqual(1_900);
+    expect(held.result.structuredContent).toMatchObject({ status: "approval_pending" });
+    expect(outbox()).toHaveLength(0);
+    expect(executorCalls).toBe(0);
+  });
+
+  it("_meta hold_ms above the configured hold does not extend it, and an invalid one is ignored", async () => {
+    Object.assign(approvals, { holdMs: 500, pollMs: 50 });
+    const { token } = await askingAgent();
+    const client = await connect(token);
+
+    const longer = await timedCall(client, "gmail_forward", forwardArgs, holdMs(30_000));
+    expect(longer.elapsedMs).toBeGreaterThanOrEqual(450);
+    expect(longer.elapsedMs).toBeLessThan(5_000);
+    expect(longer.result.structuredContent).toMatchObject({ status: "approval_pending" });
+
+    for (const invalid of ["0", -1, 0.5, 60_000]) {
+      const ignored = await timedCall(client, "gmail_forward", forwardArgs, holdMs(invalid));
+      expect(ignored.elapsedMs, String(invalid)).toBeGreaterThanOrEqual(450);
+      expect(ignored.result.structuredContent, String(invalid)).toMatchObject({ status: "approval_pending" });
+    }
+    expect(outbox()).toHaveLength(0);
+  });
+
+  it("an error's gatepoint_status line, all a thrown Error keeps, has the status and ids structuredContent has", async () => {
+    Object.assign(approvals, { holdMs: 5_000, pollMs: 50 });
+    const { token } = await askingAgent();
+    const client = await connect(token);
+    const { result: pendingResult } = await timedCall(client, "gmail_forward", forwardArgs, holdMs(0));
+    const pending = pendingResult.structuredContent as { approval_id: string; tool_call_id: string };
+    expect((await deny(pending.tool_call_id)).status).toBe(200);
+
+    const { result } = await timedCall(
+      client,
+      "gatepoint_await_approval",
+      { approval_id: pending.approval_id },
+      holdMs(0),
+    );
+    expect(result.isError).toBe(true);
+    // What Code Mode's McpConnector throws for an error result: the text, without structuredContent.
+    const thrown = new Error(result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n"));
+    const line = thrown.message.split("\n").at(-1)!;
+    expect(line.startsWith("gatepoint_status: ")).toBe(true);
+    const status = JSON.parse(line.slice("gatepoint_status: ".length)) as Record<string, unknown>;
+    expect(status).toEqual(result.structuredContent);
+    expect(status).toMatchObject({ status: "denied", code: "approval_denied", tool_call_id: pending.tool_call_id });
+
+    // The approval_id the script returned still answers the same way, and nothing ran.
+    const again = await awaitApproval(client, pending.approval_id);
+    expect(again.structuredContent).toEqual(result.structuredContent);
+    expect(outbox()).toHaveLength(0);
+    expect(executorCalls).toBe(0);
   });
 
   it("two concurrent approves: exactly one 200, one 409, and exactly one email sent", async () => {
