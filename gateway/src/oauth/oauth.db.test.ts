@@ -20,6 +20,7 @@ import { commitFile, GITHUB_PERMISSIONS, GMAIL_SCOPES, presetCondition } from "@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { UnauthorizedError, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type {
   OAuthClientInformationMixed,
   OAuthClientMetadata,
@@ -486,7 +487,8 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       const client = new Client({ name: "claude", version: "1" });
       await client.connect(new StreamableHTTPClientTransport(new URL(RESOURCE), { authProvider: provider }));
       const { tools } = await client.listTools();
-      expect(tools.map((tool) => tool.name)).toEqual([
+      // GitHub's tools are listed too, though the admin has not connected GitHub: it can be connected here.
+      expect(tools.map((tool) => tool.name).filter((name) => !name.startsWith("github_"))).toEqual([
         "gmail_search_messages",
         "gmail_get_message",
         "gmail_create_draft",
@@ -1094,7 +1096,7 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
       }
     });
 
-    it("a user with no accounts: approving still issues the grant, and tools/list is empty", async () => {
+    it("a user with no accounts: approving still issues the grant, and tools/list already has the tools of apps they can connect", async () => {
       const noAccounts = await seedTenant(prisma, "oauth-no-accounts");
       try {
         const { seedGridDefaults } = await import("../policies/gridCells");
@@ -1121,8 +1123,35 @@ describe.skipIf(!databaseUrl)("OAuth authorization server (real database, real M
         const tokens = await exchange(noAccountsClientId, code, verifier);
         expect(tokens.status).toBe(200);
 
-        // The client connects and sees no tools until the user connects an account.
-        expect(await mcpTools(tokens.body.access_token)).toEqual([]);
+        // The client connects and lists its tools now, before any account is connected: clients such as
+        // claude.ai fetch tools/list once, so connecting GitHub later must not need the app re-added.
+        // Gmail's stay out, as no Google client is configured here.
+        const tools = await mcpTools(tokens.body.access_token);
+        expect(tools).toEqual(
+          expect.arrayContaining(["github_get_file", "github_commit_file", "gatepoint_await_approval"]),
+        );
+        expect(tools).not.toContain("github_delete_branch");
+        expect(tools.filter((name) => name.startsWith("gmail_"))).toEqual([]);
+
+        // Calling one before connecting GitHub says where to connect it, and runs nothing.
+        const client = new Client({ name: "oauth-test", version: "1.0.0" });
+        await client.connect(
+          new StreamableHTTPClientTransport(new URL(RESOURCE), {
+            requestInit: { headers: { Authorization: `Bearer ${tokens.body.access_token}` } },
+          }),
+        );
+        try {
+          const result = (await client.callTool({ name: "github_list_repos", arguments: {} })) as CallToolResult;
+          expect(result.isError).toBe(true);
+          expect(JSON.stringify(result.content)).toContain(`GitHub isn't connected for you yet.`);
+          expect(JSON.stringify(result.content)).toContain(`${WEB_APP_URL}/connections`);
+          expect(result.structuredContent).toMatchObject({ status: "connection_required", reason: "not_connected" });
+        } finally {
+          await client.close();
+        }
+        expect(
+          await prisma.toolCall.count({ where: { tenantId: noAccounts.tenantId, actionId: "github.list_repos" } }),
+        ).toBe(0);
       } finally {
         await cleanupTenants(prisma, [noAccounts.tenantId]);
       }

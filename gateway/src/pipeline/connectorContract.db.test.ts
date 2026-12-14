@@ -146,6 +146,8 @@ const { executeAction, ExecuteActionError } = await import("./executeAction");
 const { executeApprovedCall } = await import("../approvals/execute");
 const { decide } = await import("../approvals/decide");
 const { listToolsFor } = await import("../mcp/tools");
+const { connectAvailable } = await import("../connections/providers");
+const { connectorRegistry } = await import("./connectors");
 const { saveGridCell, seedGridDefaults } = await import("../policies/gridCells");
 const { createLogger } = await import("../lib/logger");
 const { NOTES_SCOPES, NotesTimeoutError } = await import("../test/fakeNotesConnector");
@@ -737,19 +739,26 @@ describe.skipIf(!databaseUrl).each(FIXTURES.map((fixture) => [fixture.connectorI
       if (prisma) await cleanupTenants(prisma, [t?.tenantId, other?.tenantId].filter(Boolean));
     });
 
-    it("lists only the tools its connection's scopes cover", async () => {
+    // tools/list must not depend on what the user has connected so far (MCP clients fetch it once),
+    // so a connector this gateway can connect lists every tool its rules allow. One that can't be
+    // connected here (in fake mode: all but GitHub) lists only what an ACTIVE connection grants.
+    it("lists its tools by its connection's scopes, or all of them when it can be connected here", async () => {
+      const manifest = connectorRegistry.connector(fixture.connectorId)?.manifest;
+      const connectable = manifest?.connect !== undefined && connectAvailable(manifest.connect.provider);
+      const ownTools = (names: string[]) => names.filter((name) => name.startsWith(`${fixture.connectorId}_`));
       await setCell(fixture.hidden.actionId, "ASK");
       await connect(t, t.userIds.reviewer, fixture.scopes.partial);
       const partial = await toolNames();
       expect(partial).toContain(mcpToolName({ id: fixture.read.actionId }));
-      expect(partial).not.toContain(mcpToolName({ id: fixture.hidden.actionId }));
+      if (connectable) expect(partial).toContain(mcpToolName({ id: fixture.hidden.actionId }));
+      else expect(partial).not.toContain(mcpToolName({ id: fixture.hidden.actionId }));
 
       await connect(t, t.userIds.reviewer, fixture.scopes.full);
       expect(await toolNames()).toContain(mcpToolName({ id: fixture.hidden.actionId }));
-      // A member with no connection sees none of its tools.
-      expect((await toolNames(t.userIds.viewer)).filter((name) => name.startsWith(`${fixture.connectorId}_`))).toEqual(
-        [],
-      );
+      // A member with no connection sees all of them, or none.
+      const viewer = ownTools(await toolNames(t.userIds.viewer));
+      if (connectable) expect(viewer).toEqual(ownTools(await toolNames()));
+      else expect(viewer).toEqual([]);
     });
 
     it("refuses a direct call to a tool hidden for missing scopes, with no provider call", async () => {
