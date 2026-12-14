@@ -12,8 +12,8 @@
  *   granted, and leaves it out when nothing was, which the callback refuses (scope_not_granted);
  * - access tokens are short-lived (read `expires_in`) and come with a refresh token;
  * - disconnect revokes the refresh token at <api>/v1/oauth/revoke (JSON: client id, secret, token);
- * - the token response names no organization: the account is the organization the granted projects
- *   belong to (GET /v1/projects), and the person's email comes from GET /v1/profile when it answers.
+ * - the token response names no organization, and GET /v1/profile has no OAuth scope: the account is
+ *   the organization the granted projects belong to (GET /v1/projects, projects:read).
  *
  * The connection is an OAuth grant, never a project API key: an agent never sees a Supabase key, and
  * this gateway never asks for the service_role (or sb_secret_) key, which bypasses Row Level Security.
@@ -84,52 +84,78 @@ export function supabaseGrantedScopes(tokens: OAuth2TokenSet): string[] {
   return (tokens.scope ?? "").split(/\s+/).filter(Boolean);
 }
 
-const projectsSchema = z.array(
-  z.object({ ref: z.string().min(1).max(64), organization_slug: z.string().min(1).max(255) }).passthrough(),
-);
-const profileSchema = z.object({ primary_email: z.string().email().max(320) }).passthrough();
+// One entry of GET /v1/projects (scope projects:read), read leniently: only what names the
+// organization matters here, and an entry without it is skipped rather than failing the whole list.
+const projectEntrySchema = z
+  .object({
+    ref: z.string().min(1).max(64),
+    organization_slug: z.string().min(1).max(255).nullish(),
+    // Deprecated in favour of organization_slug; read only when no entry has a slug.
+    organization_id: z.string().min(1).max(255).nullish(),
+  })
+  .passthrough();
 
 const HTTP_TIMEOUT_MS = 10_000;
 
-async function getJson(url: string, accessToken: string, fetchImpl: typeof fetch): Promise<unknown> {
-  const response = await fetchImpl(url, {
-    headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
-    signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
-}
-
 /**
- * Which Supabase organization (and person) an access token is for. The account id is the slug of the
- * organization the granted projects belong to, so reconnecting the same organization updates the same
- * connection; the email is the person's when /v1/profile answers, else the slug.
+ * Which Supabase organization an access token is for, from what its own scopes can read. The token
+ * response names no organization, and GET /v1/profile has no OAuth scope (an OAuth app's token is
+ * not meant to call it), so the organization comes from the granted projects (GET /v1/projects,
+ * projects:read): their organization_slug, or the deprecated organization_id when Supabase sends no
+ * slug. The slug is both the account id and the label, so reconnecting the same organization updates
+ * the same connection. Every failure says what Supabase answered (never a token or a project's
+ * data), which the callback logs.
  */
 export async function identifySupabaseAccount(
   accessToken: string,
   options: { apiUrl: string; fetch?: typeof fetch },
 ): Promise<OAuth2Account> {
-  const fetchImpl = options.fetch ?? fetch;
-  let projects: z.infer<typeof projectsSchema>;
+  const fail = (reason: string): never => {
+    throw new OAuth2AuthorizationError("account_lookup_failed", reason);
+  };
+  const url = `${options.apiUrl}/v1/projects`;
+  let response: Response | undefined;
   try {
-    const parsed = projectsSchema.safeParse(await getJson(`${options.apiUrl}/v1/projects`, accessToken, fetchImpl));
-    if (!parsed.success) throw new Error("malformed");
-    projects = parsed.data;
+    response = await (options.fetch ?? fetch)(url, {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+    });
   } catch {
-    throw new OAuth2AuthorizationError("account_lookup_failed", "Could not read the Supabase projects of this grant.");
+    fail("Could not reach Supabase to read the projects of this grant (GET /v1/projects).");
   }
-  const slugs = [...new Set(projects.map((project) => project.organization_slug.toLowerCase()))].sort();
-  if (slugs.length === 0) {
-    throw new OAuth2AuthorizationError("account_lookup_failed", "The Supabase grant holds no project.");
+  if (!response!.ok) {
+    fail(`Supabase answered HTTP ${response!.status} to GET /v1/projects, so the grant's organization is unknown.`);
   }
-  const organization = slugs.join(",");
-  let email: string | undefined;
+  let body: unknown;
   try {
-    email = profileSchema.parse(await getJson(`${options.apiUrl}/v1/profile`, accessToken, fetchImpl)).primary_email;
+    body = await response!.json();
   } catch {
-    // Optional: the organization identifies the connection; the email only labels it.
+    fail("Supabase's answer to GET /v1/projects is not JSON.");
   }
-  return { externalAccountId: organization, externalEmail: (email ?? organization).toLowerCase() };
+  if (!Array.isArray(body)) {
+    const shape =
+      typeof body === "object" && body !== null
+        ? `an object with ${Object.keys(body).slice(0, 5).join(", ")}`
+        : typeof body;
+    return fail(`Supabase's answer to GET /v1/projects is not a list (it is ${shape}).`);
+  }
+  if (body.length === 0) {
+    fail(
+      "The Supabase grant holds no project: choose the organization's projects on Supabase's consent screen, or create a project first.",
+    );
+  }
+  const entries = body.flatMap((entry) => {
+    const parsed = projectEntrySchema.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  });
+  const slugs = entries.flatMap((entry) => (entry.organization_slug ? [entry.organization_slug.toLowerCase()] : []));
+  const ids = entries.flatMap((entry) => (entry.organization_id ? [entry.organization_id.toLowerCase()] : []));
+  const organizations = [...new Set(slugs.length ? slugs : ids)].sort();
+  if (organizations.length === 0) {
+    fail(`None of the ${body.length} projects Supabase listed for this grant names its organization.`);
+  }
+  const organization = organizations.join(",");
+  return { externalAccountId: organization, externalEmail: organization };
 }
 
 /** Revokes a refresh token: POST <api>/v1/oauth/revoke with a JSON body, 204 on success. */

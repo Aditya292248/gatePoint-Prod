@@ -44,14 +44,17 @@ const server: Server = createServer(async (req, res) => {
   if (req.url === "/v1/oauth/token") return send(200, tokenBody);
   if (req.url === "/v1/oauth/revoke") return send(204, undefined);
   if (req.url === "/v1/projects") return send(200, projects);
-  if (req.url === "/v1/profile") return send(200, { gotrue_id: "u1", primary_email: "Owner@Acme.example" });
+  // An OAuth app's token cannot read the profile (the endpoint has no OAuth scope): the connect must
+  // not depend on it.
+  if (req.url === "/v1/profile") return send(401, { message: "Unauthorized" });
   return send(404, { message: "Not found" });
 });
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 const { createOAuth2Provider, OAuth2AuthorizationError } = await import("./oauth2");
-const { supabaseClient, supabaseDefinition, supabaseEndpoints, SUPABASE_CALLBACK_PATH } = await import("./supabase");
+const { identifySupabaseAccount, supabaseClient, supabaseDefinition, supabaseEndpoints, SUPABASE_CALLBACK_PATH } =
+  await import("./supabase");
 const { PROVIDER_SETUPS } = await import("../providers/setup");
 const { CONNECT_PROVIDER_REGISTRY } = await import("./providers");
 const { createLogger } = await import("../lib/logger");
@@ -92,6 +95,51 @@ describe("Supabase provider wiring", () => {
     expect(CONNECT_PROVIDER_REGISTRY.supabase?.clientSettings?.({ supabase: { maxRows: 5 } } as never)).toEqual({
       maxRows: 5,
     });
+  });
+});
+
+describe("identifySupabaseAccount: the organization from the granted projects, never the profile", () => {
+  const answer = (status: number, body: unknown) => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string | URL | Request) => {
+      calls.push(String(url));
+      return new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
+    }) as unknown as typeof fetch;
+    return { calls, identify: () => identifySupabaseAccount("token", { apiUrl: "https://sb.test", fetch: fetchImpl }) };
+  };
+  const project = (extra: Record<string, unknown>) => ({ ref: "acmeprodprojectref01", name: "Acme", ...extra });
+
+  it("reads only GET /v1/projects, and labels the connection with the organization", async () => {
+    const { calls, identify } = answer(200, [project({ organization_slug: "Acme-Corp" })]);
+    await expect(identify()).resolves.toEqual({ externalAccountId: "acme-corp", externalEmail: "acme-corp" });
+    expect(calls).toEqual(["https://sb.test/v1/projects"]);
+  });
+
+  it("skips a project that names no organization, and uses the deprecated organization_id only without any slug", async () => {
+    await expect(
+      answer(200, [
+        project({ organization_slug: null }),
+        project({ organization_slug: "acme" }),
+        { odd: true },
+      ]).identify(),
+    ).resolves.toMatchObject({ externalAccountId: "acme" });
+    await expect(answer(200, [project({ organization_id: "ORG123" })]).identify()).resolves.toMatchObject({
+      externalAccountId: "org123",
+    });
+  });
+
+  it.each([
+    ["an error status", 403, { message: "Forbidden" }, /HTTP 403 to GET \/v1\/projects/],
+    ["an answer that is not JSON", 200, "<html>", /not JSON/],
+    ["an answer that is not a list", 200, { projects: [] }, /not a list \(it is an object with projects\)/],
+    ["no project", 200, [], /holds no project/],
+    ["no organization anywhere", 200, [project({})], /None of the 1 projects/],
+  ])("NEGATIVE: refuses %s, saying what Supabase answered", async (_name, status, body, reason) => {
+    const error = await answer(status, body)
+      .identify()
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(OAuth2AuthorizationError);
+    expect(error).toMatchObject({ code: "account_lookup_failed", message: expect.stringMatching(reason) });
   });
 });
 
@@ -148,7 +196,7 @@ describe.skipIf(!databaseUrl)("Supabase on the OAuth 2.0 helper (real database, 
     });
   });
 
-  it("exchanges with Basic auth, and stores the organization and the granted scopes", async () => {
+  it("exchanges with Basic auth, and stores the organization and the granted scopes, though the profile is unavailable", async () => {
     const { completed } = await connect(t.userIds.admin);
     await completed();
     const exchange = recorded.find((request) => request.path === "/v1/oauth/token")!;
@@ -165,7 +213,7 @@ describe.skipIf(!databaseUrl)("Supabase on the OAuth 2.0 helper (real database, 
     });
     expect(row).toMatchObject({
       externalAccountId: "acme-corp",
-      externalEmail: "owner@acme.example",
+      externalEmail: "acme-corp",
       status: "ACTIVE",
     });
     expect([...row.grantedScopes].sort()).toEqual([...ALL_SCOPES].sort());

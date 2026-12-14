@@ -61,7 +61,9 @@ Optional settings (defaults in brackets):
 
 ## 3. Connect
 
-People choose **Connect** on the Supabase card under **Connections**, then pick the organization and projects on Supabase's consent screen. With `CONNECTOR_MODE=fake`, the card connects an in-memory demo project (`acmeprodprojectref01`) and a preview branch of it, with no Supabase app.
+People choose **Connect** on the Supabase card under **Connections**, then pick the organization and projects on Supabase's consent screen. The connection is named after the organization, read from the projects it was granted (`GET /v1/projects`); Gatepoint never asks Supabase who the person is, since an OAuth app's token cannot read the profile.
+
+If connecting ends with "Gatepoint couldn't confirm which Supabase account this is", the gateway's log line `Supabase connection refused` gives the reason: what Supabase answered to `GET /v1/projects`. Most often the grant holds no project (pick the organization's projects on the consent screen, or create one first), or the app is missing the **Projects: read** scope. With `CONNECTOR_MODE=fake`, the card connects an in-memory demo project (`acmeprodprojectref01`) and a preview branch of it, with no Supabase app.
 
 ## What agents can do
 
