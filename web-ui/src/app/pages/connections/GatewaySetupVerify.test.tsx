@@ -37,6 +37,8 @@ const GITHUB: ProviderSettings = {
   source: 'none',
   values: { appId: null, clientId: null, slug: null },
   secretsSet: { clientSecret: false },
+  updatedAt: null,
+  connect: { connected: false, lastAttemptUnfinishedAt: null },
 };
 
 describe('Gateway setup: saving checks the credentials with the provider', () => {

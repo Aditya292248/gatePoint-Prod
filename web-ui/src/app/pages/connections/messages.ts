@@ -74,7 +74,42 @@ const CONNECT_ERRORS: Record<string, (tool: string, provider: string) => string>
     `The Gatepoint app wasn't installed on any GitHub account, so nothing was connected. Start again with Connect ${tool} and install it on the repositories agents may use.`,
   install_requested: () =>
     'The install is waiting for an owner of that GitHub organization to approve it. Connect again once they have.',
+  // What to do next depends on who reads it: setupErrorNextStep.
+  redirect_uri_mismatch: (_tool, provider) =>
+    `${provider} refused the callback URL Gatepoint sent: it isn't registered on the ${provider} app.`,
+  invalid_client: (_tool, provider) =>
+    `${provider} doesn't recognize the app credentials saved in Gatepoint (the client ID or secret is wrong, the app was deleted, or it isn't allowed this kind of sign-in).`,
 };
+
+/**
+ * Callback errors that mean the provider's app is set up wrong rather than anything the person did:
+ * the page shows the fix (the callback URLs to register, the provider's settings, Edit setup) with them.
+ */
+export const SETUP_ERROR_CODES: ReadonlySet<string> = new Set(['redirect_uri_mismatch', 'invalid_client']);
+
+/**
+ * The next step after a setup error, for who is reading: an instance admin fixes it with what the
+ * page shows next to the message (the callback URLs, Edit setup, or the server's environment when it
+ * sets the provider); anyone else asks them.
+ */
+export const setupErrorNextStep = (
+  code: string,
+  provider: string,
+  setup: { source: 'env' | 'dashboard' | 'none'; callbackUrls: number } | null,
+): string =>
+  !setup
+    ? 'Ask whoever runs this Gatepoint server to check its setup.'
+    : code === 'redirect_uri_mismatch'
+      ? `Register ${setup.callbackUrls > 1 ? 'the callback URLs below' : 'the callback URL below'} at ${provider}, then connect again.`
+      : setup.source === 'env'
+        ? `This server's environment sets ${provider}: correct the values there and restart, then connect again.`
+        : 'Check them in Edit setup, then connect again.';
+
+/** The banner for a connect that left for the provider and never came back to Gatepoint. */
+export const unfinishedConnectMessage = (provider: string, callbackUrls: number): string =>
+  callbackUrls > 0
+    ? `If you saw "redirect_uri mismatch" or "redirect_uri is not associated", add ${callbackUrls > 1 ? 'these callback URLs' : 'this callback URL'} at ${provider}:`
+    : `If ${provider} showed an error about the redirect URI, ask whoever runs this Gatepoint server to check its ${provider} setup, then try again.`;
 
 /** "Gmail couldn't be connected. Try again." */
 export const connectErrorFallback = (tool: string) => `${tool} couldn't be connected. Try again.`;
