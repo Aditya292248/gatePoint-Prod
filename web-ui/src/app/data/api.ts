@@ -433,6 +433,9 @@ export interface WireApproval {
   decided_by: { user_id: string; email: string | null } | null;
   decided_via: 'dashboard' | 'slack' | 'system' | null;
   outcome: string;
+  /** Absent from an older gateway. */
+  can_decide?: boolean;
+  execution_id?: string | null;
 }
 
 export interface ApprovalsResponse {
@@ -454,6 +457,7 @@ const approvalFromWire = (item: WireApproval): ApprovalItem => ({
   actionTitle: item.action.title,
   agentId: item.agent.id,
   agentName: item.agent.name,
+  userId: item.user?.id ?? null,
   userEmail: item.user?.email ?? null,
   mailbox: item.mailbox,
   summary: item.summary,
@@ -465,6 +469,8 @@ const approvalFromWire = (item: WireApproval): ApprovalItem => ({
   decidedBy: item.decided_by?.email ?? null,
   decidedVia: item.decided_via,
   outcome: item.outcome,
+  executionId: item.execution_id ?? null,
+  canDecide: item.can_decide ?? null,
 });
 
 /** Pending (newest first) or decided approvals, and the pending count. */
@@ -495,4 +501,45 @@ export async function fetchApproval(approvalId: string): Promise<ApprovalDetail>
  */
 export async function decideApproval(toolCallId: string, decision: ApprovalDecision): Promise<void> {
   await gatewayRequest(`/v1/dashboard/tool-calls/${encodeURIComponent(toolCallId)}/${decision}`, { method: 'POST' });
+}
+
+/** What POST /v1/dashboard/approvals/run/approve | deny did with each approval. */
+export interface RunDecision {
+  /** How many it approved or denied. */
+  decided: number;
+  /** How many it skipped: already decided, expired, or not yours to decide. */
+  skipped: number;
+  results: Array<{
+    approvalId: string;
+    outcome: 'approved' | 'denied' | 'skipped';
+    error: { code: string; message: string } | null;
+  }>;
+}
+
+/**
+ * Approves or denies these approvals of one run (the ones on screen), each on its own: the gateway
+ * decides each that is still waiting and reports the rest. Approving runs nothing here either.
+ */
+export async function decideRun(approvalIds: string[], decision: ApprovalDecision): Promise<RunDecision> {
+  const response = await gatewayRequest<{
+    decided: number;
+    skipped: number;
+    results: Array<{
+      approval_id: string;
+      outcome: 'approved' | 'denied' | 'skipped';
+      error?: { code: string; message: string };
+    }>;
+  }>(`/v1/dashboard/approvals/run/${decision}`, {
+    method: 'POST',
+    body: JSON.stringify({ approval_ids: approvalIds }),
+  });
+  return {
+    decided: response.decided,
+    skipped: response.skipped,
+    results: response.results.map((result) => ({
+      approvalId: result.approval_id,
+      outcome: result.outcome,
+      error: result.error ?? null,
+    })),
+  };
 }

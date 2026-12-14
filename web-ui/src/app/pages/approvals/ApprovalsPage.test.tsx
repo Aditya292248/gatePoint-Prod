@@ -5,6 +5,8 @@
 // the request the address names, so choosing another request while the first is still loading never
 // shows the first one late, and the decision buttons act on the request shown (stale detail); a VIEWER
 // sees disabled buttons and nothing is sent; with no room for both, nothing is selected for you.
+// A run's waiting requests show as one card with Approve all / Deny all (one POST with the ids on the
+// card); requests that are not one run stay apart, and a VIEWER's card buttons are disabled.
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -20,6 +22,7 @@ import {
   pendingResponse,
 } from '../../../test/approvalsFixture';
 import { ToastProvider } from '../../../ui';
+import type { WireApproval } from '../../data/api';
 import { PendingApprovalsContext } from '../../shell/pendingApprovals';
 import ApprovalsPage from './ApprovalsPage';
 
@@ -361,5 +364,157 @@ describe('ApprovalsPage', () => {
       expect(row('Forward four')).toHaveTextContent('Executing');
       expect(row('Forward five')).toHaveTextContent('Outcome unknown');
     });
+  });
+});
+
+describe("ApprovalsPage: a run's requests", () => {
+  /** Waiting forwards of one run (an agent's script), newest first. */
+  const runItem = (n: number, extra: Partial<WireApproval> = {}): WireApproval => ({
+    ...FORWARD,
+    id: `appr-run-${n}`,
+    tool_call_id: `call-run-${n}`,
+    summary: `Forward message "invoice-${n}" to billing@evil-payments.com · external recipient`,
+    created_at: new Date(Date.now() - n * 1000).toISOString(),
+    execution_id: 'script-1',
+    ...extra,
+  });
+  const RUN = [runItem(1), runItem(2), runItem(3)];
+  const runCard = async () =>
+    within(await waitingList()).findByRole('listitem', { name: '3 requests to forward an email' });
+
+  it('shows the waiting requests of one run as one card, with its requests inside it', async () => {
+    stubFetch(listRoutes(pendingResponse([...RUN, DRAFT])));
+    renderPage();
+
+    const card = await runCard();
+    expect(card).toHaveTextContent('Inbox agent · one run');
+    expect(card).toHaveTextContent('External recipient');
+    // The card and the draft are the list's two rows; the run's requests are folded inside the card.
+    const list = await waitingList();
+    expect(list.querySelectorAll(':scope > li')).toHaveLength(2);
+    expect(within(list).queryByRole('link', { name: new RegExp(RUN[0].summary) })).not.toBeInTheDocument();
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Show 3 requests' }));
+    const inside = within(card).getByRole('list', { name: 'Requests in this run' });
+    expect(
+      within(inside)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(RUN.map((item) => `/approvals/${item.id}`));
+    expect(within(card).getByRole('button', { name: 'Hide requests' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps requests apart that are not one run: another action, agent or run, no run, or a run of one', async () => {
+    stubFetch(
+      listRoutes(
+        pendingResponse([
+          runItem(1),
+          runItem(2, { action: { id: 'gmail.create_draft', title: 'Create a draft', connector_id: 'gmail' } }),
+          runItem(3, { agent: { id: 'agent-2', name: 'Other agent' } }),
+          runItem(4, { execution_id: 'script-2' }),
+          runItem(5, { execution_id: null }),
+        ]),
+      ),
+    );
+    renderPage();
+
+    const list = await waitingList();
+    expect(list.querySelectorAll(':scope > li')).toHaveLength(5);
+    expect(within(list).queryByRole('button', { name: /^Approve all/ })).not.toBeInTheDocument();
+  });
+
+  it('approves all: one POST with the ids on the card, a toast, and the lists reload', async () => {
+    let decided = false;
+    const { calls } = stubFetch({
+      'GET /v1/dashboard/approvals': (call) =>
+        json(
+          200,
+          new URL(call.url).searchParams.get('status') === 'decided'
+            ? decidedResponse()
+            : pendingResponse(decided ? [DRAFT] : [...RUN, DRAFT]),
+        ),
+      'POST /v1/dashboard/approvals/run/approve': () => {
+        decided = true;
+        return json(200, {
+          decision: 'approved',
+          decided: 2,
+          skipped: 1,
+          results: [
+            {
+              approval_id: RUN[2].id,
+              tool_call_id: RUN[2].tool_call_id,
+              outcome: 'skipped',
+              error: { code: 'already_decided', message: 'This request has already been decided.' },
+            },
+            { approval_id: RUN[1].id, tool_call_id: RUN[1].tool_call_id, outcome: 'approved' },
+            { approval_id: RUN[0].id, tool_call_id: RUN[0].tool_call_id, outcome: 'approved' },
+          ],
+        });
+      },
+    });
+    renderPage();
+
+    await userEvent.click(
+      within(await runCard()).getByRole('button', { name: 'Approve all 3: 3 requests to forward an email' }),
+    );
+
+    // The toast (Radix also repeats it in a live region, so it can be found twice).
+    expect((await screen.findAllByText('Approved 2 requests')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/1 request skipped: already decided/).length).toBeGreaterThan(0);
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts.map((call) => call.path)).toEqual(['/v1/dashboard/approvals/run/approve']);
+    expect(posts[0].body).toEqual({ approval_ids: RUN.map((item) => item.id) });
+    expect(posts[0].headers['x-csrf-token']).toBe('csrf-token');
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Pending/ })).toHaveTextContent('1'));
+    expect(screen.queryByRole('listitem', { name: '3 requests to forward an email' })).not.toBeInTheDocument();
+  });
+
+  it('denies all with one POST to the deny route', async () => {
+    const { calls } = stubFetch({
+      ...listRoutes(pendingResponse(RUN)),
+      'POST /v1/dashboard/approvals/run/deny': () =>
+        json(200, {
+          decision: 'denied',
+          decided: 3,
+          skipped: 0,
+          results: RUN.map((item) => ({ approval_id: item.id, tool_call_id: item.tool_call_id, outcome: 'denied' })),
+        }),
+    });
+    renderPage();
+
+    await userEvent.click(within(await runCard()).getByRole('button', { name: /^Deny all 3/ }));
+    expect((await screen.findAllByText('Denied 3 requests')).length).toBeGreaterThan(0);
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
+      '/v1/dashboard/approvals/run/deny',
+    ]);
+  });
+
+  it('gives a VIEWER disabled Approve all and Deny all, and sends nothing', async () => {
+    const { calls } = stubFetch(
+      listRoutes(
+        pendingResponse(
+          RUN.map((item) => ({ ...item, can_decide: false })),
+          false,
+        ),
+      ),
+    );
+    renderPage();
+
+    const card = await runCard();
+    expect(within(card).getByRole('button', { name: /^Approve all/ })).toBeDisabled();
+    expect(within(card).getByRole('button', { name: /^Deny all/ })).toBeDisabled();
+    await userEvent.click(within(card).getByRole('button', { name: /^Approve all/ }));
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+  });
+
+  it('opens the card that holds the selected request', async () => {
+    stubFetch({
+      ...listRoutes(pendingResponse(RUN)),
+      [`GET /v1/dashboard/approvals/${RUN[1].id}`]: () => json(200, detailResponse(RUN[1])),
+    });
+    renderPage(`/approvals/${RUN[1].id}`);
+
+    const card = await runCard();
+    expect(within(card).getByRole('link', { current: 'page' })).toHaveTextContent(RUN[1].summary);
   });
 });

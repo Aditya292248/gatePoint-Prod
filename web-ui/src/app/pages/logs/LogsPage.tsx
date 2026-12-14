@@ -3,7 +3,7 @@
 // Activity groups the hash-chained decision log into requests in the browser; this table reads tool
 // calls directly, one row each.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Eye, Plug, ScrollText } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Eye, Plug, ScrollText, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
   fetchLogFilters,
@@ -20,7 +20,7 @@ import { LoadError, Panel, Select } from '../../ui/kit';
 import { button, cx, fieldControl, tableScroll } from '../../ui/styles';
 import { exactTime } from '../activity/timeline';
 import LogDrawer from './LogDrawer';
-import { FindingChips, LogStatusBadge } from './LogBits';
+import { FindingChips, LogStatusBadge, RunChip } from './LogBits';
 import {
   ACTOR_LABEL,
   LOGS_PAGE_SIZE,
@@ -29,6 +29,7 @@ import {
   LOG_TYPE_LABEL,
   formatDuration,
   formatTimestamp,
+  shortRunId,
   type LogColumn,
 } from './logsConfig';
 
@@ -78,7 +79,11 @@ const SortHeader: React.FC<{ column: LogColumn; query: LogQuery; onSort: (column
   );
 };
 
-const Cell: React.FC<{ column: LogColumn; entry: LogEntry }> = ({ column, entry }) => {
+const Cell: React.FC<{ column: LogColumn; entry: LogEntry; onRun: (executionId: string) => void }> = ({
+  column,
+  entry,
+  onRun,
+}) => {
   switch (column.id) {
     case 'at':
       return (
@@ -115,7 +120,12 @@ const Cell: React.FC<{ column: LogColumn; entry: LogEntry }> = ({ column, entry 
         </span>
       );
     case 'type':
-      return <span className="whitespace-nowrap text-gp-fg-1">{LOG_TYPE_LABEL[entry.type] ?? entry.type}</span>;
+      return (
+        <span className="flex flex-col items-start gap-1">
+          <span className="whitespace-nowrap text-gp-fg-1">{LOG_TYPE_LABEL[entry.type] ?? entry.type}</span>
+          {entry.executionId ? <RunChip executionId={entry.executionId} onSelect={onRun} /> : null}
+        </span>
+      );
     case 'actor':
       return (
         <span className="flex min-w-0 items-start gap-2.5">
@@ -250,8 +260,9 @@ const LogsPage: React.FC = () => {
     setFilter({ from: dayStart(next.from), to: dayStart(next.to, true) });
   };
   const filtered = Boolean(
-    query.agentId || query.userId || query.connectorId || query.status || query.from || query.to,
+    query.agentId || query.userId || query.connectorId || query.executionId || query.status || query.from || query.to,
   );
+  const showRun = (executionId: string) => setFilter({ executionId });
   const clearFilters = () => {
     setDates({ from: '', to: '' });
     setQuery((current) => ({ sort: current.sort, order: current.order }));
@@ -281,7 +292,7 @@ const LogsPage: React.FC = () => {
       <EmptyState
         icon={ScrollText}
         title="Nothing matches these filters"
-        description="Try another agent, person, connector, status or date range."
+        description="Try another agent, person, connector, run, status or date range."
         action={
           <Button variant="secondary" onClick={clearFilters}>
             Clear filters
@@ -331,7 +342,7 @@ const LogsPage: React.FC = () => {
                     key={column.id}
                     className={cx(tdBase, column.className, column.align === 'right' && 'text-right')}
                   >
-                    <Cell column={column} entry={entry} />
+                    <Cell column={column} entry={entry} onRun={showRun} />
                   </td>
                 ))}
                 <td className={cx(tdBase, 'text-right')}>
@@ -454,6 +465,22 @@ const LogsPage: React.FC = () => {
               className={cx(fieldControl, 'w-[10rem] [color-scheme:light_dark]')}
             />
           </span>
+          {query.executionId ? (
+            <span
+              className="inline-flex h-10 items-center gap-1.5 rounded-md border border-gp-line pl-3 pr-1.5 text-sm/normal text-gp-fg-1 max-md:min-h-[44px]"
+              title={`Run ${query.executionId}`}
+            >
+              One run · <span className="font-mono text-[13px]/normal">{shortRunId(query.executionId)}</span>
+              <button
+                type="button"
+                onClick={() => setFilter({ executionId: undefined })}
+                aria-label="Show calls from every run"
+                className="inline-grid h-7 w-7 place-items-center rounded-sm text-gp-fg-2 hover:bg-gp-fg-1/[0.08] hover:text-gp-fg-1"
+              >
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          ) : null}
           {filtered ? (
             <Button variant="ghost" size="sm" onClick={clearFilters}>
               Clear filters
@@ -463,6 +490,7 @@ const LogsPage: React.FC = () => {
         {list.status === 'ready' && entries.length > 0 ? (
           <p className="text-sm/normal text-gp-fg-2" aria-live="polite">
             {entries.length.toLocaleString()} {entries.length === 1 ? 'call' : 'calls'}
+            {query.executionId ? ' from one run' : ''}
             {list.nextCursor ? ' loaded' : ''}
           </p>
         ) : null}

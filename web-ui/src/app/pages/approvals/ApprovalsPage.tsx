@@ -6,20 +6,35 @@
 //
 // The lists reload every POLL_MS. They say when they were last refreshed, and when a refresh fails
 // they keep what they have and say so. Decided requests say whether the call has run yet.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+//
+// Waiting requests of one run (an agent's script that asked to do the same action several times,
+// labeled with one run id) show as one card with "Approve all" and "Deny all", and the requests
+// inside it to open one by one. The gateway decides each of them on its own.
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Inbox } from 'lucide-react';
-import { EmptyState, Skeleton } from '../../../ui';
-import { fetchApprovals } from '../../data/api';
+import { Check, ChevronDown, Inbox, X } from 'lucide-react';
+import { Button, EmptyState, Skeleton, useToast } from '../../../ui';
+import { decideRun, fetchApprovals } from '../../data/api';
 import { EXECUTION_STATUS, approvalExecution } from '../../data/requests';
-import type { ApprovalItem } from '../../data/types';
+import type { ApprovalDecision, ApprovalItem } from '../../data/types';
 import { asError } from '../../data/useResource';
 import PageHead from '../../shell/PageHead';
 import { usePendingApprovals } from '../../shell/pendingApprovals';
 import { Count, Status, Tabs } from '../../ui/kit';
 import { button, card, cx } from '../../ui/styles';
 import ApprovalDetail from './ApprovalDetail';
-import { NOT_A_REVIEWER, POLL_MS, isExpired, timeAgo, timeLeft, useNow } from './approvalView';
+import {
+  NOT_A_REVIEWER,
+  POLL_MS,
+  failedToast,
+  groupRuns,
+  isExpired,
+  runDecidedToast,
+  timeAgo,
+  timeLeft,
+  useNow,
+  type PendingRow,
+} from './approvalView';
 
 const DECIDED_SHOWN = 20;
 
@@ -131,6 +146,119 @@ const ListItem: React.FC<{ item: ApprovalItem; selected: boolean; view: View; no
   );
 };
 
+/** The soonest expiry of `items`, or null. */
+const soonest = (items: ApprovalItem[]) =>
+  items.reduce<string | null>(
+    (first, item) => (item.expiresAt && (!first || item.expiresAt < first) ? item.expiresAt : first),
+    null,
+  );
+
+/**
+ * One card for the waiting requests of one run: what they ask, "Deny all" and "Approve all" for the
+ * requests on it, and the requests themselves when expanded. Open while one of them is selected.
+ */
+const RunGroup: React.FC<{
+  items: ApprovalItem[];
+  selectedId: string;
+  now: number;
+  /** The list's canDecide, for requests from a gateway that does not say per request. */
+  canDecide: boolean;
+  onDecided: () => void;
+}> = ({ items, selectedId, now, canDecide, onDecided }) => {
+  const holdsSelected = items.some((item) => item.id === selectedId);
+  // Open or closed as the reviewer left it; until then, open while it holds the selected request.
+  const [toggled, setOpen] = useState<boolean | null>(null);
+  const open = toggled ?? holdsSelected;
+  const [sending, setSending] = useState<ApprovalDecision | null>(null);
+  const { toast } = useToast();
+  const pending = usePendingApprovals();
+  const listId = useId();
+  const [newest] = items;
+  const what = newest.actionTitle.charAt(0).toLowerCase() + newest.actionTitle.slice(1);
+  const title = `${items.length} requests to ${what}`;
+  const left = timeLeft(soonest(items), now);
+  const flags = [...new Set(items.flatMap((item) => item.flags.map((flag) => flag.label)))];
+  const mayDecide = items.every((item) => item.canDecide ?? canDecide);
+
+  const decideAll = async (decision: ApprovalDecision) => {
+    setSending(decision);
+    try {
+      const result = await decideRun(
+        items.map((item) => item.id),
+        decision,
+      );
+      toast(runDecidedToast(decision, result, newest.agentName));
+      pending.refresh();
+    } catch (err) {
+      toast(failedToast(err));
+    } finally {
+      setSending(null);
+    }
+    onDecided();
+  };
+
+  return (
+    <li aria-label={title}>
+      <div
+        className={cx(
+          'border-b border-l-[3px] border-b-gp-line px-4 py-3.5',
+          holdsSelected ? 'border-l-gp-link' : 'border-l-transparent',
+        )}
+      >
+        <p className="break-words text-[15px]/snug font-semibold text-gp-fg-1">{title}</p>
+        <p className="mt-1.5 text-[13px]/normal text-gp-fg-2">
+          {newest.agentName} · one run · {timeAgo(newest.createdAt, now)}
+        </p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]/normal text-gp-fg-2">
+          <span className="tabular-nums">{left ? `First expires in ${left}` : 'Expired'}</span>
+          {flags.length ? <span>{flags.join(', ')}</span> : null}
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button
+            variant="danger"
+            size="sm"
+            disabled={!mayDecide || sending !== null}
+            loading={sending === 'deny'}
+            aria-label={`Deny all ${items.length}: ${title}`}
+            onClick={() => void decideAll('deny')}
+          >
+            <X aria-hidden="true" />
+            Deny all
+          </Button>
+          <Button
+            variant="approve"
+            size="sm"
+            disabled={!mayDecide || sending !== null}
+            loading={sending === 'approve'}
+            aria-label={`Approve all ${items.length}: ${title}`}
+            onClick={() => void decideAll('approve')}
+          >
+            <Check aria-hidden="true" />
+            Approve all
+          </Button>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={listId}
+            onClick={() => setOpen(!open)}
+            className="ml-auto inline-flex min-h-[32px] items-center gap-1 rounded-sm text-[13px]/normal font-medium text-gp-fg-2 hover:text-gp-fg-1 max-md:min-h-[44px]"
+          >
+            {open ? 'Hide requests' : `Show ${items.length} requests`}
+            <ChevronDown aria-hidden="true" className={cx('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} />
+          </button>
+        </div>
+      </div>
+      {open ? (
+        <ul id={listId} aria-label="Requests in this run" className="bg-gp-fg-1/[0.015] pl-3">
+          {items.map((item) => (
+            <ListItem key={item.id} item={item} view="pending" selected={item.id === selectedId} now={now} />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+};
+
 const ApprovalsPage: React.FC = () => {
   const { approvalId = '' } = useParams();
   const [params, setParams] = useSearchParams();
@@ -158,6 +286,11 @@ const ApprovalsPage: React.FC = () => {
   }, [badge]);
 
   const list = useMemo(() => (inbox ? (view === 'pending' ? inbox.pending : inbox.decided) : []), [inbox, view]);
+  // A run's waiting requests show as one card; decided ones are listed one by one.
+  const rows = useMemo<PendingRow[]>(
+    () => (view === 'pending' ? groupRuns(list) : list.map((item) => ({ kind: 'one', item }))),
+    [list, view],
+  );
 
   // With room for both, open the first request of the view once the list is in. The choice goes into
   // the address, so later polls and reorders never change which request is shown.
@@ -258,9 +391,26 @@ const ApprovalsPage: React.FC = () => {
           ) : null}
           {inbox && list.length ? (
             <ul aria-label={view === 'pending' ? 'Waiting for a decision' : 'Decided'}>
-              {list.map((item) => (
-                <ListItem key={item.id} item={item} view={view} selected={item.id === approvalId} now={now} />
-              ))}
+              {rows.map((row) =>
+                row.kind === 'run' ? (
+                  <RunGroup
+                    key={row.key}
+                    items={row.items}
+                    selectedId={approvalId}
+                    now={now}
+                    canDecide={inbox.canDecide}
+                    onDecided={() => void refresh()}
+                  />
+                ) : (
+                  <ListItem
+                    key={row.item.id}
+                    item={row.item}
+                    view={view}
+                    selected={row.item.id === approvalId}
+                    now={now}
+                  />
+                ),
+              )}
             </ul>
           ) : null}
           {inbox && view === 'pending' && waitingCount > inbox.pending.length ? (

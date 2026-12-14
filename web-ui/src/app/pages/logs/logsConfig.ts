@@ -63,6 +63,10 @@ export const ACTOR_LABEL: Record<LogActorKind, string> = {
   llm: 'LLM',
 };
 
+/** The first characters of a run id, enough to tell runs apart on screen. */
+export const shortRunId = (executionId: string) =>
+  executionId.length > 10 ? `${executionId.slice(0, 8)}…` : executionId;
+
 /** "212 ms", "1.2 s", "2 min 5 s"; null when nothing ran. */
 export function formatDuration(ms: number | null): string | null {
   if (ms === null) return null;
