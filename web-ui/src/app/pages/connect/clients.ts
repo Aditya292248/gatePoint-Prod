@@ -12,11 +12,11 @@
 
 import { REPO_URL } from '../../../config';
 
-export type ClientId = 'chatgpt' | 'claude' | 'claude-code';
+type ClientId = 'chatgpt' | 'claude' | 'claude-code';
 /** A client on the Add agent page: one of the guided ones, or any other MCP client. */
 export type ConnectChoice = ClientId | 'custom';
 
-export interface ClientCommand {
+interface ClientCommand {
   label: string;
   value: string;
 }
@@ -28,8 +28,6 @@ export interface ClientStep {
   link?: { label: string; href: string };
   /** Commands to copy, shown under the step. */
   commands?: ClientCommand[];
-  /** A link inside the dashboard. */
-  internal?: { label: string; to: string };
 }
 
 export interface ClientGuide {
@@ -116,10 +114,7 @@ export const CONNECT_CHOICES: ReadonlyArray<{ id: ClientId; name: string }> = [
 
 export const claudeCodeCommand = (mcpUrl: string) => `claude mcp add --transport http gatepoint ${mcpUrl}`;
 
-export const claudeCodeTokenCommand = (mcpUrl: string) =>
-  `${claudeCodeCommand(mcpUrl)} --header "Authorization: Bearer gp_agt_..."`;
-
-export const TOKEN_HEADER = 'Authorization: Bearer gp_agt_...';
+const TOKEN_HEADER = 'Authorization: Bearer gp_agt_...';
 
 export function clientGuides(mcpUrl: string): ClientGuide[] {
   return [
@@ -189,7 +184,10 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
           body: 'Start Claude Code, type /mcp, choose gatepoint and pick Authenticate. Sign in and press Allow.',
         },
       ],
-      tokenCommand: { label: 'Copy the command with a token header', value: claudeCodeTokenCommand(mcpUrl) },
+      tokenCommand: {
+        label: 'Copy the command with a token header',
+        value: `${claudeCodeCommand(mcpUrl)} --header "${TOKEN_HEADER}"`,
+      },
     },
   ];
 }

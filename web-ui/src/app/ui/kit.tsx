@@ -5,8 +5,6 @@ import type { LucideIcon } from 'lucide-react';
 import { ChevronDown } from 'lucide-react';
 import { card, cardHead, cardTitle, cx, fieldControl } from './styles';
 
-// ---------- Status ----------
-
 /**
  * wait: a person has to decide (amber, pending approvals only). done: it went through (green).
  * block: blocked, denied or failed (red). info: in progress (blue). neutral: anything else.
@@ -40,25 +38,21 @@ export const Status: React.FC<{ tone: StatusTone; children: React.ReactNode; cla
 );
 
 /** A small count next to a tab or nav item, e.g. pending approvals. */
-export const Count: React.FC<{ n: number; tone?: 'wait' | 'neutral'; label?: string; className?: string }> = ({
+export const Count: React.FC<{ n: number; tone?: 'wait' | 'neutral'; label?: string }> = ({
   n,
   tone = 'neutral',
   label,
-  className,
 }) => (
   <span
     aria-label={label}
     className={cx(
       'inline-grid min-w-[22px] place-items-center rounded px-1.5 text-[13px]/5 font-semibold tabular-nums',
       tone === 'wait' ? 'bg-gp-ask-tint/[0.16] text-gp-ask' : 'bg-gp-fg-1/[0.08] text-gp-fg-2',
-      className,
     )}
   >
     {n}
   </span>
 );
-
-// ---------- Panels ----------
 
 /** A solid charcoal panel with an optional title row. */
 export const Panel: React.FC<
@@ -67,10 +61,9 @@ export const Panel: React.FC<
     /** Right side of the title row: a link or a small button. */
     actions?: React.ReactNode;
     headingId?: string;
-    as?: 'section' | 'div' | 'aside';
   }
-> = ({ title, actions, headingId, as: Tag = 'section', className, children, ...rest }) => (
-  <Tag
+> = ({ title, actions, headingId, className, children, ...rest }) => (
+  <section
     className={cx(card, 'min-w-0 overflow-hidden', className)}
     aria-labelledby={title && headingId ? headingId : undefined}
     {...rest}
@@ -84,7 +77,7 @@ export const Panel: React.FC<
       </div>
     ) : null}
     {children}
-  </Tag>
+  </section>
 );
 
 /** One row of a settings-style list inside a Panel: what it is on the left, its controls on the right. */
@@ -107,8 +100,6 @@ export const PanelRow: React.FC<{
     {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
   </div>
 );
-
-// ---------- Tabs ----------
 
 export interface TabItem<T extends string> {
   id: T;
@@ -183,8 +174,6 @@ export function Tabs<T extends string>({
   );
 }
 
-// ---------- Notice ----------
-
 /** An actionable notice: what needs doing, why, and the one action that does it. */
 export const Notice: React.FC<{
   icon: LucideIcon;
@@ -224,8 +213,6 @@ export const Notice: React.FC<{
   </div>
 );
 
-// ---------- Select ----------
-
 /** A native select in the app's field style, with its own chevron. */
 export const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement> & { wrapperClassName?: string }> = ({
   className,
@@ -243,8 +230,6 @@ export const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement> & { 
     />
   </span>
 );
-
-// ---------- Loading and errors ----------
 
 /** A short error for a panel or page that could not load, with a retry when there is one. */
 export const LoadError: React.FC<{ what: string; error: Error; onRetry?: () => void; className?: string }> = ({

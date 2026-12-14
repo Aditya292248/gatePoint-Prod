@@ -7,7 +7,7 @@
 // Connections), and the Connect buttons stay as optional shortcuts.
 //
 // Signed out (401): offers "Continue with Google" or email sign-in, both coming back here afterwards.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Ban, Check, Hand, Info, Laptop, Loader2, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -19,7 +19,9 @@ import { ConsentApiError, consentApi, type ConsentConnector, type ConsentDetails
 import { demoApi } from '../../services/demoApi';
 import { connectorIcon, providerOf } from '../../app/pages/connections/connectors';
 import CopyField from '../../app/ui/CopyField';
-import { button, card, cx, tone as toneClasses } from '../../app/ui/styles';
+import { button, card, cx } from '../../app/ui/styles';
+import { DECISION_TONE } from '../../ui';
+import { focusRing } from '../../ui/styles';
 import { goTo } from '../../utils/browserNavigation';
 import { LOGIN_PATH, loginPathFor } from '../../utils/returnTo';
 import {
@@ -41,9 +43,6 @@ const CONSENT_PATH = '/connect/consent';
 const TONE_ICON: Record<Tone, LucideIcon> = { allow: Check, ask: Hand, block: Ban };
 const TONE_LABEL: Record<Tone, string> = { allow: 'Allowed', ask: 'Asks you first', block: 'Blocked' };
 
-const focusRing =
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gp-focus';
-
 type Phase =
   | { kind: 'loading' }
   | { kind: 'ready'; details: ConsentDetails }
@@ -63,16 +62,19 @@ const Spinner: React.FC<{ className?: string }> = ({ className }) => (
   <Loader2 aria-hidden="true" className={cx('h-4 w-4 motion-safe:animate-spin', className)} />
 );
 
+/** Only an https logo is shown: anything else (http, data:, javascript:) falls back to the initial. */
+const httpsOnly = (uri: string | null) => {
+  if (!uri) return null;
+  try {
+    return new URL(uri).protocol === 'https:' ? uri : null;
+  } catch {
+    return null;
+  }
+};
+
 const ClientLogo: React.FC<{ name: string; logoUri: string | null }> = ({ name, logoUri }) => {
   const [failed, setFailed] = useState(false);
-  const safeLogo = useMemo(() => {
-    if (!logoUri) return null;
-    try {
-      return new URL(logoUri).protocol === 'https:' ? logoUri : null;
-    } catch {
-      return null;
-    }
-  }, [logoUri]);
+  const safeLogo = httpsOnly(logoUri);
 
   if (safeLogo && !failed) {
     return (
@@ -104,9 +106,9 @@ const Notice: React.FC<{ tone: 'info' | 'warn' | 'ok' | 'error'; icon: LucideIco
     className={cx(
       'flex gap-3 rounded-xl border px-4 py-3 text-sm/relaxed',
       tone === 'info' && 'border-gp-muted/60 bg-gp-well text-gray-300',
-      tone === 'warn' && toneClasses.ask,
-      tone === 'ok' && toneClasses.allow,
-      tone === 'error' && toneClasses.block,
+      tone === 'warn' && DECISION_TONE.ask,
+      tone === 'ok' && DECISION_TONE.allow,
+      tone === 'error' && DECISION_TONE.block,
     )}
   >
     <Icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
@@ -119,7 +121,7 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gp-grid bg-[length:120px_120px]" />
     <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-xl flex-col px-4 py-8 sm:py-14">
       <div className="mb-6 flex justify-center sm:mb-8">
-        <GatepointBrand compact />
+        <GatepointBrand />
       </div>
       {children}
       <p className="mt-6 text-center text-xs/relaxed text-gray-500">
@@ -170,7 +172,7 @@ const ConnectorRow: React.FC<{
         ) : null}
       </div>
       {copy.action && !cannotConnect ? (
-        <button type="button" className={cx(button('default', 'sm'), focusRing)} onClick={onConnect} disabled={busy}>
+        <button type="button" className={button('default', 'sm')} onClick={onConnect} disabled={busy}>
           {copy.action}
         </button>
       ) : null}
@@ -366,7 +368,7 @@ const ConsentView: React.FC = () => {
             <GoogleSignInButton returnTo={selfPath} />
             <button
               type="button"
-              className={cx(button(), focusRing, 'w-full')}
+              className={cx(button(), 'w-full')}
               onClick={() => navigate(loginPathFor(selfPath), { replace: true })}
             >
               <Mail aria-hidden="true" />
@@ -396,7 +398,7 @@ const ConsentView: React.FC = () => {
           </h1>
           <p className="mt-2 text-sm/relaxed text-gray-300">{copy.body}</p>
           {copy.retry ? (
-            <button type="button" className={cx(button('primary'), focusRing, 'mt-6')} onClick={() => reload('retry')}>
+            <button type="button" className={cx(button('primary'), 'mt-6')} onClick={() => reload('retry')}>
               <RefreshCw aria-hidden="true" />
               Try again
             </button>
@@ -478,7 +480,7 @@ const ConsentView: React.FC = () => {
               {needsAction ? (
                 <button
                   type="button"
-                  className={cx(button('ghost'), focusRing, 'mt-3')}
+                  className={cx(button('ghost'), 'mt-3')}
                   onClick={() => reload('refresh')}
                   disabled={busy}
                 >
@@ -512,7 +514,7 @@ const ConsentView: React.FC = () => {
                             <span
                               className={cx(
                                 'mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full border',
-                                toneClasses[line.tone],
+                                DECISION_TONE[line.tone],
                               )}
                             >
                               <Icon aria-hidden="true" className="h-3.5 w-3.5" />
@@ -581,7 +583,7 @@ const ConsentView: React.FC = () => {
         <div className="flex flex-col-reverse gap-3 border-t border-gp-muted/60 p-6 sm:flex-row sm:items-center sm:justify-end sm:p-8">
           <button
             type="button"
-            className={cx(button('default'), focusRing, 'h-11 sm:h-[38px]')}
+            className={cx(button('default'), 'h-11 sm:h-[38px]')}
             onClick={() => void decide('deny')}
             disabled={busy}
           >
@@ -592,7 +594,6 @@ const ConsentView: React.FC = () => {
             type="button"
             className={cx(
               button('primary'),
-              focusRing,
               'h-11 disabled:cursor-not-allowed disabled:bg-gp-disabled disabled:text-gp-fg-1/60 sm:h-[38px]',
             )}
             onClick={() => void decide('approve')}

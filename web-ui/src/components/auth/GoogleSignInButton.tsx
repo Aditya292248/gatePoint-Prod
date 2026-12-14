@@ -25,22 +25,8 @@ const GoogleMark: React.FC = () => (
   </svg>
 );
 
-type GoogleSignInButtonProps = {
-  /** Where to land after signing in; dropped when it is not a safe same-origin path. */
-  returnTo?: string;
-  className?: string;
-};
-
-// What a password sign-in stored about the previous user. A Google sign-in comes back as a page
-// load with only the session cookies, so stale values would otherwise label the new session.
-const STORED_IDENTITY_KEYS = [
-  PORTAL_STORAGE_KEYS.tenantId,
-  PORTAL_STORAGE_KEYS.tenantName,
-  PORTAL_STORAGE_KEYS.email,
-  PORTAL_STORAGE_KEYS.userName,
-];
-
-const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({ returnTo, className }) => {
+/** `returnTo`: where to land after signing in; dropped when it is not a safe same-origin path. */
+const GoogleSignInButton: React.FC<{ returnTo?: string }> = ({ returnTo }) => {
   const [leaving, setLeaving] = useState(false);
 
   // Back from Google can restore this page from the back-forward cache, button still disabled.
@@ -54,8 +40,10 @@ const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({ returnTo, class
 
   const start = () => {
     setLeaving(true);
+    // What a password sign-in stored about the previous user. A Google sign-in comes back as a page
+    // load with only the session cookies, so stale values would otherwise label the new session.
     try {
-      for (const key of STORED_IDENTITY_KEYS) window.localStorage.removeItem(key);
+      for (const key of Object.values(PORTAL_STORAGE_KEYS)) window.localStorage.removeItem(key);
     } catch {
       // Storage can be unavailable (private mode); nothing stale to clear then.
     }
@@ -67,10 +55,7 @@ const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({ returnTo, class
       type="button"
       onClick={start}
       disabled={leaving}
-      className={
-        className ??
-        'inline-flex w-full items-center justify-center gap-3 rounded-xl border border-gp-muted/60 bg-white px-4 py-3 font-semibold text-[#1f1f1f] transition-all hover:-translate-y-0.5 hover:bg-[#f3f4f6] disabled:translate-y-0 disabled:cursor-wait disabled:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6ce5e8]'
-      }
+      className="inline-flex w-full items-center justify-center gap-3 rounded-xl border border-gp-muted/60 bg-white px-4 py-3 font-semibold text-[#1f1f1f] transition-all hover:-translate-y-0.5 hover:bg-[#f3f4f6] disabled:translate-y-0 disabled:cursor-wait disabled:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6ce5e8]"
     >
       <GoogleMark />
       {leaving ? 'Opening Google…' : 'Continue with Google'}

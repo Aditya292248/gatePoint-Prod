@@ -1,6 +1,4 @@
-// The confirmations behind the Manage drawer on /agents: revoking one grant, and deleting an agent
-// (workspace admins). Each one sends nothing until its danger button is pressed, and keeps the
-// gateway's reason on screen when it refuses.
+// The confirmations behind the Manage drawer on /agents: revoking one grant, and deleting an agent.
 import React, { useState } from 'react';
 import { Button, Dialog, DialogClose } from '../../../ui';
 import { deleteAgent, revokeGrant, type AgentRow, type Grant } from './api';

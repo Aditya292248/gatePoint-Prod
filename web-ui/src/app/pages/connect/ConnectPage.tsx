@@ -6,7 +6,7 @@
 // help folded into "Requirements and connection help". The chosen client lives in ?client=, so links
 // like /connect?client=claude-code open it. The OAuth consent screen those clients open lives at
 // /connect/consent, outside the signed-in shell.
-import React, { useCallback, useId, useMemo, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, ArrowRight, ExternalLink, PlayCircle, Plus } from 'lucide-react';
 import { dashboardApi } from '../../../services/dashboardApi';
@@ -205,33 +205,30 @@ const ConnectPage: React.FC = () => {
   const [tokenFor, setTokenFor] = useState<{ id: string; name: string } | null>(null);
 
   const data = resource.status === 'ready' ? resource.data : null;
-  const guide = useMemo(
-    () =>
-      data ? (choice === 'custom' ? customGuide() : clientGuides(data.mcpUrl).find((g) => g.id === choice)) : null,
-    [data, choice],
-  );
+  const guide = data
+    ? choice === 'custom'
+      ? customGuide()
+      : clientGuides(data.mcpUrl).find((g) => g.id === choice)
+    : null;
   const name = choice === 'custom' ? 'a custom client' : CONNECT_CHOICES.find((c) => c.id === choice)?.name;
   // Claude Code runs on this machine, so a local address is fine there; every other client needs public HTTPS.
   const httpsProblem = data && choice !== 'claude-code' ? publicHttpsProblem(data.mcpUrl) : null;
 
-  const choose = useCallback(
-    (next: ConnectChoice) =>
-      setParams(
-        (prev) => {
-          const updated = new URLSearchParams(prev);
-          updated.set('client', next);
-          return updated;
-        },
-        { replace: true },
-      ),
-    [setParams],
-  );
+  const choose = (next: ConnectChoice) =>
+    setParams(
+      (prev) => {
+        const updated = new URLSearchParams(prev);
+        updated.set('client', next);
+        return updated;
+      },
+      { replace: true },
+    );
 
-  const onAgentCreated = useCallback((agent: { id: string; name: string }) => {
+  const onAgentCreated = (agent: { id: string; name: string }) => {
     setCreatingAgent(false);
     // On to its token: that is what a new token agent is for.
     setTokenFor(agent);
-  }, []);
+  };
 
   return (
     <>

@@ -156,9 +156,9 @@ describe('condition builder', () => {
   });
 });
 
-// Audit #7: a list is kept as its entries from load to save. It used to be edited as one
-// comma-joined text and split again on save, so "Acme, Inc." came back as "Acme" and "Inc." (which
-// match far more) as soon as anything else on the cell was saved.
+// A list is kept as its entries from load to save. Joined into one comma-separated text and split
+// again on save, "Acme, Inc." would come back as "Acme" and "Inc." (which match far more) as soon as
+// anything else on the cell was saved.
 describe('condition lists keep their entries', () => {
   const data = toPermissionsData(rulesResponse());
   const send = cellFields(cellActions(data, 'gmail', 'send'));

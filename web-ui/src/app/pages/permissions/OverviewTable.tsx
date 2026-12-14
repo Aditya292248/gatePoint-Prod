@@ -48,11 +48,6 @@ const LABEL_TONE: Record<VerbCell['rollUp'], string> = {
   mixed: 'text-gp-fg-1',
 };
 
-export interface CellTarget {
-  toolId: string;
-  verb: VerbId;
-}
-
 /**
  * The overview for one scope: one row per connector, one checkbox cell per verb. Arrow keys move
  * between cells, Space toggles one, Enter opens the connector's panel at that verb, and Delete

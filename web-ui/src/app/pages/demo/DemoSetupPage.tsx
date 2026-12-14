@@ -32,9 +32,9 @@ import {
   forwardCopy,
 } from './demoCopy';
 
-export const PROGRESS_POLL_MS = 3000;
+const PROGRESS_POLL_MS = 3000;
 /** Once the forward has a final outcome: enough to notice a retry without hammering the gateway. */
-export const SLOW_POLL_MS = 15_000;
+const SLOW_POLL_MS = 15_000;
 
 const startedKey = (client: DemoClient) => `gatepoint.demo.setupStarted.${client}`;
 
@@ -156,15 +156,7 @@ const ConnectionStatus: React.FC<{ progress: DemoProgress; client: DemoClient; s
 const ForwardCard: React.FC<{ forward: NonNullable<DemoProgress['forward']> }> = ({ forward }) => {
   // The outcome names the assistant that made this forward, and only when Gatepoint verified it.
   const madeBy = forward.client?.verified && forward.client.kind ? CLIENT_LABEL[forward.client.kind] : null;
-  const copy = forwardCopy(
-    {
-      status: forward.status,
-      blockedReason: forward.blocked_reason,
-      approved: forward.approval_id !== null,
-      inOutbox: forward.in_outbox,
-    },
-    madeBy,
-  );
+  const copy = forwardCopy(forward, madeBy);
   const isInvoice = forward.prompt_invoice;
   const othersWaiting = forward.others_waiting;
   const Icon = copy.tone === 'block' ? XCircle : copy.tone === 'ask' ? Hand : CheckCircle2;

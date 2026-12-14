@@ -41,17 +41,12 @@ const AuthPage: React.FC = () => {
     setParams(next, { replace: true });
   }, [params, setParams]);
 
-  const handleAuthSuccess = (session: AdminAuthSession) => {
+  const handleAuthSuccess = ({ returnTo: echoed, ...session }: AdminAuthSession) => {
     // Used by this sign-up, or not needed by someone who signed in.
     forgetSignupInvitation();
-    setSession({
-      tenantId: session.tenantId,
-      tenantName: session.tenantName,
-      email: session.email,
-      name: session.name,
-    });
+    setSession(session);
     // The gateway echoes return_to only when it passed the same checks; checked again here.
-    navigate(safeReturnTo(session.returnTo) ?? LOGIN_PATH, { replace: true });
+    navigate(safeReturnTo(echoed) ?? LOGIN_PATH, { replace: true });
   };
 
   return (

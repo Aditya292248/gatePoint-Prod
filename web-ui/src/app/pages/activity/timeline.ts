@@ -1,7 +1,7 @@
 // Groups decision log entries by tool call for the Activity page (and requests.ts): each group runs in chain
 // order (requested → decided → approval → executed), and groups are newest first by their latest
 // entry. Entries without a tool call (rule and connection changes) are groups of one.
-import type { AuditEntry, AuditTone } from '../../data/audit';
+import type { AuditEntry } from '../../data/audit';
 
 export interface AuditGroup {
   key: string;
@@ -13,7 +13,6 @@ export interface AuditGroup {
   title: string;
   agentName: string | null;
   startedAt: string;
-  outcome: { tone: AuditTone; label: string } | null;
 }
 
 const bySeq = (a: AuditEntry, b: AuditEntry) => {
@@ -21,33 +20,6 @@ const bySeq = (a: AuditEntry, b: AuditEntry) => {
   const y = BigInt(b.seq);
   return x < y ? -1 : x > y ? 1 : 0;
 };
-
-const payloadField = (entry: AuditEntry, key: string): unknown =>
-  entry.payload && typeof entry.payload === 'object' ? (entry.payload as Record<string, unknown>)[key] : undefined;
-
-/** Where a tool call ended up, from its latest loaded entry. */
-export function outcomeOf(last: AuditEntry): AuditGroup['outcome'] {
-  switch (last.kind) {
-    case 'policy.decided':
-      if (last.tone === 'block') return { tone: 'block', label: 'Blocked' };
-      if (last.tone === 'ask') return { tone: 'ask', label: 'Held for approval' };
-      return { tone: 'allow', label: 'Allowed' };
-    case 'approval.requested':
-      return { tone: 'ask', label: 'Waiting for approval' };
-    case 'approval.decided':
-      return payloadField(last, 'decision') === 'approved'
-        ? { tone: 'allow', label: 'Approved' }
-        : { tone: 'block', label: 'Denied' };
-    case 'call.executed':
-      if (last.tone === 'allow') return { tone: 'allow', label: 'Done' };
-      if (last.tone === 'ask') return { tone: 'ask', label: 'Result withheld' };
-      return { tone: 'block', label: 'Failed' };
-    case 'call.outcome_unknown':
-      return { tone: 'ask', label: 'Outcome unknown' };
-    default:
-      return null;
-  }
-}
 
 export function groupEntries(entries: AuditEntry[]): AuditGroup[] {
   const groups = new Map<string, AuditEntry[]>();
@@ -76,7 +48,6 @@ export function groupEntries(entries: AuditEntry[]): AuditGroup[] {
         title: (request ?? first).line,
         agentName: withAgent?.agent?.name ?? null,
         startedAt: first.at,
-        outcome: first.toolCallId ? outcomeOf(last) : null,
       };
     })
     .sort((a, b) => (a.latestSeq > b.latestSeq ? -1 : a.latestSeq < b.latestSeq ? 1 : 0));

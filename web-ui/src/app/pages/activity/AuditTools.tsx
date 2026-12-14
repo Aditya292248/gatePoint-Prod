@@ -11,7 +11,7 @@ import { checkedAgo } from './timeline';
 const entries = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'entry' : 'entries'}`;
 
 /** What the latest chain check found, in words. */
-export const ChainResult: React.FC<{ check: ChainCheck; now: number }> = ({ check, now }) => {
+const ChainResult: React.FC<{ check: ChainCheck; now: number }> = ({ check, now }) => {
   if (check.status === 'checking') {
     return (
       <p className="text-[15px]/normal text-gp-fg-2" aria-busy="true">

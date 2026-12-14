@@ -27,7 +27,6 @@ export interface Workspace {
 
 export interface CurrentUser {
   name: string;
-  firstName: string;
   /** The signed-in user's role in this workspace: Admin, Reviewer or Viewer. */
   role: string;
   initial: string;

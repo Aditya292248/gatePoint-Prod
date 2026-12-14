@@ -4,15 +4,7 @@ import { dashboardApi } from '../services/dashboardApi';
 import { hasPortalSession } from '../utils/adminToken';
 import { PORTAL_STORAGE_KEYS } from '../utils/portalStorage';
 
-const isBrowser = typeof window !== 'undefined';
-
-const getLocalStorageValue = (key: string) => {
-  if (!isBrowser) {
-    return '';
-  }
-
-  return window.localStorage.getItem(key) ?? '';
-};
+const stored = (key: keyof typeof PORTAL_STORAGE_KEYS) => window.localStorage.getItem(PORTAL_STORAGE_KEYS[key]) ?? '';
 
 export type AuthSession = {
   tenantId: string;
@@ -33,7 +25,6 @@ type AuthContextValue = {
   user: AuthUser | null;
   loading: boolean;
   setSession: (session: AuthSession) => void;
-  refreshUser: () => Promise<void>;
   /** Ends the session on the gateway, then forgets it here. Rejects, changing nothing, if the gateway did not confirm. */
   signOut: () => Promise<void>;
   /** Forgets the session here without asking the gateway: only for when the gateway has already said there is none. */
@@ -42,121 +33,67 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-const buildInitialUser = (): AuthUser | null => {
-  const email = getLocalStorageValue(PORTAL_STORAGE_KEYS.email);
-  const tenantId = getLocalStorageValue(PORTAL_STORAGE_KEYS.tenantId);
-  const tenantName = getLocalStorageValue(PORTAL_STORAGE_KEYS.tenantName);
-  const storedName = getLocalStorageValue(PORTAL_STORAGE_KEYS.userName);
-
-  if (!email && !tenantId && !tenantName && !storedName) {
-    return null;
-  }
-
-  const displayName = storedName || email || tenantName;
-
-  if (!displayName) {
-    return null;
-  }
-
-  return {
-    email,
-    tenantId,
-    tenantName,
-    displayName,
-  };
+/** The user remembered from the last sign-in, shown until the gateway confirms the session. */
+const rememberedUser = (): AuthUser | null => {
+  const displayName = stored('userName') || stored('email') || stored('tenantName');
+  if (!displayName) return null;
+  return { email: stored('email'), tenantId: stored('tenantId'), tenantName: stored('tenantName'), displayName };
 };
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // The session cookie is HttpOnly; hasPortalSession() checks the companion gp_csrf cookie.
   const [signedIn, setSignedIn] = useState<boolean>(() => hasPortalSession());
-  const [user, setUser] = useState<AuthUser | null>(() => buildInitialUser());
-  const [loading, setLoading] = useState<boolean>(() => signedIn);
+  const [user, setUser] = useState<AuthUser | null>(rememberedUser);
+  const [loading, setLoading] = useState<boolean>(signedIn);
 
-  const refreshUser = useCallback(async () => {
-    const stillSignedIn = hasPortalSession();
-    setSignedIn(stillSignedIn);
-
-    if (!stillSignedIn) {
+  useEffect(() => {
+    if (!signedIn) return;
+    if (!hasPortalSession()) {
+      setSignedIn(false);
       setUser(null);
       setLoading(false);
       return;
     }
-
     setLoading(true);
-
-    try {
-      const metadata = await dashboardApi.getTenantMetadata();
-      const updatedUser: AuthUser = {
-        email: getLocalStorageValue(PORTAL_STORAGE_KEYS.email),
-        tenantId: metadata.tenant.id,
-        tenantName: metadata.tenant.name,
-        displayName:
-          getLocalStorageValue(PORTAL_STORAGE_KEYS.userName) ||
-          getLocalStorageValue(PORTAL_STORAGE_KEYS.email) ||
-          metadata.tenant.name,
-      };
-
-      setUser(updatedUser);
-
-      if (isBrowser) {
-        window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantId, metadata.tenant.id);
-        window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantName, metadata.tenant.name);
-      }
-    } catch (error) {
-      console.error('Failed to refresh user profile', error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!signedIn) {
-      setLoading(false);
-      return;
-    }
-
-    void refreshUser();
-  }, [signedIn, refreshUser]);
+    dashboardApi
+      .getTenantMetadata()
+      .then(({ tenant }) => {
+        setUser({
+          email: stored('email'),
+          tenantId: tenant.id,
+          tenantName: tenant.name,
+          displayName: stored('userName') || stored('email') || tenant.name,
+        });
+        window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantId, tenant.id);
+        window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantName, tenant.name);
+      })
+      .catch((error: unknown) => console.error('Failed to refresh user profile', error))
+      .finally(() => setLoading(false));
+  }, [signedIn]);
 
   const setSession = useCallback((session: AuthSession) => {
+    const name = session.name?.trim();
     setSignedIn(true);
-
-    const displayName = session.name?.trim() || session.email;
-
-    const nextUser: AuthUser = {
+    setUser({
       email: session.email,
       tenantId: session.tenantId,
       tenantName: session.tenantName ?? '',
-      displayName,
-    };
-
-    setUser(nextUser);
+      displayName: name || session.email,
+    });
     setLoading(false);
 
-    if (isBrowser) {
-      window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantId, session.tenantId);
-      window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantName, session.tenantName ?? '');
-      window.localStorage.setItem(PORTAL_STORAGE_KEYS.email, session.email);
-
-      if (session.name?.trim()) {
-        window.localStorage.setItem(PORTAL_STORAGE_KEYS.userName, session.name.trim());
-      } else {
-        window.localStorage.removeItem(PORTAL_STORAGE_KEYS.userName);
-      }
-    }
+    window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantId, session.tenantId);
+    window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantName, session.tenantName ?? '');
+    window.localStorage.setItem(PORTAL_STORAGE_KEYS.email, session.email);
+    if (name) window.localStorage.setItem(PORTAL_STORAGE_KEYS.userName, name);
+    else window.localStorage.removeItem(PORTAL_STORAGE_KEYS.userName);
   }, []);
 
   const forgetSession = useCallback(() => {
     setSignedIn(false);
     setUser(null);
     setLoading(false);
-
-    if (isBrowser) {
-      window.localStorage.removeItem(PORTAL_STORAGE_KEYS.tenantId);
-      window.localStorage.removeItem(PORTAL_STORAGE_KEYS.tenantName);
-      window.localStorage.removeItem(PORTAL_STORAGE_KEYS.email);
-      window.localStorage.removeItem(PORTAL_STORAGE_KEYS.userName);
-    }
+    for (const key of Object.values(PORTAL_STORAGE_KEYS)) window.localStorage.removeItem(key);
   }, []);
 
   const signOut = useCallback(async () => {
@@ -169,16 +106,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [forgetSession]);
 
   const value = useMemo(
-    () => ({
-      isAuthenticated: signedIn,
-      user,
-      loading,
-      setSession,
-      refreshUser,
-      signOut,
-      forgetSession,
-    }),
-    [signedIn, user, loading, setSession, refreshUser, signOut, forgetSession],
+    () => ({ isAuthenticated: signedIn, user, loading, setSession, signOut, forgetSession }),
+    [signedIn, user, loading, setSession, signOut, forgetSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

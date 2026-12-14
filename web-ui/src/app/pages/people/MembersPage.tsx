@@ -96,8 +96,7 @@ const InviteForm: React.FC<{ onIssued: (issued: IssuedInvite) => void }> = ({ on
 
 const MembersPage: React.FC = () => {
   const toast = useToast();
-  const loadMembers = useCallback(() => fetchMembers(), []);
-  const [members, reloadMembers] = useReloadableResource(loadMembers);
+  const [members, reloadMembers] = useReloadableResource(fetchMembers);
   const canManage = members.status === 'ready' && members.data.canManage;
   const loadInvites = useCallback(async () => (canManage ? fetchInvites() : []), [canManage]);
   const [invites, reloadInvites] = useReloadableResource<Invite[]>(loadInvites);

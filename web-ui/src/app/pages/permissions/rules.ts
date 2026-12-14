@@ -1,7 +1,6 @@
-// Rule helpers the Permissions page shares (and the Overview reads): resolving a tool and verb into
-// the rules of its actions, condition wording, the condition builder's draft rows, optimistic
-// updates and preview wording. The gateway keeps one rule per agent and action; grid.ts turns them
-// into the page's checkboxes.
+// Rule helpers the Permissions page shares: resolving a tool and verb into the rules of its actions,
+// condition wording, the condition builder's draft rows, optimistic updates and preview wording. The
+// gateway keeps one rule per agent and action; grid.ts turns them into the page's checkboxes.
 import {
   ALL_AGENTS,
   type ActionRule,
@@ -86,27 +85,10 @@ export function resolveCell(
   };
 }
 
-/** What an agent does in a cell, e.g. "search email and read an email". */
-export const cellPhrase = (actions: PermissionAction[], fallback: string) => {
-  const titles = actions.map((action) => action.title.charAt(0).toLowerCase() + action.title.slice(1));
-  if (titles.length === 0) return fallback.toLowerCase();
-  if (titles.length === 1) return titles[0];
-  return `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]}`;
-};
-
-/** One sentence describing a decision, e.g. "Needs approval before it can forward an email". */
-export function describeDecision(decision: Decision, phrase: string): string {
-  if (decision === 'allow') return `Can ${phrase} without asking`;
-  if (decision === 'ask') return `Needs approval before it can ${phrase}`;
-  return `Can't ${phrase}`;
-}
-
 const conditionKey = (condition: RuleCondition) =>
   JSON.stringify([condition.field, condition.operator, condition.value ?? null, condition.decision]);
 
 export const sameCondition = (a: RuleCondition, b: RuleCondition) => conditionKey(a) === conditionKey(b);
-
-// ---------- Conditions ----------
 
 /**
  * The fields a condition row may test on a cell: those every one of its actions has, with the same
@@ -154,13 +136,7 @@ export const EFFECT_LEAD: Record<Decision, string> = {
   allow: 'Allow when',
 };
 
-/**
- * The one fact that depends on the workspace's verified domains (the gateway's
- * $.derived.external_recipients). The editor explains what "my organization" means next to it.
- */
-export const ORGANIZATION_FIELD = 'derived.external_recipients';
-
-const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+export const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 const asList = (value: RuleCondition['value']) =>
   (Array.isArray(value) ? value : value === undefined ? [] : [value]).map(String);
@@ -192,12 +168,12 @@ export function conditionPhrase(condition: RuleCondition, field: ConditionField 
   const words = OPERATOR_WORDS[field.kind][condition.operator];
   switch (field.kind) {
     case 'boolean':
-      return condition.value === true ? lower(field.label) : lower(field.falseLabel ?? `not: ${field.label}`);
+      return condition.value === true ? lowerFirst(field.label) : lowerFirst(field.falseLabel ?? `not: ${field.label}`);
     case 'number':
-      return `${lower(field.label)} ${words} ${String(condition.value)}`;
+      return `${lowerFirst(field.label)} ${words} ${String(condition.value)}`;
     case 'text': {
       const quoted = asList(condition.value).map((text) => `“${text}”`);
-      return `${lower(field.label)} ${words} ${joinWords(quoted, 'or')}`;
+      return `${lowerFirst(field.label)} ${words} ${joinWords(quoted, 'or')}`;
     }
     case 'domains': {
       // An address (saved through the API) reads as its domain: that is what the rule matches.
@@ -209,9 +185,9 @@ export function conditionPhrase(condition: RuleCondition, field: ConditionField 
   }
 }
 
-/** The field a stored row tests, looked up on the cell's actions (undefined when none has it). */
-export const fieldOf = (actions: readonly PermissionAction[], condition: RuleCondition) =>
-  actions.flatMap((action) => action.conditionFields).find((field) => field.field === condition.field);
+/** The field a stored row tests, looked up on its action (undefined when the action has none). */
+export const fieldOf = (action: PermissionAction, condition: RuleCondition) =>
+  action.conditionFields.find((field) => field.field === condition.field);
 
 /**
  * The field's preset a stored row matches: same field and operator, and for a boolean preset the same
@@ -240,24 +216,6 @@ export function conditionSentence(condition: RuleCondition, field: ConditionFiel
 export const cellPresets = (fields: readonly ConditionField[]): ConditionPreset[] =>
   fields.flatMap((field) => field.presets ?? []);
 
-/** Every distinct condition row on a cell (own, then those from the workspace default), each as a sentence. */
-export function cellConditionSentences(cell: Pick<ResolvedCell, 'actions' | 'perAction'>): string[] {
-  const seen = new Map<string, string>();
-  for (const rule of cell.perAction) {
-    for (const condition of [...rule.conditions, ...rule.inheritedConditions]) {
-      seen.set(conditionKey(condition), conditionSentence(condition, fieldOf(cell.actions, condition)));
-    }
-  }
-  return [...seen.values()];
-}
-
-/** The rule's own condition rows across its actions, without repeats. */
-export const ownConditions = (perAction: readonly ActionRule[]) => {
-  const seen = new Map<string, RuleCondition>();
-  for (const rule of perAction) for (const condition of rule.conditions) seen.set(conditionKey(condition), condition);
-  return [...seen.values()];
-};
-
 /**
  * Condition rows whose effect is looser than `decision`. The engine applies a matched condition
  * from any applicable policy before the rule's own decision (which only applies when nothing
@@ -273,8 +231,6 @@ export function describeCondition(condition: RuleCondition): string {
   const value = Array.isArray(condition.value) ? condition.value.join(', ') : String(condition.value);
   return `${condition.field} ${operator} ${value}`;
 }
-
-// ---------- Condition builder rows ----------
 
 /**
  * Operators whose value is a list. The builder keeps such a list as separate entries from load to
@@ -687,10 +643,6 @@ export function applyUpdates(
   }
   return next;
 }
-
-// ---------- Preview ----------
-
-const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** What a request got, as it reads after "that": "was allowed", "needed approval", "was blocked". */
 const WAS: Record<Decision, (many: boolean) => string> = {

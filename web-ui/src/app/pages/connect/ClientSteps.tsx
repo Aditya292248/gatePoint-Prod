@@ -1,9 +1,7 @@
-// The numbered steps of one client's setup guide (clients.ts): each step's text, commands to copy, a
-// link to the client's settings and a link inside the dashboard. Used by the Add agent page and the
-// hosted demo's setup page.
+// The numbered steps of one client's setup guide (clients.ts): each step's text, commands to copy and
+// a link to the client's settings. Used by the Add agent page and the hosted demo's setup page.
 import React from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowRight, ExternalLink } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { Button } from '../../../ui';
 import CopyField from '../../ui/CopyField';
 import type { ClientStep } from './clients';
@@ -21,25 +19,15 @@ const ClientSteps: React.FC<{ steps: readonly ClientStep[] }> = ({ steps }) => (
           {step.commands?.map((command) => (
             <CopyField key={command.value} value={command.value} label={command.label} className="mt-3" />
           ))}
-          {step.link || step.internal ? (
+          {step.link ? (
             <div className="mt-3 flex flex-wrap gap-2">
-              {step.link ? (
-                <Button asChild size="sm">
-                  <a href={step.link.href} target="_blank" rel="noreferrer">
-                    <ExternalLink aria-hidden="true" />
-                    {step.link.label}
-                    <span className="sr-only"> (opens in a new tab)</span>
-                  </a>
-                </Button>
-              ) : null}
-              {step.internal ? (
-                <Button asChild size="sm" variant="ghost">
-                  <Link to={step.internal.to}>
-                    {step.internal.label}
-                    <ArrowRight aria-hidden="true" />
-                  </Link>
-                </Button>
-              ) : null}
+              <Button asChild size="sm">
+                <a href={step.link.href} target="_blank" rel="noreferrer">
+                  <ExternalLink aria-hidden="true" />
+                  {step.link.label}
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              </Button>
             </div>
           ) : null}
         </div>
