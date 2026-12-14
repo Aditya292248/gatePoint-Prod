@@ -4,8 +4,11 @@
 // is built from the URL the gateway reports, never hardcoded.
 //
 // The ChatGPT and Claude steps follow the providers' own help pages (checked November 2026):
-// - Claude: support.claude.com/en/articles/11175166 (Customize > Connectors > + > Add custom
-//   connector; Free allows one custom connector; on Team and Enterprise an owner adds it first).
+// - Claude: support.claude.com/en/articles/11175166 (Customize > Connectors > + Add > Add custom
+//   connector; Free allows one custom connector; on Team and Enterprise an owner adds it first). The
+//   steps follow the newer path in the tutorial video (December 2026): the chat's + menu has Plugins
+//   (no Connectors), the name and Claude's OAuth client (CIMD) come pre-filled, and Add goes straight
+//   to Gatepoint's Allow screen.
 // - ChatGPT: help.openai.com/en/articles/12584461 and developers.openai.com/api/docs/guides/developer-mode
 //   (Plugins > + > Add custom MCP server; Business, Enterprise and Edu on the web; Pro is limited to
 //   read-only servers).
@@ -149,21 +152,21 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
       requirements: [
         'Works in claude.ai and the Claude desktop app, on any plan. Free allows one custom connector.',
         'On Team and Enterprise, an organization owner adds the connector first; then you press Connect.',
-        'Leave the connector’s advanced sign-in settings (client ID and secret) empty.',
+        'Keep the sign-in method as OAuth with Claude’s OAuth client (CIMD). Gatepoint needs no client ID or secret.',
       ],
       steps: [
         {
-          title: 'Open connector settings',
-          body: 'In claude.ai or the desktop app, open Customize, then Connectors.',
+          title: 'Open plugins in Claude',
+          body: 'In claude.ai or the desktop app, press + in a chat, then Plugins, then Add or manage plugins.',
           link: { label: 'Open Claude settings', href: CLAUDE_SETTINGS_URL },
         },
         {
           title: 'Add a custom connector',
-          body: 'Press +, then Add custom connector. Name it “Gatepoint”, paste the server address and press Add.',
+          body: 'Press Add, then Add custom connector. Paste the server address and press Continue. Keep the name Gatepoint, OAuth and Claude’s OAuth client (CIMD), and press Add.',
         },
         {
-          title: 'Connect and sign in',
-          body: 'Press Connect next to Gatepoint and press Allow on Gatepoint’s screen. In a chat, turn Gatepoint on under + then Connectors.',
+          title: 'Sign in and allow',
+          body: 'Claude opens Gatepoint’s screen: check what Claude may do and press Allow. In a chat, turn Gatepoint on under + then Plugins.',
         },
       ],
       video: CLAUDE_VIDEO,

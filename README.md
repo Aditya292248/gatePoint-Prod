@@ -290,7 +290,7 @@ The tunnel makes your stack reachable by anyone who has the URL. The gateway's s
    ```
 
 4. Add `https://<name>.trycloudflare.com/mcp` to a client, then sign in and click **Allow** on the consent screen:
-   - **claude.ai**: Settings → Connectors → **Add custom connector**, paste the URL, then **Connect**.
+   - **claude.ai**: in a chat, **+** → **Plugins** → **Add or manage plugins**, then **Add** → **Add custom connector**, paste the URL, **Continue**, **Add**.
    - **ChatGPT**: Settings → Apps & Connectors → Advanced settings → turn on **Developer mode**, then create a connector with the URL and OAuth authentication.
    - **Claude Code**: `claude mcp add --transport http gatepoint https://<name>.trycloudflare.com/mcp`, then `/mcp` → **Authenticate**.
 

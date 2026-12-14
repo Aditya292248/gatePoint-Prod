@@ -217,7 +217,7 @@ The MCP URL is:
 https://gatepoint.example.com/mcp
 ```
 
-- **claude.ai**: Settings → Connectors → **Add custom connector**, paste the URL, **Connect**.
+- **claude.ai**: in a chat, **+** → **Plugins** → **Add or manage plugins**, then **Add** → **Add custom connector**, paste the URL, **Continue**, **Add**.
 - **ChatGPT** and **Claude Code**: as in [VPS step 8](deploy.md#8-add-the-connector).
 
 ## Hardening checklist
