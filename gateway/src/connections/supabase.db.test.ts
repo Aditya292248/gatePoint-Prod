@@ -200,13 +200,17 @@ describe.skipIf(!databaseUrl)("Supabase on the OAuth 2.0 helper (real database, 
 
   async function connect(userId: string) {
     const url = new URL(await provider.start({ tenantId: t.tenantId, userId, connectorId: "supabase" }));
+    const state = url.searchParams.get("state")!;
     return {
       url,
-      completed: () =>
+      // By default the callback comes from the browser that started the connect, which holds
+      // the state /start bound to it.
+      completed: (boundState: string | undefined = state) =>
         provider.complete({
           tenantId: t.tenantId,
           userId,
-          query: { code: "the-code", state: url.searchParams.get("state")! },
+          query: { code: "the-code", state },
+          boundState,
         }),
     };
   }
@@ -259,6 +263,13 @@ describe.skipIf(!databaseUrl)("Supabase on the OAuth 2.0 helper (real database, 
         where: { tenantId: t.tenantId, userId: t.userIds.reviewer, NOT: { connectorId: "supabase" } },
       }),
     );
+  });
+
+  it("NEGATIVE: refuses a callback from a browser that didn't start the connect, before any exchange", async () => {
+    const { completed } = await connect(t.userIds.reviewer);
+    recorded.length = 0;
+    await expect(completed(undefined)).rejects.toMatchObject({ code: "invalid_state" });
+    expect(recorded.some((request) => request.path === "/v1/oauth/token")).toBe(false);
   });
 
   it("NEGATIVE: refuses a grant that holds no project", async () => {
