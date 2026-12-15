@@ -390,17 +390,14 @@ describe.skipIf(!databaseUrl)("approvals inbox (real database)", () => {
       expect(runOf[unlabeled.approvalId]).toBeNull();
     });
 
-    it("does not let a VIEWER approve a run: each approval is refused and none is decided", async () => {
+    it("does not let a VIEWER approve a run: 403, and none is decided", async () => {
       const response = await decideRun(
         "approve",
         c.tokens.viewer,
         run.map((item) => item.approvalId),
       );
-      expect(response.status).toBe(200);
-      expect(response.body).toMatchObject({ decision: "approved", decided: 0, skipped: 3 });
-      for (const result of response.body.results as RunResult[]) {
-        expect(result).toMatchObject({ outcome: "skipped", error: { code: "insufficient_role" } });
-      }
+      expect(response.status).toBe(403);
+      expect(response.body.error.code).toBe("insufficient_role");
       const rows = await approvalsOf(run.map((item) => item.approvalId));
       expect(rows.map((row) => [row.status, row.toolCall?.status])).toEqual(
         rows.map(() => ["PENDING", "APPROVAL_PENDING"]),

@@ -311,7 +311,7 @@ const runDecisionSchema = z
  * 200 with a result per approval: approved / denied, or skipped with decide()'s error (already
  * decided, expired, not this caller's to decide). 404 if any id is not in this tenant and 400 if
  * they are not one run; then nothing is decided. Any member may call it, as with one approval:
- * decide() refuses whoever may not decide each one.
+ * decide() refuses whoever may not decide each one, and a caller refused for all of them gets that 403.
  */
 function runDecisionRoute(decision: ApprovalDecision) {
   return asyncHandler(async (req, res) => {

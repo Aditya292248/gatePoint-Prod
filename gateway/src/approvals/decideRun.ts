@@ -14,7 +14,7 @@
  * the tenant, the PENDING-and-not-expired compare-and-set, the approval.decided decision log entry
  * and the pg_notify that wakes the held call. One that cannot be decided (already decided,
  * expired, not this reviewer's to decide) is skipped and reported with decide()'s error, and the
- * rest go on. Not one transaction: decide() commits each decision in its own chained transaction,
+ * rest go on. If every one is refused for the same reason (a VIEWER), that refusal is thrown. Not one transaction: decide() commits each decision in its own chained transaction,
  * the decisions are independent (one expiring must not undo the others), and each held call is
  * woken as soon as its own decision commits. Approving runs nothing here: each call still runs at
  * most once, through the claim in execute.ts.
@@ -57,10 +57,8 @@ const notOneRun = () =>
   );
 
 export async function decideRun(input: DecideRunInput, options: DecideRunOptions): Promise<RunDecisionResult[]> {
+  // The route's schema allows 1 to MAX_RUN_APPROVALS ids.
   const ids = [...new Set(input.approvalIds)];
-  if (ids.length === 0 || ids.length > MAX_RUN_APPROVALS) {
-    throw new HttpError(400, "invalid_request", `Send 1 to ${MAX_RUN_APPROVALS} approval ids.`);
-  }
 
   const rows = await prisma.approval.findMany({
     where: { ...inboxApprovalsWhere(input.tenantId), id: { in: ids } },
@@ -95,6 +93,7 @@ export async function decideRun(input: DecideRunInput, options: DecideRunOptions
 
   // One by one, oldest first: see the header for why not one transaction.
   const results: RunDecisionResult[] = [];
+  const refusals: HttpError[] = [];
   for (const row of rows) {
     const toolCallId = row.toolCallId ?? "";
     try {
@@ -109,6 +108,7 @@ export async function decideRun(input: DecideRunInput, options: DecideRunOptions
       options.onDecided?.(decided);
     } catch (error) {
       if (error instanceof HttpError) {
+        if (error.status === 403) refusals.push(error);
         results.push({
           approvalId: row.id,
           toolCallId,
@@ -129,6 +129,11 @@ export async function decideRun(input: DecideRunInput, options: DecideRunOptions
         error: { code: "internal_error", message: "This decision could not be saved." },
       });
     }
+  }
+  // Refused every one for the same reason (a VIEWER, say): answer as a single refused decision does.
+  const [refusal] = refusals;
+  if (refusal && refusals.length === rows.length && refusals.every((error) => error.code === refusal.code)) {
+    throw refusal;
   }
   return results;
 }
