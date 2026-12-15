@@ -38,10 +38,10 @@ describe("requestedHoldMs", () => {
 });
 
 describe("serverInstructions", () => {
-  it("tells agents that call tools from code how to read a status and what never to retry", () => {
+  it("tells agents that call tools from code how to read a status, and never to repeat outcome_unknown", () => {
     const instructions = serverInstructions("https://app.example.test/connections");
     expect(instructions).toContain("gatepoint_status");
     expect(instructions).toMatch(/approval_pending, stop and return the approval_id/);
-    expect(instructions).toMatch(/never retry denied or outcome_unknown/);
+    expect(instructions).toMatch(/outcome_unknown, it may or may not have happened: never repeat it/);
   });
 });
