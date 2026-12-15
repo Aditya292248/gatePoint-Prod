@@ -277,6 +277,7 @@ export interface ApprovalItem {
   agentId: string;
   agentName: string;
   /** The person the agent acts for, and the mailbox it uses. */
+  userId: string | null;
   userEmail: string | null;
   mailbox: string | null;
   /** One sentence written by the gateway from the call's arguments, e.g. Forward message "x" to y. */
@@ -291,6 +292,10 @@ export interface ApprovalItem {
   decidedVia: 'dashboard' | 'slack' | 'system' | null;
   /** The call's own status, lowercased (approval_pending, succeeded, denied, ...). */
   outcome: string;
+  /** The run its call was labeled with by the agent's MCP client (one Code Mode script, say); null if none. */
+  executionId: string | null;
+  /** Whether you may approve or deny it; null from an older gateway, where the list's canDecide applies. */
+  canDecide: boolean | null;
 }
 
 export interface ApprovalsList {

@@ -70,6 +70,11 @@ export interface LogEntry {
   connector: { id: string; name: string } | null;
   durationMs: number | null;
   status: LogStatus;
+  /**
+   * The run the call came from, as its MCP client labeled it (one Code Mode script, say); null when
+   * it was not labeled. Client-chosen, for grouping only: filter by it with execution_id.
+   */
+  executionId: string | null;
   /** Detectors that fired; absent until a guardrail source sets it. */
   findings?: LogFinding[];
 }

@@ -35,6 +35,11 @@ export interface LogEntry {
   connector: { id: string; name: string } | null;
   durationMs: number | null;
   status: LogStatus;
+  /**
+   * The run the call came from, as its MCP client labeled it (one Code Mode script, say); null or
+   * absent when it was not labeled. Client-chosen: it only groups calls.
+   */
+  executionId?: string | null;
   findings?: LogFinding[];
 }
 
@@ -75,6 +80,8 @@ export interface LogQuery {
   agentId?: string;
   userId?: string;
   connectorId?: string;
+  /** Only the calls of this run (LogEntry.executionId). */
+  executionId?: string;
   status?: LogStatus;
   /** ISO times: from inclusive, to exclusive. */
   from?: string;
@@ -93,6 +100,7 @@ export function fetchLogsPage(query: LogQuery, limit: number, cursor?: string | 
   if (query.agentId) params.set('agent_id', query.agentId);
   if (query.userId) params.set('user_id', query.userId);
   if (query.connectorId) params.set('connector_id', query.connectorId);
+  if (query.executionId) params.set('execution_id', query.executionId);
   if (query.status) params.set('status', query.status);
   if (query.from) params.set('from', query.from);
   if (query.to) params.set('to', query.to);

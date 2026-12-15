@@ -1,8 +1,10 @@
 // The Logs page against a stubbed gateway: one dense row per tool call with its status in words,
 // the eye button (by mouse or keyboard) opening the row's full record in a drawer, sorting, filters
 // and "Load more" sending the right query, and detector chips appearing only when a row has findings.
+// A call from a labeled run (one Code Mode script) has a Run chip that filters to that run.
 // Negative cases: no Detectors column without findings, a failed detail load says so with a retry,
-// and Escape closes the drawer and returns focus to the eye button that opened it.
+// Escape closes the drawer and returns focus to the eye button that opened it, and a call without a
+// run has no chip and no run id in its drawer.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionGlobalConfig } from 'framer-motion';
@@ -424,5 +426,72 @@ describe('LogsPage: connector logos', () => {
     expect(within(gmail).getByText('for Priya · Gmail')).toBeInTheDocument();
     expect(unknown.querySelector('[data-logo]')).toBeNull();
     expect(unknown.querySelector('svg.lucide-plug')).not.toBeNull();
+  });
+});
+
+describe('LogsPage: runs', () => {
+  const RUN = 'script-7f3a9c2e41';
+  const runEntries = [
+    entry('allowed', 0, { id: 'call-run-1', executionId: RUN }),
+    entry('asked', 1, { id: 'call-run-2', executionId: RUN }),
+    entry('blocked', 2, { id: 'call-alone', executionId: null }),
+  ];
+
+  it('marks calls from a run with a Run chip, and clicking it shows only that run', async () => {
+    const { calls } = standard({
+      'GET /v1/dashboard/logs': (call) =>
+        json(200, {
+          entries: params(call).execution_id === RUN ? runEntries.slice(0, 2) : runEntries,
+          nextCursor: null,
+        }),
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    const rows = await bodyRows();
+    expect(within(rows[0]).getByRole('button', { name: `Show every call from run ${RUN}` })).toHaveTextContent('Run');
+    expect(within(rows[1]).getByRole('button', { name: /^Show every call from run/ })).toBeInTheDocument();
+    // A call without a run has no chip.
+    expect(within(rows[2]).queryByRole('button', { name: /^Show every call from run/ })).not.toBeInTheDocument();
+
+    await user.click(within(rows[1]).getByRole('button', { name: `Show every call from run ${RUN}` }));
+    await waitFor(() => expect(params(listCalls(calls).at(-1)!)).toMatchObject({ execution_id: RUN }));
+    await waitFor(async () => expect(await bodyRows()).toHaveLength(2));
+    expect(screen.getByText('2 calls from one run')).toBeInTheDocument();
+    expect(within(screen.getByRole('search', { name: 'Filter logs' })).getByTitle(`Run ${RUN}`)).toHaveTextContent(
+      'One run · script-7…',
+    );
+
+    // Removing the run filter shows every call again.
+    await user.click(screen.getByRole('button', { name: 'Show calls from every run' }));
+    await waitFor(() => expect(params(listCalls(calls).at(-1)!)).not.toHaveProperty('execution_id'));
+    await waitFor(async () => expect(await bodyRows()).toHaveLength(3));
+    expect(screen.queryByText(/from one run/)).not.toBeInTheDocument();
+  });
+
+  it('shows the run id in the drawer of a call from a run, and none for a call without one', async () => {
+    const runDetail = { ...DETAIL, executionId: RUN };
+    standard({
+      'GET /v1/dashboard/logs': () =>
+        json(200, { entries: [{ ...ENTRIES[3], executionId: RUN }, ENTRIES[4]], nextCursor: null }),
+      [`GET /v1/dashboard/logs/${DETAIL.id}`]: () => json(200, { entry: runDetail }),
+      [`GET /v1/dashboard/logs/${ENTRIES[4].id}`]: () =>
+        json(200, { entry: { ...DETAIL, ...ENTRIES[4], executionId: null } }),
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    const rows = await bodyRows();
+    await user.click(within(rows[0]).getByRole('button', { name: /^View details/ }));
+    let drawer = await screen.findByRole('dialog');
+    expect(await within(drawer).findByRole('heading', { name: 'Run id' })).toBeInTheDocument();
+    expect(within(drawer).getByText(RUN)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(within(rows[1]).getByRole('button', { name: /^View details/ }));
+    drawer = await screen.findByRole('dialog');
+    await within(drawer).findByRole('heading', { name: 'Tool call id' });
+    expect(within(drawer).queryByRole('heading', { name: 'Run id' })).not.toBeInTheDocument();
   });
 });

@@ -53,6 +53,10 @@ const PARAM_VALUES: Record<string, (a: SeededTenant) => string> = {
 // Tenant A's open invitation (seeded below).
 let inviteIdA = "";
 
+// The run id tenant A's held call is labeled with (seeded below). Run ids are client-chosen, so
+// this one is made unique only to tell a leak apart.
+const RUN_A = `run-isolation-a-${randomBytes(4).toString("hex")}`;
+
 type Probe = { query?: Record<string, string>; body?: unknown };
 
 // A query and body per route that pass validation and point at tenant A's resources, so
@@ -74,7 +78,12 @@ const PROBES: Record<string, (a: SeededTenant, b: SeededTenant) => Probe> = {
   "GET /v1/dashboard/audit": (a) => ({
     query: { agent_id: a.agentId, tool_call_id: a.toolCallIds[0], kind: "call.requested,approval.decided" },
   }),
-  "GET /v1/dashboard/logs": (a) => ({ query: { agent_id: a.agentId, user_id: a.userIds.reviewer } }),
+  "GET /v1/dashboard/logs": (a) => ({
+    query: { agent_id: a.agentId, user_id: a.userIds.reviewer, execution_id: RUN_A },
+  }),
+  // Tenant A's run: B must get 404 and decide nothing.
+  "POST /v1/dashboard/approvals/run/approve": (a) => ({ body: { approval_ids: [a.approvalIds[0]] } }),
+  "POST /v1/dashboard/approvals/run/deny": (a) => ({ body: { approval_ids: [a.approvalIds[0]] } }),
   // A genuine, signed checkpoint of tenant A's chain: B's verify must answer wrong_tenant.
   "POST /v1/dashboard/audit/checkpoint/verify": (a) => ({
     body: signCheckpoint(caKey, { tenantId: a.tenantId, seq: 0n, hash: "0".repeat(64) }),
@@ -113,7 +122,7 @@ const NO_TENANT_RESOURCE = new Set([
   "GET /v1/dashboard/approvals",
   // Tenant B's own decision log, filtered by agent and tool call; tenant A's ids match nothing.
   "GET /v1/dashboard/audit",
-  // Tenant B's own tool calls, filtered by agent and person; tenant A's ids match nothing.
+  // Tenant B's own tool calls, filtered by agent, person and run; tenant A's ids match nothing.
   "GET /v1/dashboard/logs",
   // The agents, people and connectors of tenant B's own calls; takes no resource ID.
   "GET /v1/dashboard/logs/filters",
@@ -164,6 +173,7 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
     ({ prisma } = await import("../../prisma"));
     a = await seedTenant(prisma, "a");
     b = await seedTenant(prisma, "b");
+    await prisma.toolCall.update({ where: { id: a.toolCallIds[0] }, data: { executionId: RUN_A } });
     await prisma.slackInstallation.create({
       data: {
         tenantId: a.tenantId,
@@ -213,6 +223,7 @@ describe.skipIf(!databaseUrl)("tenant isolation (real database)", () => {
       a.connectionEmail,
       SLACK_TEAM_A,
       inviteIdA,
+      RUN_A,
       ...Object.values(a.userIds),
       ...a.toolCallIds,
       ...a.approvalIds,

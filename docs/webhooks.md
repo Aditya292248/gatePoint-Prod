@@ -23,6 +23,8 @@ Generate a secret with `openssl rand -base64 32`.
 | `approval.approved` | A pending tool call is approved |
 | `approval.denied`   | A pending tool call is denied   |
 
+**Approve all** and **Deny all** on a run's card (see [Code Mode](code-mode.md)) send one webhook for each tool call they decide, and none for the ones they skip.
+
 Delivery is fire-and-forget: the gateway makes a single attempt and logs failures without retrying.
 
 ## Request

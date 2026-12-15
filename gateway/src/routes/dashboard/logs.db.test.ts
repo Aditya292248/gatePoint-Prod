@@ -6,7 +6,9 @@
 // filters or in the path, and A's cursor is refused for B and for other filters; a VIEWER gets the
 // same rows as an ADMIN but no tool results (Activity shows a VIEWER none), and nobody gets raw
 // args, result or meta; previews and the detail never hold a string past their bound, attachment
-// content, or email text; a call whose result did not validate is failed, not allowed.
+// content, or email text; a call whose result did not validate is failed, not allowed; the run filter
+// (execution_id) returns only that run's calls of this tenant, though tenant B labels a call with the
+// same run id, and a malformed run id is refused.
 import { randomBytes, randomUUID } from "crypto";
 import { DEMO_INJECTION_MESSAGE_ID, DEMO_INVOICE_MESSAGE_IDS, GMAIL_SCOPES } from "@gatepoint/connectors";
 import type { Express } from "express";
@@ -37,6 +39,7 @@ interface Entry {
   connector: { id: string; name: string } | null;
   durationMs: number | null;
   status: string;
+  executionId: string | null;
 }
 
 /** Every string in a JSON value, keys included. */
@@ -61,6 +64,8 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
   const hugeArg = `start-${"h".repeat(60_000)}-end`;
   const hugeResult = `res-${"r".repeat(120_000)}`;
   const ids: Record<string, string> = {};
+  // A Code Mode script's run id. Client-chosen: tenant B labels one of its calls with it too.
+  const RUN = `run-${randomBytes(4).toString("hex")}`;
 
   const as = (token: string) => ({ "X-Root-Admin-Token": token });
   const list = (token: string, query: Record<string, string> = {}) =>
@@ -145,6 +150,7 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
       userId: a.userIds.admin,
       actionId: "gmail.forward",
       args: { messageId: DEMO_INVOICE_MESSAGE_IDS[0], to: ["billing@evil-payments.com"], note: secretNote },
+      executionId: RUN,
     });
     expect(forward.status).toBe("approval_pending");
     ids.denied = forward.toolCallId;
@@ -196,10 +202,16 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
     );
     await insertCall(
       "failed",
-      { status: "FAILED", errorCode: "upstream_failed", errorMessage: "Gmail answered 500", durationMs: 50 },
+      {
+        status: "FAILED",
+        errorCode: "upstream_failed",
+        errorMessage: "Gmail answered 500",
+        durationMs: 50,
+        executionId: RUN,
+      },
       12,
     );
-    await insertCall("unknown", { status: "OUTCOME_UNKNOWN", startedAt: at(13) }, 13);
+    await insertCall("unknown", { status: "OUTCOME_UNKNOWN", startedAt: at(13), executionId: RUN }, 13);
     const approved = await insertCall("approved", { response: { id: "sent-1" }, durationMs: 300 }, 14);
     await prisma.approval.create({
       data: {
@@ -262,6 +274,8 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
     );
     // The seeded Ask call (APPROVAL_PENDING) is the oldest.
     await prisma.toolCall.update({ where: { id: ids.seededAsk }, data: { createdAt: at(30) } });
+    // Tenant B's own call, labeled with the same run id.
+    await prisma.toolCall.update({ where: { id: b.toolCallIds[0] }, data: { executionId: RUN } });
   }, 90_000);
 
   afterAll(async () => {
@@ -402,6 +416,28 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
       expect(window.map((row) => row.id)).toEqual([ids.failed, ids.unknown, ids.approved]);
     });
 
+    it("filters one run: execution_id returns exactly that run's calls, and every row says its run", async () => {
+      const run = (await allPages(100, { execution_id: RUN })).flat();
+      expect(run.map((row) => row.id).sort()).toEqual([ids.denied, ids.failed, ids.unknown].sort());
+      for (const row of run) expect(row.executionId).toBe(RUN);
+
+      const all = (await list(a.tokens.reviewer)).body.entries as Entry[];
+      const labeled = new Set([ids.denied, ids.failed, ids.unknown]);
+      for (const row of all) expect(row.executionId).toBe(labeled.has(row.id) ? RUN : null);
+
+      // Another run id matches nothing; the run filter combines with the others.
+      expect((await list(a.tokens.reviewer, { execution_id: `${RUN}-other` })).body.entries).toEqual([]);
+      const failedInRun = (await allPages(100, { execution_id: RUN, status: "failed" })).flat();
+      expect(failedInRun.map((row) => row.id)).toEqual([ids.failed]);
+
+      // A cursor pages only the run it was issued for.
+      const first = await list(a.tokens.reviewer, { limit: "1", execution_id: RUN });
+      expect(first.body.nextCursor).toBeTruthy();
+      const without = await list(a.tokens.reviewer, { limit: "1", cursor: first.body.nextCursor });
+      expect(without.status).toBe(400);
+      expect(without.body.error.code).toBe("invalid_cursor");
+    });
+
     it("refuses unknown filters, statuses, connectors and a reversed range with 400", async () => {
       for (const query of [
         { status: "exploded" },
@@ -412,6 +448,10 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
         { anything: "x" },
         { from: at(1).toISOString(), to: at(2).toISOString() },
         { limit: String(LOGS_CONFIG.page.maxSize + 1) },
+        // A run id is 1 to 64 of [A-Za-z0-9_-], as the MCP _meta key takes it.
+        { execution_id: "run 1" },
+        { execution_id: "x".repeat(65) },
+        { execution_id: "" },
       ]) {
         const response = await list(a.tokens.reviewer, query);
         expect(response.status, JSON.stringify(query)).toBe(400);
@@ -563,6 +603,16 @@ describe.skipIf(!databaseUrl)("dashboard logs (real database)", () => {
       expect((own.body.entries as Entry[]).map((entry) => entry.id)).toEqual(b.toolCallIds);
       const filtered = await list(b.tokens.admin, { agent_id: claudeId });
       expect(filtered.body.entries).toEqual([]);
+    });
+
+    it("filters one run within the tenant: the same run id in tenant B shows only B's own call", async () => {
+      const bRun = await list(b.tokens.admin, { execution_id: RUN });
+      expect(bRun.status).toBe(200);
+      expect((bRun.body.entries as Entry[]).map((entry) => [entry.id, entry.executionId])).toEqual([
+        [b.toolCallIds[0], RUN],
+      ]);
+      const aRun = (await allPages(100, { execution_id: RUN })).flat();
+      expect(aRun.map((entry) => entry.id)).not.toContain(b.toolCallIds[0]);
     });
 
     it("answers 404 when tenant B opens tenant A's row by id", async () => {

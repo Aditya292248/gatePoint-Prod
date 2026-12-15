@@ -1,8 +1,13 @@
 // /v1/dashboard/approvals: the approvals inbox. GET lists a tenant's held calls ("Ask me"), pending or
 // decided, each with a one-line summary built here from the call's args and derived facts; GET
 // /:approvalId adds the args for a Details view. Neither ever returns email text or attachment
-// content (approvals/summary.ts). Approving and denying go through
+// content (approvals/summary.ts). Approving and denying one go through
 // POST /v1/dashboard/tool-calls/:callId/approve | deny (toolCalls.ts), which call decide().
+//
+// Each item carries the run id its call was labeled with (execution_id), so the inbox can show a
+// run's calls of one action as one card. POST /v1/dashboard/approvals/run/approve | deny answers
+// such a group at once: { approval_ids } (the ones the reviewer saw), each decided by decide() in
+// turn (approvals/decideRun.ts), with a result per approval.
 import express from "express";
 import {
   ApprovalDecidedVia,
@@ -14,7 +19,8 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 
-import { decisionRefusal, hasAnotherReviewer } from "../../approvals/decide";
+import { decisionRefusal, hasAnotherReviewer, type ApprovalDecision } from "../../approvals/decide";
+import { decideRun, MAX_RUN_APPROVALS } from "../../approvals/decideRun";
 import { inboxApprovalsWhere, pendingApprovalsWhere } from "../../approvals/pending";
 import {
   argsForReview,
@@ -26,11 +32,14 @@ import {
 } from "../../approvals/summary";
 import { HttpError } from "../../lib/errors";
 import { asyncHandler } from "../../lib/asyncHandler";
+import { logger } from "../../lib/logger";
 import { prisma } from "../../prisma";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
 import { hasTenantRole, requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
 import { boundForStorage } from "../../pipeline/executeAction";
 import { connectorRegistry } from "../../pipeline/connectors";
+import { sendDecisionWebhook } from "../../utils/webhook";
+import { idSchema } from "./shared";
 
 const listQuerySchema = z.object({
   status: z.enum(["pending", "decided"]).default("pending"),
@@ -68,6 +77,7 @@ const INCLUDE = {
       userId: true,
       connectionId: true,
       errorCode: true,
+      executionId: true,
     },
   },
 } satisfies Prisma.ApprovalInclude;
@@ -142,6 +152,8 @@ interface InboxItem {
   imposed_by: "admin" | "self";
   /** Whether this caller may approve or deny it (decide() checks the same). */
   can_decide: boolean;
+  /** The run its call was labeled with by the MCP client (client-chosen, for grouping); null if none. */
+  execution_id: string | null;
 }
 
 interface Decider {
@@ -213,6 +225,7 @@ function toItem(
     can_decide:
       decisionRefusal({ imposedBy: row.imposedBy, requesterUserId: call.userId }, decider, decider.anotherReviewer) ===
       null,
+    execution_id: call.executionId,
   };
 }
 
@@ -287,6 +300,62 @@ router.get(
       },
     });
   }),
+);
+
+const runDecisionSchema = z
+  .object({ approval_ids: z.array(idSchema).min(1).max(MAX_RUN_APPROVALS) })
+  .strict("Unknown fields are not allowed");
+
+/**
+ * Approves or denies the given approvals of one run, each through decide() (approvals/decideRun.ts).
+ * 200 with a result per approval: approved / denied, or skipped with decide()'s error (already
+ * decided, expired, not this caller's to decide). 404 if any id is not in this tenant and 400 if
+ * they are not one run; then nothing is decided. Any member may call it, as with one approval:
+ * decide() refuses whoever may not decide each one, and a caller refused for all of them gets that 403.
+ */
+function runDecisionRoute(decision: ApprovalDecision) {
+  return asyncHandler(async (req, res) => {
+    const tenant = tenantOf(req);
+    const body = runDecisionSchema.parse(req.body);
+    const results = await decideRun(
+      {
+        tenantId: tenant.id,
+        approvalIds: body.approval_ids,
+        decision,
+        reviewer: { role: tenant.role, actor: tenant.actor },
+        via: "dashboard",
+      },
+      { onDecided: ({ toolCall }) => sendDecisionWebhook(decision, toolCall), log: logger },
+    );
+    const decided = results.filter((result) => result.outcome !== "skipped").length;
+    res.json({
+      decision,
+      decided,
+      skipped: results.length - decided,
+      results: results.map((result) => ({
+        approval_id: result.approvalId,
+        tool_call_id: result.toolCallId,
+        outcome: result.outcome,
+        ...(result.outcome === "skipped" ? { error: result.error } : {}),
+      })),
+    });
+  });
+}
+
+// Approving runs nothing here: each call's held request (or gatepoint_await_approval) claims and
+// runs it, at most once (approvals/execute.ts).
+router.post(
+  "/v1/dashboard/approvals/run/approve",
+  authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
+  runDecisionRoute("approved"),
+);
+
+router.post(
+  "/v1/dashboard/approvals/run/deny",
+  authenticateRootAdmin,
+  requireTenantRole("VIEWER"),
+  runDecisionRoute("denied"),
 );
 
 export { router as dashboardApprovalRoutes };

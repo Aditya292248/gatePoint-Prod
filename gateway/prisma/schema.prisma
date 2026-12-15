@@ -235,11 +235,17 @@ model ToolCall {
   startedAt    DateTime?
   completedAt  DateTime?
   readAt       DateTime?
+  // The run the call came from, as the MCP client labeled it (request _meta
+  // "dev.gatepoint/execution_id", e.g. one Code Mode script): 1 to 64 of [A-Za-z0-9_-], or null.
+  // Client-chosen and used only to group calls in Logs and Approvals; policy, argsHash and
+  // execution never read it.
+  executionId  String?
   approvals    Approval[]
 
   @@index([tenantId])
   @@index([agentId])
   @@index([tenantId, toolId])
+  @@index([tenantId, executionId])
   @@index([tenantId, actionId, createdAt])
   @@index([status, startedAt])
 }

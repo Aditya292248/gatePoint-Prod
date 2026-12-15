@@ -1,7 +1,7 @@
 // The eye button's drawer on the Logs page: one row in full. Its redacted input and output as
 // pretty JSON, the facts the gateway derived, the rule that decided in plain words, who approved or
-// denied it and when, its timing, the decision log's lines and the tool call id. Fetched by id
-// (GET /v1/dashboard/logs/:logId), so it always shows the gateway's current record.
+// denied it and when, its timing, the decision log's lines, the tool call id and the run id. Fetched
+// by id (GET /v1/dashboard/logs/:logId), so it always shows the gateway's current record.
 import React, { useEffect, useState } from 'react';
 import { Plug } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -204,6 +204,15 @@ const Body: React.FC<{ entry: LogDetail }> = ({ entry }) => {
       <Section title="Tool call id">
         <CopyField value={entry.id} label="Copy the tool call id" />
       </Section>
+
+      {entry.executionId ? (
+        <Section title="Run id">
+          <p className="mb-2 text-sm/normal text-gp-fg-2">
+            The agent labeled this call as part of one run, such as one script that made several calls.
+          </p>
+          <CopyField value={entry.executionId} label="Copy the run id" />
+        </Section>
+      ) : null}
     </div>
   );
 };

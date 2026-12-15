@@ -14,6 +14,9 @@
 // A client with a short request budget (Code Mode's sandbox times out after 60 s) can shorten the
 // hold, never lengthen it, with the request's `_meta["dev.gatepoint/hold_ms"]`; 0 answers
 // approval_pending at once.
+// A client that makes many calls from one run (a Code Mode script) can label them with the request's
+// `_meta["dev.gatepoint/execution_id"]`. The label is stored on the ToolCall so Logs and Approvals
+// can group the run's calls; it is never part of what policy evaluates, the args hash or the call.
 //
 // The low-level Server is used instead of McpServer on purpose: the tool list is computed per
 // caller, and arguments must reach executeAction unvalidated so that it can reject and audit them.
@@ -31,6 +34,7 @@ import { sharedApprovalWaker, type ApprovalWaker } from "../approvals/listener";
 import { getConfig, MAX_APPROVAL_HOLD_MS } from "../config";
 import { checkToolCallRateLimit, type ToolCallRateLimitOptions } from "../limits/rateLimit";
 import type { Logger } from "../lib/logger";
+import { executionIdValidator } from "../lib/schemas";
 import type { ClientFactoryOverrides } from "../pipeline/connectorRegistry";
 import { connectorRegistry } from "../pipeline/connectors";
 import { executeAction, ExecuteActionError } from "../pipeline/executeAction";
@@ -74,6 +78,18 @@ export function requestedHoldMs(meta: Record<string, unknown> | undefined, confi
   if (typeof requested !== "number" || !Number.isInteger(requested)) return configuredMs;
   if (requested < 0 || requested > MAX_APPROVAL_HOLD_MS) return configuredMs;
   return Math.min(requested, configuredMs);
+}
+
+/** Request `_meta` key: the run (one Code Mode script, say) the call belongs to, for grouping. */
+export const EXECUTION_ID_META_KEY = "dev.gatepoint/execution_id";
+
+/**
+ * The run id the request's `_meta` labels the call with, or undefined. Anything but a string of 1
+ * to 64 of [A-Za-z0-9_-] (the shape of an approval_id) is ignored, as if it were not there.
+ */
+export function requestedExecutionId(meta: Record<string, unknown> | undefined): string | undefined {
+  const parsed = executionIdValidator.safeParse(meta?.[EXECUTION_ID_META_KEY]);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /**
@@ -167,6 +183,7 @@ export function createMcpServer(auth: McpAuthContext, deps: McpServerDeps): Serv
       if (toolName === AWAIT_APPROVAL_TOOL.name) {
         return await awaitApproval(auth, request.params.arguments ?? {}, holdOptionsFor(deps, extra), connectionsUrl);
       }
+      const executionId = requestedExecutionId(extra._meta);
       const outcome = await executeAction(
         {
           tenantId: auth.tenantId,
@@ -174,6 +191,7 @@ export function createMcpServer(auth: McpAuthContext, deps: McpServerDeps): Serv
           userId: auth.userId,
           actionId,
           args: request.params.arguments ?? {},
+          ...(executionId ? { executionId } : {}),
         },
         { log: deps.log, ...(deps.clients ? { clients: deps.clients } : {}) },
       );

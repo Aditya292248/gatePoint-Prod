@@ -1,4 +1,4 @@
-// Small pieces the Logs table and its drawer share: the status badge and the detector chips.
+// Small pieces the Logs table and its drawer share: the status badge, the detector chips and the run chip.
 import React from 'react';
 import type { LogFinding, LogStatus } from '../../data/logs';
 import { Status } from '../../ui/kit';
@@ -18,6 +18,25 @@ export const LogStatusBadge: React.FC<{ status: LogStatus; className?: string }>
     </Status>
   );
 };
+
+/**
+ * Marks a call that came from a labeled run (one Code Mode script, say). Clicking it shows only that
+ * run's calls.
+ */
+export const RunChip: React.FC<{ executionId: string; onSelect: (executionId: string) => void }> = ({
+  executionId,
+  onSelect,
+}) => (
+  <button
+    type="button"
+    onClick={() => onSelect(executionId)}
+    title={`Run ${executionId}`}
+    aria-label={`Show every call from run ${executionId}`}
+    className={cx(chip, 'transition-colors hover:bg-gp-fg-1/[0.1] hover:text-gp-fg-1')}
+  >
+    Run
+  </button>
+);
 
 /** What a guardrail's detectors found on a row, one chip each ("Email address ×2 · redacted"). */
 export const FindingChips: React.FC<{ findings: LogFinding[] | undefined }> = ({ findings }) => {
