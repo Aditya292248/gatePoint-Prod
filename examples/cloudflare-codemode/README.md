@@ -21,51 +21,40 @@ The source:
 - [`src/gatepoint-connector.ts`](src/gatepoint-connector.ts): the `gatepoint` connector, an `McpConnector`
   subclass. It sends Gatepoint's request `_meta` with each call and returns Gatepoint's statuses as values the
   script can check.
-- [`src/outcome.ts`](src/outcome.ts): reads Gatepoint's results. It has no Workers imports, and
-  [`src/outcome.test.ts`](src/outcome.test.ts) tests it in Node.
+- [`src/outcome.ts`](src/outcome.ts): turns Gatepoint's results into what the script gets. It has no Workers
+  imports, and [`src/outcome.test.ts`](src/outcome.test.ts) tests it in Node.
 - [`src/index.ts`](src/index.ts): the Worker entry and the `CodemodeRuntime` export that Code Mode needs.
 
 ## How a call reads inside the sandbox
 
-Each `gatepoint.*` call returns the action's result, or `{ gatepoint: { status, message, approval_id?, retry_after_seconds?, ... } }`
-when Gatepoint did not run the action or withheld its result. `codemode.describe("gatepoint.gmail_forward")` shows
-the model both shapes as a TypeScript union. The connector's instructions, which `codemode.describe("gatepoint")`
-shows, say what to do with each status:
+Each `gatepoint.*` call returns the action's result, or Gatepoint's status object
+`{ status, approval_id?, reason?, retry_after_seconds?, ... }` when the action did not run. Gatepoint's tools
+declare both shapes in their `outputSchema`, so `codemode.describe("gatepoint.gmail_forward")` shows the model
+the union. The connector's instructions say what to do with each status:
 
-| `result.gatepoint.status`       | What it means                                                            | What the script does                                              |
+| `status`                        | What it means                                                            | What the script does                                              |
 | ------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| (no `gatepoint` key)            | The action ran                                                           | Uses the result                                                   |
 | `approval_pending`              | An Ask rule holds it for a person. It has **not** run                    | Stops, returns the `approval_id` and does not call the tool again |
-| `approved_running`              | A person approved it and it is running, so it may already have run       | Never calls the tool again. Uses `gatepoint_await_approval` later |
+| `approved_running`              | A person approved it and it is running, so it may already have run       | Never calls the tool again                                        |
 | `denied`, `expired`             | A rule or a person refused it, or nobody decided in time. It did not run | Never retries it and never works around it                        |
 | `outcome_unknown`               | It may or may not have run                                               | Never retries it                                                  |
 | `rate_limited`                  | It did not run                                                           | Stops and reports `retry_after_seconds`                           |
-| `connection_required`, `failed` | The user needs to connect an app, or the call failed                     | Returns the message                                               |
+| `connection_required`, `failed` | The user needs to connect an app, or the call failed                     | Returns the status                                                |
 
-A follow-up run calls `gatepoint.gatepoint_await_approval({ approval_id })`. If the call was approved, Gatepoint
-runs it and returns its result. If it was denied, the answer is `denied`. If nobody has decided yet, the answer is
-`approval_pending` again. Gatepoint never runs an approved call twice, however often anyone waits on it.
-
-Errors that are not Gatepoint decisions, such as invalid arguments or an unknown tool, are thrown as normal
-exceptions, so the script can fix the call. Code Mode's default `McpConnector` throws for every MCP error result
-and keeps only its text. A script could then not tell a denial from a typo, or read the `approval_id`.
+Code Mode's default `McpConnector` throws on every MCP error result and keeps only its text, and most of these
+statuses are error results. The connector ([`src/outcome.ts`](src/outcome.ts)) returns them as values instead, and
+throws only for errors that are not Gatepoint's, such as invalid arguments, so the script can fix the call.
 
 The connector sends this request `_meta` with every call:
 
 - `"dev.gatepoint/hold_ms": 0`: Gatepoint answers `approval_pending` at once instead of holding the call for up to
-  about 45 seconds. The sandbox does not block, and one run can queue several approvals. With
-  `gatepoint_await_approval`, `0` means "check once": an approved call runs, and an undecided one is still
-  `approval_pending`.
-- `"dev.gatepoint/execution_id"`: the Code Mode execution id. It is reserved for grouping one run's calls in
-  Gatepoint.
+  about 45 seconds, which would use most of the sandbox's 60. With `gatepoint_await_approval`, `0` means "check
+  once": an approved call runs, and an undecided one is still `approval_pending`.
+- `"dev.gatepoint/execution_id"`: the Code Mode execution id, reserved for grouping one run's calls in Gatepoint.
 
-On an error result, the connector reads the status from `structuredContent`. If that is missing, it reads the
-last text line, `gatepoint_status: {json}`. A Gatepoint version that does not read `hold_ms` holds each Ask call
-instead. That still works, but each held call can take about 45 seconds, and the sandbox times out after 60.
-
-Code Mode's own durable approvals (`requiresApproval`) are not used. Gatepoint is the one place where rules and
-approvals live, for this agent and every other one. Each run's calls are still recorded in the runtime's
-execution log, using the default `replay: "log"`.
+Code Mode's own durable approvals (`requiresApproval`) are not used: Gatepoint is the one place where rules and
+approvals live. Each run's calls are still recorded in the runtime's execution log, using the default
+`replay: "log"`.
 
 ## Prerequisites
 
@@ -143,7 +132,7 @@ made. The model writes the code and the wording, so they vary from run to run. A
         {
           "call": "gatepoint.gmail_forward",
           "state": "applied",
-          "gatepoint": { "status": "approval_pending", "approval_id": "apr_8f2c...", "message": "..." }
+          "gatepoint": { "status": "approval_pending", "approval_id": "apr_8f2c...", "tool_call_id": "..." }
         }
       ]
     }
@@ -164,7 +153,7 @@ curl -s http://localhost:8787/agents/codemode-agent/demo/run \
 
 The new script calls `gatepoint.gatepoint_await_approval({ approval_id })`. If you approved, Gatepoint runs the
 forward now, once, and returns its result. Asking again returns the same result without sending a second copy.
-If you denied, the answer is `{ gatepoint: { status: "denied" } }`, and the script reports it and does not retry.
+If you denied, the answer is `{ status: "denied", ... }`, and the script reports it and does not retry.
 
 Gatepoint's **Logs** page shows every call: the reads, the held forward and its decision, and the single run of
 the forward. The agent's side of the same story is at
@@ -189,6 +178,5 @@ pnpm --filter @gatepoint/example-cloudflare-codemode test        # src/outcome.t
 pnpm --filter @gatepoint/example-cloudflare-codemode build       # wrangler deploy --dry-run: bundles, uploads nothing
 ```
 
-The tests cover how Gatepoint's results are read. They check that an action result with its own `status` field
-is not taken for Gatepoint's, and they check the `gatepoint_status` line. Running the demo needs a Gatepoint
+The tests cover how Gatepoint's results reach the script: statuses come back as values, and other errors throw. Running the demo needs a Gatepoint
 deployment, an OAuth sign-in and a model key, so no test does it.

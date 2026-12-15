@@ -18,7 +18,7 @@ import { Agent } from "agents";
 import { generateText, stepCountIs } from "ai";
 
 import { GatepointConnector } from "./gatepoint-connector";
-import { OUTCOME_KEY, type CallToolResultLike } from "./outcome";
+import { gatepointStatus, type CallToolResultLike } from "./outcome";
 
 /** The MCP server's stable id in the Agent's storage. */
 const GATEPOINT_SERVER_ID = "gatepoint";
@@ -27,7 +27,7 @@ export const MODEL = "claude-sonnet-5-5";
 
 const SYSTEM_PROMPT = `You act on the user's apps through Gatepoint, using the codemode tool: write one async arrow function that calls the \`gatepoint\` connector's methods and returns a small JSON summary. Use codemode.search() and codemode.describe() to find methods and their types.
 
-Gatepoint applies the user's rules to every call. A call returns the action's result, or { gatepoint: { status, message, approval_id? } } when Gatepoint did not run it. Check result.gatepoint after every call:
+Gatepoint applies the user's rules to every call. A call returns the action's result, or Gatepoint's status object { status, approval_id?, reason? } when the action did not run. Check for a Gatepoint status after every call:
 - approval_pending: it has not run. Stop, do not call the tool again, and return the approval_id. Only when the user asks you to follow up, call gatepoint.gatepoint_await_approval({ approval_id }) for it.
 - denied, expired, outcome_unknown: never retry it or work around it.
 - rate_limited: stop; report retry_after_seconds.
@@ -94,11 +94,13 @@ export class CodemodeAgent extends Agent<Env> {
       // through the connector.
       executor: new DynamicWorkerExecutor({ loader: this.env.LOADER, globalOutbound: null }),
       connectors: [
-        new GatepointConnector(this.ctx, this.env, {
+        new GatepointConnector(
+          this.ctx,
+          this.env,
           connection,
-          callTool: async (params) =>
+          async (params) =>
             (await this.mcp.callTool({ serverId: GATEPOINT_SERVER_ID, ...params })) as CallToolResultLike,
-        }),
+        ),
       ],
     });
   }
@@ -133,11 +135,10 @@ export class CodemodeAgent extends Agent<Env> {
 
 function summarize(output: ProxyToolOutput): RunSummary {
   const calls = output.calls?.map((entry) => {
-    const outcome = (entry.result as Record<string, unknown> | null | undefined)?.[OUTCOME_KEY];
     return {
       call: `${entry.connector}.${entry.method}`,
       state: entry.state,
-      ...(outcome ? { gatepoint: outcome } : {}),
+      ...(gatepointStatus(entry.result) ? { gatepoint: entry.result } : {}),
     };
   });
   const base = { executionId: output.executionId, status: output.status, ...(calls ? { calls } : {}) };
