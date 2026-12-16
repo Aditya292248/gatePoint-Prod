@@ -210,6 +210,43 @@ describe("Only these folders", () => {
     expect(decide("dropbox.move_file", destination, derived)).toBe("deny");
   });
 
+  it("denies a move into /Work from outside it, on the source's folder from Dropbox", async () => {
+    const derived = await facts("dropbox.move_file", { fromPath: DROPBOX_DEMO_PERSONAL_PATH, toPath: "/Work/t.txt" });
+    expect(derived).toMatchObject({ top_folder: "/personal", to_top_folder: "/work", changes_top_folder: true });
+    expect(decide("dropbox.move_file", onlyWork(dropboxMoveFile), derived)).toBe("deny");
+  });
+
+  it("checks a move's destination too wherever a rule names its path or folder", () => {
+    expect(dropboxMoveFile.facts.path).toMatchObject({ alsoChecks: "to_path" });
+    expect(dropboxMoveFile.facts.top_folder).toMatchObject({ alsoChecks: "to_top_folder" });
+  });
+
+  it("a folder moved to the root becomes its own top folder; a file moved there is in none", async () => {
+    expect(await facts("dropbox.move_file", { fromPath: "/Work/Clients", toPath: "/Clients" })).toMatchObject({
+      is_folder: true,
+      to_path: "/clients",
+      to_top_folder: "/clients",
+    });
+    expect(await facts("dropbox.move_file", { fromPath: DROPBOX_DEMO_PLAN_PATH, toPath: "/plan.md" })).toMatchObject({
+      to_path: "/plan.md",
+      to_top_folder: "/",
+    });
+  });
+
+  it("matches a non-ASCII folder in any case", () => {
+    const derived = dropboxUploadFile.derive(dropboxUploadFile.args.parse({ path: "/ÉQUIPE/Notes.md", content: "" }), {
+      tenantVerifiedDomains: [],
+    });
+    expect(derived).toMatchObject({ path: "/équipe/notes.md", top_folder: "/équipe" });
+    const row = presetCondition(dropboxUploadFile, "only_folders", { values: ["/Équipe"] });
+    expect(decide("dropbox.upload_file", row, derived)).toBe("allow");
+  });
+
+  it.todo(
+    'a Block rule on /personal also covers a search of the whole Dropbox - top_folder is "/" there, not an ' +
+      "emptyMeansAll fact, so a root search that returns /Personal names passes such a rule",
+  );
+
   it("is offered wherever a call names a place", () => {
     expect(
       Object.fromEntries(
@@ -303,6 +340,20 @@ describe("paths", () => {
     expect(dropboxSearchFiles.args.parse({ query: "x" }).folder).toBe("");
     expect(dropboxListFolder.args.parse({ folder: "/" }).folder).toBe("");
     expect(dropboxListFolder.args.safeParse({ folder: "id:abc" }).success).toBe(false);
+  });
+
+  it("checks both paths of a move", () => {
+    const move = (fromPath: string, toPath: string) => dropboxMoveFile.args.safeParse({ fromPath, toPath }).success;
+    expect(move("id:abc123", "/Work/a.md")).toBe(false);
+    expect(move("/Work/a.md", "/Work/../Personal/a.md")).toBe(false);
+    expect(move("/Work/a.md", "/Personal/")).toBe(false);
+    expect(move("/Work/a.md", "/Cafe\u0301/a.md")).toBe(false);
+  });
+
+  it("refuses a folder with a trailing slash or a .. segment", () => {
+    for (const folder of ["/Work/", "/Work/..", "//"]) {
+      expect(dropboxSearchFiles.args.safeParse({ query: "x", folder }).success, folder).toBe(false);
+    }
   });
 
   it("refuses a move to the same path, but allows a change of case", () => {

@@ -477,15 +477,20 @@ function toBlock(json: z.infer<typeof blockJson>): NotionBlock {
   };
 }
 
-// Notion caps one text object at 2,000 characters, so longer runs are split (same link on each piece).
+// Notion caps one text object at 2,000 characters, so longer runs are split (same link on each piece),
+// never between the two halves of a surrogate pair (an emoji), which would send broken text.
 function richTextJsonOf(runs: readonly NotionRichText[]): unknown[] {
   const items: unknown[] = [];
   for (const run of runs) {
-    for (let i = 0; i < run.text.length; i += MAX_TEXT_CONTENT) {
+    for (let i = 0; i < run.text.length;) {
+      let end = Math.min(i + MAX_TEXT_CONTENT, run.text.length);
+      const last = run.text.charCodeAt(end - 1);
+      if (end < run.text.length && last >= 0xd800 && last <= 0xdbff) end--;
       items.push({
         type: "text",
-        text: { content: run.text.slice(i, i + MAX_TEXT_CONTENT), link: run.url ? { url: run.url } : null },
+        text: { content: run.text.slice(i, end), link: run.url ? { url: run.url } : null },
       });
+      i = end;
     }
   }
   return items;

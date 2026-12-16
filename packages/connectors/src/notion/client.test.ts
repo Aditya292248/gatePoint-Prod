@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { deriveFacts, runAction } from "../types.js";
 import { json, startUpstream, stopUpstream, type RecordedRequest, type UpstreamHandler } from "../testServer.js";
-import { createNotionPage, getNotionPage } from "./actions.js";
+import { createNotionPage, getNotionPage, searchNotion } from "./actions.js";
 import {
   blockJsonOf,
   createNotionClient,
@@ -16,6 +16,9 @@ import {
   normalizeNotionId,
   propertyText,
 } from "./client.js";
+import { FakeNotionClient } from "./fake.js";
+import { notionConnector } from "./manifest.js";
+import { demoNotion } from "./seed.js";
 
 let server: Server;
 let baseUrl: string;
@@ -273,6 +276,81 @@ describe("requests", () => {
     expect((block.code as { language: string }).language).toBe("plain text");
   });
 
+  it("never splits an emoji across two text objects", () => {
+    const text = `${"x".repeat(1_999)}😀${"y".repeat(10)}`;
+    const block = blockJsonOf({ type: "paragraph", richText: [{ text }] });
+    const contents = (block.paragraph as { rich_text: { text: { content: string } }[] }).rich_text.map(
+      (item) => item.text.content,
+    );
+    expect(contents.join("")).toBe(text);
+    expect(contents.map((content) => content.length)).toEqual([1_999, 12]);
+    expect(contents[1].startsWith("😀")).toBe(true);
+  });
+
+  it("sends unicode and JSON-special characters in a title unchanged", async () => {
+    handler = (_req, res) => json(res, 200, pageJson(RUNBOOKS, { type: "page_id", page_id: ENGINEERING }, "x"));
+    const title = 'Café "quotes" \\ <b>bold</b> 日本語 🎉';
+    await client().createPage({
+      parent: { type: "page", id: ENGINEERING },
+      titleProperty: "title",
+      title: [{ text: title }],
+      children: [],
+    });
+    expect(JSON.parse(requests[0].body).properties.title.title[0].text.content).toBe(title);
+  });
+
+  it("get_page follows next_cursor up to maxBlocks and says when blocks remain", async () => {
+    const block = (n: number) => ({
+      object: "block",
+      id: `e0000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+      type: "paragraph",
+      has_children: false,
+      parent: { type: "page_id", page_id: ENGINEERING },
+      paragraph: { rich_text: [{ plain_text: `p${n}` }] },
+    });
+    handler = (req, res) => {
+      if (req.url.startsWith(`/v1/pages/`)) {
+        return json(res, 200, pageJson(ENGINEERING, { type: "workspace", workspace: true }, "Engineering"));
+      }
+      const start = req.url.includes("start_cursor=") ? 100 : 0;
+      const size = Number(new URL(req.url, baseUrl).searchParams.get("page_size"));
+      const results = Array.from({ length: size }, (_, i) => block(start + i + 1));
+      return json(res, 200, { object: "list", results, next_cursor: `c${start + size}`, has_more: true });
+    };
+    const ctx = { client: client(), tenantVerifiedDomains: [] };
+    const { result } = await runAction(getNotionPage, ctx, { pageId: ENGINEERING, maxBlocks: 150 });
+    const page = result as { blocks: { text: string }[]; blocksTruncated: boolean };
+    expect(page.blocks).toHaveLength(150);
+    expect(page.blocks.at(-1)?.text).toBe("p150");
+    expect(page.blocksTruncated).toBe(true);
+    expect(requests.filter((r) => r.url.includes("/children")).map((r) => r.url)).toEqual([
+      `/v1/blocks/${ENGINEERING}/children?page_size=100`,
+      `/v1/blocks/${ENGINEERING}/children?page_size=50&start_cursor=c100`,
+    ]);
+  });
+
+  it("search leaves out pages in the trash", async () => {
+    handler = (_req, res) =>
+      json(res, 200, {
+        object: "list",
+        results: [
+          pageJson(RUNBOOKS, { type: "page_id", page_id: ENGINEERING }, "Runbooks"),
+          pageJson(TASKS, { type: "workspace", workspace: true }, "Old", { archived: undefined, in_trash: true }),
+        ],
+        next_cursor: null,
+      });
+    const { result } = await runAction(searchNotion, { client: client(), tenantVerifiedDomains: [] }, {});
+    expect(result).toEqual({ results: [expect.objectContaining({ id: RUNBOOKS })] });
+  });
+
+  it("maps a page to the same shape the fake answers with", async () => {
+    handler = (_req, res) => json(res, 200, pageJson(RUNBOOKS, { type: "page_id", page_id: ENGINEERING }, "Runbooks"));
+    const real = await client().getPage(RUNBOOKS);
+    const fake = await new FakeNotionClient(demoNotion()).getPage(RUNBOOKS);
+    expect(Object.keys(real).sort()).toEqual(Object.keys(fake).sort());
+    expect(fake.parent).toEqual(real.parent);
+  });
+
   it("drives an action end to end: create_page walks the parent, reads the title property, then POSTs", async () => {
     handler = (req, res) => {
       if (req.url === `/v1/databases/${TASKS}`) {
@@ -350,6 +428,43 @@ describe("errors", () => {
       code,
       retryAfterSeconds: 7,
     });
+  });
+
+  it.each([
+    [401, "unauthorized", 401, "unauthorized"],
+    [404, "object_not_found", 404, "http"],
+    [409, "conflict_error", 409, "http"],
+    [503, "service_unavailable", 503, "http"],
+  ])("maps %i %s to status %i, %s for the gateway", async (httpStatus, code, status, kind) => {
+    handler = (_req, res) => json(res, httpStatus, { object: "error", status: httpStatus, code, message: code });
+    const error = await client()
+      .appendBlockChildren({ blockId: RUNBOOKS, children: [{ type: "divider", richText: [] }] })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ status, code, kind: "http" });
+    expect(notionConnector.client!.errorKind(error)).toBe(kind);
+  });
+
+  it("leaves retryAfterSeconds unset when Retry-After is missing or not a number of seconds", async () => {
+    handler = (_req, res) => json(res, 429, { object: "error", status: 429, code: "rate_limited", message: "Slow" });
+    await expect(client().getPage(RUNBOOKS)).rejects.toMatchObject({
+      kind: "rate_limited",
+      retryAfterSeconds: undefined,
+    });
+    handler = (_req, res) =>
+      json(res, 429, { object: "error", code: "rate_limited" }, { "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" });
+    await expect(client().getPage(RUNBOOKS)).rejects.toMatchObject({
+      kind: "rate_limited",
+      retryAfterSeconds: undefined,
+    });
+  });
+
+  it("an error code Notion does not document is kept out of `code`", async () => {
+    handler = (_req, res) => json(res, 400, { object: "error", code: "made_up", message: "x" });
+    const error = (await client()
+      .getPage(RUNBOOKS)
+      .catch((e: unknown) => e)) as NotionApiError;
+    expect(error).toMatchObject({ status: 400, kind: "http" });
+    expect(error.code).toBeUndefined();
   });
 
   it("uses the status text for a body that is not JSON, and caps long messages", async () => {
