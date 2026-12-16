@@ -13,6 +13,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:repo": "node --test \"scripts/**/*.test.mjs\"",
+    "e2e:staging": "pnpm --filter @gatepoint/e2e staging",
+    "e2e:github-login": "pnpm --filter @gatepoint/e2e github-login",
     "changeset": "changeset",
     "version-packages": "changeset version",
     "release": "turbo run build && changeset publish"

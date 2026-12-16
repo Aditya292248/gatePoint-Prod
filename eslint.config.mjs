@@ -48,7 +48,7 @@ export default defineConfig(
 
   {
     name: "gatepoint/node",
-    files: ["gateway/**", "packages/**", "examples/**", "scripts/**", "*.{js,mjs,cjs}"],
+    files: ["gateway/**", "packages/**", "examples/**", "scripts/**", "e2e/**", "*.{js,mjs,cjs}"],
     languageOptions: { globals: globals.node },
   },
 

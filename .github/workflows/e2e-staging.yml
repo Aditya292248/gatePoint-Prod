@@ -1,0 +1,48 @@
+name: E2E staging smoke
+
+# Manual only: runs e2e/staging.spec.ts against staging with real sign-up, GitHub and MCP calls.
+# Needs these repository secrets (see e2e/README.md): E2E_BASIC_AUTH_PASSWORD, E2E_GITHUB_REPO,
+# E2E_GITHUB_TOKEN and E2E_GITHUB_STORAGE_STATE_B64 (base64 of the file `pnpm e2e:github-login` saves).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-staging
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @gatepoint/e2e exec playwright install --with-deps chromium
+      - name: Write the saved GitHub session
+        env:
+          E2E_GITHUB_STORAGE_STATE_B64: ${{ secrets.E2E_GITHUB_STORAGE_STATE_B64 }}
+        run: |
+          umask 077
+          mkdir -p e2e/.auth
+          printf '%s' "$E2E_GITHUB_STORAGE_STATE_B64" | base64 -d > e2e/.auth/github.json
+      - run: pnpm e2e:staging
+        env:
+          E2E_BASIC_AUTH_PASSWORD: ${{ secrets.E2E_BASIC_AUTH_PASSWORD }}
+          E2E_GITHUB_REPO: ${{ secrets.E2E_GITHUB_REPO }}
+          E2E_GITHUB_TOKEN: ${{ secrets.E2E_GITHUB_TOKEN }}
+      # This repository is public, so its artifacts are too: screenshots only, not error-context.md
+      # page snapshots. Traces and videos are off, so no headers or cookies are written.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-staging-screenshots
+          path: e2e/test-results/**/*.png
+          retention-days: 7
