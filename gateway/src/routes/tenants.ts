@@ -1,5 +1,5 @@
 // POST /v1/tenants (root admin token only)
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import express from "express";
 import { z } from "zod";
 
@@ -48,15 +48,14 @@ router.post(
 
     const payload = createTenantSchema.parse(req.body);
 
-    const existingTenant = await prisma.tenant.findUnique({
-      where: { id: payload.tenant_id },
-    });
-
-    if (existingTenant) {
-      throw new HttpError(409, "tenant_exists", "Tenant with this ID already exists.");
-    }
-
-    await prisma.$transaction((tx) => insertRootTenant(tx, payload.tenant_id, payload.name));
+    await prisma
+      .$transaction((tx) => insertRootTenant(tx, payload.tenant_id, payload.name))
+      .catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+          throw new HttpError(409, "tenant_exists", "A tenant with this ID or name already exists.");
+        }
+        throw error;
+      });
 
     logger.info({ tenantId: sanitizeTenantId(payload.tenant_id), name: payload.name }, "Tenant created");
 

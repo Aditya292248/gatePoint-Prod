@@ -197,7 +197,7 @@ export function requestPayloadFor(
 
 export type RequestPayload = ReturnType<typeof requestPayloadFor>;
 
-function decisionMetadata(evaluation: EvaluationResult) {
+export function decisionMetadata(evaluation: EvaluationResult) {
   const { decision } = evaluation;
   return {
     effect: decision.effect,
