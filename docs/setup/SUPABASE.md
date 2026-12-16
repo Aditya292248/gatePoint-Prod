@@ -1,6 +1,6 @@
 # Connect Supabase
 
-Gatepoint lets agents read your Supabase schema and run SQL on your projects. Each query is read by the gateway itself before it runs: reads run, writes ask a person first, and schema changes or deleting every row of a table are blocked, until you change the rules on the Permissions page.
+Gatepoint lets agents read your Supabase projects (schema, migrations, extensions, Storage buckets, Edge Functions, advisors), run SQL and apply migrations. Each query and migration is read by the gateway itself before it runs: reads run, writes and migrations ask a person first, and schema changes outside a migration or deleting every row of a table are blocked, until you change the rules on the Permissions page.
 
 People connect Supabase through a **Supabase OAuth app** that you create once per Gatepoint server. Each person picks one organization (and the projects in it) on Supabase's consent screen. The gateway keeps their token in the credential vault and makes the Supabase calls itself. Agents never see the token.
 
@@ -24,18 +24,21 @@ In the Supabase dashboard, open your organization's **Settings → OAuth Apps** 
 | Name                        | Any name, e.g. `Gatepoint (acme)`. People see it on the consent screen.                                                                                                                         |
 | Website URL                 | Your Gatepoint web UI, e.g. `https://gatepoint.example.com`.                                                                                                                                    |
 | Authorization callback URLs | `<PUBLIC_BASE_URL>/v1/connections/supabase/callback`, e.g. `https://gatepoint.example.com/v1/connections/supabase/callback`. Locally: `http://localhost:3000/v1/connections/supabase/callback`. |
-| Scopes                      | **Projects: read**, **Database: read**, **Database: write**, **Environment: read**. Nothing else.                                                                                               |
+| Scopes                      | **Projects: read**, **Database: read**, **Database: write**, **Environment: read**. Optionally **Edge Functions: read** (for `list_edge_functions`). Nothing else.                              |
 
 What each scope is for:
 
-| Scope              | Used by                                                                                                      |
-| ------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `projects:read`    | `list_projects`, and finding which project a query names.                                                    |
-| `database:read`    | `list_tables` and `describe_table`, which read the catalog as Supabase's read-only database user.            |
-| `database:write`   | `run_query`. A query that holds only `SELECT` statements is sent read-only, so the database refuses a write. |
-| `environment:read` | `run_query`: telling a preview branch from a production project.                                             |
+| Scope                 | Used by                                                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `projects:read`       | `list_projects`, `get_project`, and finding which project a query or migration names.                                                                                                                        |
+| `database:read`       | `list_tables`, `describe_table`, `list_extensions` and `list_storage_buckets`, which read the catalog as Supabase's read-only database user; `list_migrations`, `generate_typescript_types`, `get_advisors`. |
+| `database:write`      | `run_query` and `apply_migration`. A query that holds only `SELECT` statements is sent read-only, so the database refuses a write.                                                                           |
+| `environment:read`    | `run_query` and `apply_migration`: telling a preview branch from a production project.                                                                                                                       |
+| `edge_functions:read` | Optional: `list_edge_functions` only.                                                                                                                                                                        |
 
-Without `database:write`, people can still connect and browse the schema; `run_query` stays hidden. If Supabase reports no scope at all for a grant, the connect is refused.
+A tool whose scopes a grant lacks is hidden from agents, and the rest still work. Without `database:write`, people can still connect and browse; `run_query` and `apply_migration` stay hidden. Without `edge_functions:read`, `list_edge_functions` stays hidden. To add it later, give the OAuth app **Edge Functions: read** in your organization's **Settings → OAuth Apps**, then remove Gatepoint under **OAuth Apps → Authorized apps** and connect again: scopes added after someone authorized the app don't reach their old grant. If Supabase reports no scope at all for a grant, the connect is refused.
+
+No tool returns a project's API keys, its `service_role` key, its database password or any other secret.
 
 Save the app and copy its **Client ID** and **Client secret**.
 
@@ -67,14 +70,22 @@ If connecting says Supabase "didn't give Gatepoint a permission it needs", the g
 
 ## What agents can do
 
-| Tool                      | What it does                                                                                      | Default                    |
-| ------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------- |
-| `supabase_list_projects`  | The granted projects: ref, name, region, status.                                                  | Allow                      |
-| `supabase_list_tables`    | Tables, views and materialized views in the named schemas (`public` by default), with RLS status. | Allow                      |
-| `supabase_describe_table` | One table's columns, types, defaults and primary key.                                             | Allow                      |
-| `supabase_run_query`      | Runs SQL and returns the rows as JSON.                                                            | Depends on the SQL (below) |
+| Tool                                 | What it does                                                                                                          | Default                    |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `supabase_list_projects`             | The granted projects: ref, name, region, status.                                                                      | Allow                      |
+| `supabase_get_project`               | One project's status, region and Postgres version, and the health of its services (database, auth, REST, storage...). | Allow                      |
+| `supabase_list_tables`               | Tables, views and materialized views in the named schemas (`public` by default), with RLS status.                     | Allow                      |
+| `supabase_describe_table`            | One table's columns, types, defaults and primary key.                                                                 | Allow                      |
+| `supabase_list_extensions`           | The Postgres extensions the project offers, and the version and schema of those installed.                            | Allow                      |
+| `supabase_list_migrations`           | The migrations applied to the project, newest first.                                                                  | Allow                      |
+| `supabase_list_storage_buckets`      | Storage buckets' settings: public or not, file size limit, allowed MIME types. Never the files.                       | Allow                      |
+| `supabase_list_edge_functions`       | Edge Functions: slug, status, version, whether a JWT is required. No source code. Needs `edge_functions:read`.        | Allow                      |
+| `supabase_generate_typescript_types` | TypeScript types for the named schemas (`public` by default), as `supabase gen types` writes them.                    | Allow                      |
+| `supabase_get_advisors`              | What Supabase's security or performance advisor found (tables without RLS, unindexed foreign keys...).                | Allow                      |
+| `supabase_run_query`                 | Runs SQL and returns the rows as JSON.                                                                                | Depends on the SQL (below) |
+| `supabase_apply_migration`           | Applies SQL as a named migration, recorded in the project's migration history.                                        | Ask (below)                |
 
-Results are capped by `SUPABASE_MAX_ROWS` and `SUPABASE_MAX_RESULT_BYTES`; when anything is left out, the result says `truncated: true` and why. A single `SELECT` gets the row limit put around it, so the database never sends more than that.
+Results are capped by `SUPABASE_MAX_ROWS` and `SUPABASE_MAX_RESULT_BYTES`; when anything is left out, the result says `truncated: true` and why. A single `SELECT` gets the row limit put around it, so the database never sends more than that. Generated TypeScript types are cut at the last whole line that fits.
 
 ## How a query is judged
 
@@ -105,4 +116,16 @@ Every workspace starts with these rows on `run_query`'s **All agents** cell, whi
 
 When rows disagree, the strictest wins. They are ordinary rows: change or remove any of them on the Permissions page. Presets there add more, such as **Read only**, **Ask before using production**, **Never these tables** and **Only these projects**.
 
-What the facts cannot see: what a view or function does inside (a view is a table name here), and which rows a `WHERE` matches. A function the list above does not name (one of your own, or `vault.create_secret`) counts as a plain `SELECT`: it is sent read-only, so the database refuses a write, but the tables it reads are not in `tables` or `schemas`. Supabase does not document which database role the Management API's SQL runs as, so assume Row Level Security does not apply to it: the rules above, and the scopes you gave the app, are what stand between an agent and your data.
+## How a migration is judged
+
+`apply_migration` takes a migration name (snake_case) and its SQL. The SQL is parsed and judged on the same facts as `run_query` (all of the table above except `row_limit`), so a rule sees which tables and schemas a migration touches, whether it drops something, and whether it runs on a preview branch. SQL the parser refuses is refused outright, and nothing is sent.
+
+A migration changes the schema by design, so its **All agents** cell starts as **Ask** for every migration, with one row:
+
+| Row                                  | Effect |
+| ------------------------------------ | ------ |
+| A `DELETE` with no `WHERE` inside it | Block  |
+
+So a `DROP TABLE` waits for a person's approval. To refuse migrations that touch `auth` or `vault` outright, add the **Never these schemas** preset to the cell. To let migrations on preview branches run without asking, set the cell to Allow and add **Ask before using production**. The presets **Never these kinds of statement**, **Never these tables** and **Only these projects** work here too.
+
+What the facts cannot see: what a view or function does inside (a view is a table name here), and which rows a `WHERE` matches. A function the list above does not name (one of your own, or `vault.create_secret`) counts as a plain `SELECT`, and the tables it reads are not in `tables` or `schemas`. `run_query` sends such a query read-only, so the database refuses a write; `apply_migration` never does, since a migration must be able to write, so `select my_function()` in a migration runs with write access. That is one reason its cell starts as Ask: keep Ask on production if you relax it for preview branches. Supabase does not document which database role the Management API's SQL runs as, so assume Row Level Security does not apply to it: the rules above, and the scopes you gave the app, are what stand between an agent and your data.

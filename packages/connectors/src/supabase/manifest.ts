@@ -1,5 +1,18 @@
 import { type ConnectorManifest } from "../types.js";
-import { describeTable, listProjects, listTables, runQuery } from "./actions.js";
+import {
+  applyMigration,
+  describeTable,
+  generateTypescriptTypes,
+  getAdvisors,
+  getProject,
+  listEdgeFunctions,
+  listExtensions,
+  listMigrations,
+  listProjects,
+  listStorageBuckets,
+  listTables,
+  runQuery,
+} from "./actions.js";
 import { createSupabaseClient, SupabaseApiError, type SupabaseClient } from "./client.js";
 import { FakeSupabaseClient } from "./fake.js";
 import { demoSupabase } from "./seed.js";
@@ -15,13 +28,26 @@ function supabaseErrorKind(error: unknown) {
 export const supabaseConnector: ConnectorManifest<SupabaseClient> = {
   id: "supabase",
   name: "Supabase",
-  actions: [listProjects, listTables, describeTable, runQuery],
+  actions: [
+    listProjects,
+    getProject,
+    listTables,
+    describeTable,
+    listExtensions,
+    listMigrations,
+    listStorageBuckets,
+    listEdgeFunctions,
+    generateTypescriptTypes,
+    getAdvisors,
+    runQuery,
+    applyMigration,
+  ],
   description:
-    "Agents can list projects and tables and run SQL on your Supabase projects. The gateway reads each query itself: reads run, writes ask first, and schema changes or deleting every row are blocked, until you change the rules.",
-  verbLabels: { read: "Read the schema", update: "Run SQL" },
+    "Agents can read your Supabase projects' schema, migrations and advisors, run SQL and apply migrations. The gateway reads the SQL itself: reads run, writes and migrations ask first, and schema changes outside a migration or deleting every row are blocked, until you change the rules.",
+  verbLabels: { read: "Read projects and schema", update: "Run SQL and migrations" },
   connect: { provider: "supabase", path: "/v1/connections/supabase/start" },
   icon: "database",
-  untrustedContent: "query results and table comments",
+  untrustedContent: "query results, table comments and advisor findings",
   // Listed in the dashboard and runnable, but not yet tested against the real service.
   status: "beta",
   fake: (settings) => new FakeSupabaseClient(demoSupabase(), settings),

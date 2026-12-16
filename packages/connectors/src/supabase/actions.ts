@@ -1,8 +1,10 @@
-// The Supabase actions. The schema browsers (list_projects, list_tables, describe_table) are reads.
-// run_query sends the agent's SQL to the project, and what it may do is decided by the facts the
-// gateway reads from the SQL's PostgreSQL parse tree (sql.ts) and from Supabase (is the project a
-// preview branch?), never by anything the agent says about its query. SQL that does not parse is
-// refused with the parser's reason before anything is sent or recorded as a decision.
+// The Supabase actions. The browsers (list_projects, get_project, list_tables, describe_table,
+// list_migrations, list_extensions, list_storage_buckets, generate_typescript_types, get_advisors,
+// list_edge_functions) are reads. run_query and apply_migration send the agent's SQL to the project,
+// and what it may do is decided by the facts the gateway reads from the SQL's PostgreSQL parse tree
+// (sql.ts) and from Supabase (is the project a preview branch?), never by anything the agent says
+// about its query. SQL that does not parse is refused with the parser's reason before anything is
+// sent or recorded as a decision. No action returns a project's API keys or other secrets.
 //
 // Rows come back as JSON objects, capped at the gateway's row and size limits (SUPABASE_MAX_ROWS,
 // SUPABASE_MAX_RESULT_BYTES), with `truncated` set when anything was left out.
@@ -24,13 +26,15 @@ import {
 } from "../types.js";
 import { displayText, quotedText } from "../wording.js";
 import {
+  SUPABASE_ADVISOR_TYPES,
   SUPABASE_PROJECT_REF_PATTERN,
   SUPABASE_SCOPES,
   SUPABASE_TABLE_KINDS,
   SupabaseApiError,
   type SupabaseClient,
+  type SupabaseProject,
 } from "./client.js";
-import { SUPABASE_DEMO_PROD_REF } from "./seed.js";
+import { SUPABASE_DEMO_BRANCH_REF, SUPABASE_DEMO_PROD_REF } from "./seed.js";
 import { analyzeSql, SQL_STATEMENT_TYPES, withRowLimit, type SqlAnalysis } from "./sql.js";
 
 const CONNECTOR_ID = "supabase";
@@ -59,21 +63,22 @@ const MAX_TABLE_LIMIT = 1_000;
 // Projects whose branches run_query reads to find a preview branch named by ref.
 export const MAX_PROJECTS_SCANNED_FOR_BRANCH = 10;
 
+const sqlTextSchema = z
+  .string()
+  .min(1)
+  .max(MAX_QUERY_LENGTH)
+  .superRefine((query, ctx) => {
+    // Fail closed: SQL the PostgreSQL parser refuses has no facts, so it is never sent.
+    const parsed = analyzeSql(query);
+    if (!parsed.ok) ctx.addIssue({ code: z.ZodIssueCode.custom, message: parsed.reason });
+  });
+
 export const queryArgsSchema = z
   .object({
     project_ref: projectRefSchema,
-    query: z
-      .string()
-      .min(1)
-      .max(MAX_QUERY_LENGTH)
-      .superRefine((query, ctx) => {
-        // Fail closed: SQL the PostgreSQL parser refuses has no facts, so it is never sent.
-        const parsed = analyzeSql(query);
-        if (!parsed.ok) ctx.addIssue({ code: z.ZodIssueCode.custom, message: parsed.reason });
-      })
-      .describe(
-        "PostgreSQL to run. Schema-qualify table names (public.orders). Several statements separated by ; are allowed, but each kind of statement may need approval.",
-      ),
+    query: sqlTextSchema.describe(
+      "PostgreSQL to run. Schema-qualify table names (public.orders). Several statements separated by ; are allowed, but each kind of statement may need approval.",
+    ),
     parameters: z
       .array(z.union([z.string().max(10_000), z.number(), z.boolean(), z.null()]))
       .max(100)
@@ -86,6 +91,22 @@ export const queryArgsSchema = z
       .max(100_000)
       .optional()
       .describe("Return at most this many rows (the gateway's own limit applies when lower)"),
+  })
+  .strict();
+
+// A migration's name as the Supabase CLI writes it: snake_case.
+const MIGRATION_NAME_PATTERN = /^[a-z0-9][a-z0-9_]{0,99}$/;
+
+export const migrationArgsSchema = z
+  .object({
+    project_ref: projectRefSchema,
+    name: z
+      .string()
+      .regex(MIGRATION_NAME_PATTERN, "Expected a snake_case name: lower-case letters, digits and _")
+      .describe("A short snake_case name for the migration, e.g. create_invoices"),
+    query: sqlTextSchema.describe(
+      "The migration's PostgreSQL (CREATE TABLE, ALTER TABLE, CREATE POLICY...). Schema-qualify names (public.invoices). It runs once and is recorded in the project's migration history.",
+    ),
   })
   .strict();
 
@@ -154,6 +175,9 @@ const QUERY_FACTS = {
   row_limit: { kind: "number", label: "The most rows it returns" },
 } as const satisfies Record<string, FactDeclaration>;
 
+// A migration is judged on the same facts as a query, without a row limit: it returns no rows.
+const { row_limit: _rowLimit, ...MIGRATION_FACTS } = QUERY_FACTS;
+
 // What run_query's lookup read: which granted project the ref is, and the gateway's row limit.
 const queryUpstreamSchema = z.object({
   projectRef: z.string().regex(SUPABASE_PROJECT_REF_PATTERN),
@@ -162,10 +186,10 @@ const queryUpstreamSchema = z.object({
 });
 type QueryUpstream = z.infer<typeof queryUpstreamSchema>;
 
-function parseUpstream(ctx: DeriveContext): QueryUpstream {
+function parseUpstream(ctx: DeriveContext, actionId: string): QueryUpstream {
   const parsed = queryUpstreamSchema.safeParse(ctx.upstream);
   if (!parsed.success) {
-    throw new Error("supabase.run_query: derive needs the project looked up first (use deriveFacts or runAction)");
+    throw new Error(`${actionId}: derive needs the project looked up first (use deriveFacts or runAction)`);
   }
   return parsed.data;
 }
@@ -178,6 +202,25 @@ function analysisOf(query: string): SqlAnalysis {
 }
 
 const rowLimitFor = (requested: number | undefined, maxRows: number) => Math.min(requested ?? maxRows, maxRows);
+
+// The facts run_query and apply_migration share: the project, and what the SQL does.
+function sqlFacts(upstream: QueryUpstream, analysis: SqlAnalysis): DerivedFacts {
+  return {
+    project_ref: upstream.projectRef,
+    is_branch: upstream.isBranch,
+    statement_types: analysis.statementTypes,
+    risk_tier: analysis.riskTier,
+    statement_count: analysis.statementCount,
+    is_multi_statement: analysis.isMultiStatement,
+    is_read_only: analysis.isReadOnly,
+    tables: analysis.tables,
+    schemas: analysis.schemas,
+    has_where: analysis.hasWhere,
+    deletes_without_where: analysis.deletesWithoutWhere,
+    updates_without_where: analysis.updatesWithoutWhere,
+    calls_side_effect_function: analysis.callsSideEffectFunction,
+  };
+}
 
 // Whether a ref is a granted project, and whether Supabase lists it as a preview branch: the ref
 // itself, or (for a branch, which /v1/projects may not list) one of the branches of a granted
@@ -302,6 +345,28 @@ const QUERY_PRESETS: readonly ConditionPreset[] = [
   ONLY_PROJECTS_PRESET,
 ];
 
+// A migration changes the schema by design, so "read only" and "several statements" make no sense
+// for it; the rest of run_query's presets do.
+const MIGRATION_PRESETS: readonly ConditionPreset[] = QUERY_PRESETS.filter(
+  (preset) => preset.id !== "read_only" && preset.id !== "ask_multi_statement",
+);
+
+// For the actions that read named schemas (list_tables, generate_typescript_types).
+const NEVER_LIST_SCHEMAS_PRESET: ConditionPreset = {
+  id: "never_schemas",
+  label: "Never these schemas",
+  description: "Refuses reading any of these schemas.",
+  field: "derived.schemas",
+  operator: "contains_any",
+  effect: "BLOCK",
+  entryLabel: "Schemas",
+  sentences: {
+    BLOCK: "Can't read the {values} schemas",
+    ASK: "Will ask you before reading the {values} schemas",
+    ALLOW: "Won't ask before reading the {values} schemas",
+  },
+};
+
 // Schemas whose tables hold credentials or secrets on every Supabase project: Supabase Auth's users
 // and sessions, and Supabase Vault's decrypted secrets.
 export const SUPABASE_SENSITIVE_SCHEMAS: readonly string[] = ["auth", "vault"];
@@ -328,6 +393,12 @@ export const RUN_QUERY_DEFAULT_CONDITIONS: readonly GridCondition[] = Object.fre
   row("derived.deletes_without_where", "equals", true, "BLOCK"),
 ]);
 
+// apply_migration asks first, whatever the SQL: a migration changes the schema and is kept in the
+// project's history. A DELETE of every row inside one is blocked, as it is for run_query.
+export const APPLY_MIGRATION_DEFAULT_CONDITIONS: readonly GridCondition[] = Object.freeze([
+  row("derived.deletes_without_where", "equals", true, "BLOCK"),
+]);
+
 // ---- Wording ---------------------------------------------------------------------------------------
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
@@ -346,17 +417,28 @@ function queryFlags(derived: DerivedFacts): ApprovalFlag[] {
   return flags;
 }
 
+function sqlPreview(verb: string, derived: DerivedFacts): string {
+  const types = list(derived.statement_types).join(", ") || "SQL";
+  const tables = list(derived.tables);
+  const on = derived.project_ref ? ` on ${displayText(derived.project_ref)}` : "";
+  return `${verb} ${types}${on}${tables.length ? ` touching ${displayText(tables.join(", "), 120)}` : ""}`;
+}
+
 const RUN_QUERY_WORDING: ActionWording = {
   phrase: "run SQL on Supabase",
   noun: "Supabase query",
   // The reviewer reads the SQL itself (shown in full in the call's details); the sentence quotes its start.
   summary: (args) => `Run SQL on project ${displayText(args.project_ref)}: ${quotedText(args.query, 200)}`,
-  preview: (derived) => {
-    const types = list(derived.statement_types).join(", ") || "SQL";
-    const tables = list(derived.tables);
-    const on = derived.project_ref ? ` on ${displayText(derived.project_ref)}` : "";
-    return `Run ${types}${on}${tables.length ? ` touching ${displayText(tables.join(", "), 120)}` : ""}`;
-  },
+  preview: (derived) => sqlPreview("Run", derived),
+  flags: queryFlags,
+};
+
+const APPLY_MIGRATION_WORDING: ActionWording = {
+  phrase: "apply a Supabase migration",
+  noun: "Supabase migration",
+  summary: (args) =>
+    `Apply migration ${displayText(args.name)} to project ${displayText(args.project_ref)}: ${quotedText(args.query, 200)}`,
+  preview: (derived) => sqlPreview("Migrate with", derived),
   flags: queryFlags,
 };
 
@@ -381,6 +463,16 @@ const tableResultSchema = z.object({
   comment: z.string().nullable(),
 });
 
+const toProjectResult = (project: SupabaseProject) => ({
+  ref: project.ref,
+  name: project.name,
+  organization_slug: project.organizationSlug,
+  region: project.region,
+  status: project.status,
+  created_at: project.createdAt,
+  postgres_version: project.postgresVersion,
+});
+
 const toTableResult = (table: Awaited<ReturnType<SupabaseClient["listTables"]>>[number]) => ({
   schema: table.schema,
   name: table.name,
@@ -393,12 +485,12 @@ const toTableResult = (table: Awaited<ReturnType<SupabaseClient["listTables"]>>[
 export const TRUNCATION_REASONS = ["row_limit", "size_limit"] as const;
 
 // The rows that fit both limits, in order.
-export function capRows(
-  rows: readonly Record<string, unknown>[],
+export function capRows<T>(
+  rows: readonly T[],
   maxRows: number,
   maxBytes: number,
-): { rows: Record<string, unknown>[]; truncated: boolean; reason: (typeof TRUNCATION_REASONS)[number] | null } {
-  const kept: Record<string, unknown>[] = [];
+): { rows: T[]; truncated: boolean; reason: (typeof TRUNCATION_REASONS)[number] | null } {
+  const kept: T[] = [];
   let bytes = 2; // the enclosing [ ]
   for (const entry of rows) {
     if (kept.length >= maxRows) return { rows: kept, truncated: true, reason: "row_limit" };
@@ -431,17 +523,7 @@ export const listProjects = defineSupabaseAction({
   wording: { phrase: "list Supabase projects", noun: "Supabase project list" },
   async execute(ctx) {
     const projects = await ctx.client.listProjects();
-    return {
-      projects: projects.map((project) => ({
-        ref: project.ref,
-        name: project.name,
-        organization_slug: project.organizationSlug,
-        region: project.region,
-        status: project.status,
-        created_at: project.createdAt,
-        postgres_version: project.postgresVersion,
-      })),
-    };
+    return { projects: projects.map(toProjectResult) };
   },
 });
 
@@ -464,7 +546,7 @@ const listTablesArgs = z
   })
   .strict();
 
-const schemasOf = (args: z.output<typeof listTablesArgs>) =>
+const schemasOf = (args: { schemas?: readonly string[] }) =>
   [...new Set((args.schemas ?? ["public"]).map((schema) => schema.toLowerCase()))].sort();
 
 export const listTables = defineSupabaseAction({
@@ -485,23 +567,7 @@ export const listTables = defineSupabaseAction({
     schemas: { kind: "text", label: "Schemas it lists", format: "lower_case" },
   },
   conditionArgs: {},
-  presets: [
-    ONLY_PROJECTS_PRESET,
-    {
-      id: "never_schemas",
-      label: "Never these schemas",
-      description: "Refuses listing any of these schemas.",
-      field: "derived.schemas",
-      operator: "contains_any",
-      effect: "BLOCK",
-      entryLabel: "Schemas",
-      sentences: {
-        BLOCK: "Can't list the {values} schemas",
-        ASK: "Will ask you before listing the {values} schemas",
-        ALLOW: "Won't ask before listing the {values} schemas",
-      },
-    },
-  ],
+  presets: [ONLY_PROJECTS_PRESET, NEVER_LIST_SCHEMAS_PRESET],
   example: { project_ref: SUPABASE_DEMO_PROD_REF },
   wording: {
     phrase: "list Supabase tables",
@@ -609,22 +675,9 @@ export const runQuery = defineSupabaseAction({
     return { projectRef: args.project_ref, isBranch, maxRows: ctx.client.limits.maxRows };
   },
   derive(args, ctx) {
-    const upstream = parseUpstream(ctx);
-    const analysis = analysisOf(args.query);
+    const upstream = parseUpstream(ctx, "supabase.run_query");
     return {
-      project_ref: upstream.projectRef,
-      is_branch: upstream.isBranch,
-      statement_types: analysis.statementTypes,
-      risk_tier: analysis.riskTier,
-      statement_count: analysis.statementCount,
-      is_multi_statement: analysis.isMultiStatement,
-      is_read_only: analysis.isReadOnly,
-      tables: analysis.tables,
-      schemas: analysis.schemas,
-      has_where: analysis.hasWhere,
-      deletes_without_where: analysis.deletesWithoutWhere,
-      updates_without_where: analysis.updatesWithoutWhere,
-      calls_side_effect_function: analysis.callsSideEffectFunction,
+      ...sqlFacts(upstream, analysisOf(args.query)),
       row_limit: rowLimitFor(args.max_rows, upstream.maxRows),
     };
   },
@@ -653,5 +706,402 @@ export const runQuery = defineSupabaseAction({
       truncated: capped.truncated,
       truncated_reason: capped.reason,
     };
+  },
+});
+
+// ---- More project tools ----------------------------------------------------------------------------
+
+const projectArgs = z.object({ project_ref: projectRefSchema }).strict();
+
+// The read-only tools below act on one project and are judged on which one.
+const projectOnly = {
+  derive: (args: { project_ref: string }) => ({ project_ref: args.project_ref }),
+  facts: PROJECT_FACT,
+  conditionArgs: {},
+  presets: [ONLY_PROJECTS_PRESET],
+  example: { project_ref: SUPABASE_DEMO_PROD_REF },
+} as const;
+
+const serviceHealthSchema = z.object({
+  name: z.string(),
+  healthy: z.boolean(),
+  status: z.string(),
+  error: z.string().nullable(),
+});
+
+export const getProject = defineSupabaseAction({
+  id: "supabase.get_project",
+  connectorId: CONNECTOR_ID,
+  verb: "read",
+  riskTier: "READ",
+  title: "Get a Supabase project",
+  description:
+    "Shows one project's status (ACTIVE_HEALTHY, INACTIVE when paused, COMING_UP...), region and Postgres version, and whether each of its services (database, auth, REST, storage, realtime, pooler) is healthy. Use it when a project seems unreachable.",
+  annotations: { readOnlyHint: true, destructiveHint: false },
+  args: projectArgs,
+  result: z.object({ project: projectResultSchema, services: z.array(serviceHealthSchema).nullable() }),
+  scopes: [SUPABASE_SCOPES.projectsRead],
+  ...projectOnly,
+  wording: {
+    phrase: "get a Supabase project",
+    noun: "Supabase project",
+    summary: (args) => `Get project ${displayText(args.project_ref)}`,
+  },
+  async execute(ctx, args) {
+    const project = await ctx.client.getProject(args.project_ref);
+    let services: z.infer<typeof serviceHealthSchema>[] | null;
+    try {
+      services = await ctx.client.getServiceHealth(args.project_ref);
+    } catch (error) {
+      // A paused or starting project may not answer for its services; its status above still says
+      // why. Anything else is rethrown: a 401 so the gateway refreshes the token, and a rate limit,
+      // timeout or oversized answer so it reads as what it is, not as a project with no services.
+      if (!(error instanceof SupabaseApiError) || error.kind !== "http" || error.status === 401) throw error;
+      services = null;
+    }
+    return { project: toProjectResult(project), services };
+  },
+});
+
+export const listMigrations = defineSupabaseAction({
+  id: "supabase.list_migrations",
+  connectorId: CONNECTOR_ID,
+  verb: "read",
+  riskTier: "READ",
+  title: "List Supabase migrations",
+  description:
+    "Lists the migrations applied to a project, newest first, with each one's version (a UTC timestamp) and name. Check it before apply_migration to see where the schema stands.",
+  annotations: { readOnlyHint: true, destructiveHint: false },
+  args: projectArgs,
+  result: z.object({
+    migrations: z.array(z.object({ version: z.string(), name: z.string().nullable() })),
+    truncated: z.boolean(),
+  }),
+  scopes: [SUPABASE_SCOPES.databaseRead],
+  ...projectOnly,
+  wording: {
+    phrase: "list Supabase migrations",
+    noun: "Supabase migration list",
+    summary: (args) => `List the migrations of project ${displayText(args.project_ref)}`,
+  },
+  async execute(ctx, args) {
+    const migrations = (await ctx.client.listMigrations(args.project_ref))
+      .map((migration) => ({ version: migration.version, name: migration.name }))
+      .sort((a, b) => b.version.localeCompare(a.version));
+    const capped = capRows(migrations, ctx.client.limits.maxRows, ctx.client.limits.maxResultBytes);
+    return { migrations: capped.rows, truncated: capped.truncated };
+  },
+});
+
+export const applyMigration = defineSupabaseAction({
+  id: "supabase.apply_migration",
+  connectorId: CONNECTOR_ID,
+  verb: "update",
+  // Like run_query: DESTRUCTIVE says what it can do at most (a migration may DROP a table); its
+  // default is the Ask cell below, not this tier's Block.
+  riskTier: "DESTRUCTIVE",
+  title: "Apply a Supabase migration",
+  description:
+    "Applies a schema change (CREATE TABLE, ALTER TABLE, CREATE POLICY...) to a project as a named migration, so it is recorded in the project's migration history. Use it instead of run_query for schema changes. It waits for a person's approval by default, and the gateway reads the SQL itself, as for run_query. Apply it to a preview branch first where you can.",
+  annotations: { readOnlyHint: false, destructiveHint: true },
+  args: migrationArgsSchema,
+  result: z.object({
+    project_ref: z.string(),
+    name: z.string(),
+    statement_types: z.array(z.enum(SQL_STATEMENT_TYPES)),
+    tables: z.array(z.string()),
+  }),
+  scopes: [SUPABASE_SCOPES.databaseWrite, SUPABASE_SCOPES.projectsRead, SUPABASE_SCOPES.environmentRead],
+  async lookup(ctx, args): Promise<UpstreamFacts> {
+    const { isBranch } = await lookupProject(ctx.client, args.project_ref);
+    return { projectRef: args.project_ref, isBranch, maxRows: ctx.client.limits.maxRows };
+  },
+  derive(args, ctx) {
+    return sqlFacts(parseUpstream(ctx, "supabase.apply_migration"), analysisOf(args.query));
+  },
+  facts: MIGRATION_FACTS,
+  conditionArgs: {},
+  presets: MIGRATION_PRESETS,
+  defaultCell: { effect: "ASK", conditions: APPLY_MIGRATION_DEFAULT_CONDITIONS },
+  example: {
+    project_ref: SUPABASE_DEMO_BRANCH_REF,
+    name: "add_invoice_notes",
+    query: "alter table public.orders add column notes text",
+  },
+  wording: APPLY_MIGRATION_WORDING,
+  async execute(ctx, args) {
+    const analysis = analysisOf(args.query);
+    await ctx.client.applyMigration(args.project_ref, { name: args.name, query: args.query });
+    return {
+      project_ref: args.project_ref,
+      name: args.name,
+      statement_types: analysis.statementTypes,
+      tables: analysis.tables,
+    };
+  },
+});
+
+export const listExtensions = defineSupabaseAction({
+  id: "supabase.list_extensions",
+  connectorId: CONNECTOR_ID,
+  verb: "read",
+  riskTier: "READ",
+  title: "List Supabase extensions",
+  description:
+    "Lists the Postgres extensions a project offers (pgvector, pg_net, pgcrypto...), with the installed version and schema of those that are installed. Reads the catalog only.",
+  annotations: { readOnlyHint: true, destructiveHint: false },
+  args: z
+    .object({
+      project_ref: projectRefSchema,
+      installed_only: z.boolean().optional().describe("Only the installed extensions (default false)"),
+    })
+    .strict(),
+  result: z.object({
+    extensions: z.array(
+      z.object({
+        name: z.string(),
+        installed: z.boolean(),
+        default_version: z.string().nullable(),
+        installed_version: z.string().nullable(),
+        schema: z.string().nullable(),
+        comment: z.string().nullable(),
+      }),
+    ),
+    truncated: z.boolean(),
+  }),
+  scopes: [SUPABASE_SCOPES.databaseRead],
+  ...projectOnly,
+  wording: {
+    phrase: "list Supabase extensions",
+    noun: "Supabase extension list",
+    summary: (args) => `List the extensions of project ${displayText(args.project_ref)}`,
+  },
+  async execute(ctx, args) {
+    const extensions = await ctx.client.listExtensions(args.project_ref, args.installed_only ?? false);
+    const capped = capRows(
+      extensions.map((extension) => ({
+        name: extension.name,
+        installed: extension.installedVersion !== null,
+        default_version: extension.defaultVersion,
+        installed_version: extension.installedVersion,
+        schema: extension.schema,
+        comment: extension.comment,
+      })),
+      ctx.client.limits.maxRows,
+      ctx.client.limits.maxResultBytes,
+    );
+    return { extensions: capped.rows, truncated: capped.truncated };
+  },
+});
+
+export const listStorageBuckets = defineSupabaseAction({
+  id: "supabase.list_storage_buckets",
+  connectorId: CONNECTOR_ID,
+  verb: "read",
+  riskTier: "READ",
+  title: "List Supabase Storage buckets",
+  description:
+    "Lists a project's Storage buckets with whether each is public, its file size limit and allowed MIME types. Reads the buckets' settings only, never the files in them.",
+  annotations: { readOnlyHint: true, destructiveHint: false },
+  args: projectArgs,
+  result: z.object({
+    buckets: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        public: z.boolean(),
+        file_size_limit: z.number().nullable(),
+        allowed_mime_types: z.array(z.string()).nullable(),
+        created_at: z.string().nullable(),
+        updated_at: z.string().nullable(),
+      }),
+    ),
+    truncated: z.boolean(),
+  }),
+  scopes: [SUPABASE_SCOPES.databaseRead],
+  ...projectOnly,
+  wording: {
+    phrase: "list Supabase Storage buckets",
+    noun: "Supabase bucket list",
+    summary: (args) => `List the Storage buckets of project ${displayText(args.project_ref)}`,
+  },
+  async execute(ctx, args) {
+    // One more than returned, to tell whether there are more.
+    const buckets = await ctx.client.listStorageBuckets(args.project_ref, DEFAULT_TABLE_LIMIT + 1);
+    return {
+      buckets: buckets.slice(0, DEFAULT_TABLE_LIMIT).map((bucket) => ({
+        id: bucket.id,
+        name: bucket.name,
+        public: bucket.public,
+        file_size_limit: bucket.fileSizeLimit,
+        allowed_mime_types: bucket.allowedMimeTypes,
+        created_at: bucket.createdAt,
+        updated_at: bucket.updatedAt,
+      })),
+      truncated: buckets.length > DEFAULT_TABLE_LIMIT,
+    };
+  },
+});
+
+const typesArgs = z
+  .object({
+    project_ref: projectRefSchema,
+    schemas: z
+      .array(identifierSchema)
+      .min(1)
+      .max(MAX_SCHEMAS)
+      .optional()
+      .describe('Schemas to generate types for (default ["public"])'),
+  })
+  .strict();
+
+// The text up to the last whole line that fits in maxBytes.
+export function capText(text: string, maxBytes: number): { text: string; truncated: boolean } {
+  const bytes = Buffer.from(text, "utf8");
+  if (bytes.byteLength <= maxBytes) return { text, truncated: false };
+  const head = bytes.subarray(0, maxBytes).toString("utf8");
+  const end = head.lastIndexOf("\n");
+  return { text: end >= 0 ? head.slice(0, end + 1) : "", truncated: true };
+}
+
+export const generateTypescriptTypes = defineSupabaseAction({
+  id: "supabase.generate_typescript_types",
+  connectorId: CONNECTOR_ID,
+  verb: "read",
+  riskTier: "READ",
+  title: "Generate Supabase TypeScript types",
+  description:
+    "Generates TypeScript types for a project's schemas (public unless you name others), as supabase gen types does, for typing a supabase-js client. Reads the catalog only. Very large output is cut off at a line (truncated: true); name fewer schemas then.",
+  annotations: { readOnlyHint: true, destructiveHint: false },
+  args: typesArgs,
+  result: z.object({ types: z.string(), truncated: z.boolean() }),
+  scopes: [SUPABASE_SCOPES.databaseRead],
+  derive: (args) => ({ project_ref: args.project_ref, schemas: schemasOf(args) }),
+  facts: {
+    ...PROJECT_FACT,
+    schemas: { kind: "text", label: "Schemas it reads", format: "lower_case" },
+  },
+  conditionArgs: {},
+  presets: [ONLY_PROJECTS_PRESET, NEVER_LIST_SCHEMAS_PRESET],
+  example: { project_ref: SUPABASE_DEMO_PROD_REF },
+  wording: {
+    phrase: "generate Supabase TypeScript types",
+    noun: "Supabase TypeScript types",
+    summary: (args) => `Generate TypeScript types for project ${displayText(args.project_ref)}`,
+  },
+  async execute(ctx, args) {
+    const types = await ctx.client.generateTypescriptTypes(args.project_ref, schemasOf(args));
+    // The whole answer is already bounded by SUPABASE_MAX_RESPONSE_BYTES; the agent gets at most
+    // SUPABASE_MAX_RESULT_BYTES of it.
+    const capped = capText(types, ctx.client.limits.maxResultBytes);
+    return { types: capped.text, truncated: capped.truncated };
+  },
+});
+
+export const getAdvisors = defineSupabaseAction({
+  id: "supabase.get_advisors",
+  connectorId: CONNECTOR_ID,
+  verb: "read",
+  riskTier: "READ",
+  title: "Get Supabase advisors",
+  description:
+    "Runs Supabase's security or performance advisor on a project and lists what it found: tables without Row Level Security, unindexed foreign keys, functions with a mutable search_path and the like, each with its level (ERROR, WARN, INFO) and how to fix it. Check the security advisor after a schema change.",
+  annotations: { readOnlyHint: true, destructiveHint: false },
+  args: z
+    .object({
+      project_ref: projectRefSchema,
+      type: z.enum(SUPABASE_ADVISOR_TYPES).describe("Which advisor: security or performance"),
+    })
+    .strict(),
+  result: z.object({
+    lints: z.array(
+      z.object({
+        name: z.string(),
+        title: z.string(),
+        level: z.string(),
+        categories: z.array(z.string()),
+        description: z.string(),
+        detail: z.string(),
+        remediation: z.string().nullable(),
+        metadata: z
+          .object({
+            schema: z.string().nullable(),
+            name: z.string().nullable(),
+            entity: z.string().nullable(),
+            type: z.string().nullable(),
+          })
+          .nullable(),
+      }),
+    ),
+    truncated: z.boolean(),
+  }),
+  scopes: [SUPABASE_SCOPES.databaseRead],
+  derive: (args) => ({ project_ref: args.project_ref, advisor_type: args.type }),
+  facts: {
+    ...PROJECT_FACT,
+    advisor_type: { kind: "text", label: "Advisor (security or performance)", format: "lower_case" },
+  },
+  conditionArgs: {},
+  presets: [ONLY_PROJECTS_PRESET],
+  example: { project_ref: SUPABASE_DEMO_PROD_REF, type: "security" },
+  wording: {
+    phrase: "get Supabase advisors",
+    noun: "Supabase advisor report",
+    summary: (args) => `Get the ${displayText(args.type)} advisor for project ${displayText(args.project_ref)}`,
+  },
+  async execute(ctx, args) {
+    const lints = await ctx.client.getAdvisors(args.project_ref, args.type);
+    const capped = capRows(lints, ctx.client.limits.maxRows, ctx.client.limits.maxResultBytes);
+    return { lints: capped.rows, truncated: capped.truncated };
+  },
+});
+
+export const listEdgeFunctions = defineSupabaseAction({
+  id: "supabase.list_edge_functions",
+  connectorId: CONNECTOR_ID,
+  verb: "read",
+  riskTier: "READ",
+  title: "List Supabase Edge Functions",
+  description:
+    "Lists a project's Edge Functions with each one's slug, status, version, whether it requires a JWT, and when it was created and last deployed. Lists them only: no source code and no secrets.",
+  annotations: { readOnlyHint: true, destructiveHint: false },
+  args: projectArgs,
+  result: z.object({
+    functions: z.array(
+      z.object({
+        slug: z.string(),
+        name: z.string(),
+        status: z.string(),
+        version: z.number(),
+        verify_jwt: z.boolean().nullable(),
+        created_at: z.string().nullable(),
+        updated_at: z.string().nullable(),
+      }),
+    ),
+    truncated: z.boolean(),
+  }),
+  scopes: [SUPABASE_SCOPES.edgeFunctionsRead],
+  ...projectOnly,
+  wording: {
+    phrase: "list Supabase Edge Functions",
+    noun: "Supabase Edge Function list",
+    summary: (args) => `List the Edge Functions of project ${displayText(args.project_ref)}`,
+  },
+  async execute(ctx, args) {
+    const functions = await ctx.client.listEdgeFunctions(args.project_ref);
+    const capped = capRows(
+      functions.map((fn) => ({
+        slug: fn.slug,
+        name: fn.name,
+        status: fn.status,
+        version: fn.version,
+        verify_jwt: fn.verifyJwt,
+        created_at: fn.createdAt,
+        updated_at: fn.updatedAt,
+      })),
+      ctx.client.limits.maxRows,
+      ctx.client.limits.maxResultBytes,
+    );
+    return { functions: capped.rows, truncated: capped.truncated };
   },
 });

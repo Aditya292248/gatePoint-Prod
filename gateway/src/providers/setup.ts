@@ -214,7 +214,7 @@ export const LINEAR_SETUP: ProviderSetupSpec = {
 export const SUPABASE_SETUP: ProviderSetupSpec = {
   name: "Supabase",
   purpose:
-    "A Supabase OAuth app (Organization settings > OAuth Apps) for connecting Supabase organizations. Give it the scopes Projects: read, Database: read and write, and Environment: read. People connect it; nobody enters a project API key, and a service_role key must never be given to an agent: it bypasses Row Level Security.",
+    "A Supabase OAuth app (Organization settings > OAuth Apps) for connecting Supabase organizations. Give it the scopes Projects: read, Database: read and write, and Environment: read (add Edge Functions: read to let agents list Edge Functions). People connect it; nobody enters a project API key, and a service_role key must never be given to an agent: it bypasses Row Level Security.",
   fields: [
     {
       key: "clientId",

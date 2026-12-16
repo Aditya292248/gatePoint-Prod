@@ -1,6 +1,16 @@
 // Demo data for the fake Supabase client: one organization with a production project, a preview
 // branch of it, and a few tables. Emails are on example.com; nothing here is a real person.
-import type { SupabaseBranch, SupabaseColumn, SupabaseProject, SupabaseTable } from "./client.js";
+import type {
+  SupabaseBranch,
+  SupabaseBucket,
+  SupabaseColumn,
+  SupabaseEdgeFunction,
+  SupabaseExtension,
+  SupabaseMigration,
+  SupabaseProject,
+  SupabaseServiceHealth,
+  SupabaseTable,
+} from "./client.js";
 
 export interface SeedSupabaseTable extends SupabaseTable {
   columns: SupabaseColumn[];
@@ -13,6 +23,12 @@ export interface SupabaseSeed {
   branches: Record<string, SupabaseBranch[]>;
   // Tables by project ref.
   tables: Record<string, SeedSupabaseTable[]>;
+  // The rest by project ref; a ref without an entry has none.
+  migrations: Record<string, SupabaseMigration[]>;
+  extensions: Record<string, SupabaseExtension[]>;
+  buckets: Record<string, SupabaseBucket[]>;
+  edgeFunctions: Record<string, SupabaseEdgeFunction[]>;
+  health: Record<string, SupabaseServiceHealth[]>;
 }
 
 export const SUPABASE_DEMO_ORGANIZATION = "acme-corp";
@@ -91,6 +107,66 @@ function demoTables(customers: Record<string, unknown>[]): SeedSupabaseTable[] {
   ];
 }
 
+const demoMigrations = (): SupabaseMigration[] => [
+  { version: "20260115090000", name: "create_customers" },
+  { version: "20260201100000", name: "create_orders" },
+  { version: "20261101080000", name: "monthly_revenue_view" },
+];
+
+const demoExtensions = (): SupabaseExtension[] => [
+  { name: "pg_net", defaultVersion: "0.14.0", installedVersion: null, schema: null, comment: "Async HTTP" },
+  {
+    name: "pgcrypto",
+    defaultVersion: "1.3",
+    installedVersion: "1.3",
+    schema: "extensions",
+    comment: "cryptographic functions",
+  },
+  { name: "plpgsql", defaultVersion: "1.0", installedVersion: "1.0", schema: "pg_catalog", comment: "PL/pgSQL" },
+  { name: "vector", defaultVersion: "0.8.0", installedVersion: null, schema: null, comment: "vector data type" },
+];
+
+const demoBuckets = (): SupabaseBucket[] => [
+  {
+    id: "avatars",
+    name: "avatars",
+    public: true,
+    fileSizeLimit: 1_048_576,
+    allowedMimeTypes: ["image/png", "image/jpeg"],
+    createdAt: "2026-01-20 10:00:00+00",
+    updatedAt: "2026-01-20 10:00:00+00",
+  },
+  {
+    id: "invoices",
+    name: "invoices",
+    public: false,
+    fileSizeLimit: null,
+    allowedMimeTypes: null,
+    createdAt: "2026-02-02 09:30:00+00",
+    updatedAt: "2026-02-02 09:30:00+00",
+  },
+];
+
+const demoEdgeFunctions = (): SupabaseEdgeFunction[] => [
+  {
+    slug: "send-receipt",
+    name: "send-receipt",
+    status: "ACTIVE",
+    version: 4,
+    verifyJwt: true,
+    createdAt: "2026-02-10T12:00:00.000Z",
+    updatedAt: "2026-11-28T16:45:00.000Z",
+  },
+];
+
+const healthy = (): SupabaseServiceHealth[] =>
+  ["auth", "db", "pooler", "realtime", "rest", "storage"].map((name) => ({
+    name,
+    healthy: true,
+    status: "ACTIVE_HEALTHY",
+    error: null,
+  }));
+
 export function demoSupabase(): SupabaseSeed {
   return {
     projects: [
@@ -152,5 +228,10 @@ export function demoSupabase(): SupabaseSeed {
         },
       ]),
     },
+    migrations: { [SUPABASE_DEMO_PROD_REF]: demoMigrations(), [SUPABASE_DEMO_BRANCH_REF]: demoMigrations() },
+    extensions: { [SUPABASE_DEMO_PROD_REF]: demoExtensions(), [SUPABASE_DEMO_BRANCH_REF]: demoExtensions() },
+    buckets: { [SUPABASE_DEMO_PROD_REF]: demoBuckets() },
+    edgeFunctions: { [SUPABASE_DEMO_PROD_REF]: demoEdgeFunctions() },
+    health: { [SUPABASE_DEMO_PROD_REF]: healthy(), [SUPABASE_DEMO_BRANCH_REF]: healthy() },
   };
 }

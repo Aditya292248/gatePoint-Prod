@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createSupabaseClient, listTablesSql, SupabaseApiError, supabaseSettings } from "./client.js";
+import {
+  createSupabaseClient,
+  LIST_BUCKETS_SQL,
+  LIST_EXTENSIONS_SQL,
+  listTablesSql,
+  SupabaseApiError,
+  supabaseSettings,
+} from "./client.js";
 
 const REF = "acmeprodprojectref01";
 const TOKEN = "sbp_oauth_test_token_do_not_log";
@@ -144,6 +151,186 @@ describe("createSupabaseClient", () => {
       .catch((caught: unknown) => caught);
     expect(String((error as Error).message)).not.toContain(TOKEN);
     expect(JSON.stringify(error)).not.toContain(TOKEN);
+  });
+});
+
+describe("createSupabaseClient: the project tools", () => {
+  const API = `https://api.supabase.com/v1/projects/${REF}`;
+
+  it("gets a project and its services' health with GETs", async () => {
+    const { calls, fetchImpl } = stubFetch([
+      {
+        body: {
+          id: "x",
+          ref: REF,
+          name: "Acme",
+          organization_slug: "acme",
+          region: "us-east-1",
+          status: "INACTIVE",
+          created_at: "2026-01-01T00:00:00Z",
+          database: { host: "db.example", version: "17.4", postgres_engine: "17", release_channel: "ga" },
+        },
+      },
+      {
+        body: [
+          { name: "db", healthy: false, status: "UNHEALTHY", error: "paused" },
+          { name: "auth", healthy: true, status: "ACTIVE_HEALTHY" },
+        ],
+      },
+    ]);
+    const supabase = client(fetchImpl);
+    await expect(supabase.getProject(REF)).resolves.toEqual(
+      expect.objectContaining({ ref: REF, status: "INACTIVE", postgresVersion: "17.4" }),
+    );
+    await expect(supabase.getServiceHealth(REF)).resolves.toEqual([
+      { name: "db", healthy: false, status: "UNHEALTHY", error: "paused" },
+      { name: "auth", healthy: true, status: "ACTIVE_HEALTHY", error: null },
+    ]);
+    expect(calls.map((call) => [call.init.method, call.url])).toEqual([
+      ["GET", API],
+      ["GET", `${API}/health?services=auth,db,pooler,realtime,rest,storage`],
+    ]);
+  });
+
+  it("lists migrations, and applies one with POST { query, name }", async () => {
+    const { calls, fetchImpl } = stubFetch([
+      { body: [{ version: "20260101000000", name: "init" }, { version: "20260102000000" }] },
+      { status: 200, body: "" },
+    ]);
+    const supabase = client(fetchImpl);
+    await expect(supabase.listMigrations(REF)).resolves.toEqual([
+      { version: "20260101000000", name: "init" },
+      { version: "20260102000000", name: null },
+    ]);
+    await supabase.applyMigration(REF, { name: "add_notes", query: "alter table public.orders add column notes text" });
+    expect(calls[0]).toMatchObject({ url: `${API}/database/migrations`, init: { method: "GET" } });
+    expect(calls[1]).toMatchObject({ url: `${API}/database/migrations`, init: { method: "POST" } });
+    expect(JSON.parse(String(calls[1].init.body))).toEqual({
+      query: "alter table public.orders add column notes text",
+      name: "add_notes",
+    });
+  });
+
+  it("surfaces Postgres's error when a migration fails", async () => {
+    const { fetchImpl } = stubFetch([
+      { status: 400, body: { message: 'ERROR: 42P07: relation "orders" already exists' } },
+    ]);
+    await expect(
+      client(fetchImpl).applyMigration(REF, { name: "dup", query: "create table public.orders ()" }),
+    ).rejects.toThrow('relation "orders" already exists');
+  });
+
+  it("reads extensions and buckets through the read-only endpoint with bound parameters", async () => {
+    const { calls, fetchImpl } = stubFetch([
+      {
+        body: [
+          { name: "pgcrypto", default_version: "1.3", installed_version: "1.3", schema: "extensions", comment: null },
+        ],
+      },
+      {
+        body: [
+          {
+            id: "avatars",
+            name: "avatars",
+            public: true,
+            file_size_limit: "1048576",
+            allowed_mime_types: ["image/png"],
+            created_at: "2026-01-01 00:00:00+00",
+            updated_at: null,
+          },
+        ],
+      },
+    ]);
+    const supabase = client(fetchImpl);
+    await expect(supabase.listExtensions(REF, true)).resolves.toEqual([
+      { name: "pgcrypto", defaultVersion: "1.3", installedVersion: "1.3", schema: "extensions", comment: null },
+    ]);
+    await expect(supabase.listStorageBuckets(REF, 201)).resolves.toEqual([
+      expect.objectContaining({
+        id: "avatars",
+        public: true,
+        fileSizeLimit: 1_048_576,
+        allowedMimeTypes: ["image/png"],
+      }),
+    ]);
+    expect(calls.map((call) => call.url)).toEqual([
+      `${API}/database/query/read-only`,
+      `${API}/database/query/read-only`,
+    ]);
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ query: LIST_EXTENSIONS_SQL, parameters: [true] });
+    expect(JSON.parse(String(calls[1].init.body))).toEqual({ query: LIST_BUCKETS_SQL, parameters: [201] });
+    expect(LIST_BUCKETS_SQL).toContain("from storage.buckets");
+  });
+
+  it("generates types for the named schemas, gets an advisor, and lists Edge Functions", async () => {
+    const { calls, fetchImpl } = stubFetch([
+      { body: { types: "export type Database = {}\n" } },
+      {
+        body: {
+          lints: [
+            {
+              name: "rls_disabled_in_public",
+              title: "RLS Disabled in Public",
+              level: "ERROR",
+              facing: "EXTERNAL",
+              categories: ["SECURITY"],
+              description: "Detects tables without RLS",
+              detail: "Table `public.audit` is public, but RLS has not been enabled.",
+              remediation: "https://supabase.com/docs/guides/database/database-linter",
+              metadata: { schema: "public", name: "audit", type: "table" },
+              cache_key: "rls_disabled_in_public_public_audit",
+            },
+          ],
+        },
+      },
+      {
+        body: [
+          {
+            id: "1",
+            slug: "hello",
+            name: "hello",
+            status: "ACTIVE",
+            version: 2,
+            created_at: 1765000000000,
+            updated_at: 1765000000,
+          },
+        ],
+      },
+    ]);
+    const supabase = client(fetchImpl);
+    await expect(supabase.generateTypescriptTypes(REF, ["public", "auth"])).resolves.toBe(
+      "export type Database = {}\n",
+    );
+    await expect(supabase.getAdvisors(REF, "security")).resolves.toEqual([
+      expect.objectContaining({
+        name: "rls_disabled_in_public",
+        level: "ERROR",
+        metadata: { schema: "public", name: "audit", entity: null, type: "table" },
+      }),
+    ]);
+    const [fn] = await supabase.listEdgeFunctions(REF);
+    expect(fn).toEqual({
+      slug: "hello",
+      name: "hello",
+      status: "ACTIVE",
+      version: 2,
+      verifyJwt: null,
+      // Epoch milliseconds and epoch seconds both read as the right time.
+      createdAt: new Date(1765000000000).toISOString(),
+      updatedAt: new Date(1765000000000).toISOString(),
+    });
+    expect(calls.map((call) => call.url)).toEqual([
+      `${API}/types/typescript?included_schemas=public%2Cauth`,
+      `${API}/advisors/security`,
+      `${API}/functions`,
+    ]);
+  });
+
+  it("refuses a malformed answer rather than guessing", async () => {
+    const { fetchImpl } = stubFetch([{ body: { lints: "nope" } }, { body: { kind: "not types" } }]);
+    const supabase = client(fetchImpl);
+    await expect(supabase.getAdvisors(REF, "performance")).rejects.toMatchObject({ status: 502 });
+    await expect(supabase.generateTypescriptTypes(REF, ["public"])).rejects.toMatchObject({ status: 502 });
   });
 });
 

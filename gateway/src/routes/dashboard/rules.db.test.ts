@@ -45,9 +45,10 @@ const TIER_OF = Object.fromEntries(
 );
 const PINNED_CONNECTORS = new Set(["gmail", "github"]);
 // Actions whose manifest declares its own default cell instead of its tier's: Supabase's run_query is
-// Allow, with condition rows that ask before writes and block DDL and unfiltered deletes.
-const DECLARED_DEFAULT: Record<string, string> = { "supabase.run_query": "ALLOW" };
-const DECLARED_ROW_COUNT: Record<string, number> = { "supabase.run_query": 9 };
+// Allow, with condition rows that ask before writes and block DDL and unfiltered deletes; its
+// apply_migration is Ask, with a row that blocks unfiltered deletes.
+const DECLARED_DEFAULT: Record<string, string> = { "supabase.run_query": "ALLOW", "supabase.apply_migration": "ASK" };
+const DECLARED_ROW_COUNT: Record<string, number> = { "supabase.run_query": 9, "supabase.apply_migration": 1 };
 const defaultOf = (actionId: string) => DECLARED_DEFAULT[actionId] ?? TIER_DEFAULT[TIER_OF[actionId]];
 
 interface CellBody {
