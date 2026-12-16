@@ -1,12 +1,23 @@
 export { githubConnector } from "./manifest.js";
 export {
+  commentIssue,
   commitFile,
+  createBranch,
   createIssue,
   createPullRequest,
   deleteBranch,
   getFile,
+  getIssue,
+  getPullRequest,
+  listBranches,
+  listCommits,
+  listPullRequests,
   listRepos,
+  mergePullRequest,
+  reviewPullRequest,
+  searchCode,
   searchIssues,
+  updateIssue,
 } from "./actions.js";
 export {
   createGitHubClient,
@@ -20,6 +31,8 @@ export { FakeGitHubClient, FakeGitHubExecutor } from "./fake.js";
 export {
   demoRepos,
   GITHUB_DEMO_DEFAULT_BRANCH,
+  GITHUB_DEMO_DEPS_BRANCH,
+  GITHUB_DEMO_DEPS_PULL,
   GITHUB_DEMO_DOCS_REPO,
   GITHUB_DEMO_EXFILTRATION_HOST,
   GITHUB_DEMO_FEATURE_BRANCH,

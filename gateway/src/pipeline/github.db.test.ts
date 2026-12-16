@@ -216,8 +216,18 @@ describe.skipIf(!databaseUrl)("GitHub through the gateway (real database, fake G
       try {
         const { client } = await connectAgent();
         const names = (await client.listTools()).tools.map((tool) => tool.name).sort();
+        // The reads that need only contents, issues and metadata; pull request reads need pull_requests:read.
         expect(names).toEqual(
-          ["github_get_file", "github_list_repos", "github_search_issues", "gatepoint_await_approval"].sort(),
+          [
+            "github_get_file",
+            "github_get_issue",
+            "github_list_branches",
+            "github_list_commits",
+            "github_list_repos",
+            "github_search_code",
+            "github_search_issues",
+            "gatepoint_await_approval",
+          ].sort(),
         );
       } finally {
         await prisma.connection.update({ where: { id: connectionId }, data: { grantedScopes: GITHUB_SCOPES } });

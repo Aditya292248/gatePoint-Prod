@@ -13,7 +13,7 @@ import {
   type RecordedRequest,
   type UpstreamHandler,
 } from "../testServer.js";
-import { commitFile } from "./actions.js";
+import { commitFile, createBranch, mergePullRequest } from "./actions.js";
 import { createGitHubClient, GitHubApiError, GitHubRestClient } from "./client.js";
 
 let server: Server;
@@ -193,6 +193,252 @@ describe("requests", () => {
       "PUT /repos/acme/web/contents/a.md",
     ]);
     expect(JSON.parse(requests[2].body)).toMatchObject({ branch: "main", sha: "cur" });
+  });
+});
+
+describe("issue, pull request, branch, commit and code requests", () => {
+  const ref = { owner: "acme", repo: "web" };
+  const PULL = {
+    number: 7,
+    title: "Bump vite",
+    state: "open",
+    draft: false,
+    merged_at: null,
+    user: { login: "dan" },
+    head: { ref: "deps/vite", sha: "headsha" },
+    base: { ref: "main" },
+    labels: [{ name: "dependencies" }],
+    created_at: "2026-11-10T09:00:00Z",
+    updated_at: "2026-11-11T09:00:00Z",
+    html_url: "https://github.com/acme/web/pull/7",
+  };
+
+  it("reads an issue with its assignees, and a page of comments", async () => {
+    handler = (req, res) =>
+      req.url!.includes("/comments")
+        ? json(res, 200, [
+            { id: 5, user: null, body: null, created_at: "t", html_url: "https://x#c5" },
+            { id: 6, user: { login: "dan" }, body: "LGTM", created_at: "t2", html_url: "https://x#c6" },
+          ])
+        : json(res, 200, {
+            number: 41,
+            title: "Dark mode",
+            state: "closed",
+            state_reason: "not_planned",
+            html_url: "https://github.com/acme/web/issues/41",
+            repository_url: "https://api.github.com/repos/acme/web",
+            user: { login: "priya" },
+            labels: ["ui"],
+            assignees: [{ login: "dan" }],
+            body: "Please",
+            comments: 2,
+            created_at: "c",
+            updated_at: "u",
+          });
+    const github = client();
+    await expect(github.getIssue({ ...ref, issueNumber: 41 })).resolves.toMatchObject({
+      repo: "acme/web",
+      number: 41,
+      state: "closed",
+      stateReason: "not_planned",
+      labels: ["ui"],
+      assignees: ["dan"],
+      commentCount: 2,
+      isPullRequest: false,
+    });
+    await expect(github.listIssueComments({ ...ref, issueNumber: 41, perPage: 30, page: 2 })).resolves.toEqual([
+      { id: 5, author: "", body: "", createdAt: "t", htmlUrl: "https://x#c5" },
+      { id: 6, author: "dan", body: "LGTM", createdAt: "t2", htmlUrl: "https://x#c6" },
+    ]);
+    expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+      "GET /repos/acme/web/issues/41",
+      "GET /repos/acme/web/issues/41/comments?per_page=30&page=2",
+    ]);
+  });
+
+  it("PATCHes only the issue fields given, with state_reason in GitHub's spelling", async () => {
+    handler = (_req, res) => json(res, 200, { number: 41, state: "closed", html_url: "https://x" });
+    await expect(
+      client().updateIssue({ ...ref, issueNumber: 41, state: "closed", stateReason: "not_planned", labels: [] }),
+    ).resolves.toEqual({ number: 41, state: "closed", htmlUrl: "https://x" });
+    expect(requests[0]).toMatchObject({ method: "PATCH", url: "/repos/acme/web/issues/41" });
+    expect(JSON.parse(requests[0].body)).toEqual({ state: "closed", state_reason: "not_planned", labels: [] });
+  });
+
+  it("lists pull requests by state and base, and reads one with its files", async () => {
+    handler = (req, res) => {
+      if (req.url!.startsWith("/repos/acme/web/pulls?")) return json(res, 200, [PULL]);
+      if (req.url!.includes("/files"))
+        return json(res, 200, [
+          { filename: "package.json", status: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@" },
+          { filename: "logo.png", status: "added", additions: 0, deletions: 0 },
+        ]);
+      json(res, 200, {
+        ...PULL,
+        merged: false,
+        body: null,
+        mergeable: null,
+        additions: 1,
+        deletions: 1,
+        changed_files: 2,
+      });
+    };
+    const github = client();
+    const list = await github.listPullRequests({ ...ref, state: "all", base: "main", perPage: 1, page: 1 });
+    expect(list).toEqual({
+      hasMore: true,
+      pulls: [
+        {
+          number: 7,
+          title: "Bump vite",
+          state: "open",
+          merged: false,
+          draft: false,
+          author: "dan",
+          head: "deps/vite",
+          base: "main",
+          labels: ["dependencies"],
+          createdAt: "2026-11-10T09:00:00Z",
+          updatedAt: "2026-11-11T09:00:00Z",
+          htmlUrl: "https://github.com/acme/web/pull/7",
+        },
+      ],
+    });
+    await expect(github.getPullRequest({ ...ref, pullNumber: 7 })).resolves.toMatchObject({
+      headSha: "headsha",
+      body: "",
+      mergeable: null,
+      changedFiles: 2,
+    });
+    await expect(github.listPullRequestFiles({ ...ref, pullNumber: 7, perPage: 30, page: 1 })).resolves.toEqual([
+      { path: "package.json", status: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@" },
+      { path: "logo.png", status: "added", additions: 0, deletions: 0, patch: null },
+    ]);
+    expect(requests.map((r) => r.url)).toEqual([
+      "/repos/acme/web/pulls?state=all&base=main&per_page=1&page=1",
+      "/repos/acme/web/pulls/7",
+      "/repos/acme/web/pulls/7/files?per_page=30&page=1",
+    ]);
+  });
+
+  it("POSTs a review with its event and body", async () => {
+    handler = (_req, res) => json(res, 200, { id: 9, state: "APPROVED", html_url: "https://x#r9" });
+    await expect(
+      client().createPullRequestReview({ ...ref, pullNumber: 7, event: "APPROVE", body: "" }),
+    ).resolves.toEqual({ id: 9, state: "APPROVED", htmlUrl: "https://x#r9" });
+    expect(requests[0]).toMatchObject({ method: "POST", url: "/repos/acme/web/pulls/7/reviews" });
+    expect(JSON.parse(requests[0].body)).toEqual({ event: "APPROVE", body: "" });
+  });
+
+  it("merges with the head sha policy saw, and keeps GitHub's 409 for a moved head", async () => {
+    handler = (req, res) => {
+      if (req.url === "/repos/acme/web") return json(res, 200, REPO);
+      if (req.method === "GET")
+        return json(res, 200, { ...PULL, merged: false, additions: 1, deletions: 0, changed_files: 1 });
+      json(res, 200, { sha: "mergesha", merged: true, message: "Pull Request successfully merged" });
+    };
+    const github = createGitHubClient({ baseUrl, getAccessToken: () => "t" });
+    const { facts, target, result } = await runAction(
+      mergePullRequest,
+      { client: github, tenantVerifiedDomains: [] },
+      { repo: "acme/web", pullNumber: 7, mergeMethod: "squash" },
+    );
+    expect(facts).toEqual({
+      repo: "acme/web",
+      repo_visibility: "private",
+      target_branch: "main",
+      is_default_branch: true,
+    });
+    expect(target).toEqual({ repo: "acme/web", branch: "main", headSha: "headsha" });
+    expect(result).toMatchObject({ base: "main", merged: true, sha: "mergesha" });
+    const put = requests.find((r) => r.method === "PUT")!;
+    expect(put.url).toBe("/repos/acme/web/pulls/7/merge");
+    expect(JSON.parse(put.body)).toEqual({ sha: "headsha", merge_method: "squash" });
+
+    handler = (_req, res) => json(res, 409, { message: "Head branch was modified. Review and try the merge again." });
+    await expect(
+      client().mergePullRequest({ ...ref, pullNumber: 7, sha: "old", mergeMethod: "merge", commitTitle: "T" }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(JSON.parse(requests.at(-1)!.body)).toEqual({ sha: "old", merge_method: "merge", commit_title: "T" });
+  });
+
+  it("lists branches, and creates one from the default branch's commit", async () => {
+    handler = (req, res) => {
+      if (req.url === "/repos/acme/web") return json(res, 200, REPO);
+      if (req.url!.startsWith("/repos/acme/web/branches"))
+        return json(res, 200, [{ name: "main", commit: { sha: "m1" }, protected: true }]);
+      if (req.url!.startsWith("/repos/acme/web/commits/")) return json(res, 200, { sha: "m1" });
+      json(res, 201, { ref: "refs/heads/docs/x", object: { sha: "m1" } });
+    };
+    const github = createGitHubClient({ baseUrl, getAccessToken: () => "t" });
+    await expect(github.listBranches({ ...ref, perPage: 30, page: 1 })).resolves.toEqual({
+      branches: [{ name: "main", sha: "m1", protected: true }],
+      hasMore: false,
+    });
+    requests = [];
+    const { result } = await runAction(
+      createBranch,
+      { client: github, tenantVerifiedDomains: [] },
+      { repo: "acme/web", branch: "docs/x" },
+    );
+    expect(result).toEqual({ repo: "acme/web", branch: "docs/x", sha: "m1" });
+    expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+      "GET /repos/acme/web",
+      "GET /repos/acme/web",
+      "GET /repos/acme/web/commits/main",
+      "POST /repos/acme/web/git/refs",
+    ]);
+    expect(JSON.parse(requests[3].body)).toEqual({ ref: "refs/heads/docs/x", sha: "m1" });
+
+    await client().getCommitSha({ ...ref, ref: "feature/x" });
+    expect(requests.at(-1)!.url).toBe("/repos/acme/web/commits/feature%2Fx");
+  });
+
+  it("lists commits by ref and path, and searches code", async () => {
+    handler = (req, res) =>
+      req.url!.startsWith("/search/code")
+        ? json(res, 200, {
+            total_count: 1,
+            items: [
+              {
+                name: "main.ts",
+                path: "src/main.ts",
+                sha: "b1",
+                html_url: "https://github.com/acme/web/blob/main/src/main.ts",
+                repository: { full_name: "acme/web" },
+              },
+            ],
+          })
+        : json(res, 200, [
+            {
+              sha: "c1",
+              commit: { message: "Fix\n\nbody", author: { name: "Dan", date: "d1" } },
+              author: null,
+              html_url: "https://x/c1",
+            },
+          ]);
+    const github = client();
+    await expect(
+      github.listCommits({ ...ref, ref: "feature/x", path: "src/a b.ts", perPage: 20, page: 1 }),
+    ).resolves.toEqual({
+      commits: [{ sha: "c1", message: "Fix\n\nbody", author: "Dan", date: "d1", htmlUrl: "https://x/c1" }],
+      hasMore: false,
+    });
+    await expect(github.searchCode({ q: "mountDashboard repo:acme/web", perPage: 20, page: 1 })).resolves.toEqual({
+      totalCount: 1,
+      items: [
+        {
+          repo: "acme/web",
+          path: "src/main.ts",
+          sha: "b1",
+          htmlUrl: "https://github.com/acme/web/blob/main/src/main.ts",
+        },
+      ],
+    });
+    expect(requests.map((r) => r.url)).toEqual([
+      "/repos/acme/web/commits?sha=feature%2Fx&path=src%2Fa+b.ts&per_page=20&page=1",
+      "/search/code?q=mountDashboard+repo%3Aacme%2Fweb&per_page=20&page=1",
+    ]);
   });
 });
 

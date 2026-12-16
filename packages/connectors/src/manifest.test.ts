@@ -5,11 +5,13 @@ import { describe, expect, it } from "vitest";
 
 import { CALENDAR_SCOPES } from "./calendar/client.js";
 import { CONNECTORS } from "./connectors.js";
+import { defaultEffectFor } from "./defaults.js";
 import { calendarConnector } from "./calendar/manifest.js";
 import { GITHUB_PERMISSIONS } from "./github/client.js";
 import { githubConnector } from "./github/manifest.js";
 import { GMAIL_SCOPES } from "./gmail/client.js";
 import { gmailConnector } from "./gmail/manifest.js";
+import { scopesCover } from "./scopes.js";
 import {
   actionInputSchema,
   CONNECT_PROVIDERS,
@@ -97,21 +99,40 @@ describe("defineAction", () => {
 });
 
 describe("github manifest", () => {
-  it("lists the eight actions with their verbs and tiers", () => {
-    expect(githubConnector.actions.map((a) => [a.id, a.verb, a.riskTier])).toEqual([
-      ["github.list_repos", "read", "READ"],
-      ["github.get_file", "read", "READ"],
-      ["github.search_issues", "read", "READ"],
-      ["github.create_issue", "create", "WRITE"],
-      ["github.comment_issue", "create", "WRITE"],
-      ["github.create_pull_request", "create", "WRITE"],
-      ["github.commit_file", "send", "WRITE"],
-      ["github.delete_branch", "delete", "DESTRUCTIVE"],
+  it("lists the eighteen actions with their verbs, tiers and default effects", () => {
+    expect(githubConnector.actions.map((a) => [a.id, a.verb, a.riskTier, defaultEffectFor(a)])).toEqual([
+      ["github.list_repos", "read", "READ", "ALLOW"],
+      ["github.get_file", "read", "READ", "ALLOW"],
+      ["github.search_issues", "read", "READ", "ALLOW"],
+      ["github.create_issue", "create", "WRITE", "ASK"],
+      ["github.comment_issue", "create", "WRITE", "ASK"],
+      ["github.create_pull_request", "create", "WRITE", "ASK"],
+      ["github.commit_file", "send", "WRITE", "ASK"],
+      ["github.delete_branch", "delete", "DESTRUCTIVE", "BLOCK"],
+      ["github.get_issue", "read", "READ", "ALLOW"],
+      ["github.list_pull_requests", "read", "READ", "ALLOW"],
+      ["github.get_pull_request", "read", "READ", "ALLOW"],
+      ["github.list_branches", "read", "READ", "ALLOW"],
+      ["github.list_commits", "read", "READ", "ALLOW"],
+      ["github.search_code", "read", "READ", "ALLOW"],
+      ["github.update_issue", "update", "WRITE", "ASK"],
+      ["github.review_pull_request", "create", "WRITE", "ASK"],
+      ["github.create_branch", "create", "WRITE", "ASK"],
+      ["github.merge_pull_request", "send", "WRITE", "ASK"],
     ]);
   });
 
+  it("NEGATIVE: no write starts allowed; merging, closing an issue and approving a review ask first", () => {
+    for (const action of githubConnector.actions.filter((a) => a.verb !== "read")) {
+      expect(defaultEffectFor(action), action.id).not.toBe("ALLOW");
+    }
+    for (const id of ["github.merge_pull_request", "github.update_issue", "github.review_pull_request"]) {
+      expect(defaultEffectFor(findAction(githubConnector, id)!), id).toBe("ASK");
+    }
+  });
+
   it("asks for the GitHub App permissions each action needs", () => {
-    const { metadataRead, contentsRead, contentsWrite, issuesRead, issuesWrite, pullRequestsWrite } =
+    const { metadataRead, contentsRead, contentsWrite, issuesRead, issuesWrite, pullRequestsRead, pullRequestsWrite } =
       GITHUB_PERMISSIONS;
     const permissions = Object.fromEntries(githubConnector.actions.map((a) => [a.id, [...a.scopes].sort()]));
     expect(permissions).toEqual({
@@ -123,7 +144,28 @@ describe("github manifest", () => {
       "github.create_pull_request": [metadataRead, pullRequestsWrite],
       "github.commit_file": [contentsWrite, metadataRead],
       "github.delete_branch": [contentsWrite, metadataRead],
+      "github.get_issue": [issuesRead, metadataRead],
+      "github.list_pull_requests": [metadataRead, pullRequestsRead],
+      "github.get_pull_request": [metadataRead, pullRequestsRead],
+      "github.list_branches": [contentsRead, metadataRead],
+      "github.list_commits": [contentsRead, metadataRead],
+      "github.search_code": [contentsRead, metadataRead],
+      "github.update_issue": [issuesWrite, metadataRead],
+      "github.review_pull_request": [metadataRead, pullRequestsWrite],
+      "github.create_branch": [contentsWrite, metadataRead],
+      "github.merge_pull_request": [contentsWrite, metadataRead, pullRequestsWrite],
     });
+    // The GitHub App setup (docs/setup/GITHUB_APP.md) grants contents, issues and pull_requests at write,
+    // which covers every action: no new permission is needed.
+    const appGrants = ["contents:write", "issues:write", "pull_requests:write", "metadata:read"];
+    for (const action of githubConnector.actions) expect(scopesCover(appGrants, action.scopes), action.id).toBe(true);
+    // Read actions never need write access.
+    for (const action of githubConnector.actions.filter((a) => a.verb === "read")) {
+      expect(
+        action.scopes.some((scope) => scope.endsWith(":write")),
+        action.id,
+      ).toBe(false);
+    }
     for (const scope of Object.values(permissions).flat()) expect(scope).toMatch(/^[a-z_]+:(read|write)$/);
   });
 

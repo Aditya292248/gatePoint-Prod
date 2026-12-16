@@ -13,7 +13,18 @@ import {
   presetSentence,
   presetSentences,
 } from "../types.js";
-import { commitFile, createPullRequest, deleteBranch, getFile, listRepos, searchIssues } from "./actions.js";
+import {
+  commitFile,
+  createPullRequest,
+  deleteBranch,
+  getFile,
+  listRepos,
+  mergePullRequest,
+  reviewPullRequest,
+  searchCode,
+  searchIssues,
+  updateIssue,
+} from "./actions.js";
 import { githubConnector } from "./manifest.js";
 import { gmailConnector } from "../gmail/manifest.js";
 
@@ -31,10 +42,21 @@ describe("which actions offer which presets", () => {
       "github.create_pull_request": ["only_repos", "never_default_branch"],
       "github.commit_file": ["only_repos", "never_default_branch", "never_workflow_files"],
       "github.delete_branch": ["only_repos", "never_default_branch"],
+      "github.get_issue": ["only_repos"],
+      "github.list_pull_requests": ["only_repos"],
+      "github.get_pull_request": ["only_repos"],
+      "github.list_branches": ["only_repos"],
+      "github.list_commits": ["only_repos"],
+      "github.search_code": [],
+      "github.update_issue": ["only_repos", "ask_close_issue"],
+      "github.review_pull_request": ["only_repos", "ask_approve_pull"],
+      "github.create_branch": ["only_repos"],
+      "github.merge_pull_request": ["only_repos", "never_default_branch"],
     });
-    // list_repos and search_issues name no single repository, so "only these repos" cannot apply.
+    // list_repos and the searches name no single repository, so "only these repos" cannot apply.
     expect(listRepos.presets).toBeUndefined();
     expect(searchIssues.presets).toBeUndefined();
+    expect(searchCode.presets).toBeUndefined();
   });
 
   it("marks the repository fact as canonical owner/name", () => {
@@ -138,6 +160,50 @@ describe("Ask before targeting the default branch", () => {
     const row = presetCondition(commitFile, "never_default_branch");
     expect(decide(row, { is_default_branch: true })).toBe("require_approval");
     expect(decide(row, { is_default_branch: false })).toBe("allow");
+  });
+});
+
+describe("Ask before closing an issue, Ask before approving a pull request", () => {
+  it("compile to Ask rows on the facts the call itself sets", () => {
+    expect(presetCondition(updateIssue, "ask_close_issue")).toEqual({
+      field: "derived.closes_issue",
+      operator: "equals",
+      value: true,
+      effect: "ASK",
+    });
+    expect(presetCondition(reviewPullRequest, "ask_approve_pull")).toEqual({
+      field: "derived.approves",
+      operator: "equals",
+      value: true,
+      effect: "ASK",
+    });
+  });
+
+  it("read as sentences", () => {
+    const close = presetCondition(updateIssue, "ask_close_issue");
+    expect(presetSentence(presetFor(updateIssue, close)!, close)).toBe(
+      "Will ask you before closing an issue or pull request",
+    );
+    const approve = presetCondition(reviewPullRequest, "ask_approve_pull", { effect: "BLOCK" });
+    expect(presetSentence(presetFor(reviewPullRequest, approve)!, approve)).toBe(
+      "Blocked from approving a pull request",
+    );
+  });
+
+  it("NEGATIVE: hold closing and approving, but not a label change or a plain comment", () => {
+    const close = presetCondition(updateIssue, "ask_close_issue");
+    expect(decide(close, { closes_issue: true })).toBe("require_approval");
+    expect(decide(close, { closes_issue: false })).toBe("allow");
+    const approve = presetCondition(reviewPullRequest, "ask_approve_pull");
+    expect(decide(approve, { approves: true })).toBe("require_approval");
+    expect(decide(approve, { approves: false })).toBe("allow");
+  });
+
+  it("merging offers the default-branch preset with its own sentence", () => {
+    const condition = presetCondition(mergePullRequest, "never_default_branch");
+    expect(presetSentence(presetFor(mergePullRequest, condition)!, condition)).toBe(
+      "Will ask you before merging into a default branch",
+    );
   });
 });
 

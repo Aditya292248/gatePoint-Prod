@@ -30,6 +30,47 @@ describe("approval descriptions", () => {
     ).toBe("Commit to acme/web on main (the default branch) · changes a GitHub Actions workflow");
   });
 
+  it("the newer GitHub writes say what they do, never a body", () => {
+    const update = action(githubConnector, "github.update_issue");
+    expect(actionSummary(update, { repo: "acme/web", issueNumber: 41, state: "closed", body: "SECRET" }, null)).toBe(
+      "Close issue #41 in acme/web",
+    );
+    expect(actionSummary(update, { repo: "acme/web", issueNumber: 41, state: "open" }, null)).toBe(
+      "Reopen issue #41 in acme/web",
+    );
+    expect(actionSummary(update, { repo: "acme/web", issueNumber: 41, labels: ["ui"] }, null)).toBe(
+      "Update issue #41 in acme/web",
+    );
+    expect(actionPreview(update, { repo: "acme/web", closes_issue: true })).toBe(
+      "Update an issue in acme/web · closes it",
+    );
+
+    const review = action(githubConnector, "github.review_pull_request");
+    expect(actionSummary(review, { repo: "acme/web", pullNumber: 39, event: "APPROVE", body: "SECRET" }, null)).toBe(
+      "Approve pull request #39 in acme/web",
+    );
+    expect(actionSummary(review, { repo: "acme/web", pullNumber: 39, event: "REQUEST_CHANGES" }, null)).toBe(
+      "Request changes on pull request #39 in acme/web",
+    );
+
+    // A merge names the base branch GitHub reported when policy decided, never a guess.
+    const merge = action(githubConnector, "github.merge_pull_request");
+    expect(
+      actionSummary(merge, { repo: "acme/web", pullNumber: 39 }, { repo: "acme/web", branch: "main", headSha: "abc" }),
+    ).toBe("Merge pull request #39 into acme/web on branch main");
+    expect(actionSummary(merge, { repo: "acme/web", pullNumber: 39 }, null)).toBe(
+      "Merge pull request #39 into acme/web",
+    );
+    expect(actionPreview(merge, { repo: "acme/web", target_branch: "main", is_default_branch: true })).toBe(
+      "Merge a pull request into acme/web on main (the default branch)",
+    );
+
+    const branch = action(githubConnector, "github.create_branch");
+    expect(actionSummary(branch, { repo: "acme/web", branch: "docs/x", from: "release" }, null)).toBe(
+      "Create branch docs/x in acme/web from release",
+    );
+  });
+
   it("a Gmail forward shows the recipients and warns about an external one, never the note", () => {
     const forward = action(gmailConnector, "gmail.forward");
     const args = { messageId: "m1", to: ["billing@evil-payments.com"], note: "PRIVATE NOTE" };

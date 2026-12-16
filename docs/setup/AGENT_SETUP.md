@@ -124,12 +124,12 @@ node scripts/setup/demo.mjs
 It needs fake mode (step 4) and the stack from step 5. It signs up a demo workspace and user, creates an agent with demo rules, gives the user the demo mailbox, connects the demo GitHub repositories, mints an agent grant token, and lists the tools over MCP with that token. The demo rules:
 
 - Gmail: everything allowed, but mail to anyone outside the workspace waits for approval.
-- GitHub: commits allowed only to `acme/web` and `acme/docs`, and a commit to a default branch or a workflow file waits for approval. The other GitHub tools keep the workspace defaults: reads allowed, issues and pull requests wait for approval, deleting a branch is blocked (so `github_delete_branch` is not listed).
+- GitHub: commits allowed only to `acme/web` and `acme/docs`, and a commit to a default branch or a workflow file waits for approval. The other GitHub tools keep the workspace defaults: reads allowed, issue and pull request writes (including merging), and new branches wait for approval, deleting a branch is blocked (so `github_delete_branch` is not listed).
 
 Success: the last line is
 
 ```text
-tools/list: gmail_search_messages, gmail_get_message, gmail_create_draft, gmail_forward, github_list_repos, github_get_file, github_search_issues, github_create_issue, github_comment_issue, github_create_pull_request, github_commit_file, gatepoint_await_approval
+tools/list: gmail_search_messages, gmail_get_message, gmail_create_draft, gmail_forward, github_list_repos, github_get_file, github_search_issues, github_create_issue, github_comment_issue, github_create_pull_request, github_commit_file, github_get_issue, github_list_pull_requests, github_get_pull_request, github_list_branches, github_list_commits, github_search_code, github_update_issue, github_review_pull_request, github_create_branch, github_merge_pull_request, gatepoint_await_approval
 ```
 
 The token is saved in `.gatepoint/demo-agent-token` and the demo account's web UI sign-in in `.gatepoint/demo-account.txt`. Neither is printed; the human can open the account file to sign in at `http://localhost:5173/dashboard`. Each run creates a new demo workspace.

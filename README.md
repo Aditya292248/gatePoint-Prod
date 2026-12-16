@@ -205,16 +205,30 @@ The tools, with the workspace defaults every agent starts from (by risk tier: re
 | `github_create_pull_request` | Open a pull request                                                      | Ask     |
 | `github_commit_file`         | Create or replace one file with a commit (default branch if no `branch`) | Ask     |
 | `github_delete_branch`       | Delete a branch                                                          | Block   |
+| `github_get_issue`           | Read an issue or pull request with its comments                          | Allow   |
+| `github_list_pull_requests`  | List a repository's pull requests                                        | Allow   |
+| `github_get_pull_request`    | Read a pull request with its changed files and diffs                     | Allow   |
+| `github_list_branches`       | List a repository's branches                                             | Allow   |
+| `github_list_commits`        | List commits on a branch, optionally for one file                        | Allow   |
+| `github_search_code`         | Search file contents on default branches                                 | Allow   |
+| `github_update_issue`        | Edit an issue's title, body, labels or assignees, or close or reopen it  | Ask     |
+| `github_review_pull_request` | Comment on, request changes on or approve a pull request                 | Ask     |
+| `github_create_branch`       | Create a branch from a branch, tag or commit                             | Ask     |
+| `github_merge_pull_request`  | Merge a pull request (only the head commit the rules checked)            | Ask     |
 
-Rules see facts the gateway reads from GitHub, never the agent's word: `repo` (GitHub's own owner/name, lowercased), `repo_visibility`, `target_branch`, `is_default_branch` (against the repository's real default branch; an omitted branch counts as the default) and `touches_workflows` (a path under `.github/workflows/`, in any case). The Permissions page offers three presets on them, on each action that has the fact. Each adds an ordinary condition you can still edit, and its label says what it does: Ask presets start with "Ask before", and only a preset that refuses the call uses refusing words.
+Rules see facts the gateway reads from GitHub, never the agent's word: `repo` (GitHub's own owner/name, lowercased), `repo_visibility`, `target_branch`, `is_default_branch` (against the repository's real default branch; an omitted branch counts as the default; for a merge, the pull request's base as GitHub reports it), `touches_workflows` (a path under `.github/workflows/`, in any case), `closes_issue` (an update that closes) and `approves` (an approving review). The Permissions page offers five presets on them, on each action that has the fact. Each adds an ordinary condition you can still edit, and its label says what it does: Ask presets start with "Ask before", and only a preset that refuses the call uses refusing words.
 
 | Preset                                  | Row                                                | Starts as | Reads as (on Commit a file)                              |
 | --------------------------------------- | -------------------------------------------------- | --------- | -------------------------------------------------------- |
 | Only these repos                        | `derived.repo` is not one of the repositories      | Block     | "Can only use acme/web"                                  |
 | Ask before targeting the default branch | `derived.is_default_branch` is true                | Ask       | "Will ask you before committing to a default branch"     |
 | Ask before changing workflow files      | `derived.touches_workflows` is true (commits only) | Ask       | "Will ask you before changing a GitHub Actions workflow" |
+| Ask before closing an issue             | `derived.closes_issue` is true (update_issue)      | Ask       | "Will ask you before closing an issue or pull request"   |
+| Ask before approving a pull request     | `derived.approves` is true (review_pull_request)   | Ask       | "Will ask you before approving a pull request"           |
 
-The same sentences show in rule summaries and, for each tool, on the MCP consent screen. Repositories are compared as lowercase `owner/name`: the builder saves `Acme/Web/` as `acme/web`, and the rules API refuses a repository row in any other spelling (it would never match, so a Block on it would block nothing). `github_list_repos` and `github_search_issues` name no single repository, so "Only these repos" does not apply to them.
+The same sentences show in rule summaries and, for each tool, on the MCP consent screen. Repositories are compared as lowercase `owner/name`: the builder saves `Acme/Web/` as `acme/web`, and the rules API refuses a repository row in any other spelling (it would never match, so a Block on it would block nothing). `github_list_repos`, `github_search_issues` and `github_search_code` name no single repository, so "Only these repos" does not apply to them.
+
+A merge is checked against the pull request's head commit when the rules decide. If someone pushes to the pull request while the merge waits for approval, the approved call no longer matches what GitHub reports and needs a fresh approval, and GitHub itself refuses to merge a head other than the one checked.
 
 To see the rules stop a prompt injection hidden in an issue, run the [repo agent demo](examples/repo-agent/README.md): it reads issue #42 of `acme/web`, tries to commit a token-stealing deploy workflow to `main` and to delete the `release` branch; the commit waits in **Approvals** and the delete is refused.
 
