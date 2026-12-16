@@ -13,7 +13,7 @@ import {
   type RecordedRequest,
   type UpstreamHandler,
 } from "../testServer.js";
-import { updateEvent } from "./actions.js";
+import { deleteEvent, updateEvent } from "./actions.js";
 import { CalendarApiError, CalendarRestClient, createCalendarClient } from "./client.js";
 
 let server: Server;
@@ -158,6 +158,29 @@ describe("requests", () => {
     expect(event.attendees).toEqual([{ email: "", displayName: "Someone" }]);
   });
 
+  it("sends search text with quotes, #, &, % and unicode as one intact q parameter", async () => {
+    handler = (_req, res) => json(res, 200, { items: [] });
+    const q = 'Café "Q4" #1 & 100% + 東京';
+    await client().listEvents({ calendarId: "primary", q, maxResults: 5 });
+    const url = new URL(requests[0].url, baseUrl);
+    expect(url.pathname).toBe("/calendar/v3/calendars/primary/events");
+    expect(url.searchParams.get("q")).toBe(q);
+    expect(url.searchParams.get("maxResults")).toBe("5");
+  });
+
+  it("delete_event on an event Google returns without a start derives nothing and deletes nothing", async () => {
+    const { start: _start, ...noStart } = EVENT;
+    handler = (_req, res) => json(res, 200, noStart);
+    await expect(
+      runAction(
+        deleteEvent,
+        { client: createCalendarClient({ baseUrl, getAccessToken: () => "t" }), tenantVerifiedDomains: ["acme.com"] },
+        { eventId: "board1" },
+      ),
+    ).rejects.toThrow(/valid start/);
+    expect(requests.map((r) => r.method)).toEqual(["GET"]);
+  });
+
   it("drives an action end to end: update_event looks up the event, reads it again, then PATCHes", async () => {
     handler = (req, res) => {
       if (req.method === "GET") return json(res, 200, EVENT);
@@ -227,6 +250,76 @@ describe("errors", () => {
     expect(await failure(client().getEvent({ calendarId: "primary", eventId: "x" }))).toMatchObject({
       status: 403,
       kind: "http",
+    });
+  });
+
+  it("Calendar's other rate-limit reasons are 429 too, and one rate-limit reason among several is enough", async () => {
+    for (const reason of ["userRateLimitExceeded", "quotaExceeded"]) {
+      handler = (_req, res) => googleError(res, 403, "Slow down", reason);
+      expect(await failure(client().getEvent({ calendarId: "primary", eventId: "x" })), reason).toMatchObject({
+        status: 429,
+        kind: "rate_limited",
+        message: "Google Calendar rate limit: Slow down",
+      });
+    }
+    handler = (_req, res) =>
+      json(res, 403, {
+        error: { message: "Slow down", errors: [{ reason: "global" }, { reason: "rateLimitExceeded" }] },
+      });
+    expect(await failure(client().getEvent({ calendarId: "primary", eventId: "x" }))).toMatchObject({ status: 429 });
+  });
+
+  it("a 403 without a rate-limit reason stays 403, never 401 (no pointless token refresh) or 429", async () => {
+    for (const body of [
+      { error: { code: 403, message: "Forbidden", errors: [{ reason: "forbidden" }] } },
+      { error: { code: 403, message: "You need writer access", errors: [{ reason: "requiredAccessLevel" }] } },
+      { error: { code: 403, message: "Forbidden" } },
+    ]) {
+      handler = (_req, res) => json(res, 403, body);
+      expect(await failure(client().getEvent({ calendarId: "primary", eventId: "x" }))).toMatchObject({
+        status: 403,
+        kind: "http",
+        message: body.error.message,
+      });
+    }
+  });
+
+  it("409 and 5xx are http errors with Google's message, not rate limits", async () => {
+    for (const [status, message] of [
+      [409, "The requested identifier already exists."],
+      [500, "Backend Error"],
+      [503, "The service is currently unavailable."],
+    ] as const) {
+      handler = (_req, res) => googleError(res, status, message);
+      expect(await failure(client().getEvent({ calendarId: "primary", eventId: "x" }))).toMatchObject({
+        status,
+        kind: "http",
+        message,
+      });
+    }
+  });
+
+  it("an error body in another shape falls back to the status text and keeps the status", async () => {
+    // OAuth's own error shape: still a 401, so the gateway refreshes the token.
+    handler = (_req, res) => json(res, 401, { error: "invalid_token", error_description: "Invalid Credentials" });
+    expect(await failure(client().getEvent({ calendarId: "primary", eventId: "x" }))).toMatchObject({
+      status: 401,
+      kind: "http",
+      message: "Unauthorized",
+    });
+    // A reason that is not in a list, or not a string, is no rate limit.
+    handler = (_req, res) => json(res, 403, { error: { message: 42, errors: "rateLimitExceeded" } });
+    expect(await failure(client().getEvent({ calendarId: "primary", eventId: "x" }))).toMatchObject({
+      status: 403,
+      kind: "http",
+      message: "Forbidden",
+    });
+    handler = (_req, res) => json(res, 403, { error: { errors: [null, { reason: 7 }] } });
+    expect(await failure(client().getEvent({ calendarId: "primary", eventId: "x" }))).toMatchObject({ status: 403 });
+    handler = (_req, res) => void res.writeHead(404).end();
+    expect(await failure(client().getEvent({ calendarId: "primary", eventId: "x" }))).toMatchObject({
+      status: 404,
+      message: "Not Found",
     });
   });
 

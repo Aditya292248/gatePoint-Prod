@@ -53,6 +53,16 @@ describe("spreadsheet ids", () => {
     }
   });
 
+  it("rejects links on a lookalike host", () => {
+    for (const value of [
+      `https://docs.google.com.evil.example/spreadsheets/d/${ID}`,
+      `https://docs.google.com@evil.example/spreadsheets/d/${ID}`,
+      `https://evil.example/?https://docs.google.com/spreadsheets/d/${ID}`,
+    ]) {
+      expect(sheetsSpreadsheetId(value), value).toBeNull();
+    }
+  });
+
   it("spreadsheet_id is the same fact whichever form the agent sends", async () => {
     const { facts } = setup();
     const link = `https://docs.google.com/spreadsheets/d/${ID}/edit`;

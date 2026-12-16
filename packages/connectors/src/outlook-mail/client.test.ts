@@ -5,7 +5,7 @@ import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { runAction } from "../types.js";
+import { apiErrorKind, runAction } from "../types.js";
 import {
   closedOrigin,
   json,
@@ -14,7 +14,14 @@ import {
   type RecordedRequest,
   type UpstreamHandler,
 } from "../testServer.js";
-import { deleteMessage, forward, OutlookMailUnexpectedRecipientsError, send } from "./actions.js";
+import {
+  deleteMessage,
+  forward,
+  getMessage,
+  OutlookMailUnexpectedRecipientsError,
+  searchMessages,
+  send,
+} from "./actions.js";
 import {
   createOutlookMailClient,
   OutlookMailApiError,
@@ -395,6 +402,40 @@ describe("outlook_mail.forward over REST", () => {
     expect((error as Error).message).not.toMatch(/left in Drafts/);
   });
 
+  it("a draft recipient Graph returns without an address is unexpected, so nothing is sent", async () => {
+    handler = forwardHandler({
+      draft: { toRecipients: [address("dan@acme.com"), { emailAddress: { name: "Dan", address: null } }] },
+    });
+    await expect(runAction(forward, ctx(), { messageId: "orig-1", to: ["dan@acme.com"] })).rejects.toBeInstanceOf(
+      OutlookMailUnexpectedRecipientsError,
+    );
+    expect(requests.some((r) => r.url.endsWith("/send"))).toBe(false);
+    expect(requests.at(-1)).toMatchObject({ method: "DELETE", url: "/v1.0/me/messages/draft-1" });
+  });
+
+  it("refuses to count attachments past the page cap, and creates no forward draft", async () => {
+    // Every page points at another: the count would otherwise come out short.
+    handler = (_req, res) =>
+      json(res, 200, {
+        value: [{ id: "a", name: "x.pdf", contentType: "application/pdf", size: 1, isInline: false }],
+        "@odata.nextLink": `${baseUrl}/me/messages/orig-1/attachments?$skip=1`,
+      });
+    await expect(runAction(forward, ctx(), { messageId: "orig-1", to: ["dan@acme.com"] })).rejects.toMatchObject({
+      status: 502,
+      kind: "network",
+    });
+    expect(requests).toHaveLength(20);
+    expect(requests.every((r) => r.method === "GET")).toBe(true);
+  });
+
+  it("a lookup Graph refuses stops the forward before any draft exists", async () => {
+    handler = (_req, res) => graphError(res, 403, "ErrorAccessDenied", "Access is denied.");
+    await expect(runAction(forward, ctx(), { messageId: "orig-1", to: ["dan@acme.com"] })).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(requests.map((r) => r.method)).toEqual(["GET"]);
+  });
+
   it("matches the draft's recipients case-insensitively and by punycode", async () => {
     handler = forwardHandler({ draft: { toRecipients: [address("Hans@XN--BCHER-KVA.DE")] } });
     await expect(runAction(forward, ctx(), { messageId: "orig-1", to: ["hans@bücher.de"] })).resolves.toBeDefined();
@@ -447,6 +488,76 @@ describe("outlook_mail.delete_message over REST", () => {
     const move = requests.find((r) => r.method === "POST");
     expect(move).toMatchObject({ url: "/v1.0/me/messages/m1/move" });
     expect(JSON.parse(move!.body)).toEqual({ destinationId: "deleteditems" });
+  });
+
+  it("a message whose From Graph left empty is from an external sender", async () => {
+    const ctx = {
+      client: createOutlookMailClient({ baseUrl, getAccessToken: () => TOKEN }),
+      tenantVerifiedDomains: ["acme.com"],
+    };
+    for (const from of [null, { emailAddress: { address: null, name: "Dan (acme.com)" } }]) {
+      handler = (req, res) => {
+        if (req.url.includes("/attachments")) return json(res, 200, { value: [] });
+        if (req.method === "GET") return json(res, 200, draftJson({ from }));
+        json(res, 201, { id: "m1" });
+      };
+      const { facts } = await runAction(deleteMessage, ctx, { messageId: "m1" });
+      expect(facts, JSON.stringify(from)).toMatchObject({ sender_domain: "", external_sender: true });
+    }
+  });
+
+  it("encodes an id with +, / and = in every path it uses", async () => {
+    handler = (req, res) => {
+      if (req.url.includes("/attachments")) return json(res, 200, { value: [] });
+      json(res, req.method === "GET" ? 200 : 201, draftJson({ id: "AA+b/c==" }));
+    };
+    await runAction(
+      deleteMessage,
+      { client: createOutlookMailClient({ baseUrl, getAccessToken: () => TOKEN }), tenantVerifiedDomains: [] },
+      { messageId: "AA+b/c==" },
+    );
+    expect(requests.map((r) => `${r.method} ${path(r)}`).sort()).toEqual([
+      "GET /v1.0/me/messages/AA%2Bb%2Fc%3D%3D",
+      "GET /v1.0/me/messages/AA%2Bb%2Fc%3D%3D/attachments",
+      "POST /v1.0/me/messages/AA%2Bb%2Fc%3D%3D/move",
+    ]);
+  });
+});
+
+describe("read actions over REST", () => {
+  const ctx = () => ({
+    client: createOutlookMailClient({ baseUrl, getAccessToken: () => TOKEN }),
+    tenantVerifiedDomains: ["acme.com"],
+  });
+
+  it("get_message turns an HTML body into text and cuts it at 50,000 characters", async () => {
+    const html = `<p>${"word ".repeat(12_000)}</p><script>steal()</script>`;
+    handler = (req, res) =>
+      req.url.includes("/attachments")
+        ? json(res, 200, { value: [] })
+        : json(res, 200, draftJson({ body: { contentType: "HTML", content: html } }));
+    const { result } = (await runAction(getMessage, ctx(), { messageId: "m1" })) as {
+      result: { text: string; textTruncated: boolean };
+    };
+    expect(result.text).toHaveLength(50_000);
+    expect(result.textTruncated).toBe(true);
+    expect(result.text).not.toMatch(/<p>|steal/);
+  });
+
+  it("search_messages keeps snippets to one line of 255 characters, and an empty page has no token", async () => {
+    handler = (_req, res) => json(res, 200, { value: [{ id: "m1", bodyPreview: `Hi\r\n\r\n  ${"é".repeat(400)}` }] });
+    const { result } = (await runAction(searchMessages, ctx(), {})) as { result: { messages: { snippet: string }[] } };
+    expect(result.messages[0].snippet).toBe(`Hi ${"é".repeat(252)}`);
+
+    handler = (_req, res) => json(res, 200, { value: [] });
+    expect((await runAction(searchMessages, ctx(), { query: "nothing" })).result).toEqual({ messages: [] });
+  });
+
+  it("a nextLink without a page position, or that is not a URL, ends the listing", async () => {
+    for (const link of [`${baseUrl}/me/messages?$top=10`, "not a url"]) {
+      handler = (_req, res) => json(res, 200, { value: [], "@odata.nextLink": link });
+      expect((await client().listMessages({ folder: "all", top: 10 })).nextPageToken, link).toBeUndefined();
+    }
   });
 });
 
@@ -514,6 +625,40 @@ describe("errors", () => {
     // A 429 without Retry-After is still rate_limited.
     handler = (_req, res) => json(res, 429, {});
     expect(await failure(client().getMessage("m1"))).toMatchObject({ status: 429, kind: "rate_limited" });
+  });
+
+  it("the gateway reads 401 as unauthorized and 403 as a plain refusal, on a send too", async () => {
+    const kind = apiErrorKind(OutlookMailApiError);
+    handler = (_req, res) => graphError(res, 401, "InvalidAuthenticationToken", "Lifetime validation failed");
+    expect(kind(await failure(client().sendDraft("m1")))).toBe("unauthorized");
+    handler = (_req, res) => graphError(res, 403, "ErrorAccessDenied", "Access is denied.");
+    expect(kind(await failure(client().sendDraft("m1")))).toBe("http");
+    handler = (_req, res) => graphError(res, 429, "TooManyRequests", "slow down");
+    expect(kind(await failure(client().sendDraft("m1")))).toBe("rate_limited");
+  });
+
+  it("409 and a 504 from Graph are http errors that keep their status and code", async () => {
+    handler = (_req, res) => graphError(res, 409, "ErrorIrresolvableConflict", "The change key does not match.");
+    expect(await failure(client().moveMessage("m1", "deleteditems"))).toMatchObject({
+      status: 409,
+      kind: "http",
+      code: "ErrorIrresolvableConflict",
+    });
+    handler = (_req, res) => graphError(res, 504, "GatewayTimeout", "The backend did not answer.");
+    expect(await failure(client().getMessage("m1"))).toMatchObject({ status: 504, kind: "http" });
+  });
+
+  it("an error envelope without error.message uses the status text, keeping the code", async () => {
+    handler = (_req, res) => json(res, 403, { error: { code: "ErrorAccessDenied" } });
+    expect(await failure(client().getMessage("m1"))).toMatchObject({
+      status: 403,
+      code: "ErrorAccessDenied",
+      message: "Forbidden",
+    });
+    handler = (_req, res) => json(res, 404, { error: "not found" });
+    const error = await failure(client().getMessage("m1"));
+    expect(error).toMatchObject({ status: 404, message: "Not Found" });
+    expect(error.code).toBeUndefined();
   });
 
   it("does not retry by itself: a throttled send is one request", async () => {

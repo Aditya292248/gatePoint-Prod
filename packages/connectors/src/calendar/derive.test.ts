@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { deriveFacts, type AnyActionDefinition } from "../types.js";
 import { createEvent, deleteEvent, getEvent, listEvents, updateEvent } from "./actions.js";
-import { guestOf, hoursUntil, startInstant } from "./attendees.js";
+import { guestOf, hoursUntil, isRoom, startInstant } from "./attendees.js";
 import { CalendarApiError } from "./client.js";
 import { FakeCalendarClient } from "./fake.js";
 import {
@@ -357,6 +357,25 @@ describe("calendar.create_event derive", () => {
     expect(createFacts({ attendees: ["bob@mail.acme.com"] })).toMatchObject({ external_attendees: true });
   });
 
+  it("a lookalike suffix is external; a trailing dot is the verified domain itself", () => {
+    expect(createFacts({ attendees: ["cfo@acme.com.evil.io"] })).toMatchObject({
+      attendee_domains: ["acme.com.evil.io"],
+      external_attendees: true,
+      adds_external_attendees: true,
+    });
+    expect(createFacts({ attendees: ["Bob <bob@ACME.com.>"] })).toMatchObject({
+      attendee_domains: ["acme.com"],
+      external_attendees: false,
+    });
+  });
+
+  it("verified domains are normalized the same way, and a verified subdomain does not cover its parent", () => {
+    expect(createFacts({ attendees: ["bob@acme.com"] }, ["ACME.COM."])).toMatchObject({ external_attendees: false });
+    expect(createFacts({ attendees: ["bob@acme.com"] }, ["mail.acme.com"])).toMatchObject({
+      external_attendees: true,
+    });
+  });
+
   it("a recurrence rule makes it recurring; the offset decides when it starts", () => {
     expect(createFacts({ recurrence: ["RRULE:FREQ=WEEKLY;COUNT=4"], timeZone: "America/New_York" })).toMatchObject({
       is_recurring: true,
@@ -459,6 +478,19 @@ describe("guest helpers", () => {
     expect(guestOf('"Bob" <Bob@Bücher.DE>')).toEqual({ key: "bob@xn--bcher-kva.de", domain: "xn--bcher-kva.de" });
     expect(guestOf("bob+x@acme.com")).toEqual({ key: "bob+x@acme.com", domain: "acme.com" });
     expect(guestOf("not an address")).toEqual({ key: "not an address", domain: null });
+  });
+
+  it("only Google's own resource domain makes a flagged attendee a room", () => {
+    expect(isRoom({ email: "Room-4@Resource.Calendar.Google.com", resource: true })).toBe(true);
+    for (const email of [
+      "room@resource.calendar.google.com.evil.example",
+      "room@evil.resource.calendar.google.com",
+      "room@calendar.google.com",
+    ]) {
+      expect(isRoom({ email, resource: true }), email).toBe(false);
+    }
+    // Unflagged, an address on the resource domain is a guest (and an outside one).
+    expect(isRoom({ email: "room@resource.calendar.google.com" })).toBe(false);
   });
 
   it("hours round down, and an event without a start fails closed", () => {

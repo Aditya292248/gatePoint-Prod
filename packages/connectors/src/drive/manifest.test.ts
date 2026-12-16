@@ -194,6 +194,21 @@ describe("argument schemas", () => {
     for (const args of bad) expect(parse("drive.share_file", args).success, JSON.stringify(args)).toBe(false);
   });
 
+  it("share_file grants at most writer: owner and organizer roles are refused for every target", () => {
+    const targets = [
+      { type: "user", emailAddress: "dana@acme.com" },
+      { type: "domain", domain: "acme.com" },
+      { type: "anyone" },
+    ];
+    for (const role of ["owner", "organizer", "fileOrganizer", "Writer", ""]) {
+      for (const target of targets) {
+        expect(parse("drive.share_file", { fileId: "f", ...target, role }).success, `${role} ${target.type}`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
   it("create_file takes one-line names and at most 1 MB of UTF-8", () => {
     expect(parse("drive.create_file", { name: "Notes", content: "" }).data).toMatchObject({ format: "text" });
     expect(parse("drive.create_file", { name: "a\nb", content: "" }).success).toBe(false);

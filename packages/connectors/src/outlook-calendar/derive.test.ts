@@ -375,6 +375,41 @@ describe("outlook_calendar.delete_event derive", () => {
     });
   });
 
+  const upstream = {
+    organizer: { address: "priya@acme.com" },
+    attendees: [{ address: "dan@acme.com", type: "required" }],
+    start: { dateTime: "2026-12-02T10:00:00Z" },
+    type: "singleInstance",
+  };
+  const deleteFacts = (looked: unknown) =>
+    deleteEvent.derive(deleteEvent.args.parse({ eventId: BOARD }), {
+      tenantVerifiedDomains: VERIFIED,
+      upstream: looked,
+    });
+
+  it("an organizer Graph returned without an address counts as external", () => {
+    expect(deleteFacts(upstream)).toMatchObject({ event_has_external_attendees: false, attendee_count: 2 });
+    expect(deleteFacts({ ...upstream, organizer: { address: "" } })).toMatchObject({
+      event_has_external_attendees: true,
+      attendee_domains: ["acme.com"],
+    });
+  });
+
+  it.each([
+    ["an unknown attendee type", { ...upstream, attendees: [{ address: "x@evil.example", type: "chair" }] }],
+    ["no attendee list", { ...upstream, attendees: undefined }],
+    ["no event type", { ...upstream, type: undefined }],
+    ["no organizer field", { ...upstream, organizer: undefined }],
+  ])("refuses lookup data with %s", (_label, looked) => {
+    expect(() => deleteFacts(looked)).toThrow(/looked up first/);
+  });
+
+  it("refuses an event without a readable start rather than call it far away", () => {
+    for (const start of [{}, { dateTime: "soon" }, { date: "2026-13-01" }]) {
+      expect(() => deleteFacts({ ...upstream, start }), JSON.stringify(start)).toThrow(/valid start/);
+    }
+  });
+
   it("reads an all-day event as starting at midnight UTC+14", async () => {
     const { facts } = setup();
     // Quarter-end close is on 2026-12-06: midnight at UTC+14 is 2026-12-05T10:00Z, 98 hours away.
@@ -419,6 +454,39 @@ describe("outlook_calendar.create_event derive", () => {
       is_recurring: true,
       starts_within_hours: 30,
     });
+  });
+
+  const createFacts = (rawArgs: Record<string, unknown>) =>
+    createEvent.derive(
+      createEvent.args.parse({ title: "x", start: "2026-12-03T10:00:00Z", end: "2026-12-03T11:00:00Z", ...rawArgs }),
+      { tenantVerifiedDomains: VERIFIED },
+    );
+
+  it.each([
+    ["DAN@ACME.COM.", false],
+    ["dan+board@acme.com", false],
+    ["bob@mail.acme.com", true],
+    ["x@acme.com.evil.io", true],
+    ["x@evilacme.com", true],
+    ['"dan@acme.com" <x@evil.example>', true],
+  ])("a guest %s is external: %s", (guest, external) => {
+    expect(createFacts({ attendees: ["dan@acme.com", guest] })).toMatchObject({
+      external_attendees: external,
+      adds_external_attendees: external,
+    });
+  });
+
+  it("no guests is internal with a count of zero, and one guest written two ways counts once", () => {
+    expect(createFacts({})).toMatchObject({ attendee_domains: [], external_attendees: false, attendee_count: 0 });
+    expect(createFacts({ attendees: ["Dan <dan@acme.com>", "DAN@Acme.com"] }).attendee_count).toBe(1);
+  });
+
+  it("starts_within_hours reads an offset, and an all-day date as midnight in the earliest zone", () => {
+    expect(createFacts({ start: "2026-12-01T05:30:00-05:00", end: "2026-12-01T06:00:00-05:00" })).toMatchObject({
+      starts_within_hours: 2,
+    });
+    // Tomorrow, all day: midnight at UTC+14 is 10:00Z today, not 16 hours away at UTC midnight.
+    expect(createFacts({ start: "2026-12-02", end: "2026-12-03" }).starts_within_hours).toBe(2);
   });
 
   it("no facts on reads", async () => {
@@ -487,6 +555,14 @@ describe("argument validation", () => {
     bad(createEvent, { ...create, ...tz, recurrence: ["RRULE:FREQ=DAILY", "RRULE:FREQ=WEEKLY"] });
     // A recurring timed event needs its zone, so the series does not drift across DST.
     bad(createEvent, { ...create, recurrence: ["RRULE:FREQ=DAILY"] });
+  });
+
+  it("checks UNTIL against the first occurrence's date in the event's own zone", () => {
+    // 03:00Z on 2026-12-08 is still 2026-12-07 in New York.
+    const late = { ...create, start: "2026-12-08T03:00:00Z", end: "2026-12-08T04:00:00Z" };
+    const rule = ["RRULE:FREQ=DAILY;UNTIL=20261207"];
+    ok(createEvent, { ...late, timeZone: "America/New_York", recurrence: rule });
+    bad(createEvent, { ...late, timeZone: "UTC", recurrence: rule });
   });
 
   it("update needs a change, start and end together, and timeZone only with them", () => {
