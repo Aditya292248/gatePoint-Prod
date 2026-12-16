@@ -1,6 +1,6 @@
 // Argument validation and the facts derive computes. Policies key on these facts ("only these repos",
 // "never the default branch", workflow files), so an argument that slips past them is a policy bypass.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { deriveFacts, derivePolicyInputs, type AnyActionDefinition } from "../types.js";
 import {
@@ -13,6 +13,7 @@ import {
   issueSearchQuery,
   mergePullRequest,
   reviewPullRequest,
+  searchCode,
   searchIssues,
   touchesWorkflows,
   updateIssue,
@@ -414,6 +415,37 @@ describe("the newer actions' facts and arguments", () => {
       ),
     ).rejects.toThrow(/needs the target/);
     expect(client.merges).toHaveLength(0);
+  });
+
+  it("github.search_code: the repository searched, or every one", async () => {
+    const { facts } = setup();
+    expect(await facts(searchCode, { query: "token", repo: "ACME/Web" })).toEqual({
+      repo: "acme/web",
+      searches_all_repos: false,
+    });
+    expect(await facts(searchCode, { query: "token" })).toEqual({ repo: "", searches_all_repos: true });
+  });
+
+  // Required negative case: a scope qualifier in the query would search repositories the repo fact
+  // does not name, past an "Only these repos" rule.
+  it("github.search_code refuses repo:, org: and user: in the query", () => {
+    for (const query of ["token repo:evil/x", "org:acme token", "token -repo:acme/web", "token USER:someone"]) {
+      expect(searchCode.args.safeParse({ query, repo: "acme/web" }).success, query).toBe(false);
+    }
+    expect(searchCode.args.safeParse({ query: "token path:src language:ts" }).success).toBe(true);
+  });
+
+  it("github.search_code returns only hits from the repository named", async () => {
+    const { client } = setup();
+    const ctx = { client, tenantVerifiedDomains: [] };
+    const hits = [
+      { repo: "acme/web", path: "a.ts", sha: "1", htmlUrl: "x" },
+      { repo: "acme/docs", path: "b.md", sha: "2", htmlUrl: "y" },
+    ];
+    const spy = vi.spyOn(client, "searchCode").mockResolvedValue({ totalCount: 2, items: hits });
+    const args = searchCode.args.parse({ query: "token", repo: "Acme/Web" });
+    expect((await searchCode.execute(ctx, args)).items).toEqual([hits[0]]);
+    expect(spy).toHaveBeenCalledWith({ q: "token repo:Acme/Web", perPage: 20, page: 1 });
   });
 
   it("codeSearchQuery scopes to a repository", () => {

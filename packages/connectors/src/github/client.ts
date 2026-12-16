@@ -703,7 +703,7 @@ export class GitHubRestClient implements GitHubClient {
   async getCommitSha(params: GitHubRepoRef & { ref: string }) {
     const json = await this.request(
       "GET",
-      `${repoPath(params)}/commits/${encodeURIComponent(params.ref)}`,
+      `${repoPath(params)}/commits/${encodeSegments(params.ref)}`,
       z.object({ sha: z.string() }),
     );
     return json.sha;

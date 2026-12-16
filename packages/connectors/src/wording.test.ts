@@ -33,13 +33,13 @@ describe("approval descriptions", () => {
   it("the newer GitHub writes say what they do, never a body", () => {
     const update = action(githubConnector, "github.update_issue");
     expect(actionSummary(update, { repo: "acme/web", issueNumber: 41, state: "closed", body: "SECRET" }, null)).toBe(
-      "Close issue #41 in acme/web",
+      "Close issue or pull request #41 in acme/web",
     );
     expect(actionSummary(update, { repo: "acme/web", issueNumber: 41, state: "open" }, null)).toBe(
-      "Reopen issue #41 in acme/web",
+      "Reopen issue or pull request #41 in acme/web",
     );
     expect(actionSummary(update, { repo: "acme/web", issueNumber: 41, labels: ["ui"] }, null)).toBe(
-      "Update issue #41 in acme/web",
+      "Update issue or pull request #41 in acme/web",
     );
     expect(actionPreview(update, { repo: "acme/web", closes_issue: true })).toBe(
       "Update an issue in acme/web · closes it",
@@ -55,15 +55,30 @@ describe("approval descriptions", () => {
 
     // A merge names the base branch GitHub reported when policy decided, never a guess.
     const merge = action(githubConnector, "github.merge_pull_request");
-    expect(
-      actionSummary(merge, { repo: "acme/web", pullNumber: 39 }, { repo: "acme/web", branch: "main", headSha: "abc" }),
-    ).toBe("Merge pull request #39 into acme/web on branch main");
-    expect(actionSummary(merge, { repo: "acme/web", pullNumber: 39 }, null)).toBe(
-      "Merge pull request #39 into acme/web",
+    const target = { repo: "acme/web", branch: "main", headSha: "abc" };
+    expect(actionSummary(merge, { repo: "acme/web", pullNumber: 39, mergeMethod: "merge" }, target)).toBe(
+      "Merge pull request #39 into acme/web on branch main with a merge commit",
     );
+    expect(actionSummary(merge, { repo: "acme/web", pullNumber: 39, mergeMethod: "rebase" }, null)).toBe(
+      "Merge pull request #39 into acme/web by rebasing",
+    );
+    // The reviewer learns the agent wrote the commit message, without the message itself.
+    const written = actionSummary(
+      merge,
+      { repo: "acme/web", pullNumber: 39, mergeMethod: "squash", commitTitle: "SECRET-TITLE", commitMessage: "SECRET" },
+      target,
+    );
+    expect(written).toBe(
+      "Merge pull request #39 into acme/web on branch main by squashing, with a commit message it wrote",
+    );
+    expect(written).not.toContain("SECRET");
     expect(actionPreview(merge, { repo: "acme/web", target_branch: "main", is_default_branch: true })).toBe(
       "Merge a pull request into acme/web on main (the default branch)",
     );
+
+    const search = action(githubConnector, "github.search_code");
+    expect(actionSummary(search, { query: "token" }, null)).toBe("Search code in every repository");
+    expect(actionPreview(search, { repo: "acme/web", searches_all_repos: false })).toBe("Search code in acme/web");
 
     const branch = action(githubConnector, "github.create_branch");
     expect(actionSummary(branch, { repo: "acme/web", branch: "docs/x", from: "release" }, null)).toBe(

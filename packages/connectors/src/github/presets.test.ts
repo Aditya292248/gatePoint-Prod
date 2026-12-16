@@ -47,16 +47,20 @@ describe("which actions offer which presets", () => {
       "github.get_pull_request": ["only_repos"],
       "github.list_branches": ["only_repos"],
       "github.list_commits": ["only_repos"],
-      "github.search_code": [],
+      "github.search_code": ["only_repos"],
       "github.update_issue": ["only_repos", "ask_close_issue"],
       "github.review_pull_request": ["only_repos", "ask_approve_pull"],
       "github.create_branch": ["only_repos"],
       "github.merge_pull_request": ["only_repos", "never_default_branch"],
     });
-    // list_repos and the searches name no single repository, so "only these repos" cannot apply.
+    // list_repos and search_issues name no single repository, so "only these repos" cannot apply.
     expect(listRepos.presets).toBeUndefined();
     expect(searchIssues.presets).toBeUndefined();
-    expect(searchCode.presets).toBeUndefined();
+    // search_code's repo fact is "" for a search of every repository, which the preset's row refuses.
+    const onlyWeb = presetCondition(searchCode, "only_repos", { values: ["acme/web"] });
+    expect(decide(onlyWeb, { repo: "acme/web" })).toBe("allow");
+    expect(decide(onlyWeb, { repo: "" })).toBe("deny");
+    expect(decide(onlyWeb, { repo: "acme/docs" })).toBe("deny");
   });
 
   it("marks the repository fact as canonical owner/name", () => {

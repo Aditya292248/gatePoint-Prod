@@ -391,7 +391,8 @@ describe("issue, pull request, branch, commit and code requests", () => {
     expect(JSON.parse(requests[3].body)).toEqual({ ref: "refs/heads/docs/x", sha: "m1" });
 
     await client().getCommitSha({ ...ref, ref: "feature/x" });
-    expect(requests.at(-1)!.url).toBe("/repos/acme/web/commits/feature%2Fx");
+    // A slashed branch keeps its slashes in the path, as GitHub's own heads/<branch> refs do.
+    expect(requests.at(-1)!.url).toBe("/repos/acme/web/commits/feature/x");
   });
 
   it("lists commits by ref and path, and searches code", async () => {

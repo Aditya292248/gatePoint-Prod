@@ -169,6 +169,9 @@ Repository facts come from GitHub through `lookup` (`GET /repos/{owner}/{repo}`)
 - `touches_workflows` (`commit_file`): the path is under `.github/workflows/`, case-insensitively.
 - `closes_issue` (`update_issue`): the call sets `state` to `closed`.
 - `approves` (`review_pull_request`): the review's event is `APPROVE`.
+- `search_code`: `repo` is the repository named (read from GitHub), or `""` for a search of every
+  repository, which a Block or Ask rule naming repositories also covers; `searches_all_repos` says which.
+  The query may not use `repo:`, `org:` or `user:`, and hits outside the named repository are dropped.
 
 `merge_pull_request`'s target is the repository, the base branch and the head commit GitHub reported when
 policy decided. It merges with that `sha`, so GitHub refuses (409) if the pull request moved, and the

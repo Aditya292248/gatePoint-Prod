@@ -25,11 +25,18 @@ function workflowNote(derived: DerivedFacts): string {
 // The repository a call names, as GitHub resolved it, for actions without a branch.
 const repoPreview = (doing: string) => (derived: DerivedFacts) => `${doing} in ${factsWhere(derived)}`;
 
-// "Close issue #41", "Reopen issue #41" or "Update issue #41", by the state the call sets.
+// "Close #41", "Reopen #41" or "Update #41", by the state the call sets. The number may be an issue or a
+// pull request, so the sentence does not say which.
 function issueChange(args: Readonly<Record<string, unknown>>): string {
   const verb = args.state === "closed" ? "Close" : args.state === "open" ? "Reopen" : "Update";
-  return `${verb} issue #${displayText(args.issueNumber)}`;
+  return `${verb} issue or pull request #${displayText(args.issueNumber)}`;
 }
+
+const MERGE_METHODS: Readonly<Record<string, string>> = {
+  merge: "with a merge commit",
+  squash: "by squashing",
+  rebase: "by rebasing",
+};
 
 const REVIEW_VERBS: Readonly<Record<string, string>> = {
   APPROVE: "Approve",
@@ -95,7 +102,11 @@ export const GITHUB_WORDING = {
       `Review a pull request in ${factsWhere(derived)}${derived.approves === true ? " · approves it" : ""}`,
   },
   mergePullRequest: {
-    summary: (args, target) => `Merge pull request #${displayText(args.pullNumber)} into ${mergeWhere(args, target)}`,
+    // The method, and whether the agent wrote the commit message, but never the message itself.
+    summary: (args, target) =>
+      `Merge pull request #${displayText(args.pullNumber)} into ${mergeWhere(args, target)} ` +
+      (MERGE_METHODS[String(args.mergeMethod)] ?? MERGE_METHODS.merge) +
+      (args.commitTitle !== undefined || args.commitMessage !== undefined ? ", with a commit message it wrote" : ""),
     preview: (derived) => `Merge a pull request into ${factsWhere(derived)}`,
   },
   listBranches: {
@@ -111,5 +122,13 @@ export const GITHUB_WORDING = {
   listCommits: {
     summary: (args) => `List commits in ${displayText(args.repo)}`,
     preview: repoPreview("List commits"),
+  },
+  searchCode: {
+    summary: (args) =>
+      args.repo === undefined ? "Search code in every repository" : `Search code in ${displayText(args.repo)}`,
+    preview: (derived) =>
+      typeof derived.repo === "string" && derived.repo !== ""
+        ? `Search code in ${displayText(derived.repo, 60)}`
+        : "Search code in every repository",
   },
 } satisfies Record<string, ActionWording>;

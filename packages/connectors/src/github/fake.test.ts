@@ -426,7 +426,11 @@ describe("FakeGitHubExecutor: issues, pull requests, branches, commits and code"
       "acme/docs:guides/getting-started.md",
     ]);
     expect(await paths({ query: "mountDashboard", repo: GITHUB_DEMO_DOCS_REPO })).toEqual([]);
-    await expect(github.run("github.search_code", { query: "repo:acme/web" })).rejects.toMatchObject({ status: 422 });
+    // The arguments refuse a scope qualifier; the fake, like GitHub, also needs a word to search for.
+    await expect(github.run("github.search_code", { query: "repo:acme/web" })).rejects.toThrow(/repo argument/);
+    await expect(github.client.searchCode({ q: "path:src", perPage: 10, page: 1 })).rejects.toMatchObject({
+      status: 422,
+    });
   });
 });
 
