@@ -137,6 +137,16 @@ describe.skipIf(!databaseUrl)("hand-written policies without the JSON editor (re
     resetFakeMailboxes();
   });
 
+  describe("GET /v1/dashboard/policies", () => {
+    it("answers 400 for a repeated agent_id", async () => {
+      const response = await request(app)
+        .get("/v1/dashboard/policies?agent_id=a-1&agent_id=b-2")
+        .set(as(t.tokens.viewer));
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe("invalid_request");
+    });
+  });
+
   describe("the JSON policy editor routes are gone", () => {
     it.each([
       ["POST", "/v1/dashboard/policies/generate"],

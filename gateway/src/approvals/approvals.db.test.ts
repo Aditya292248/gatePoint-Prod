@@ -523,6 +523,36 @@ describe.skipIf(!databaseUrl)("approvals: hold, decide and execute once (real da
     expect((await toolCall(pending.tool_call_id)).status).toBe("FAILED");
   });
 
+  it("does not run an approved call that a rule blocks by the time it runs", async () => {
+    Object.assign(approvals, { holdMs: 0 });
+    const { agentId, token } = await askingAgent();
+    const client = await connect(token);
+    const pending = (await forward(client)).structuredContent as { approval_id: string; tool_call_id: string };
+    expect((await approve(pending.tool_call_id)).status).toBe(200);
+    // An admin switches the action to Block while the approved call waits to run.
+    const policy = await prisma.policy.findFirstOrThrow({ where: { tenantId: t.tenantId, agentId } });
+    await prisma.policy.update({
+      where: { id: policy.id },
+      data: { policyJson: { ...(policy.policyJson as Record<string, unknown>), default_effect: "deny" } },
+    });
+
+    Object.assign(approvals, { holdMs: 2_000 });
+    const result = await awaitApproval(client, pending.approval_id);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({ status: "denied", code: "policy_denied" });
+    expect(outbox()).toHaveLength(0);
+    expect(executorCalls).toBe(0);
+    const row = await toolCall(pending.tool_call_id);
+    expect([row.status, row.errorCode]).toEqual(["DENIED", "policy_denied"]);
+    expect(await chainKinds(pending.tool_call_id)).toEqual([
+      "call.requested",
+      "policy.decided",
+      "approval.requested",
+      "approval.decided",
+      "policy.decided",
+    ]);
+  });
+
   it("decide() itself requires REVIEWER (the Slack path has no route guard)", async () => {
     const [toolCallId] = t.toolCallIds;
     const approval = await prisma.approval.findFirstOrThrow({ where: { toolCallId } });

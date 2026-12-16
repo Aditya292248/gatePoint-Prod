@@ -30,7 +30,7 @@ describe.skipIf(!databaseUrl)("tenants without API keys (real database)", () => 
 
   afterAll(async () => {
     if (prisma) {
-      await cleanupTenants(prisma, [seeded?.tenantId, createdTenantId].filter(Boolean));
+      await cleanupTenants(prisma, [seeded?.tenantId, createdTenantId, `${createdTenantId}-race`].filter(Boolean));
       await prisma.$disconnect();
     }
   });
@@ -70,6 +70,30 @@ describe.skipIf(!databaseUrl)("tenants without API keys (real database)", () => 
     expect(response.status).toBe(201);
     expect(response.body).toEqual({ tenant_id: createdTenantId, name: `No key ${createdTenantId}` });
     expect(await prisma.ruleGridCell.count({ where: { tenantId: createdTenantId } })).toBeGreaterThan(0);
+  });
+
+  it("answers 409 to all but one of several concurrent creates of the same tenant", async () => {
+    const tenantId = `${createdTenantId}-race`;
+    const create = () =>
+      request(app)
+        .post("/v1/tenants")
+        .set("X-Root-Admin-Token", ROOT_TOKEN)
+        .send({ tenant_id: tenantId, name: `Race ${tenantId}` });
+
+    const responses = await Promise.all(Array.from({ length: 4 }, create));
+
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409, 409, 409]);
+    expect((await create()).body.error.code).toBe("tenant_exists");
+  });
+
+  it("answers 409 to a new tenant with another tenant's name", async () => {
+    const response = await request(app)
+      .post("/v1/tenants")
+      .set("X-Root-Admin-Token", ROOT_TOKEN)
+      .send({ tenant_id: `${createdTenantId}-dup`, name: seeded.tenantName });
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe("tenant_exists");
   });
 
   it.each([{ api_key_name: "default" }, { expires_in_days: 30 }])(
