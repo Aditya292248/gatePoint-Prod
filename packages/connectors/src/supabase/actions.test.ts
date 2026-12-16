@@ -211,6 +211,20 @@ describe("supabase project tools", () => {
     expect(branch.result).toMatchObject({ project: { ref: SUPABASE_DEMO_BRANCH_REF, name: "feature-invoices" } });
   });
 
+  it("passes on a rate limit, a timeout or an oversized answer instead of reading it as no services", async () => {
+    for (const error of [
+      new SupabaseApiError(429, "Slow down", "rate_limited"),
+      new SupabaseApiError(0, "Supabase did not answer in time.", "timeout"),
+      new SupabaseApiError(200, "Too large", "too_large"),
+    ]) {
+      const client = new FakeSupabaseClient();
+      client.getServiceHealth = async () => {
+        throw error;
+      };
+      await expect(runAction(getProject, ctx(client), { project_ref: SUPABASE_DEMO_PROD_REF })).rejects.toBe(error);
+    }
+  });
+
   it("still shows a project whose services don't answer, but lets a 401 through for a token refresh", async () => {
     const client = new FakeSupabaseClient();
     client.getServiceHealth = async () => {
@@ -260,7 +274,12 @@ describe("supabase project tools", () => {
         expect.objectContaining({ name: "pgcrypto", installed: true, installed_version: "1.3", schema: "extensions" }),
         expect.objectContaining({ name: "plpgsql", installed: true }),
       ],
+      truncated: false,
     });
+    const capped = await runAction(listExtensions, ctx(new FakeSupabaseClient(demoSupabase(), { maxRows: 2 })), {
+      project_ref: SUPABASE_DEMO_PROD_REF,
+    });
+    expect(capped.result).toMatchObject({ extensions: [{ name: "pg_net" }, { name: "pgcrypto" }], truncated: true });
   });
 
   it("lists Storage buckets' settings, never their files", async () => {
@@ -281,7 +300,21 @@ describe("supabase project tools", () => {
     const { result } = await runAction(listEdgeFunctions, ctx(), { project_ref: SUPABASE_DEMO_PROD_REF });
     expect(result).toEqual({
       functions: [expect.objectContaining({ slug: "send-receipt", status: "ACTIVE", version: 4, verify_jwt: true })],
+      truncated: false,
     });
+    const seed = demoSupabase();
+    seed.edgeFunctions[SUPABASE_DEMO_PROD_REF] = Array.from({ length: 50 }, (_, index) => ({
+      ...seed.edgeFunctions[SUPABASE_DEMO_PROD_REF]![0]!,
+      slug: `fn-${index}`,
+      name: `fn-${index}`,
+    }));
+    const capped = await runAction(listEdgeFunctions, ctx(new FakeSupabaseClient(seed, { maxResultBytes: 1_000 })), {
+      project_ref: SUPABASE_DEMO_PROD_REF,
+    });
+    const cut = capped.result as { functions: unknown[]; truncated: boolean };
+    expect(cut.truncated).toBe(true);
+    expect(cut.functions.length).toBeGreaterThan(0);
+    expect(JSON.stringify(cut.functions).length).toBeLessThanOrEqual(1_000);
   });
 
   it("generates TypeScript types for the named schemas, cut at a whole line when too large", async () => {

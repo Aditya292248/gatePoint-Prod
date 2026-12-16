@@ -753,9 +753,10 @@ export const getProject = defineSupabaseAction({
     try {
       services = await ctx.client.getServiceHealth(args.project_ref);
     } catch (error) {
-      // A paused or starting project may not answer for its services; its status above still says why.
-      // A 401 is rethrown so the gateway refreshes the token.
-      if (!(error instanceof SupabaseApiError) || error.status === 401) throw error;
+      // A paused or starting project may not answer for its services; its status above still says
+      // why. Anything else is rethrown: a 401 so the gateway refreshes the token, and a rate limit,
+      // timeout or oversized answer so it reads as what it is, not as a project with no services.
+      if (!(error instanceof SupabaseApiError) || error.kind !== "http" || error.status === 401) throw error;
       services = null;
     }
     return { project: toProjectResult(project), services };
@@ -866,6 +867,7 @@ export const listExtensions = defineSupabaseAction({
         comment: z.string().nullable(),
       }),
     ),
+    truncated: z.boolean(),
   }),
   scopes: [SUPABASE_SCOPES.databaseRead],
   ...projectOnly,
@@ -876,8 +878,8 @@ export const listExtensions = defineSupabaseAction({
   },
   async execute(ctx, args) {
     const extensions = await ctx.client.listExtensions(args.project_ref, args.installed_only ?? false);
-    return {
-      extensions: extensions.map((extension) => ({
+    const capped = capRows(
+      extensions.map((extension) => ({
         name: extension.name,
         installed: extension.installedVersion !== null,
         default_version: extension.defaultVersion,
@@ -885,7 +887,10 @@ export const listExtensions = defineSupabaseAction({
         schema: extension.schema,
         comment: extension.comment,
       })),
-    };
+      ctx.client.limits.maxRows,
+      ctx.client.limits.maxResultBytes,
+    );
+    return { extensions: capped.rows, truncated: capped.truncated };
   },
 });
 
@@ -1073,6 +1078,7 @@ export const listEdgeFunctions = defineSupabaseAction({
         updated_at: z.string().nullable(),
       }),
     ),
+    truncated: z.boolean(),
   }),
   scopes: [SUPABASE_SCOPES.edgeFunctionsRead],
   ...projectOnly,
@@ -1083,8 +1089,8 @@ export const listEdgeFunctions = defineSupabaseAction({
   },
   async execute(ctx, args) {
     const functions = await ctx.client.listEdgeFunctions(args.project_ref);
-    return {
-      functions: functions.map((fn) => ({
+    const capped = capRows(
+      functions.map((fn) => ({
         slug: fn.slug,
         name: fn.name,
         status: fn.status,
@@ -1093,6 +1099,9 @@ export const listEdgeFunctions = defineSupabaseAction({
         created_at: fn.createdAt,
         updated_at: fn.updatedAt,
       })),
-    };
+      ctx.client.limits.maxRows,
+      ctx.client.limits.maxResultBytes,
+    );
+    return { functions: capped.rows, truncated: capped.truncated };
   },
 });

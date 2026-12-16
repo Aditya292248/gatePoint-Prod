@@ -8827,9 +8827,13 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             },
             "type": "array",
           },
+          "truncated": {
+            "type": "boolean",
+          },
         },
         "required": [
           "functions",
+          "truncated",
         ],
         "type": "object",
       },
@@ -8944,9 +8948,13 @@ exports[`toolOutputSchema > matches the snapshot 1`] = `
             },
             "type": "array",
           },
+          "truncated": {
+            "type": "boolean",
+          },
         },
         "required": [
           "extensions",
+          "truncated",
         ],
         "type": "object",
       },
