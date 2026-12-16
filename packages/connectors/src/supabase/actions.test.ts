@@ -1,8 +1,29 @@
 import { describe, expect, it } from "vitest";
 
-import { deriveFacts, runAction } from "../types.js";
-import { capRows, describeTable, listProjects, listTables, queryArgsSchema, runQuery } from "./actions.js";
+import { defaultConditionsFor, defaultEffectFor } from "../defaults.js";
+import { actionOutputSchema, deriveFacts, presetFor, runAction } from "../types.js";
+import {
+  APPLY_MIGRATION_DEFAULT_CONDITIONS,
+  applyMigration,
+  capRows,
+  capText,
+  describeTable,
+  generateTypescriptTypes,
+  getAdvisors,
+  getProject,
+  listEdgeFunctions,
+  listExtensions,
+  listMigrations,
+  listProjects,
+  listStorageBuckets,
+  listTables,
+  migrationArgsSchema,
+  queryArgsSchema,
+  runQuery,
+} from "./actions.js";
+import { SUPABASE_SCOPES, SupabaseApiError } from "./client.js";
 import { FakeSupabaseClient } from "./fake.js";
+import { supabaseConnector } from "./manifest.js";
 import { demoSupabase, SUPABASE_DEMO_BRANCH_REF, SUPABASE_DEMO_PROD_REF } from "./seed.js";
 
 const ctx = (client = new FakeSupabaseClient()) => ({ client, tenantVerifiedDomains: [] });
@@ -175,5 +196,329 @@ describe("capRows", () => {
     expect(capRows(rows, 1, 1_000)).toEqual({ rows: [rows[0]], truncated: true, reason: "row_limit" });
     expect(capRows(rows, 10, 25)).toEqual({ rows: [rows[0]], truncated: true, reason: "size_limit" });
     expect(capRows([], 10, 10)).toEqual({ rows: [], truncated: false, reason: null });
+  });
+});
+
+describe("supabase project tools", () => {
+  it("gets a project with its services' health, judged on the project alone", async () => {
+    const { facts, result } = await runAction(getProject, ctx(), { project_ref: SUPABASE_DEMO_PROD_REF });
+    expect(facts).toEqual({ project_ref: SUPABASE_DEMO_PROD_REF });
+    expect(result).toMatchObject({
+      project: { ref: SUPABASE_DEMO_PROD_REF, status: "ACTIVE_HEALTHY", region: "eu-central-1" },
+      services: expect.arrayContaining([{ name: "db", healthy: true, status: "ACTIVE_HEALTHY", error: null }]),
+    });
+    const branch = await runAction(getProject, ctx(), { project_ref: SUPABASE_DEMO_BRANCH_REF });
+    expect(branch.result).toMatchObject({ project: { ref: SUPABASE_DEMO_BRANCH_REF, name: "feature-invoices" } });
+  });
+
+  it("still shows a project whose services don't answer, but lets a 401 through for a token refresh", async () => {
+    const client = new FakeSupabaseClient();
+    client.getServiceHealth = async () => {
+      throw new SupabaseApiError(503, "Project is paused");
+    };
+    const { result } = await runAction(getProject, ctx(client), { project_ref: SUPABASE_DEMO_PROD_REF });
+    expect(result).toMatchObject({ services: null });
+    client.getServiceHealth = async () => {
+      throw new SupabaseApiError(401, "Unauthorized");
+    };
+    await expect(runAction(getProject, ctx(client), { project_ref: SUPABASE_DEMO_PROD_REF })).rejects.toMatchObject({
+      status: 401,
+    });
+  });
+
+  it("lists migrations newest first, capped by the gateway's row limit", async () => {
+    const { result } = await runAction(listMigrations, ctx(), { project_ref: SUPABASE_DEMO_PROD_REF });
+    expect(result).toEqual({
+      migrations: [
+        { version: "20261101080000", name: "monthly_revenue_view" },
+        { version: "20260201100000", name: "create_orders" },
+        { version: "20260115090000", name: "create_customers" },
+      ],
+      truncated: false,
+    });
+    const capped = await runAction(listMigrations, ctx(new FakeSupabaseClient(demoSupabase(), { maxRows: 1 })), {
+      project_ref: SUPABASE_DEMO_PROD_REF,
+    });
+    expect(capped.result).toMatchObject({ migrations: [{ name: "monthly_revenue_view" }], truncated: true });
+  });
+
+  it("lists extensions, or only the installed ones", async () => {
+    const all = await runAction(listExtensions, ctx(), { project_ref: SUPABASE_DEMO_PROD_REF });
+    expect((all.result as { extensions: { name: string }[] }).extensions.map((e) => e.name)).toEqual([
+      "pg_net",
+      "pgcrypto",
+      "plpgsql",
+      "vector",
+    ]);
+    const installed = await runAction(listExtensions, ctx(), {
+      project_ref: SUPABASE_DEMO_PROD_REF,
+      installed_only: true,
+    });
+    expect(installed.facts).toEqual({ project_ref: SUPABASE_DEMO_PROD_REF });
+    expect(installed.result).toEqual({
+      extensions: [
+        expect.objectContaining({ name: "pgcrypto", installed: true, installed_version: "1.3", schema: "extensions" }),
+        expect.objectContaining({ name: "plpgsql", installed: true }),
+      ],
+    });
+  });
+
+  it("lists Storage buckets' settings, never their files", async () => {
+    const { result } = await runAction(listStorageBuckets, ctx(), { project_ref: SUPABASE_DEMO_PROD_REF });
+    expect(result).toEqual({
+      buckets: [
+        expect.objectContaining({ name: "avatars", public: true, file_size_limit: 1_048_576 }),
+        expect.objectContaining({ name: "invoices", public: false, allowed_mime_types: null }),
+      ],
+      truncated: false,
+    });
+    const empty = await runAction(listStorageBuckets, ctx(), { project_ref: SUPABASE_DEMO_BRANCH_REF });
+    expect(empty.result).toEqual({ buckets: [], truncated: false });
+  });
+
+  it("lists Edge Functions with the edge_functions:read scope alone", async () => {
+    expect(listEdgeFunctions.scopes).toEqual([SUPABASE_SCOPES.edgeFunctionsRead]);
+    const { result } = await runAction(listEdgeFunctions, ctx(), { project_ref: SUPABASE_DEMO_PROD_REF });
+    expect(result).toEqual({
+      functions: [expect.objectContaining({ slug: "send-receipt", status: "ACTIVE", version: 4, verify_jwt: true })],
+    });
+  });
+
+  it("generates TypeScript types for the named schemas, cut at a whole line when too large", async () => {
+    const { facts, result } = await runAction(generateTypescriptTypes, ctx(), {
+      project_ref: SUPABASE_DEMO_PROD_REF,
+      schemas: ["public", "PUBLIC"],
+    });
+    expect(facts).toEqual({ project_ref: SUPABASE_DEMO_PROD_REF, schemas: ["public"] });
+    const types = (result as { types: string }).types;
+    expect(types).toContain("export type Database");
+    expect(types).toMatch(/customers: \{\n\s+Row: \{\n\s+id: number/);
+    expect(types).toContain("total_cents: number | null");
+    const small = await runAction(
+      generateTypescriptTypes,
+      ctx(new FakeSupabaseClient(demoSupabase(), { maxResultBytes: 120 })),
+      {
+        project_ref: SUPABASE_DEMO_PROD_REF,
+      },
+    );
+    const cut = small.result as { types: string; truncated: boolean };
+    expect(cut.truncated).toBe(true);
+    expect(cut.types.endsWith("\n")).toBe(true);
+    expect(Buffer.byteLength(cut.types)).toBeLessThanOrEqual(120);
+  });
+
+  it("gets the security and performance advisors' findings", async () => {
+    const seed = demoSupabase();
+    seed.tables[SUPABASE_DEMO_PROD_REF]!.push({
+      schema: "public",
+      name: "audit_events",
+      kind: "table",
+      rowEstimate: 0,
+      rlsEnabled: false,
+      comment: null,
+      columns: [],
+      rows: [],
+    });
+    const client = new FakeSupabaseClient(seed);
+    const security = await runAction(getAdvisors, ctx(client), {
+      project_ref: SUPABASE_DEMO_PROD_REF,
+      type: "security",
+    });
+    expect(security.facts).toEqual({ project_ref: SUPABASE_DEMO_PROD_REF, advisor_type: "security" });
+    expect(security.result).toEqual({
+      lints: [
+        expect.objectContaining({
+          name: "rls_disabled_in_public",
+          level: "ERROR",
+          metadata: expect.objectContaining({ entity: "public.audit_events" }),
+        }),
+      ],
+      truncated: false,
+    });
+    const performance = await runAction(getAdvisors, ctx(client), {
+      project_ref: SUPABASE_DEMO_PROD_REF,
+      type: "performance",
+    });
+    expect(performance.result).toMatchObject({ lints: [{ name: "no_primary_key" }] });
+    expect(getAdvisors.args.safeParse({ project_ref: SUPABASE_DEMO_PROD_REF, type: "everything" }).success).toBe(false);
+  });
+
+  it("refuses a project the connection was not granted", async () => {
+    for (const action of [getProject, listMigrations, listExtensions, listStorageBuckets, listEdgeFunctions]) {
+      await expect(runAction(action, ctx(), { project_ref: "zzzzzzzzzzzzzzzzzzzz" })).rejects.toThrow(/not granted/);
+    }
+  });
+
+  it("returns no key, secret or password from any Supabase tool", () => {
+    const names: string[] = [];
+    const walk = (schema: unknown) => {
+      if (typeof schema !== "object" || schema === null) return;
+      const properties = (schema as { properties?: Record<string, unknown> }).properties ?? {};
+      for (const [name, inner] of Object.entries(properties)) {
+        names.push(name);
+        walk(inner);
+      }
+      walk((schema as { items?: unknown }).items);
+    };
+    for (const action of supabaseConnector.actions) walk(actionOutputSchema(action));
+    expect(names.length).toBeGreaterThan(20);
+    expect(names.filter((name) => /api_?key|anon_key|service_role|secret|password|token/i.test(name))).toEqual([]);
+  });
+});
+
+describe("supabase.apply_migration", () => {
+  const migrate = (query: string, name = "change_schema", projectRef = SUPABASE_DEMO_BRANCH_REF) => ({
+    project_ref: projectRef,
+    name,
+    query,
+  });
+
+  it("applies the SQL as a named migration, which list_migrations then shows first", async () => {
+    const client = new FakeSupabaseClient();
+    const { facts, result } = await runAction(
+      applyMigration,
+      ctx(client),
+      migrate("create table public.invoices (id bigint primary key, total_cents integer)", "create_invoices"),
+    );
+    expect(facts).toMatchObject({
+      project_ref: SUPABASE_DEMO_BRANCH_REF,
+      is_branch: true,
+      statement_types: ["ddl"],
+      tables: ["public.invoices"],
+      risk_tier: "DESTRUCTIVE",
+    });
+    expect(facts).not.toHaveProperty("row_limit");
+    expect(result).toEqual({
+      project_ref: SUPABASE_DEMO_BRANCH_REF,
+      name: "create_invoices",
+      statement_types: ["ddl"],
+      tables: ["public.invoices"],
+    });
+    expect(client.migrationsApplied).toEqual([
+      expect.objectContaining({ projectRef: SUPABASE_DEMO_BRANCH_REF, name: "create_invoices" }),
+    ]);
+    // A migration goes through the migrations endpoint, not run_query's.
+    expect(client.queries).toEqual([]);
+    const listed = await runAction(listMigrations, ctx(client), { project_ref: SUPABASE_DEMO_BRANCH_REF });
+    expect((listed.result as { migrations: { name: string }[] }).migrations[0]).toMatchObject({
+      name: "create_invoices",
+    });
+  });
+
+  it("knows production from Supabase's branch list", async () => {
+    const facts = await deriveFacts(
+      applyMigration,
+      migrationArgsSchema.parse(
+        migrate("alter table public.orders add column notes text", "notes", SUPABASE_DEMO_PROD_REF),
+      ),
+      ctx(),
+    );
+    expect(facts).toMatchObject({ project_ref: SUPABASE_DEMO_PROD_REF, is_branch: false });
+  });
+
+  it("starts as Ask for every migration, with a DELETE of every row blocked", () => {
+    expect(defaultEffectFor(applyMigration)).toBe("ASK");
+    expect(defaultConditionsFor(applyMigration)).toEqual(APPLY_MIGRATION_DEFAULT_CONDITIONS);
+    expect(APPLY_MIGRATION_DEFAULT_CONDITIONS).toEqual([
+      { field: "derived.deletes_without_where", operator: "equals", value: true, effect: "BLOCK" },
+    ]);
+    // Reads stay Allow.
+    for (const action of [
+      getProject,
+      listMigrations,
+      listExtensions,
+      listStorageBuckets,
+      generateTypescriptTypes,
+      getAdvisors,
+      listEdgeFunctions,
+    ]) {
+      expect(defaultEffectFor(action), action.id).toBe("ALLOW");
+    }
+  });
+
+  it("NEGATIVE: a DROP TABLE has facts no default row matches, so the cell's Ask holds it", async () => {
+    const facts = await deriveFacts(
+      applyMigration,
+      migrationArgsSchema.parse(migrate("drop table public.orders")),
+      ctx(),
+    );
+    expect(facts).toMatchObject({
+      statement_types: ["ddl"],
+      tables: ["public.orders"],
+      deletes_without_where: false,
+      risk_tier: "DESTRUCTIVE",
+    });
+    expect(applyMigration.wording?.flags?.(facts).map((flag) => flag.code)).toEqual(["schema_change"]);
+  });
+
+  it("NEGATIVE: a DELETE with no WHERE inside a migration matches the Block row", async () => {
+    const facts = await deriveFacts(
+      applyMigration,
+      migrationArgsSchema.parse(migrate("alter table public.orders add column notes text; delete from public.orders")),
+      ctx(),
+    );
+    expect(facts).toMatchObject({ deletes_without_where: true, statement_types: ["ddl", "delete"] });
+  });
+
+  it("NEGATIVE: a migration touching auth is seen by the Never these schemas preset", async () => {
+    const facts = await deriveFacts(
+      applyMigration,
+      migrationArgsSchema.parse(
+        migrate(
+          "create trigger on_signup after insert on auth.users for each row execute function public.handle_new_user()",
+        ),
+      ),
+      ctx(),
+    );
+    expect(facts.schemas).toEqual(expect.arrayContaining(["auth"]));
+    const preset = presetFor(applyMigration, {
+      field: "derived.schemas",
+      operator: "contains_any",
+      value: ["auth", "vault"],
+      effect: "BLOCK",
+    });
+    expect(preset?.id).toBe("never_schemas");
+  });
+
+  it("NEGATIVE: refuses unparseable SQL and a bad name before anything is sent", async () => {
+    const client = new FakeSupabaseClient();
+    const parsed = applyMigration.args.safeParse(migrate("CREATE TABEL x ()"));
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.message).toMatch(/not valid PostgreSQL/);
+    expect(applyMigration.args.safeParse(migrate("select 1", "Drop Everything!")).success).toBe(false);
+    await expect(runAction(applyMigration, ctx(client), migrate("CREATE TABEL x ()"))).rejects.toThrow();
+    expect(client.migrationsApplied).toEqual([]);
+  });
+
+  it("offers run_query's presets that fit a migration", () => {
+    expect(applyMigration.presets?.map((preset) => preset.id)).toEqual([
+      "ask_production",
+      "never_statement_kinds",
+      "never_tables",
+      "never_schemas",
+      "only_projects",
+    ]);
+  });
+
+  it("words the approval with the migration's name and SQL", () => {
+    const args = migrate("drop table public.orders", "drop_orders", SUPABASE_DEMO_PROD_REF);
+    expect(applyMigration.wording?.summary?.(args, null)).toBe(
+      `Apply migration drop_orders to project ${SUPABASE_DEMO_PROD_REF}: "drop table public.orders"`,
+    );
+    expect(
+      applyMigration.wording?.preview?.({
+        project_ref: SUPABASE_DEMO_PROD_REF,
+        statement_types: ["ddl"],
+        tables: ["public.orders"],
+      }),
+    ).toBe(`Migrate with ddl on ${SUPABASE_DEMO_PROD_REF} touching public.orders`);
+  });
+});
+
+describe("capText", () => {
+  it("keeps whole lines within the byte limit", () => {
+    expect(capText("a\nb\n", 10)).toEqual({ text: "a\nb\n", truncated: false });
+    expect(capText("aaa\nbbb\nccc", 9)).toEqual({ text: "aaa\nbbb\n", truncated: true });
+    expect(capText("no newline at all", 5)).toEqual({ text: "", truncated: true });
   });
 });
