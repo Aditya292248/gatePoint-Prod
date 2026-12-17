@@ -208,9 +208,10 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
           name: "GitHub",
           description: expect.stringContaining("pull requests"),
           verb_labels: {
-            read: "Read code and issues",
-            create: "Open issues and PRs",
-            send: "Commit files",
+            read: "Read code, issues and PRs",
+            create: "Open issues, PRs, reviews and branches",
+            update: "Update issues",
+            send: "Commit files and merge PRs",
             delete: "Delete branches",
           },
           icon: "github",

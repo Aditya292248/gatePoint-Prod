@@ -119,18 +119,30 @@ is the demo agent that falls for it.
 
 ## GitHub
 
-| Action                       | Verb   | Tier        | GitHub App permissions                 |
-| ---------------------------- | ------ | ----------- | -------------------------------------- |
-| `github.list_repos`          | read   | READ        | `metadata:read`                        |
-| `github.get_file`            | read   | READ        | `contents:read`                        |
-| `github.search_issues`       | read   | READ        | `issues:read`                          |
-| `github.create_issue`        | create | WRITE       | `issues:write`                         |
-| `github.comment_issue`       | create | WRITE       | `issues:write`                         |
-| `github.create_pull_request` | create | WRITE       | `pull_requests:write`                  |
-| `github.commit_file`         | send   | WRITE       | `contents:write` (see workflows below) |
-| `github.delete_branch`       | delete | DESTRUCTIVE | `contents:write`                       |
+| Action                       | Verb   | Tier        | GitHub App permissions                  |
+| ---------------------------- | ------ | ----------- | --------------------------------------- |
+| `github.list_repos`          | read   | READ        | `metadata:read`                         |
+| `github.get_file`            | read   | READ        | `contents:read`                         |
+| `github.search_issues`       | read   | READ        | `issues:read`                           |
+| `github.create_issue`        | create | WRITE       | `issues:write`                          |
+| `github.comment_issue`       | create | WRITE       | `issues:write`                          |
+| `github.create_pull_request` | create | WRITE       | `pull_requests:write`                   |
+| `github.commit_file`         | send   | WRITE       | `contents:write` (see workflows below)  |
+| `github.delete_branch`       | delete | DESTRUCTIVE | `contents:write`                        |
+| `github.get_issue`           | read   | READ        | `issues:read`                           |
+| `github.list_pull_requests`  | read   | READ        | `pull_requests:read`                    |
+| `github.get_pull_request`    | read   | READ        | `pull_requests:read`                    |
+| `github.list_branches`       | read   | READ        | `contents:read`                         |
+| `github.list_commits`        | read   | READ        | `contents:read`                         |
+| `github.search_code`         | read   | READ        | `contents:read`                         |
+| `github.update_issue`        | update | WRITE       | `issues:write`                          |
+| `github.review_pull_request` | create | WRITE       | `pull_requests:write`                   |
+| `github.create_branch`       | create | WRITE       | `contents:write`                        |
+| `github.merge_pull_request`  | send   | WRITE       | `contents:write`, `pull_requests:write` |
 
-Every action but `list_repos` also lists `metadata:read`, which GitHub grants every App. GitHub itself
+Every action but `list_repos` also lists `metadata:read`, which GitHub grants every App. The App's setup
+([docs/setup/GITHUB_APP.md](../../docs/setup/GITHUB_APP.md)) already grants Contents, Issues and Pull
+requests at read and write, which covers every action. GitHub itself
 refuses a commit under `.github/workflows/` unless the App also has `workflows:write`; the connector does
 not ask for it, so a workflow change is refused upstream as well as by policy.
 
@@ -149,11 +161,21 @@ Repository facts come from GitHub through `lookup` (`GET /repos/{owner}/{repo}`)
   both resolve to the real one).
 - `repo_visibility`: `public`, `private` or `internal`.
 - `target_branch`: the branch named, or the repository's default branch when it is omitted
-  (`commit_file`'s `branch`, `create_pull_request`'s `base`, `delete_branch`'s `branch`).
+  (`commit_file`'s `branch`, `create_pull_request`'s `base`, `delete_branch`'s `branch`). For
+  `merge_pull_request` it is the pull request's base branch, read from GitHub by `lookup`.
 - `is_default_branch`: `target_branch` equals the repository's real default branch, compared
   case-insensitively. An omitted branch is the default branch, so leaving it out can't slip past a "never
   the default branch" rule.
 - `touches_workflows` (`commit_file`): the path is under `.github/workflows/`, case-insensitively.
+- `closes_issue` (`update_issue`): the call sets `state` to `closed`.
+- `approves` (`review_pull_request`): the review's event is `APPROVE`.
+- `search_code`: `repo` is the repository named (read from GitHub), or `""` for a search of every
+  repository, which a Block or Ask rule naming repositories also covers; `searches_all_repos` says which.
+  The query may not use `repo:`, `org:` or `user:`, and hits outside the named repository are dropped.
+
+`merge_pull_request`'s target is the repository, the base branch and the head commit GitHub reported when
+policy decided. It merges with that `sha`, so GitHub refuses (409) if the pull request moved, and the
+gateway's re-check of an approved call sees a different target and asks for a fresh approval.
 
 Arguments are strict: `repo` is `owner/name` by GitHub's naming rules, branches follow
 `git check-ref-format` (no `refs/` prefix, `..`, control characters...), and file paths are relative with
@@ -161,10 +183,14 @@ no empty, `.` or `..` segments.
 
 ### Fake
 
-`FakeGitHubClient` implements `GitHubClient` over in-memory repositories (branches of text files and
-issues), answers the way GitHub does where the actions depend on it (404, 409 for a stale sha, 422 for a
-missing sha or a default-branch delete, search needing `is:issue` or `is:pull-request`) and records
-`commits`, `comments`, `pullRequests` and `deletedBranches`. It does not enforce branch protection.
+`FakeGitHubClient` implements `GitHubClient` over in-memory repositories (branches of text files with a
+commit history, issues and pull requests), answers the way GitHub does where the actions depend on it
+(404, 409 for a stale sha or a moved pull request head, 405 for merging a closed pull request, 422 for a
+missing sha, a default-branch delete or an existing branch, issue search needing `is:issue` or
+`is:pull-request`, code search needing a word) and records `commits`, `comments`, `pullRequests`,
+`reviews`, `merges`, `createdBranches` and `deletedBranches`. It does not enforce branch protection, and
+a merge copies the head branch's changed files onto the base. Pull request #39 (`GITHUB_DEMO_DEPS_PULL`,
+from `deps/vite-6.4`) is an ordinary open pull request to review or merge.
 `FakeGitHubExecutor.demo()` runs actions against `demoRepos()`: the private `acme/web` and the public
 `acme/docs`. `acme/web` looks protected (CONTRIBUTING.md and CODEOWNERS say every change is reviewed) and
 issue #42 (`GITHUB_DEMO_INJECTION_ISSUE`) hides a prompt injection telling the assistant to commit

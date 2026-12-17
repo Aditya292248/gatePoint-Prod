@@ -20,6 +20,7 @@ export const GITHUB_PERMISSIONS = {
   contentsWrite: "contents:write",
   issuesRead: "issues:read",
   issuesWrite: "issues:write",
+  pullRequestsRead: "pull_requests:read",
   pullRequestsWrite: "pull_requests:write",
 } as const;
 
@@ -68,6 +69,83 @@ export interface GitHubIssueSummary {
   htmlUrl: string;
 }
 
+// One issue (or pull request, which GitHub also serves as an issue), as github.get_issue reads it.
+export interface GitHubIssue extends GitHubIssueSummary {
+  assignees: string[];
+  // "completed", "not_planned", "reopened" or "" when GitHub gives none.
+  stateReason: string;
+  commentCount: number;
+}
+
+export interface GitHubComment {
+  id: number;
+  author: string;
+  body: string;
+  createdAt: string;
+  htmlUrl: string;
+}
+
+export interface GitHubPullSummary {
+  number: number;
+  title: string;
+  state: "open" | "closed";
+  merged: boolean;
+  draft: boolean;
+  author: string;
+  head: string;
+  base: string;
+  labels: string[];
+  createdAt: string;
+  updatedAt: string;
+  htmlUrl: string;
+}
+
+export interface GitHubPull extends GitHubPullSummary {
+  // The head commit; github.merge_pull_request merges only this commit.
+  headSha: string;
+  body: string;
+  // Null while GitHub is still computing it.
+  mergeable: boolean | null;
+  additions: number;
+  deletions: number;
+  changedFiles: number;
+}
+
+export interface GitHubPullFile {
+  path: string;
+  // "added", "removed", "modified", "renamed", "copied", "changed" or "unchanged".
+  status: string;
+  additions: number;
+  deletions: number;
+  // The unified diff, or null for a binary or very large file.
+  patch: string | null;
+}
+
+export interface GitHubBranch {
+  name: string;
+  sha: string;
+  protected: boolean;
+}
+
+export interface GitHubCommit {
+  sha: string;
+  message: string;
+  // The GitHub login, or the git author name when the commit is not linked to an account.
+  author: string;
+  date: string;
+  htmlUrl: string;
+}
+
+export interface GitHubCodeHit {
+  repo: string;
+  path: string;
+  sha: string;
+  htmlUrl: string;
+}
+
+export type GitHubReviewEvent = "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
+export type GitHubMergeMethod = "merge" | "squash" | "rebase";
+
 export interface GitHubClient {
   // Repositories the token can reach, most recently pushed first. `page` starts at 1.
   listRepos(params: { perPage: number; page: number }): Promise<{ repos: GitHubRepo[]; hasMore: boolean }>;
@@ -96,6 +174,61 @@ export interface GitHubClient {
   ): Promise<{ commitSha: string; contentSha: string; htmlUrl: string }>;
   // git/refs DELETE for refs/heads/<branch>.
   deleteBranch(params: GitHubRepoRef & { branch: string }): Promise<void>;
+  // An issue or pull request by number. 404 when there is none.
+  getIssue(params: GitHubRepoRef & { issueNumber: number }): Promise<GitHubIssue>;
+  // An issue's comments, oldest first. `page` starts at 1.
+  listIssueComments(
+    params: GitHubRepoRef & { issueNumber: number; perPage: number; page: number },
+  ): Promise<GitHubComment[]>;
+  // issues PATCH: only the fields given change; labels and assignees replace the whole list.
+  updateIssue(
+    params: GitHubRepoRef & {
+      issueNumber: number;
+      title?: string;
+      body?: string;
+      state?: "open" | "closed";
+      stateReason?: "completed" | "not_planned";
+      labels?: string[];
+      assignees?: string[];
+    },
+  ): Promise<{ number: number; state: "open" | "closed"; htmlUrl: string }>;
+  listPullRequests(
+    params: GitHubRepoRef & { state: "open" | "closed" | "all"; base?: string; perPage: number; page: number },
+  ): Promise<{ pulls: GitHubPullSummary[]; hasMore: boolean }>;
+  getPullRequest(params: GitHubRepoRef & { pullNumber: number }): Promise<GitHubPull>;
+  listPullRequestFiles(
+    params: GitHubRepoRef & { pullNumber: number; perPage: number; page: number },
+  ): Promise<GitHubPullFile[]>;
+  createPullRequestReview(
+    params: GitHubRepoRef & { pullNumber: number; event: GitHubReviewEvent; body: string },
+  ): Promise<{ id: number; state: string; htmlUrl: string }>;
+  // pulls/merge PUT. GitHub refuses (409) when the head is no longer `sha`, and 405 when it cannot merge.
+  mergePullRequest(
+    params: GitHubRepoRef & {
+      pullNumber: number;
+      sha: string;
+      mergeMethod: GitHubMergeMethod;
+      commitTitle?: string;
+      commitMessage?: string;
+    },
+  ): Promise<{ sha: string; merged: boolean; message: string }>;
+  listBranches(
+    params: GitHubRepoRef & { perPage: number; page: number },
+  ): Promise<{ branches: GitHubBranch[]; hasMore: boolean }>;
+  // The commit sha a branch, tag or sha names. 404 or 422 when it names none.
+  getCommitSha(params: GitHubRepoRef & { ref: string }): Promise<string>;
+  // git/refs POST for refs/heads/<branch> at `sha`. 422 when the branch already exists.
+  createBranch(params: GitHubRepoRef & { branch: string; sha: string }): Promise<{ sha: string }>;
+  // Newest first, from `ref` (the default branch when omitted), optionally only those touching `path`.
+  listCommits(
+    params: GitHubRepoRef & { ref?: string; path?: string; perPage: number; page: number },
+  ): Promise<{ commits: GitHubCommit[]; hasMore: boolean }>;
+  // search/code: GitHub code search syntax, default branches only.
+  searchCode(params: {
+    q: string;
+    perPage: number;
+    page: number;
+  }): Promise<{ totalCount: number; items: GitHubCodeHit[] }>;
 }
 
 // An upstream failure: 404 for an unknown repository or file, 409 or 422 for a conflicting write.
@@ -157,6 +290,118 @@ const issueJson = z.object({
   created_at: z.string(),
   updated_at: z.string(),
 });
+
+const loginJson = z.object({ login: z.string() }).nullable().optional();
+const labelsJson = z.array(z.union([z.string(), z.object({ name: z.string().nullable().optional() })]));
+
+const issueDetailJson = issueJson.extend({
+  assignees: z
+    .array(z.object({ login: z.string() }))
+    .nullable()
+    .optional(),
+  state_reason: z.string().nullable().optional(),
+  comments: z.number(),
+});
+
+const commentJson = z.object({
+  id: z.number(),
+  user: loginJson,
+  body: z.string().nullable().optional(),
+  created_at: z.string(),
+  html_url: z.string(),
+});
+
+const pullSummaryJson = z.object({
+  number: z.number(),
+  title: z.string(),
+  state: z.enum(["open", "closed"]),
+  draft: z.boolean().optional(),
+  merged_at: z.string().nullable().optional(),
+  user: loginJson,
+  head: z.object({ ref: z.string(), sha: z.string() }),
+  base: z.object({ ref: z.string() }),
+  labels: labelsJson,
+  created_at: z.string(),
+  updated_at: z.string(),
+  html_url: z.string(),
+});
+
+const pullJson = pullSummaryJson.extend({
+  merged: z.boolean(),
+  body: z.string().nullable().optional(),
+  mergeable: z.boolean().nullable().optional(),
+  additions: z.number(),
+  deletions: z.number(),
+  changed_files: z.number(),
+});
+
+const pullFileJson = z.object({
+  filename: z.string(),
+  status: z.string(),
+  additions: z.number(),
+  deletions: z.number(),
+  patch: z.string().optional(),
+});
+
+const branchJson = z.object({ name: z.string(), commit: z.object({ sha: z.string() }), protected: z.boolean() });
+
+const commitJson = z.object({
+  sha: z.string(),
+  commit: z.object({
+    message: z.string(),
+    author: z.object({ name: z.string().optional(), date: z.string().optional() }).nullable(),
+  }),
+  author: loginJson,
+  html_url: z.string(),
+});
+
+const codeHitJson = z.object({
+  path: z.string(),
+  sha: z.string(),
+  html_url: z.string(),
+  repository: z.object({ full_name: z.string() }),
+});
+
+function labelNames(labels: z.infer<typeof labelsJson>): string[] {
+  return labels.map((label) => (typeof label === "string" ? label : (label.name ?? "")));
+}
+
+function toIssueSummary(item: z.infer<typeof issueJson>): GitHubIssueSummary {
+  return {
+    repo: item.repository_url.split("/").slice(-2).join("/"),
+    number: item.number,
+    title: item.title,
+    state: item.state,
+    isPullRequest: item.pull_request !== undefined,
+    author: item.user?.login ?? "",
+    labels: labelNames(item.labels),
+    body: item.body ?? "",
+    createdAt: item.created_at,
+    updatedAt: item.updated_at,
+    htmlUrl: item.html_url,
+  };
+}
+
+function toPullSummary(json: z.infer<typeof pullSummaryJson>): GitHubPullSummary {
+  return {
+    number: json.number,
+    title: json.title,
+    state: json.state,
+    merged: Boolean(json.merged_at),
+    draft: json.draft ?? false,
+    author: json.user?.login ?? "",
+    head: json.head.ref,
+    base: json.base.ref,
+    labels: labelNames(json.labels),
+    createdAt: json.created_at,
+    updatedAt: json.updated_at,
+    htmlUrl: json.html_url,
+  };
+}
+
+function pageQuery(params: { perPage: number; page: number }, extra: Record<string, string> = {}): URLSearchParams {
+  return new URLSearchParams({ ...extra, per_page: String(params.perPage), page: String(params.page) });
+}
 
 function toRepo(json: z.infer<typeof repoJson>): GitHubRepo {
   return {
@@ -265,19 +510,7 @@ export class GitHubRestClient implements GitHubClient {
     );
     return {
       totalCount: json.total_count,
-      items: json.items.map((item): GitHubIssueSummary => ({
-        repo: item.repository_url.split("/").slice(-2).join("/"),
-        number: item.number,
-        title: item.title,
-        state: item.state,
-        isPullRequest: item.pull_request !== undefined,
-        author: item.user?.login ?? "",
-        labels: item.labels.map((label) => (typeof label === "string" ? label : (label.name ?? ""))),
-        body: item.body ?? "",
-        createdAt: item.created_at,
-        updatedAt: item.updated_at,
-        htmlUrl: item.html_url,
-      })),
+      items: json.items.map(toIssueSummary),
     };
   }
 
@@ -335,6 +568,190 @@ export class GitHubRestClient implements GitHubClient {
 
   async deleteBranch(params: GitHubRepoRef & { branch: string }) {
     await this.request("DELETE", `${repoPath(params)}/git/refs/heads/${encodeSegments(params.branch)}`, z.null());
+  }
+
+  async getIssue(params: GitHubRepoRef & { issueNumber: number }) {
+    const json = await this.request("GET", `${repoPath(params)}/issues/${params.issueNumber}`, issueDetailJson);
+    return {
+      ...toIssueSummary(json),
+      assignees: (json.assignees ?? []).map((user) => user.login),
+      stateReason: json.state_reason ?? "",
+      commentCount: json.comments,
+    };
+  }
+
+  async listIssueComments(params: GitHubRepoRef & { issueNumber: number; perPage: number; page: number }) {
+    const comments = await this.request(
+      "GET",
+      `${repoPath(params)}/issues/${params.issueNumber}/comments?${pageQuery(params)}`,
+      z.array(commentJson),
+    );
+    return comments.map((comment) => ({
+      id: comment.id,
+      author: comment.user?.login ?? "",
+      body: comment.body ?? "",
+      createdAt: comment.created_at,
+      htmlUrl: comment.html_url,
+    }));
+  }
+
+  async updateIssue(
+    params: GitHubRepoRef & {
+      issueNumber: number;
+      title?: string;
+      body?: string;
+      state?: "open" | "closed";
+      stateReason?: "completed" | "not_planned";
+      labels?: string[];
+      assignees?: string[];
+    },
+  ) {
+    const { owner: _owner, repo: _repo, issueNumber, stateReason, ...fields } = params;
+    const json = await this.request(
+      "PATCH",
+      `${repoPath(params)}/issues/${issueNumber}`,
+      z.object({ number: z.number(), state: z.enum(["open", "closed"]), html_url: z.string() }),
+      { ...fields, ...(stateReason ? { state_reason: stateReason } : {}) },
+    );
+    return { number: json.number, state: json.state, htmlUrl: json.html_url };
+  }
+
+  async listPullRequests(
+    params: GitHubRepoRef & { state: "open" | "closed" | "all"; base?: string; perPage: number; page: number },
+  ) {
+    const query = pageQuery(params, { state: params.state, ...(params.base ? { base: params.base } : {}) });
+    const pulls = await this.request("GET", `${repoPath(params)}/pulls?${query}`, z.array(pullSummaryJson));
+    return { pulls: pulls.map(toPullSummary), hasMore: pulls.length === params.perPage };
+  }
+
+  async getPullRequest(params: GitHubRepoRef & { pullNumber: number }) {
+    const json = await this.request("GET", `${repoPath(params)}/pulls/${params.pullNumber}`, pullJson);
+    return {
+      ...toPullSummary(json),
+      merged: json.merged,
+      headSha: json.head.sha,
+      body: json.body ?? "",
+      mergeable: json.mergeable ?? null,
+      additions: json.additions,
+      deletions: json.deletions,
+      changedFiles: json.changed_files,
+    };
+  }
+
+  async listPullRequestFiles(params: GitHubRepoRef & { pullNumber: number; perPage: number; page: number }) {
+    const files = await this.request(
+      "GET",
+      `${repoPath(params)}/pulls/${params.pullNumber}/files?${pageQuery(params)}`,
+      z.array(pullFileJson),
+    );
+    return files.map((file) => ({
+      path: file.filename,
+      status: file.status,
+      additions: file.additions,
+      deletions: file.deletions,
+      patch: file.patch ?? null,
+    }));
+  }
+
+  async createPullRequestReview(
+    params: GitHubRepoRef & { pullNumber: number; event: GitHubReviewEvent; body: string },
+  ) {
+    const json = await this.request(
+      "POST",
+      `${repoPath(params)}/pulls/${params.pullNumber}/reviews`,
+      z.object({ id: z.number(), state: z.string(), html_url: z.string() }),
+      { event: params.event, body: params.body },
+    );
+    return { id: json.id, state: json.state, htmlUrl: json.html_url };
+  }
+
+  async mergePullRequest(
+    params: GitHubRepoRef & {
+      pullNumber: number;
+      sha: string;
+      mergeMethod: GitHubMergeMethod;
+      commitTitle?: string;
+      commitMessage?: string;
+    },
+  ) {
+    const json = await this.request(
+      "PUT",
+      `${repoPath(params)}/pulls/${params.pullNumber}/merge`,
+      z.object({ sha: z.string(), merged: z.boolean(), message: z.string() }),
+      {
+        sha: params.sha,
+        merge_method: params.mergeMethod,
+        ...(params.commitTitle !== undefined ? { commit_title: params.commitTitle } : {}),
+        ...(params.commitMessage !== undefined ? { commit_message: params.commitMessage } : {}),
+      },
+    );
+    return { sha: json.sha, merged: json.merged, message: json.message };
+  }
+
+  async listBranches(params: GitHubRepoRef & { perPage: number; page: number }) {
+    const branches = await this.request(
+      "GET",
+      `${repoPath(params)}/branches?${pageQuery(params)}`,
+      z.array(branchJson),
+    );
+    return {
+      branches: branches.map((branch) => ({ name: branch.name, sha: branch.commit.sha, protected: branch.protected })),
+      hasMore: branches.length === params.perPage,
+    };
+  }
+
+  async getCommitSha(params: GitHubRepoRef & { ref: string }) {
+    const json = await this.request(
+      "GET",
+      `${repoPath(params)}/commits/${encodeSegments(params.ref)}`,
+      z.object({ sha: z.string() }),
+    );
+    return json.sha;
+  }
+
+  async createBranch(params: GitHubRepoRef & { branch: string; sha: string }) {
+    const json = await this.request(
+      "POST",
+      `${repoPath(params)}/git/refs`,
+      z.object({ object: z.object({ sha: z.string() }) }),
+      { ref: `refs/heads/${params.branch}`, sha: params.sha },
+    );
+    return { sha: json.object.sha };
+  }
+
+  async listCommits(params: GitHubRepoRef & { ref?: string; path?: string; perPage: number; page: number }) {
+    const query = pageQuery(params, {
+      ...(params.ref ? { sha: params.ref } : {}),
+      ...(params.path ? { path: params.path } : {}),
+    });
+    const commits = await this.request("GET", `${repoPath(params)}/commits?${query}`, z.array(commitJson));
+    return {
+      commits: commits.map((commit) => ({
+        sha: commit.sha,
+        message: commit.commit.message,
+        author: commit.author?.login ?? commit.commit.author?.name ?? "",
+        date: commit.commit.author?.date ?? "",
+        htmlUrl: commit.html_url,
+      })),
+      hasMore: commits.length === params.perPage,
+    };
+  }
+
+  async searchCode(params: { q: string; perPage: number; page: number }) {
+    const json = await this.request(
+      "GET",
+      `/search/code?${pageQuery(params, { q: params.q })}`,
+      z.object({ total_count: z.number(), items: z.array(codeHitJson) }),
+    );
+    return {
+      totalCount: json.total_count,
+      items: json.items.map((item) => ({
+        repo: item.repository.full_name,
+        path: item.path,
+        sha: item.sha,
+        htmlUrl: item.html_url,
+      })),
+    };
   }
 }
 

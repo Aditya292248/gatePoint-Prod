@@ -1,5 +1,5 @@
-// The GitHub condition presets: "Only these repos", "Ask before targeting the default branch" and
-// "Ask before changing workflow files". A preset's label says what the row it adds does: "Ask
+// The GitHub condition presets: "Only these repos", "Ask before targeting the default branch", "Ask
+// before changing workflow files", "Ask before closing an issue" and "Ask before approving a pull request". A preset's label says what the row it adds does: "Ask
 // before ..." for an ASK row, and wording that refuses ("Only", "Never", "Block") only for a BLOCK
 // row (presets.test.ts checks every preset). Each one is an ordinary grid condition row on a fact the gateway derives from GitHub itself
 // (see actions.ts), so an agent cannot get around it by misspelling the repository or leaving the
@@ -57,4 +57,28 @@ export const WORKFLOW_FILES_PRESET: ConditionPreset = {
   value: true,
   effect: "ASK",
   sentences: sentencesFor("changing a GitHub Actions workflow"),
+};
+
+// A call that closes an issue or pull request, which notifies everyone watching it.
+export const CLOSE_ISSUE_PRESET: ConditionPreset = {
+  id: "ask_close_issue",
+  label: "Ask before closing an issue",
+  description: "Holds an update that closes an issue or pull request until someone approves it.",
+  field: "derived.closes_issue",
+  operator: "equals",
+  value: true,
+  effect: "ASK",
+  sentences: sentencesFor("closing an issue or pull request"),
+};
+
+// An approving review, which can count toward the reviews a protected branch requires.
+export const APPROVE_PULL_PRESET: ConditionPreset = {
+  id: "ask_approve_pull",
+  label: "Ask before approving a pull request",
+  description: "Holds a review that approves a pull request until someone approves it.",
+  field: "derived.approves",
+  operator: "equals",
+  value: true,
+  effect: "ASK",
+  sentences: sentencesFor("approving a pull request"),
 };
