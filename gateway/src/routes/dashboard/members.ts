@@ -36,9 +36,12 @@ import {
   inviteStatus,
   resendWorkspaceInvite,
   revokeWorkspaceInvite,
+  workspaceInviteEmail,
   workspaceInviteLink,
 } from "../../portal/workspaceInvites";
 import { prisma } from "../../prisma";
+import { emailConfigured, sendEmail } from "../../services/email";
+import { logger } from "../../lib/logger";
 import { normalizeAccountEmail } from "../../utils/accountEmail";
 import { signedInUser } from "./shared";
 
@@ -77,11 +80,62 @@ function inviteJson(invite: WorkspaceInvite, now: Date) {
   };
 }
 
-/** The link is returned once (creating or resending): only its hash is stored. */
-const issuedJson = (issued: { invite: WorkspaceInvite; secret: string }, now: Date) => ({
-  invite: inviteJson(issued.invite, now),
-  link: workspaceInviteLink(getConfig().webAppUrl, issued.secret, issued.invite.email),
-});
+type Issued = { invite: WorkspaceInvite; secret: string };
+type Sender = { tenantName: string; inviterName: string };
+
+/**
+ * Invitation emails (new and resent) a workspace sends in a day; past it, admins send the links
+ * themselves. Anyone can get a workspace by signing up, so without a cap one could mail anyone, at
+ * will, from the gateway's sending domain.
+ */
+const MAX_INVITE_EMAILS_PER_DAY = 50;
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Read before the invitation is created, so a failure here cannot lose its one-time link. */
+async function inviteSender(tenantId: string, userId: string): Promise<Sender> {
+  const [tenant, inviter] = await Promise.all([
+    prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { name: true } }),
+    prisma.portalUser.findUniqueOrThrow({ where: { id: userId }, select: { displayName: true, email: true } }),
+  ]);
+  return { tenantName: tenant.name, inviterName: inviter.displayName ?? inviter.email };
+}
+
+/**
+ * Emails the invitation's link to the invited address. False when it did not go out: sending is not
+ * configured (the email is logged instead), the workspace reached its daily cap, or sending failed,
+ * so the admin sends the link themselves.
+ */
+async function emailInvite(issued: Issued, link: string, sender: Sender, now: Date): Promise<boolean> {
+  try {
+    // Counts this invitation's own audit row, written in the transaction that issued it.
+    const sentToday = await prisma.auditLog.count({
+      where: {
+        tenantId: issued.invite.tenantId,
+        eventType: { in: ["member.invited", "member.invite_resent"] },
+        timestamp: { gt: new Date(now.getTime() - DAY_MS) },
+      },
+    });
+    if (sentToday > MAX_INVITE_EMAILS_PER_DAY) {
+      logger.warn({ inviteId: issued.invite.id }, "Invitation not emailed: this workspace's daily cap is reached");
+      return false;
+    }
+    await sendEmail(workspaceInviteEmail({ invite: issued.invite, link, ...sender }));
+  } catch (err) {
+    logger.error({ err, inviteId: issued.invite.id }, "Emailing a workspace invitation failed");
+    return false;
+  }
+  return emailConfigured();
+}
+
+/** The link is also returned once (creating or resending): only its hash is stored. */
+async function issuedJson(issued: Issued, now: Date, sender: Sender) {
+  const link = workspaceInviteLink(getConfig().webAppUrl, issued.secret, issued.invite.email);
+  return {
+    invite: inviteJson(issued.invite, now),
+    link,
+    email_sent: await emailInvite(issued, link, sender, now),
+  };
+}
 
 async function membershipOr404(db: Prisma.TransactionClient, tenantId: string, userId: string) {
   const membership = await db.tenantMembership.findUnique({ where: { tenantId_userId: { tenantId, userId } } });
@@ -289,6 +343,7 @@ router.post(
         "This Gatepoint does not accept sign-ups from this address, so it cannot be invited.",
       );
     }
+    const sender = await inviteSender(tenant.id, actorId);
     const now = new Date();
     const issued = await prisma.$transaction(async (tx) => {
       const created = await createWorkspaceInvite(
@@ -307,7 +362,7 @@ router.post(
       });
       return created;
     });
-    res.status(201).json(issuedJson(issued, now));
+    res.status(201).json(await issuedJson(issued, now, sender));
   }),
 );
 
@@ -319,6 +374,7 @@ router.post(
     const tenant = tenantOf(req);
     const actorId = signedInUser(tenant, "Resending an invitation");
     const payload = resendSchema.parse(req.body ?? {});
+    const sender = await inviteSender(tenant.id, actorId);
     const now = new Date();
     const issued = await prisma.$transaction(async (tx) => {
       const resent = await resendWorkspaceInvite(tx, tenant.id, req.params.inviteId, payload.expires_in_days, now);
@@ -333,7 +389,7 @@ router.post(
       });
       return resent;
     });
-    res.json(issuedJson(issued, now));
+    res.json(await issuedJson(issued, now, sender));
   }),
 );
 

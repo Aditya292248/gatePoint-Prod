@@ -73,6 +73,8 @@ describe.skipIf(!databaseUrl)("workspace invitations and members (real database)
     const email = `new-${unique()}@example.test`;
     const { id, secret, body } = await inviteOk(email, { role: "REVIEWER" });
     expect(body.link).toContain("#workspace_invite=");
+    // No RESEND_API_KEY here: the email is only logged, so the admin sends the link.
+    expect(body.email_sent).toBe(false);
     expect(body.invite).toMatchObject({ email, role: "REVIEWER", status: "pending" });
     // Only the hash is stored.
     const stored = await prisma.workspaceInvite.findUniqueOrThrow({ where: { id } });

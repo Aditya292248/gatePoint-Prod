@@ -10,6 +10,7 @@ handlers. `index.ts` mounts the modules below in this order.
 | `../mcp/router.ts`         | `/mcp` (MCP streamable HTTP; mounted by `app.ts` before `health.ts`)                            | MCP clients (grant/OAuth token) |
 | `health.ts`                | `/health`, `/healthz`, `/readyz`                                                                | Load balancers, Docker          |
 | `portal.ts`                | `/v1/portal/signup`, `/login`, `/logout`                                                        | Web UI (sign-in and sign-out)   |
+| `portalEmail.ts`           | `/v1/portal/verify-email[/resend]`, `/password-reset[/confirm]` (emailed links)                 | Web UI (verify and reset pages) |
 | `portalGoogle.ts`          | `/v1/portal/google/start`, `/callback` (302 redirects)                                          | Browser (Sign in with Google)   |
 | `portalInvites.ts`         | `/v1/portal/invites/lookup`, `/accept` (workspace invitations)                                  | Web UI (join page)              |
 | `tenants.ts`               | `POST /v1/tenants`                                                                              | Operators (root admin token)    |

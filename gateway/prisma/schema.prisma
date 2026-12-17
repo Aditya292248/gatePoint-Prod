@@ -292,13 +292,39 @@ model PortalUser {
   // The Google account (OIDC `sub`) this user signs in with, once linked or created by Google sign-in.
   googleSub    String?            @unique
   displayName  String?
+  // When the person opened a verification or password-reset link sent to this address (accounts
+  // older than email verification were marked as of their creation). Signing in with a password
+  // needs it on a gateway that sends email (portal/emailTokens.ts); Google sign-in does not.
+  emailVerifiedAt DateTime?
   createdAt    DateTime           @default(now())
   memberships  TenantMembership[]
+  emailTokens  EmailToken[]
   sessions     PortalSession[]
   personalAccessTokens PortalPersonalAccessToken[]
   connections  Connection[]
   oauthStates  OAuthState[]
   agentGrants  AgentUserGrant[]
+}
+
+enum EmailTokenPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+// A link emailed to a user (portal/emailTokens.ts): single use, short-lived, only sha256(secret) stored.
+model EmailToken {
+  id        String            @id @default(cuid())
+  userId    String
+  user      PortalUser        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   EmailTokenPurpose
+  tokenHash String            @unique
+  // Where the web app goes after verifying (a same-origin path), as sign-up asked.
+  returnTo  String?
+  createdAt DateTime          @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  @@index([userId, purpose, createdAt])
 }
 
 model TenantMembership {
