@@ -8,7 +8,7 @@
  * approved argsHash (else args_mismatch), and for an action whose facts are read upstream, the facts
  * and resolved target read again must equal the ones the reviewer saw (else facts_changed). The call
  * then writes to that approved target without resolving it again, so a change upstream after this
- * check cannot move the write.
+ * check cannot move the write. If the tenant's rules now block the call, it is denied (policy_denied).
  *
  * If the process dies between the claim and the recorded outcome, the row stays EXECUTING and is
  * never retried: the sweeper (sweeper.ts) marks it OUTCOME_UNKNOWN.
@@ -22,18 +22,22 @@ import {
   type FactDeclaration,
 } from "@gatepoint/connectors";
 import { canonicalize } from "json-canonicalize";
-import type { LoadedPolicy } from "@gatepoint/policy";
+import { evaluatePolicies, type EvaluationResult, type LoadedPolicy } from "@gatepoint/policy";
 import { ApprovalKind, ApprovalStatus, ConnectionStatus, ToolCallStatus, type ToolCall } from "@prisma/client";
 
+import { appendDecision, CHAIN_TX_OPTIONS } from "../audit/chain";
 import type { Logger } from "../lib/logger";
 import { APPROVAL_EXPIRED, DENIED_BY_REVIEWER } from "./decide";
+import { notifyApproval } from "./listener";
 import { storedDerivedFacts, storedTarget } from "./summary";
 import { loadActivePolicies } from "../policies/load";
 import { prisma } from "../prisma";
+import { AUDIT_EVENTS, logAuditEvent } from "../services/auditLog";
 import type { ClientFactoryOverrides } from "../pipeline/connectorRegistry";
 import { connectorRegistry } from "../pipeline/connectors";
 import { TOO_MANY_PENDING_APPROVALS } from "../pipeline/approvalCap";
 import {
+  decisionMetadata,
   derivePolicyFacts,
   hashArgs,
   INTERNAL_FAILURE,
@@ -167,6 +171,18 @@ export async function executeApprovedCall(
     requestPayload,
     policies,
   } = prepared;
+  // The rules may have changed while the call waited: a call they now block does not run.
+  const evaluation = evaluatePolicies(policies, {
+    tenantId: call.tenantId,
+    agentId: call.agentId,
+    userId: call.userId,
+    toolId: action.id,
+    phase: "request",
+    payload: requestPayload,
+  });
+  if (evaluation.decision.effect === "deny") {
+    return denyApprovedCall(call, action.id, approvalId, evaluation, log);
+  }
   const outcome = await runUpstream({
     action,
     args,
@@ -195,6 +211,47 @@ export async function executeApprovedCall(
     log,
     approvalId,
   });
+}
+
+async function denyApprovedCall(
+  call: Claimed,
+  actionId: string,
+  approvalId: string,
+  evaluation: EvaluationResult,
+  log: Logger,
+): Promise<ExecuteActionResult> {
+  const decision = decisionMetadata(evaluation);
+  const reason = evaluation.decision.reason ?? `Decided by policy: ${evaluation.decision.effect}`;
+  await prisma.$transaction(async (tx) => {
+    await tx.toolCall.update({
+      where: { id: call.id },
+      data: {
+        status: ToolCallStatus.DENIED,
+        errorCode: "policy_denied",
+        errorMessage: reason,
+        completedAt: new Date(),
+      },
+    });
+    await appendDecision(tx, {
+      tenantId: call.tenantId,
+      kind: "policy.decided",
+      payload: { toolCallId: call.id, approvalId, phase: "request", ...decision },
+    });
+    await notifyApproval(tx, approvalId);
+  }, CHAIN_TX_OPTIONS);
+  await logAuditEvent(
+    AUDIT_EVENTS.CONNECTOR_ACTION_DENIED,
+    {
+      tenantId: call.tenantId,
+      agentId: call.agentId,
+      userId: call.userId,
+      success: true,
+      metadata: { toolCallId: call.id, actionId, approvalId, decision },
+    },
+    {},
+  );
+  log.info({ policy: decision.policyIdentifier, rule: decision.ruleId }, "Approved call denied by a current rule");
+  return { status: "denied", phase: "request", code: "policy_denied", reason, toolCallId: call.id, actionId };
 }
 
 type Prepared =
