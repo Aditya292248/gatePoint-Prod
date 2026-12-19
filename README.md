@@ -26,7 +26,7 @@ The agent follows [`docs/setup/AGENT_SETUP.md`](docs/setup/AGENT_SETUP.md): it c
 | [`web-ui/`](web-ui/)                           | React + Vite dashboard for connections, permissions, agents, approvals and the audit log.                                |
 | [`scripts/setup/`](scripts/setup/)             | Setup helpers the [agent setup guide](docs/setup/AGENT_SETUP.md) runs.                                                   |
 | [`examples/`](examples/)                       | Demo MCP agents (`inbox-agent`, `repo-agent`) that the gateway's rules stop.                                             |
-| [`docs/`](docs/)                               | Deployment, demo, connector, webhook and legacy-database guides.                                                         |
+| [`docs/`](docs/)                               | Deployment, demo, connector, webhook, Code Mode and legacy-database guides.                                              |
 
 The project was originally called Conduit. Code, headers, environment variables and npm package names now use Gatepoint. See [Migrating from Conduit](#migrating-from-conduit).
 
@@ -250,6 +250,8 @@ claude mcp add --transport http gatepoint http://localhost:3000/mcp --header "Au
 ```
 
 `tools/list` shows the actions the agent's connector policies do not block outright (Gmail: `gmail_search_messages`, `gmail_get_message`, `gmail_create_draft`, `gmail_forward`; GitHub: the `github_*` tools above) for every app this gateway can connect, whether or not the user has connected it yet: clients such as claude.ai fetch the list once, when the connector is added, so it must not depend on the order in which the user adds Gatepoint and connects their apps. An app whose provider is not configured is listed only as far as an ACTIVE connection the user already holds grants it. Calling a tool without an ACTIVE connection that grants its scopes answers `connection_required` with a link to Connections, and runs nothing. Every `tools/call` goes through `executeAction`, so a hidden tool called by name is still denied. A call that needs approval returns `{ "status": "approval_pending", "approval_id": "..." }` without running. `GET /v1/dashboard/agents/<agentId>/grants` lists your grants (an ADMIN sees everyone's) and `DELETE /v1/dashboard/agents/<agentId>/grants/<grantId>` revokes one (the owner or an ADMIN); a revoked or unknown token gets `401` with `WWW-Authenticate: Bearer`.
+
+Agents that call tools from code, such as Cloudflare Code Mode, can shorten the approval hold with a request `_meta` key and read each error's status from its last line: see [`docs/code-mode.md`](docs/code-mode.md).
 
 ### Connect Claude, ChatGPT or Claude Code with one URL
 
