@@ -2,7 +2,7 @@ import { API_BASE_URL } from '../config';
 import { csrfHeaders } from '../utils/adminToken';
 import { safeReturnTo } from '../utils/returnTo';
 
-/** What /v1/portal/login and /v1/portal/signup answer. */
+/** What /v1/portal/login, /v1/portal/verify-email and (on a gateway without email) /v1/portal/signup answer. */
 export interface PortalAuthResponse {
   tenant_id: string;
   tenant_name: string;
@@ -12,6 +12,29 @@ export interface PortalAuthResponse {
   expires_at: string;
   /** The return_to that was sent, normalized; only present when it passed the gateway's checks. */
   return_to?: string;
+}
+
+/**
+ * What /v1/portal/signup answers on a gateway that sends email, whether or not the address had an
+ * account: nobody is signed in until the emailed link is opened.
+ */
+export interface VerificationSent {
+  status: 'verification_sent';
+  email: string;
+}
+
+export const isVerificationSent = (body: object): body is VerificationSent =>
+  (body as { status?: unknown }).status === 'verification_sent';
+
+/** A refusal from the gateway, with its code (e.g. email_not_verified). */
+export class AuthApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'AuthApiError';
+  }
 }
 
 const handleResponse = async <T = unknown>(response: Response): Promise<T> => {
@@ -28,9 +51,13 @@ const handleResponse = async <T = unknown>(response: Response): Promise<T> => {
   }
 
   // The gateway answers { error: { code, message } }.
-  const body = data as { error?: { message?: unknown }; message?: unknown } | null;
+  const body = data as { error?: { code?: unknown; message?: unknown }; message?: unknown } | null;
   const message = body?.error?.message ?? body?.message;
-  throw new Error(typeof message === 'string' && message ? message : text || 'Request failed');
+  const code = body?.error?.code;
+  throw new AuthApiError(
+    typeof code === 'string' ? code : 'request_failed',
+    typeof message === 'string' && message ? message : text || 'Request failed',
+  );
 };
 
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -59,7 +86,7 @@ export const authApi = {
       return_to: payload.returnTo,
       invitation: payload.invitation,
     });
-    return handleResponse<PortalAuthResponse>(response);
+    return handleResponse<PortalAuthResponse | VerificationSent>(response);
   },
   async login(payload: { tenantId?: string; email: string; password: string; returnTo?: string }) {
     const response = await post('/v1/portal/login', {
@@ -69,6 +96,21 @@ export const authApi = {
       return_to: payload.returnTo,
     });
     return handleResponse<PortalAuthResponse>(response);
+  },
+  /** Opens the link emailed at sign-up, with the password the account was created with: confirms the address and signs in. */
+  async verifyEmail(token: string, password: string) {
+    return handleResponse<PortalAuthResponse>(await post('/v1/portal/verify-email', { token, password }));
+  },
+  /** Emails a new confirmation link. The gateway answers the same whether or not one was sent. */
+  async resendVerification(email: string, returnTo?: string) {
+    await handleResponse(await post('/v1/portal/verify-email/resend', { email, return_to: safeReturnTo(returnTo) }));
+  },
+  /** Emails a link to choose a new password. The gateway answers the same whether or not one was sent. */
+  async requestPasswordReset(email: string) {
+    await handleResponse(await post('/v1/portal/password-reset', { email }));
+  },
+  async resetPassword(token: string, password: string) {
+    await handleResponse(await post('/v1/portal/password-reset/confirm', { token, password }));
   },
   /**
    * Where "Continue with Google" navigates (not fetched: it is a chain of redirects). An unsafe
@@ -91,6 +133,11 @@ export const authApi = {
     await handleResponse(response);
   },
 };
+
+/** The token in an emailed link's fragment, such as "#token=gpet_...", which the browser never sends to a server. */
+export function emailTokenFromHash(hash: string): string | undefined {
+  return new URLSearchParams(hash.replace(/^#/, '')).get('token')?.trim() || undefined;
+}
 
 /** An operator's sign-up invitation: its secret, and the address it was issued for when the link says. */
 export type SignupInvitation = { secret: string; email?: string };

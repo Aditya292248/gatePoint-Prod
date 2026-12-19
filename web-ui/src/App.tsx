@@ -26,6 +26,8 @@ const MyPermissionsPage = lazy(() =>
   import('./app/pages/people/PersonPermissionsPage').then((module) => ({ default: module.MyPermissionsPage })),
 );
 const JoinWorkspacePage = lazy(() => import('./pages/JoinWorkspacePage'));
+const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
 
 /** Sends an old address to the page that replaced it, keeping the query (the gateway's Slack callback adds one). */
 function Moved({ to }: { to: string }) {
@@ -42,6 +44,8 @@ export function AppRoutes() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/connect/consent" element={<ConsentPage />} />
         <Route path="/join" element={<JoinWorkspacePage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/demo" element={<DemoWelcome />} />
         <Route
           element={

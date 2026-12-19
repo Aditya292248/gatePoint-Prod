@@ -71,6 +71,12 @@ if (!config.vault.configured) {
   );
 }
 
+if (!config.email) {
+  logger.warn(
+    "RESEND_API_KEY is not set: emails are logged instead of sent, new accounts are not asked to confirm their address, and invitations are shared by link only.",
+  );
+}
+
 // Callbacks follow PUBLIC_BASE_URL; one on another host than the web UI cannot see the session.
 {
   const warning = callbackHostWarning(process.env, config.oauth.publicBaseUrl, config.webAppUrl);

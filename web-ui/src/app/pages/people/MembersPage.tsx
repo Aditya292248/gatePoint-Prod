@@ -1,6 +1,7 @@
 // /workspace/people: who is in the workspace. Everyone sees the members; admins also invite people
-// (the gateway sends no email, so the new link is shown once to copy and send), resend or revoke
-// invitations, change roles and remove members. Each member links to their effective permissions.
+// (the gateway emails the link, and it is also shown once to copy, for when the email did not go out),
+// resend or revoke invitations, change roles and remove members. Each member links to their effective
+// permissions.
 import React, { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { UserPlus } from 'lucide-react';
@@ -126,10 +127,17 @@ const MembersPage: React.FC = () => {
           <InviteForm onIssued={onIssued} />
           {issued ? (
             <div className="border-t border-gp-line px-5 py-4 max-md:px-4">
-              <p className="mb-2 text-sm text-gp-fg-2">
-                Send this link to {issued.invite.email}. It works once and only for that address, and it is shown only
-                now.
-              </p>
+              {issued.emailSent ? (
+                <p role="status" className="mb-2 text-sm text-gp-fg-2">
+                  <span className="font-medium text-gp-fg-1">Invitation emailed to {issued.invite.email}.</span> You can
+                  also send them this link yourself. It works once and only for that address, and it is shown only now.
+                </p>
+              ) : (
+                <p className="mb-2 text-sm text-gp-fg-2">
+                  The invitation was not emailed. Send this link to {issued.invite.email}. It works once and only for
+                  that address, and it is shown only now.
+                </p>
+              )}
               <CopyField value={issued.link} label={`Copy the invitation link for ${issued.invite.email}`} />
             </div>
           ) : null}

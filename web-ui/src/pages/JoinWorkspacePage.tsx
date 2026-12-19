@@ -4,11 +4,13 @@
 // - Signed in: "Join <workspace>" accepts it for the signed-in account (the gateway checks the
 //   address is the invited one) and switches to that workspace.
 // - Signed out: a password sign-up that joins the workspace instead of creating one, or "Sign in"
-//   (which comes back here).
+//   (which comes back here). On a gateway that sends email, the new account confirms its address
+//   from the emailed link first, which then signs it in to the workspace.
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import CheckEmail from '../components/auth/CheckEmail';
 import { useAuth } from '../context/AuthContext';
-import { rememberedSignupInvitation } from '../services/authApi';
+import { isVerificationSent, rememberedSignupInvitation, type VerificationSent } from '../services/authApi';
 import {
   ROLE_LABELS,
   acceptInvite,
@@ -52,6 +54,7 @@ const JoinWorkspacePage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [checkEmail, setCheckEmail] = useState<string | null>(null);
 
   useEffect(() => {
     if (!workspaceInviteFromHash(window.location.hash)) return;
@@ -74,11 +77,18 @@ const JoinWorkspacePage: React.FC = () => {
     navigate('/my-permissions', { replace: true });
   };
 
-  const run = async (work: () => Promise<JoinedWorkspace>) => {
+  const run = async (work: () => Promise<JoinedWorkspace | VerificationSent>) => {
     setBusy(true);
     setError(null);
     try {
-      joined(await work());
+      const result = await work();
+      if (isVerificationSent(result)) {
+        // Kept for this tab: the same answer comes for an address that already has an account,
+        // whose owner signs in and comes back here to accept.
+        setCheckEmail(result.email);
+        return;
+      }
+      joined(result);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not join. Try again.');
     } finally {
@@ -87,7 +97,9 @@ const JoinWorkspacePage: React.FC = () => {
   };
 
   let body: React.ReactNode;
-  if (!secret) {
+  if (checkEmail) {
+    body = <CheckEmail email={checkEmail} />;
+  } else if (!secret) {
     body = <p className="text-gray-300">This page needs the invitation link your admin sent you.</p>;
   } else if (!invite) {
     body = error ? null : <p className="text-gray-400">Checking the invitation…</p>;
