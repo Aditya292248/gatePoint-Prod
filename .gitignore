@@ -3,6 +3,7 @@ dist/
 .env
 .env.*
 !.env.example
+!.env.e2e.example
 *.local
 
 # Editor directories and files
@@ -16,3 +17,8 @@ dist/
 
 # Local files written by scripts/setup (demo account and agent token)
 .gatepoint/
+
+# End-to-end smoke test (e2e/): the saved GitHub session and Playwright's output
+e2e/.auth/
+e2e/test-results/
+e2e/playwright-report/

@@ -4,6 +4,7 @@ packages:
   - packages/*
   - scripts/setup
   - examples/*
+  - e2e
 
 # pnpm 10 skips dependency install scripts unless listed here.
 onlyBuiltDependencies:
