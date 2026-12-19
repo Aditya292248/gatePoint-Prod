@@ -202,6 +202,60 @@ describe("requests", () => {
       ["PUT", `/v4/spreadsheets/${ID}/values/Customers!G2:G3`],
     ]);
   });
+
+  // A stand-in spreadsheet with one tab: the tab list, then `values` for every read, then a write's answer.
+  function oneTab(title: string, values: unknown): UpstreamHandler {
+    return (req, res) => {
+      if (req.method === "GET" && !req.url.includes("/values/")) {
+        return json(res, 200, {
+          spreadsheetId: ID,
+          properties: { title: "Acme" },
+          sheets: [{ properties: { title, gridProperties: { rowCount: 100, columnCount: 10 } } }],
+        });
+      }
+      if (req.method === "GET") return json(res, 200, { range: "x", values });
+      json(res, 200, { updatedRange: "x", updatedRows: 1, updatedColumns: 1, updatedCells: 1 });
+    };
+  }
+
+  it("a tab named with &, #, /, ? and unicode stays one path segment, so the write lands on that tab", async () => {
+    const title = "R&D #2/Q? – Größe";
+    handler = oneTab(title, []);
+    await runAction(
+      updateRange,
+      { client: client(), tenantVerifiedDomains: [] },
+      { spreadsheetId: ID, range: "'r&d #2/q? – größe'!B2", values: [["x"]] },
+    );
+    const put = requests[2]!;
+    const url = new URL(put.url, "http://x");
+    expect(put.method).toBe("PUT");
+    expect(put.url).not.toContain("#");
+    expect(decodeURIComponent(url.pathname)).toBe(`/v4/spreadsheets/${ID}/values/'${title}'!B2`);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ valueInputOption: "USER_ENTERED" });
+    expect(JSON.parse(put.body).range).toBe(`'${title}'!B2`);
+  });
+
+  it("a cell holding 0 or FALSE is data: writing over it overwrites", async () => {
+    handler = oneTab("Customers", [[0], [false]]);
+    const { facts } = await runAction(
+      updateRange,
+      { client: client(), tenantVerifiedDomains: [] },
+      { spreadsheetId: ID, range: "Customers!A1", values: [[null], ["x"]] },
+    );
+    expect(facts).toMatchObject({ overwrites_nonempty: true });
+  });
+
+  it("a lookup read in an unexpected shape fails the call before anything is written", async () => {
+    handler = oneTab("Customers", [[null]]);
+    await expect(
+      runAction(
+        updateRange,
+        { client: client(), tenantVerifiedDomains: [] },
+        { spreadsheetId: ID, range: "Customers!A1", values: [["x"]] },
+      ),
+    ).rejects.toMatchObject({ status: 502, kind: "network" });
+    expect(requests.map((r) => r.method)).toEqual(["GET", "GET"]);
+  });
 });
 
 describe("errors", () => {
@@ -227,6 +281,24 @@ describe("errors", () => {
     });
     handler = (_req, res) => googleError(res, 403, "The caller does not have permission", "forbidden");
     await expect(client().getSpreadsheet({ spreadsheetId: ID })).rejects.toMatchObject({ status: 403, kind: "http" });
+  });
+
+  it("rateLimitExceeded and quotaExceeded 403s are rate limits; 401, 409 and 503 keep their status", async () => {
+    for (const reason of ["rateLimitExceeded", "quotaExceeded"]) {
+      handler = (_req, res) => googleError(res, 403, "Slow down", reason);
+      await expect(client().getSpreadsheet({ spreadsheetId: ID }), reason).rejects.toMatchObject({
+        status: 429,
+        kind: "rate_limited",
+      });
+    }
+    for (const status of [401, 409, 503]) {
+      handler = (_req, res) => googleError(res, status, `Sheets said ${status}`);
+      await expect(client().getSpreadsheet({ spreadsheetId: ID }), String(status)).rejects.toMatchObject({
+        status,
+        kind: "http",
+        message: `Sheets said ${status}`,
+      });
+    }
   });
 
   it("falls back to the status text for a body that is not JSON, and keeps messages short", async () => {

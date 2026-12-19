@@ -4,7 +4,7 @@ import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { deriveFacts } from "../types.js";
+import { deriveFacts, runAction } from "../types.js";
 import { json, startUpstream, stopUpstream, type RecordedRequest } from "../testServer.js";
 import { driveShareFile } from "./actions.js";
 import { createDriveClient, DriveApiError, DriveRestClient, driveSearchQuery } from "./client.js";
@@ -131,6 +131,25 @@ describe("requests", () => {
     expect(driveSearchQuery({ text: "  " })).toBe("trashed = false");
   });
 
+  it("a trailing backslash or a quote in the search text cannot close the literal early", () => {
+    expect(driveSearchQuery({ text: "x\\" })).toBe(
+      "trashed = false and (name contains 'x\\\\' or fullText contains 'x\\\\')",
+    );
+    const literal = "'\\' or trashed = true or name contains \\''";
+    expect(driveSearchQuery({ text: "' or trashed = true or name contains '" })).toBe(
+      `trashed = false and (name contains ${literal} or fullText contains ${literal})`,
+    );
+  });
+
+  it("sends unicode and &, #, +, % in the search text inside the one q parameter; an empty answer is no files", async () => {
+    handler = (_req, res) => json(res, 200, {});
+    await expect(client().searchFiles({ text: "Größe & #1 + 50% 東京", pageSize: 5 })).resolves.toEqual({ files: [] });
+    expect(requests[0].query.get("q")).toBe(
+      "trashed = false and (name contains 'Größe & #1 + 50% 東京' or fullText contains 'Größe & #1 + 50% 東京')",
+    );
+    expect(requests[0].query.get("pageSize")).toBe("5");
+  });
+
   it("reads every page of permissions", async () => {
     handler = (req, res) =>
       req.query.get("pageToken") === "p2"
@@ -244,6 +263,33 @@ describe("requests", () => {
     );
     expect(facts).toMatchObject({ shares_externally: false, makes_public: true, file_owned_by_user: true });
   });
+  it("a domain permission Drive returns without its domain counts as public", async () => {
+    handler = (req, res) =>
+      req.path.endsWith("/permissions")
+        ? json(res, 200, { permissions: [{ id: "d1", type: "domain", role: "reader" }] })
+        : json(res, 200, FILE);
+    const facts = await deriveFacts(
+      driveShareFile,
+      driveShareFile.args.parse({ fileId: "1abc", type: "user", emailAddress: "dana@acme.com" }),
+      { client: createDriveClient({ baseUrl, getAccessToken: () => "t" }), tenantVerifiedDomains: ["acme.com"] },
+    );
+    expect(facts).toMatchObject({ shares_externally: false, makes_public: true });
+  });
+
+  it("a permission type the client does not know fails share_file's lookup: no facts, no share", async () => {
+    handler = (req, res) =>
+      req.path.endsWith("/permissions")
+        ? json(res, 200, { permissions: [{ id: "p1", type: "audience", role: "reader" }] })
+        : json(res, 200, FILE);
+    await expect(
+      runAction(
+        driveShareFile,
+        { client: createDriveClient({ baseUrl, getAccessToken: () => "t" }), tenantVerifiedDomains: ["acme.com"] },
+        { fileId: "1abc", type: "user", emailAddress: "dana@acme.com" },
+      ),
+    ).rejects.toMatchObject({ status: 502, kind: "network" });
+    expect(requests.some((r) => r.method === "POST")).toBe(false);
+  });
 });
 
 describe("errors", () => {
@@ -275,6 +321,25 @@ describe("errors", () => {
     ] as const) {
       handler = (_req, res) => googleError(res, status, "Slow down", reason);
       await expect(client().getFile("1abc")).rejects.toMatchObject({ status: 429, kind: "rate_limited" });
+    }
+  });
+
+  it("quotaExceeded is a rate limit too; other 403s, 401, 409 and 5xx keep their status as http errors", async () => {
+    handler = (_req, res) => googleError(res, 403, "Quota exceeded", "quotaExceeded");
+    await expect(client().getFile("1abc")).rejects.toMatchObject({ status: 429, kind: "rate_limited" });
+    for (const [status, reason] of [
+      [403, "domainPolicy"],
+      [403, "forbidden"],
+      [401, "authError"],
+      [409, "conflict"],
+      [503, "backendError"],
+    ] as const) {
+      handler = (_req, res) => googleError(res, status, `Drive said ${reason}`, reason);
+      await expect(client().getFile("1abc"), reason).rejects.toMatchObject({
+        status,
+        kind: "http",
+        message: `Drive said ${reason}`,
+      });
     }
   });
 

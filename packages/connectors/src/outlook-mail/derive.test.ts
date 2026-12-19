@@ -117,6 +117,35 @@ describe("outlook_mail.forward derive", () => {
     expect(forwardFacts({ to: ["dan@acme.com"] }, { verified: [] }).external_recipients).toBe(true);
   });
 
+  it("a trailing dot or uppercase on a verified domain is still that domain", () => {
+    expect(forwardFacts({ to: ["dan@ACME.COM."], cc: ['"Dan" <dan@acme.com.>'] })).toMatchObject({
+      recipient_domains: ["acme.com"],
+      external_recipients: false,
+      recipient_count: 1,
+    });
+  });
+
+  it.each([
+    ["a prefix lookalike", "x@evilacme.com"],
+    ["the verified domain as a subdomain of another", "x@acme.com.evil.io"],
+    ["a single-label host", "x@acme"],
+    ["another TLD", "x@acme.co"],
+  ])("%s in Bcc, behind an internal To and Cc, is external", (_label, outsider) => {
+    const facts = forwardFacts({ to: ["dan@acme.com"], cc: ["maya@acme.com"], bcc: [outsider] });
+    expect(facts).toMatchObject({ external_recipients: true, recipient_count: 3 });
+    expect(facts.recipient_domains).toContain(outsider.split("@")[1]);
+  });
+
+  it("fails closed when the looked-up attachment count is not a whole number", () => {
+    const args = forward.args.parse({ messageId: "m1", to: ["dan@acme.com"] });
+    for (const upstream of [null, { attachmentCount: "2" }, { attachmentCount: 1.5 }, { count: 2 }]) {
+      expect(
+        () => forward.derive(args, { tenantVerifiedDomains: VERIFIED, upstream }),
+        JSON.stringify(upstream),
+      ).toThrow(/looked up first/);
+    }
+  });
+
   it("reports the attachment count lookup read from the original", () => {
     expect(forwardFacts({ to: ["dan@acme.com"] }, { attachmentCount: 2 })).toMatchObject({
       has_attachments: true,
@@ -234,8 +263,31 @@ describe("outlook_mail.delete_message derive", () => {
     });
   });
 
+  it("a subdomain, lookalike or empty sender is external, and an uppercase verified one is not", () => {
+    for (const sender of ["billing@mail.acme.com", "ceo@acme.com.evil.io", "ceo@evilacme.com", ""]) {
+      expect(deleteMessage.derive(args, ctx(sender)).external_sender, sender).toBe(true);
+    }
+    expect(deleteMessage.derive(args, ctx("DAN@ACME.COM."))).toMatchObject({
+      sender_domain: "acme.com",
+      external_sender: false,
+    });
+  });
+
   it("fails closed when lookup did not run", () => {
     expect(() => deleteMessage.derive(args, { tenantVerifiedDomains: VERIFIED })).toThrow(/looked up first/);
+  });
+
+  it("fails closed when the looked-up message is in the wrong shape", () => {
+    for (const upstream of [
+      { attachmentCount: 0 },
+      { sender: 5, attachmentCount: 0 },
+      { sender: "dan@acme.com" },
+      { sender: "dan@acme.com", attachmentCount: -1 },
+    ]) {
+      expect(() => deleteMessage.derive(args, { tenantVerifiedDomains: VERIFIED, upstream })).toThrow(
+        /looked up first/,
+      );
+    }
   });
 
   it("lookup reads the demo injection's sender from the mailbox", async () => {

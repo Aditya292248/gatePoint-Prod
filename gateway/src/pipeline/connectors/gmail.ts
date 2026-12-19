@@ -73,6 +73,10 @@ export function gmailUpstreamFailure(error: unknown): UpstreamFailure | undefine
     return { code: "upstream_timeout", message: error.message };
   }
   if (error instanceof GmailApiError) {
+    // Still 401 after the REST client refreshed the token: Google no longer accepts this connection.
+    if (error.status === 401) {
+      return { code: "connection_required", message: "Gmail rejected the connection's token; reconnect Google." };
+    }
     return { code: "upstream_error", message: error.message };
   }
   return undefined;

@@ -217,6 +217,26 @@ describe("FakeGmailExecutor", () => {
     expect((search as { messages: unknown[] }).messages).toEqual([]);
   });
 
+  it("get_message cuts the body at 50,000 characters and says so", async () => {
+    const client = new FakeGmailClient();
+    const seed = (id: string, length: number) => ({
+      id,
+      from: "a@partner.example",
+      to: ["priya@acme.com"],
+      subject: "Long",
+      date: "2026-11-01",
+      text: "é".repeat(length),
+    });
+    client.seed([seed("exact", 50_000), seed("over", 50_001)]);
+    const gmail = new FakeGmailExecutor({ client });
+    const read = async (id: string) =>
+      (await gmail.run("gmail.get_message", { messageId: id })).result as { text: string; textTruncated: boolean };
+    expect(await read("exact")).toMatchObject({ textTruncated: false });
+    const over = await read("over");
+    expect(over.text).toHaveLength(50_000);
+    expect(over.textTruncated).toBe(true);
+  });
+
   it("rejects unknown actions", async () => {
     await expect(FakeGmailExecutor.demo().run("gmail.delete", {})).rejects.toThrow(/Unknown Gmail action/);
   });
