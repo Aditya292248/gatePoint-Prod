@@ -11,8 +11,12 @@ onlyBuiltDependencies:
   - bcrypt
   - esbuild
   - prisma
+  # wrangler's runtime (examples/cloudflare-codemode); its install script checks the platform binary.
+  - workerd
 
 # The gateway runs `prisma generate` itself (turbo `generate` task), so the
 # client's postinstall hook is not needed.
 ignoredBuiltDependencies:
   - "@prisma/client"
+  # Pulled in by agents (examples/cloudflare-codemode); its install script only prints a banner.
+  - core-js-pure

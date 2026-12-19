@@ -1,0 +1,4 @@
+# Copy to .dev.vars (gitignored) for `wrangler dev`.
+ANTHROPIC_API_KEY=
+# Optional: another Gatepoint than the one in wrangler.jsonc, e.g. a local stack.
+# GATEPOINT_MCP_URL=http://localhost:3000/mcp
