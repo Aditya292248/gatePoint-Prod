@@ -4,9 +4,9 @@ import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { runAction } from "../types.js";
-import { json, startUpstream, stopUpstream, type RecordedRequest } from "../testServer.js";
-import { postMessage, searchMessages } from "./actions.js";
+import { deriveFacts, runAction } from "../types.js";
+import { closedOrigin, json, startUpstream, stopUpstream, type RecordedRequest } from "../testServer.js";
+import { listChannels, postMessage, readHistory, searchMessages } from "./actions.js";
 import { SlackApiError, SlackWebClient } from "./client.js";
 import { slackConnector } from "./manifest.js";
 
@@ -265,6 +265,62 @@ describe("errors", () => {
     await expect(client().authTest()).rejects.toMatchObject({ status: 502 });
   });
 
+  it.each([
+    ["account_inactive", 401, "unauthorized"],
+    ["not_authed", 401, "unauthorized"],
+    ["missing_scope", 403, "http"],
+    ["ratelimited", 429, "rate_limited"],
+    ["thread_not_found", 404, "http"],
+    ["fatal_error", 502, "network"],
+  ])("reads ok:false %s in a 200 as %i, %s for the gateway", async (code, status, kind) => {
+    handler = (_req, res) => json(res, 200, { ok: false, error: code });
+    const error = await client()
+      .postMessage({ channel: "C1", text: "hi" })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ status, code });
+    expect(slackConnector.client!.errorKind(error)).toBe(kind);
+  });
+
+  it("maps an HTTP 401 without a JSON body to 401, and a 429 without Retry-After to a rate limit", async () => {
+    handler = (_req, res) => {
+      res.writeHead(401);
+      res.end("Unauthorized");
+    };
+    await expect(client().authTest()).rejects.toMatchObject({ status: 401 });
+    handler = (_req, res) => {
+      res.writeHead(429);
+      res.end();
+    };
+    const error = (await client()
+      .authTest()
+      .catch((e: unknown) => e)) as SlackApiError;
+    expect(error).toMatchObject({ status: 429, kind: "rate_limited" });
+    expect(error.message).not.toMatch(/retry after/);
+  });
+
+  it("refuses ok:true on an HTTP error, an ok:false with no code, and a body without ok", async () => {
+    handler = (_req, res) => json(res, 500, { ok: true, user_id: "U1", team_id: "T1" });
+    await expect(client().authTest()).rejects.toMatchObject({ status: 502, kind: "network" });
+    handler = (_req, res) => json(res, 200, { ok: false });
+    await expect(client().authTest()).rejects.toMatchObject({ status: 400, code: "unknown_error" });
+    handler = (_req, res) => json(res, 200, { user_id: "U1", team_id: "T1" });
+    await expect(client().authTest()).rejects.toMatchObject({ status: 502, kind: "network" });
+  });
+
+  it("keeps an oversized error code short", async () => {
+    handler = (_req, res) => json(res, 200, { ok: false, error: "x".repeat(5_000) });
+    const error = (await client()
+      .authTest()
+      .catch((e: unknown) => e)) as SlackApiError;
+    expect(error.code).toHaveLength(64);
+    expect(error.message.length).toBeLessThan(120);
+  });
+
+  it("maps an unreachable Slack to 502", async () => {
+    const closed = new SlackWebClient({ apiUrl: await closedOrigin(), getAccessToken: () => "xoxp-test-token" });
+    await expect(closed.authTest()).rejects.toMatchObject({ status: 502, kind: "network" });
+  });
+
   it("times out", async () => {
     handler = () => undefined;
     await expect(client({ timeoutMs: 50 }).authTest()).rejects.toMatchObject({ status: 504, kind: "timeout" });
@@ -319,5 +375,86 @@ describe("actions over the Web API", () => {
     expect(result).toMatchObject({ matches: [{ channel: { id: "C1" } }] });
     expect((result as { matches: unknown[] }).matches).toHaveLength(1);
     expect(result).not.toHaveProperty("withheld");
+  });
+
+  it("sends unicode and form-special characters in the text unchanged", async () => {
+    handler = (req, res) => json(res, 200, { ok: true, channel: req.params.channel, ts: "9.0001" });
+    const text = "Café & co = 100% <b>bold</b> +1 🎉\nsecond line";
+    await client().postMessage({ channel: "C1", text });
+    expect(requests[0].params.text).toBe(text);
+  });
+
+  it("counts a DM with someone whose workspace Slack left out as external", async () => {
+    handler = (req, res) => {
+      if (req.path.endsWith("conversations.info")) {
+        json(res, 200, { ok: true, channel: { id: "D0NOTEAM01", is_im: true, user: "U9" } });
+      } else if (req.path.endsWith("auth.test")) {
+        json(res, 200, { ok: true, user_id: "U1", team_id: "T1" });
+      } else {
+        json(res, 200, { ok: true, user: { id: "U9", name: "who" } });
+      }
+    };
+    const facts = await deriveFacts(
+      readHistory,
+      { channel: "D0NOTEAM01", limit: 1 },
+      { client: client(), tenantVerifiedDomains: [] },
+    );
+    expect(facts).toMatchObject({ is_dm: true, is_external: true });
+    expect(requests.map((r) => r.path)).toEqual(["/api/conversations.info", "/api/auth.test", "/api/users.info"]);
+  });
+
+  it("withholds a match from a channel with a pending Slack Connect invitation", async () => {
+    handler = (_req, res) =>
+      json(res, 200, {
+        ok: true,
+        messages: {
+          matches: [
+            {
+              ts: "1.1",
+              text: "a",
+              channel: {
+                id: "C1",
+                name: "partners",
+                is_private: false,
+                is_ext_shared: false,
+                is_pending_ext_shared: true,
+              },
+            },
+          ],
+        },
+      });
+    const { result } = await runAction(searchMessages, { client: client(), tenantVerifiedDomains: [] }, { query: "a" });
+    expect(result).toMatchObject({ matches: [] });
+  });
+
+  it("lists only the kinds asked for, even when Slack answers with more", async () => {
+    handler = (_req, res) =>
+      json(res, 200, { ok: true, channels: [GENERAL, { id: "D0SAM00001", is_im: true, user: "U0SAM0001" }] });
+    const { facts, result } = await runAction(
+      listChannels,
+      { client: client(), tenantVerifiedDomains: [] },
+      {
+        types: ["public"],
+      },
+    );
+    expect(facts).toMatchObject({ includes_direct_messages: false });
+    expect(result).toEqual({ channels: [expect.objectContaining({ id: "C0GENERAL1", kind: "public" })] });
+  });
+
+  it("caps each message's text at 4,000 characters and says so", async () => {
+    handler = (req, res) => {
+      if (req.path.endsWith("conversations.info")) json(res, 200, { ok: true, channel: GENERAL });
+      else json(res, 200, { ok: true, messages: [{ ts: "1.1", user: "U1", text: "é".repeat(4_001) }] });
+    };
+    const { result } = await runAction(
+      readHistory,
+      { client: client(), tenantVerifiedDomains: [] },
+      {
+        channel: "C0GENERAL1",
+      },
+    );
+    const [message] = (result as { messages: { text: string; textTruncated: boolean }[] }).messages;
+    expect(message.text).toHaveLength(4_000);
+    expect(message.textTruncated).toBe(true);
   });
 });

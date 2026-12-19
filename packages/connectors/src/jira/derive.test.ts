@@ -15,7 +15,7 @@ import {
   transitionIssue,
 } from "./actions.js";
 import { FakeJiraClient } from "./fake.js";
-import { JIRA_DEMO_OUTSIDE_EMAIL, JIRA_DEMO_TENANT_DOMAINS } from "./seed.js";
+import { demoJira, JIRA_DEMO_OUTSIDE_EMAIL, JIRA_DEMO_TENANT_DOMAINS } from "./seed.js";
 import type { AnyActionDefinition } from "../types.js";
 
 const ctx = (client = new FakeJiraClient()) => ({ client, tenantVerifiedDomains: JIRA_DEMO_TENANT_DOMAINS });
@@ -87,6 +87,31 @@ describe("assignees", () => {
     });
   });
 
+  it("counts a colleague's subdomain or a lookalike domain as outside, and reads an email in any case", async () => {
+    const seed = demoJira();
+    seed.users.push(
+      { accountId: "acc-sub", displayName: "Sub", email: "sub@eng.acme.com" },
+      { accountId: "acc-look", displayName: "Look", email: "look@acme.com.evil.io" },
+    );
+    const client = new FakeJiraClient(seed);
+    for (const [assignee, external] of [
+      ["sub@eng.acme.com", true],
+      ["look@acme.com.evil.io", true],
+      ["BOB@ACME.COM", false],
+    ] as const) {
+      expect(await facts(assignIssue, { issue: "ENG-1", assignee }, client), assignee).toMatchObject({
+        assigns_external_user: external,
+      });
+    }
+  });
+
+  it.each(['"Bob" <bob@acme.com>', "bob@acme.com, eve@contractor.example", "Me", "", "bob"])(
+    "refuses %j as an assignee",
+    (assignee) => {
+      expect(assignIssue.args.safeParse({ issue: "ENG-1", assignee }).success).toBe(false);
+    },
+  );
+
   it("execute refuses an assignee Jira does not know, if policy let it through", async () => {
     await expect(runAction(assignIssue, ctx(), { issue: "ENG-1", assignee: "ghost@acme.com" })).rejects.toThrow(
       /Unknown assignee/,
@@ -112,6 +137,26 @@ describe("transitions", () => {
     const error = await facts(transitionIssue, { issue: "ENG-1", status: "Shipped" }).catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 400 });
     expect((error as Error).message).not.toMatch(/In Progress|Done|Review/);
+  });
+});
+
+describe("arguments", () => {
+  it.each(["ENG-0", "ENG-01", "ENG", "1ENG-1", "ENG-1/comment", "../ENG-1", "ENG 1", "ÉNG-1", "ENG-1?x=1"])(
+    "refuses %j as an issue key",
+    (issue) => {
+      expect(getIssue.args.safeParse({ issue }).success).toBe(false);
+    },
+  );
+
+  it.each(["EN-G", "eng/x", "1ENG", ""])("refuses %j as a project key", (project) => {
+    expect(createIssue.args.safeParse({ project, summary: "x" }).success).toBe(false);
+  });
+
+  it("refuses JQL with its own ORDER BY or a line break, a multi-line summary and a label with spaces", () => {
+    expect(searchIssues.args.safeParse({ jql: "status = Open order  by key" }).success).toBe(false);
+    expect(searchIssues.args.safeParse({ jql: "status = Open\nOR project = SEC" }).success).toBe(false);
+    expect(createIssue.args.safeParse({ project: "ENG", summary: "a\nb" }).success).toBe(false);
+    expect(createIssue.args.safeParse({ project: "ENG", summary: "x", labels: ["two words"] }).success).toBe(false);
   });
 });
 
@@ -176,6 +221,21 @@ describe("Only these projects", () => {
     expect(decide(onlyEng(), "jira.get_issue", await facts(getIssue, { issue: "ENG-3" }))).toBe("allow");
     expect(decide(onlyEng(), "jira.search_issues", await facts(searchIssues, {}))).toBe("deny");
     expect(decide(onlyEng(), "jira.search_issues", await facts(searchIssues, { project: "eng" }))).toBe("allow");
+  });
+
+  it("compares whole project keys: a project ENGX is not ENG", async () => {
+    const seed = demoJira();
+    seed.projects.push({ id: "20009", key: "ENGX", name: "Lookalike", issueTypes: seed.projects[0].issueTypes });
+    const derived = await facts(createIssue, { project: "engx", summary: "x" }, new FakeJiraClient(seed));
+    expect(derived.project_key).toBe("ENGX");
+    expect(decide(onlyEng(), "jira.create_issue", derived)).toBe("deny");
+  });
+
+  it("declares only a search's project as empty-means-all, so a rule on SEC also covers searching every project", () => {
+    expect(searchIssues.facts.project_key).toMatchObject({ emptyMeansAll: true });
+    for (const action of [getIssue, createIssue, commentIssue, transitionIssue, assignIssue, deleteIssue]) {
+      expect(action.facts.project_key, action.id).not.toHaveProperty("emptyMeansAll");
+    }
   });
 
   it("asks before closing an issue, on its own fact", async () => {

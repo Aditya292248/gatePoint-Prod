@@ -5,7 +5,8 @@ import type { AddressInfo } from "node:net";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { apiErrorKind } from "../types.js";
+import { apiErrorKind, runAction } from "../types.js";
+import { getRecord } from "./actions.js";
 import { createHubSpotClient, HUBSPOT_NOTE_ASSOCIATION_TYPES, HubSpotApiError } from "./client.js";
 
 interface Recorded {
@@ -185,6 +186,23 @@ describe("requests", () => {
     expect(recorded[0]).toMatchObject({ method: "GET", url: "/crm/v3/pipelines/deals" });
   });
 
+  it("returns only the type's properties, each cut to 2,000 characters", async () => {
+    reply = () => ({
+      status: 200,
+      body: record("101", { email: "priya@acme.com", jobtitle: "j".repeat(5_000), hs_internal_secret: "x" }),
+    });
+    const { result } = await runAction(
+      getRecord,
+      { client: client(), tenantVerifiedDomains: ["acme.com"] },
+      { objectType: "contacts", recordId: "101" },
+    );
+    const { properties } = result as { properties: Record<string, string | null> };
+    expect(properties.jobtitle).toHaveLength(2_000);
+    expect(properties).not.toHaveProperty("hs_internal_secret");
+    // A property HubSpot left out reads as null, not as missing.
+    expect(properties.phone).toBeNull();
+  });
+
   it("escapes ids in paths", async () => {
     reply = () => ({ status: 200, body: record("1", {}) });
     await client().get("deals", "1/../../x", []);
@@ -225,6 +243,47 @@ describe("errors", () => {
       .catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 429, kind: "rate_limited" });
     expect(kind(error)).toBe("rate_limited");
+  });
+
+  it.each([
+    [403, "MISSING_SCOPES"],
+    [409, "CONFLICT"],
+    [500, "INTERNAL_ERROR"],
+    [503, "SERVICE_UNAVAILABLE"],
+  ])("keeps a %i (%s) as that status and kind http, never as a 401", async (status, category) => {
+    reply = () => ({ status, body: { status: "error", message: "refused", category } });
+    const error = await client()
+      .create("contacts", { email: "a@b.example" })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ status, kind: "http", message: "refused" });
+    expect(kind(error)).toBe("http");
+  });
+
+  it("maps a daily-limit 429 to rate_limited too", async () => {
+    reply = () => ({
+      status: 429,
+      body: {
+        status: "error",
+        message: "You have reached your daily limit.",
+        errorType: "RATE_LIMIT",
+        policyName: "DAILY",
+      },
+    });
+    const error = await client()
+      .get("deals", "1", [])
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 429, kind: "rate_limited", message: expect.stringContaining("daily limit") });
+  });
+
+  it("caps a long error message, falls back to the status text, and never shows the token", async () => {
+    reply = () => ({ status: 400, body: { status: "error", message: "m".repeat(1_000) } });
+    const long = (await client()
+      .get("deals", "1", [])
+      .catch((e: unknown) => e)) as Error;
+    expect(long.message).toHaveLength(300);
+    expect(long.message).not.toContain("token-1");
+    reply = () => ({ status: 502, raw: "<html>Bad gateway</html>" });
+    await expect(client().get("deals", "1", [])).rejects.toMatchObject({ status: 502, message: "Bad Gateway" });
   });
 
   it("treats a body that is not JSON, or of the wrong shape, as a network error", async () => {
