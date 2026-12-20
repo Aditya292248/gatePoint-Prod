@@ -61,10 +61,8 @@ Each action (`ActionDefinition`):
 
 The manifest: `id`, `name`, `description`, `verbLabels`, `icon`, `untrustedContent`,
 `connect: { provider, path }`, `fake()`, and `client: { create, errorKind: apiErrorKind(XApiError) }`.
-The gateway gives `create` an access-token getter, and the provider's `settings` from its
-configuration when the registry entry has `clientSettings` (Supabase's API address and result
-limits); `fake(settings)` gets the same. It refreshes the token and retries a request once
-after a 401.
+The gateway gives `create` an access-token getter, and `apiUrl` when the registry entry has one
+(Supabase's `SUPABASE_API_URL`). It refreshes the token and retries a request once after a 401.
 
 ## Tests
 

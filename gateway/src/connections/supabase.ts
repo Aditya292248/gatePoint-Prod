@@ -115,18 +115,12 @@ async function supabaseMessage(response: Response): Promise<string> {
 }
 
 /**
- * Which Supabase organization an access token is for, from what its own scopes can read. The token
- * response names no organization, and GET /v1/profile has no OAuth scope (an OAuth app's token is
- * not meant to call it), so the organization comes from the granted projects (GET /v1/projects,
- * projects:read): their organization_slug, or the deprecated organization_id when Supabase sends no
- * slug. The slug is both the account id and the label, so reconnecting the same organization updates
- * the same connection. Every failure says what Supabase answered (never a token or a project's
- * data), which the callback logs.
- *
- * Reading the projects needs projects:read. A grant without it (the scope is not saved on the OAuth
- * app, or was added after the person first authorized, which keeps the old grant) is refused as
- * required_scope_missing before any call; Supabase documents a 403 as the answer to a call whose scope
- * the grant lacks, so a 403 is refused the same way, with Supabase's own message.
+ * Which Supabase organization an access token is for: the organization_slug of the granted projects,
+ * or the deprecated organization_id when none has a slug. The slug is both the account id and the
+ * label, so reconnecting the same organization updates the same connection. A grant without
+ * projects:read is refused as required_scope_missing before any call, and so is a 403 (Supabase's
+ * answer to a call whose scope the grant lacks). Each refusal says what Supabase answered, never a
+ * token or a project's data.
  */
 export async function identifySupabaseAccount(
   accessToken: string,

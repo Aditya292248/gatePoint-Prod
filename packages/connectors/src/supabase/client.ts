@@ -18,9 +18,6 @@
 // read-only endpoint with catalog queries the gateway wrote. run_query sends the agent's SQL to
 // /database/query, with read_only true when it holds only SELECT statements, so the database itself
 // refuses a write hidden in a function. No call here reads a project's API keys or secrets.
-//
-// Nothing here is hard-coded that a deployment may need to change: the API's address and the limits
-// come in as settings (the gateway's SUPABASE_* variables); these defaults apply only without them.
 import { Buffer } from "node:buffer";
 
 import { z } from "zod";
@@ -39,44 +36,25 @@ export const SUPABASE_SCOPES = Object.freeze({
 });
 
 export interface SupabaseLimits {
-  // The most rows run_query returns.
+  // The most rows a tool returns.
   maxRows: number;
-  // The most bytes of rows (as JSON) run_query returns.
+  // The most bytes of rows (as JSON) a tool returns.
   maxResultBytes: number;
 }
 
-export interface SupabaseClientSettings extends SupabaseLimits {
-  apiUrl: string;
+export interface SupabaseClientLimits extends SupabaseLimits {
   // The most bytes read from one API answer; a larger one is refused rather than read.
   maxResponseBytes: number;
   // How long one API request may take.
   timeoutMs: number;
 }
 
-export const DEFAULT_SUPABASE_SETTINGS: Readonly<SupabaseClientSettings> = Object.freeze({
-  apiUrl: DEFAULT_SUPABASE_API_URL,
+export const SUPABASE_LIMITS: Readonly<SupabaseClientLimits> = Object.freeze({
   maxRows: 1_000,
   maxResultBytes: 1_048_576,
   maxResponseBytes: 16_777_216,
   timeoutMs: 30_000,
 });
-
-// Settings as the gateway passes them (strings or numbers by name); anything missing or out of
-// range keeps its default.
-export function supabaseSettings(raw: Readonly<Record<string, string | number>> = {}): SupabaseClientSettings {
-  const positive = (name: keyof SupabaseClientSettings, fallback: number): number => {
-    const value = Number(raw[name]);
-    return Number.isInteger(value) && value > 0 ? value : fallback;
-  };
-  const apiUrl = typeof raw.apiUrl === "string" && raw.apiUrl.trim() ? raw.apiUrl.trim() : DEFAULT_SUPABASE_API_URL;
-  return {
-    apiUrl: apiUrl.replace(/\/+$/, ""),
-    maxRows: positive("maxRows", DEFAULT_SUPABASE_SETTINGS.maxRows),
-    maxResultBytes: positive("maxResultBytes", DEFAULT_SUPABASE_SETTINGS.maxResultBytes),
-    maxResponseBytes: positive("maxResponseBytes", DEFAULT_SUPABASE_SETTINGS.maxResponseBytes),
-    timeoutMs: positive("timeoutMs", DEFAULT_SUPABASE_SETTINGS.timeoutMs),
-  };
-}
 
 // A project ref (also a branch's): 20 lower-case letters in every project Supabase creates. Checked
 // before it goes into a URL path.
@@ -476,12 +454,15 @@ async function readBounded(response: Response, maxBytes: number): Promise<string
 
 export interface SupabaseClientOptions {
   getAccessToken(): Promise<string>;
-  settings?: Readonly<Record<string, string | number>>;
+  apiUrl?: string;
+  // Lower limits for tests; SUPABASE_LIMITS otherwise.
+  limits?: Partial<SupabaseClientLimits>;
   fetch?: typeof fetch;
 }
 
 export function createSupabaseClient(options: SupabaseClientOptions): SupabaseClient {
-  const settings = supabaseSettings(options.settings);
+  const apiUrl = (options.apiUrl ?? DEFAULT_SUPABASE_API_URL).replace(/\/+$/, "");
+  const limits = { ...SUPABASE_LIMITS, ...options.limits };
   const doFetch = options.fetch ?? fetch;
 
   async function request(method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
@@ -489,7 +470,7 @@ export function createSupabaseClient(options: SupabaseClientOptions): SupabaseCl
     let response: Response;
     let text: string;
     try {
-      response = await doFetch(`${settings.apiUrl}${path}`, {
+      response = await doFetch(`${apiUrl}${path}`, {
         method,
         headers: {
           Authorization: `Bearer ${token}`,
@@ -497,10 +478,10 @@ export function createSupabaseClient(options: SupabaseClientOptions): SupabaseCl
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(settings.timeoutMs),
+        signal: AbortSignal.timeout(limits.timeoutMs),
       });
       // The timeout covers reading the body too: a slow body aborts here as well.
-      text = await readBounded(response, settings.maxResponseBytes);
+      text = await readBounded(response, limits.maxResponseBytes);
     } catch (error) {
       if (error instanceof SupabaseApiError) throw error;
       const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
@@ -543,7 +524,7 @@ export function createSupabaseClient(options: SupabaseClientOptions): SupabaseCl
   }
 
   return {
-    limits: { maxRows: settings.maxRows, maxResultBytes: settings.maxResultBytes },
+    limits: { maxRows: limits.maxRows, maxResultBytes: limits.maxResultBytes },
 
     async listProjects() {
       const parsed = z.array(projectSchema).safeParse(await request("GET", "/v1/projects"));

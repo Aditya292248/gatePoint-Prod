@@ -9,9 +9,8 @@
 import { parseSync } from "libpg-query";
 
 import {
-  DEFAULT_SUPABASE_SETTINGS,
   SupabaseApiError,
-  supabaseSettings,
+  SUPABASE_LIMITS,
   type SqlParameter,
   type SupabaseAdvisorLint,
   type SupabaseAdvisorType,
@@ -51,10 +50,10 @@ export class FakeSupabaseClient implements SupabaseClient {
   readonly migrationsApplied: FakeSupabaseMigration[] = [];
   private readonly seed: SupabaseSeed;
 
-  constructor(seed: SupabaseSeed = demoSupabase(), settings?: Readonly<Record<string, string | number>>) {
+  constructor(seed: SupabaseSeed = demoSupabase(), limits?: Partial<SupabaseLimits>) {
     this.seed = structuredClone(seed);
-    const parsed = settings ? supabaseSettings(settings) : DEFAULT_SUPABASE_SETTINGS;
-    this.limits = { maxRows: parsed.maxRows, maxResultBytes: parsed.maxResultBytes };
+    const { maxRows, maxResultBytes } = { ...SUPABASE_LIMITS, ...limits };
+    this.limits = { maxRows, maxResultBytes };
   }
 
   private knownRef(ref: string): boolean {

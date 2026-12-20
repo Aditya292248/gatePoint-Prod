@@ -77,11 +77,8 @@ export interface ConnectProviderEntry {
    * config.ts.
    */
   setup?: ProviderSetupSpec;
-  /**
-   * Settings this gateway's configuration gives the connectors' clients for this provider (an API
-   * address, result limits), as ConnectorClientOptions.settings; also handed to their fakes.
-   */
-  clientSettings?(config: Config): Readonly<Record<string, string | number>>;
+  /** The provider's API address from this gateway's configuration, as ConnectorClientOptions.apiUrl. */
+  apiUrl?(config: Config): string;
 }
 
 /** The entry for a provider on the generic OAuth 2.0 helper. */
@@ -123,7 +120,7 @@ export const CONNECT_PROVIDER_REGISTRY: Readonly<Partial<Record<ConnectProvider,
   supabase: {
     ...oauth2Entry(supabaseProvider),
     setup: SUPABASE_SETUP,
-    clientSettings: (config) => ({ ...config.supabase }),
+    apiUrl: (config) => config.supabase.apiUrl,
   },
 };
 

@@ -93,9 +93,9 @@ describe("Supabase provider wiring", () => {
     expect(CONNECT_PROVIDER_REGISTRY.supabase?.setup).toBe(PROVIDER_SETUPS.supabase);
     expect(PROVIDER_SETUPS.supabase.callbackPaths).toEqual([SUPABASE_CALLBACK_PATH]);
     expect(PROVIDER_SETUPS.supabase.purpose).toMatch(/service_role key must never be given to an agent/);
-    expect(CONNECT_PROVIDER_REGISTRY.supabase?.clientSettings?.({ supabase: { maxRows: 5 } } as never)).toEqual({
-      maxRows: 5,
-    });
+    expect(
+      CONNECT_PROVIDER_REGISTRY.supabase?.apiUrl?.({ supabase: { apiUrl: "https://supabase.test" } } as never),
+    ).toBe("https://supabase.test");
   });
 });
 

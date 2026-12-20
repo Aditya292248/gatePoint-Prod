@@ -150,8 +150,7 @@ export interface SqlAnalysis {
   schemas: string[];
   // Functions it calls, as written ("lower" or "net.http_post"), in lower case, sorted.
   functions: string[];
-  // Every UPDATE and DELETE has a WHERE clause (true when there are none). MERGE has none.
-  hasWhere: boolean;
+  // A MERGE has no WHERE clause, so its updates and deletes count as without one.
   deletesWithoutWhere: boolean;
   updatesWithoutWhere: boolean;
   callsSideEffectFunction: boolean;
@@ -407,7 +406,6 @@ function analyzeUncached(query: string): SqlAnalysisResult {
       tables,
       schemas: [...new Set(tables.map((table) => table.slice(0, table.indexOf("."))))].sort(),
       functions,
-      hasWhere: !collector.deletesWithoutWhere && !collector.updatesWithoutWhere,
       deletesWithoutWhere: collector.deletesWithoutWhere,
       updatesWithoutWhere: collector.updatesWithoutWhere,
       callsSideEffectFunction,

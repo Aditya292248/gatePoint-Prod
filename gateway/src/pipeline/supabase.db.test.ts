@@ -139,7 +139,6 @@ describe.skipIf(!databaseUrl)("Supabase run_query on the seeded defaults (real d
     expect(await query("DELETE FROM public.orders")).toMatchObject({ status: "denied", code: "policy_denied" });
     expect((await lastDerived()).derived).toMatchObject({
       statement_types: ["delete"],
-      has_where: false,
       deletes_without_where: true,
       risk_tier: "DESTRUCTIVE",
     });
@@ -151,7 +150,6 @@ describe.skipIf(!databaseUrl)("Supabase run_query on the seeded defaults (real d
     expect((await lastDerived()).derived).toMatchObject({
       statement_types: ["select", "ddl"],
       is_multi_statement: true,
-      statement_count: 2,
       tables: ["public.x"],
     });
     expect(fake()?.queries ?? []).toEqual([]);

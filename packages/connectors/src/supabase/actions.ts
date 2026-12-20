@@ -6,8 +6,8 @@
 // about its query. SQL that does not parse is refused with the parser's reason before anything is
 // sent or recorded as a decision. No action returns a project's API keys or other secrets.
 //
-// Rows come back as JSON objects, capped at the gateway's row and size limits (SUPABASE_MAX_ROWS,
-// SUPABASE_MAX_RESULT_BYTES), with `truncated` set when anything was left out.
+// Rows come back as JSON objects, capped at the client's row and size limits (SUPABASE_LIMITS), with
+// `truncated` set when anything was left out.
 import { Buffer } from "node:buffer";
 
 import type { GridCondition } from "@gatepoint/policy";
@@ -131,7 +131,6 @@ const QUERY_FACTS = {
     askReason: "when the SQL writes data or changes the schema",
   },
   risk_tier: { kind: "text", label: "Risk (READ, WRITE or DESTRUCTIVE)", format: "upper_case" },
-  statement_count: { kind: "number", label: "Number of statements" },
   is_multi_statement: {
     kind: "boolean",
     label: "It holds more than one statement",
@@ -149,11 +148,6 @@ const QUERY_FACTS = {
     label: "Schemas of the tables it names",
     format: "lower_case",
     askReason: "when it reads a sensitive schema",
-  },
-  has_where: {
-    kind: "boolean",
-    label: "Every UPDATE and DELETE has a WHERE clause",
-    falseLabel: "An UPDATE or DELETE has no WHERE clause",
   },
   deletes_without_where: {
     kind: "boolean",
@@ -210,12 +204,10 @@ function sqlFacts(upstream: QueryUpstream, analysis: SqlAnalysis): DerivedFacts 
     is_branch: upstream.isBranch,
     statement_types: analysis.statementTypes,
     risk_tier: analysis.riskTier,
-    statement_count: analysis.statementCount,
     is_multi_statement: analysis.isMultiStatement,
     is_read_only: analysis.isReadOnly,
     tables: analysis.tables,
     schemas: analysis.schemas,
-    has_where: analysis.hasWhere,
     deletes_without_where: analysis.deletesWithoutWhere,
     updates_without_where: analysis.updatesWithoutWhere,
     calls_side_effect_function: analysis.callsSideEffectFunction,
@@ -991,8 +983,6 @@ export const generateTypescriptTypes = defineSupabaseAction({
   },
   async execute(ctx, args) {
     const types = await ctx.client.generateTypescriptTypes(args.project_ref, schemasOf(args));
-    // The whole answer is already bounded by SUPABASE_MAX_RESPONSE_BYTES; the agent gets at most
-    // SUPABASE_MAX_RESULT_BYTES of it.
     const capped = capText(types, ctx.client.limits.maxResultBytes);
     return { types: capped.text, truncated: capped.truncated };
   },

@@ -65,9 +65,8 @@ const envSchema = z.object({
   // APPROVAL_{HOLD,POLL,EXPIRY}_MS and DATABASE_LISTEN_URL are parsed by parseApprovals below
   // into `approvals`; DATABASE_LISTEN_URL is not part of `env` because it carries a password.
   // APPROVAL_CAP_PER_{AGENT,TENANT} are parsed by parseApprovalCap below into `approvalCap`.
-  // SUPABASE_API_URL and SUPABASE_{MAX_ROWS,MAX_RESULT_BYTES,MAX_RESPONSE_BYTES,TIMEOUT_MS} are parsed
-  // by parseSupabase below into `supabase`; SUPABASE_CLIENT_ID and SUPABASE_CLIENT_SECRET are read
-  // through providers/credentials.ts.
+  // SUPABASE_API_URL is parsed by parseSupabase below into `supabase`; SUPABASE_CLIENT_ID and
+  // SUPABASE_CLIENT_SECRET are read through providers/credentials.ts.
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -459,7 +458,7 @@ export interface Config {
   /** Approval cap: how many approvals may be pending at once, per agent and per tenant. */
   readonly approvalCap: ApprovalCapConfig;
   readonly demo: DemoConfig;
-  /** Where the Supabase connector reaches Supabase, and how much of a query's answer it returns. */
+  /** Where the Supabase connector reaches Supabase. */
   readonly supabase: SupabaseConfig;
 }
 
@@ -968,58 +967,21 @@ export function providerConfigFromCredentials<K extends CredentialProviderId>(
   return { config: (issues.length ? null : config) as Config[K], issues };
 }
 
-export const SUPABASE_DEFAULTS = Object.freeze({
-  apiUrl: "https://api.supabase.com",
-  maxRows: 1_000,
-  maxResultBytes: 1_048_576,
-  maxResponseBytes: 16_777_216,
-  timeoutMs: 30_000,
-});
-
-/** The Supabase Management API's address, and the limits on what one query returns. */
+/** Where the Supabase connector reaches Supabase. */
 export interface SupabaseConfig {
   /** SUPABASE_API_URL: the Management API (OAuth endpoints are under it at /v1/oauth). */
   readonly apiUrl: string;
-  /** SUPABASE_MAX_ROWS: the most rows run_query returns (1 to 100000). */
-  readonly maxRows: number;
-  /** SUPABASE_MAX_RESULT_BYTES: the most bytes of rows, as JSON, run_query returns. */
-  readonly maxResultBytes: number;
-  /** SUPABASE_MAX_RESPONSE_BYTES: the most bytes read from one Supabase answer before it is refused. */
-  readonly maxResponseBytes: number;
-  /** SUPABASE_TIMEOUT_MS: how long one Supabase request may take. */
-  readonly timeoutMs: number;
 }
 
-/** Reads SUPABASE_API_URL (https only in production) and the SUPABASE_* limits. */
+/** Reads SUPABASE_API_URL (https only in production). */
 function parseSupabase(source: NodeJS.ProcessEnv, issues: string[]): SupabaseConfig {
-  const whole = (name: string, fallback: number, max: number): number => {
-    const value = optional(source[name]);
-    if (value === undefined) return fallback;
-    const number = Number(value);
-    if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number < 1 || number > max) {
-      issues.push(`${name} must be a whole number from 1 to ${max}.`);
-      return fallback;
-    }
-    return number;
-  };
-  const apiUrl = parseHttpUrl(
-    "SUPABASE_API_URL",
-    optional(source.SUPABASE_API_URL) ?? SUPABASE_DEFAULTS.apiUrl,
-    source.NODE_ENV === "production",
-    issues,
-  );
-  const maxResultBytes = whole("SUPABASE_MAX_RESULT_BYTES", SUPABASE_DEFAULTS.maxResultBytes, 67_108_864);
-  // An answer is held a few times over while it is decoded and parsed, so the ceiling stays low.
-  const maxResponseBytes = whole("SUPABASE_MAX_RESPONSE_BYTES", SUPABASE_DEFAULTS.maxResponseBytes, 67_108_864);
-  if (maxResponseBytes < maxResultBytes) {
-    issues.push("SUPABASE_MAX_RESPONSE_BYTES must be at least SUPABASE_MAX_RESULT_BYTES.");
-  }
   return Object.freeze({
-    apiUrl,
-    maxRows: whole("SUPABASE_MAX_ROWS", SUPABASE_DEFAULTS.maxRows, 100_000),
-    maxResultBytes,
-    maxResponseBytes,
-    timeoutMs: whole("SUPABASE_TIMEOUT_MS", SUPABASE_DEFAULTS.timeoutMs, 300_000),
+    apiUrl: parseHttpUrl(
+      "SUPABASE_API_URL",
+      optional(source.SUPABASE_API_URL) ?? "https://api.supabase.com",
+      source.NODE_ENV === "production",
+      issues,
+    ),
   });
 }
 

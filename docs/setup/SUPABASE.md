@@ -53,14 +53,10 @@ SUPABASE_CLIENT_SECRET=<client secret>
 
 Optional settings (defaults in brackets):
 
-| Variable                      | What it sets                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------------ |
-| `SUPABASE_API_URL`            | The Management API (`https://api.supabase.com`). OAuth endpoints are under it.             |
-| `SUPABASE_MAX_ROWS`           | The most rows `run_query` returns (1000; at most 100000).                                  |
-| `SUPABASE_MAX_RESULT_BYTES`   | The most bytes of rows, as JSON, `run_query` returns (1 MiB).                              |
-| `SUPABASE_MAX_RESPONSE_BYTES` | The most bytes read from one Supabase answer; a larger one fails (16 MiB; at most 64 MiB). |
-| `SUPABASE_TIMEOUT_MS`         | How long one Supabase request may take (30000).                                            |
-| `SUPABASE_REDIRECT_URI`       | The callback, if it is not under `PUBLIC_BASE_URL`.                                        |
+| Variable                | What it sets                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------ |
+| `SUPABASE_API_URL`      | The Management API (`https://api.supabase.com`). OAuth endpoints are under it. |
+| `SUPABASE_REDIRECT_URI` | The callback, if it is not under `PUBLIC_BASE_URL`.                            |
 
 ## 3. Connect
 
@@ -85,7 +81,7 @@ If connecting says Supabase "didn't give Gatepoint a permission it needs", the g
 | `supabase_run_query`                 | Runs SQL and returns the rows as JSON.                                                                                | Depends on the SQL (below) |
 | `supabase_apply_migration`           | Applies SQL as a named migration, recorded in the project's migration history.                                        | Ask (below)                |
 
-Results are capped by `SUPABASE_MAX_ROWS` and `SUPABASE_MAX_RESULT_BYTES`; when anything is left out, the result says `truncated: true` and why. A single `SELECT` gets the row limit put around it, so the database never sends more than that. Generated TypeScript types are cut at the last whole line that fits.
+Results are capped at 1,000 rows and 1 MiB of JSON; when anything is left out, the result says `truncated: true` and why. A single `SELECT` gets the row limit put around it, so the database never sends more than that. Generated TypeScript types are cut at the last whole line that fits.
 
 ## How a query is judged
 
@@ -93,17 +89,17 @@ The gateway parses the SQL with [libpg-query](https://github.com/constructive-io
 
 From the parse tree, never from the agent, the gateway derives these facts, which the Permissions page offers as conditions:
 
-| Fact                                                          | Meaning                                                                                                                                                                                                                                                                                          |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `statement_types`                                             | Every kind of statement, nested ones included: `select`, `insert`, `update`, `delete`, `ddl` or `other`. A `DELETE` inside a `WITH` clause, or the statement `EXPLAIN ANALYZE` runs, counts.                                                                                                     |
-| `risk_tier`                                                   | `READ`, `WRITE` or `DESTRUCTIVE` (a delete or DDL).                                                                                                                                                                                                                                              |
-| `is_multi_statement`, `statement_count`                       | Whether the text holds more than one statement.                                                                                                                                                                                                                                                  |
-| `tables`, `schemas`                                           | Tables it names, as `schema.table` (an unqualified name is `public`'s).                                                                                                                                                                                                                          |
-| `has_where`, `deletes_without_where`, `updates_without_where` | Whether every `UPDATE` and `DELETE` has a `WHERE`. A `MERGE` has none.                                                                                                                                                                                                                           |
-| `calls_side_effect_function`                                  | It calls a function that does more than compute: `pg_sleep`, advisory locks, `nextval`, `pg_terminate_backend`, `dblink`, `net.http_post`, functions that run SQL given as text (`query_to_xml`), and others. Matched by the function's own name in any schema, so `extensions.http_get` counts. |
-| `is_read_only`                                                | Only `SELECT`s and no such function.                                                                                                                                                                                                                                                             |
-| `project_ref`, `is_branch`                                    | The project, and whether Supabase lists it as a preview branch (a project it can't place counts as production).                                                                                                                                                                                  |
-| `row_limit`                                                   | The most rows it returns.                                                                                                                                                                                                                                                                        |
+| Fact                                             | Meaning                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `statement_types`                                | Every kind of statement, nested ones included: `select`, `insert`, `update`, `delete`, `ddl` or `other`. A `DELETE` inside a `WITH` clause, or the statement `EXPLAIN ANALYZE` runs, counts.                                                                                                     |
+| `risk_tier`                                      | `READ`, `WRITE` or `DESTRUCTIVE` (a delete or DDL).                                                                                                                                                                                                                                              |
+| `is_multi_statement`                             | Whether the text holds more than one statement.                                                                                                                                                                                                                                                  |
+| `tables`, `schemas`                              | Tables it names, as `schema.table` (an unqualified name is `public`'s).                                                                                                                                                                                                                          |
+| `deletes_without_where`, `updates_without_where` | Whether every `UPDATE` and `DELETE` has a `WHERE`. A `MERGE` has none.                                                                                                                                                                                                                           |
+| `calls_side_effect_function`                     | It calls a function that does more than compute: `pg_sleep`, advisory locks, `nextval`, `pg_terminate_backend`, `dblink`, `net.http_post`, functions that run SQL given as text (`query_to_xml`), and others. Matched by the function's own name in any schema, so `extensions.http_get` counts. |
+| `is_read_only`                                   | Only `SELECT`s and no such function.                                                                                                                                                                                                                                                             |
+| `project_ref`, `is_branch`                       | The project, and whether Supabase lists it as a preview branch (a project it can't place counts as production).                                                                                                                                                                                  |
+| `row_limit`                                      | The most rows it returns.                                                                                                                                                                                                                                                                        |
 
 `ddl` is anything that changes the schema, privileges or server: `CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `GRANT`, `SELECT ... INTO`, and any statement kind the gateway doesn't know yet. `other` is the rest: transaction control, `SET`, `COPY`, `LOCK`, `VACUUM`, and `DO` blocks and `CALL`, which run code already in the database.
 

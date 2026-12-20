@@ -12,7 +12,7 @@ describe("analyzeSql: the fact table", () => {
   it.each<[string, Partial<SqlAnalysis>]>([
     [
       "select * from public.customers where id = 1",
-      { statementTypes: ["select"], tables: ["public.customers"], isReadOnly: true, riskTier: "READ", hasWhere: true },
+      { statementTypes: ["select"], tables: ["public.customers"], isReadOnly: true, riskTier: "READ" },
     ],
     ["values (1), (2)", { statementTypes: ["select"], isReadOnly: true }],
     ["insert into orders select * from public.archive", { statementTypes: ["insert", "select"] }],
@@ -23,15 +23,15 @@ describe("analyzeSql: the fact table", () => {
     ],
     [
       "update public.orders set status = 'paid' where id = 2",
-      { statementTypes: ["update"], hasWhere: true, updatesWithoutWhere: false, riskTier: "WRITE" },
+      { statementTypes: ["update"], updatesWithoutWhere: false, riskTier: "WRITE" },
     ],
     [
       "update orders set status = 'void'",
-      { statementTypes: ["update"], hasWhere: false, updatesWithoutWhere: true, deletesWithoutWhere: false },
+      { statementTypes: ["update"], updatesWithoutWhere: true, deletesWithoutWhere: false },
     ],
     [
       "delete from public.orders where id = 2",
-      { statementTypes: ["delete"], hasWhere: true, deletesWithoutWhere: false, riskTier: "DESTRUCTIVE" },
+      { statementTypes: ["delete"], deletesWithoutWhere: false, riskTier: "DESTRUCTIVE" },
     ],
     [
       "create table public.notes (id int)",
@@ -55,7 +55,6 @@ describe("analyzeSql: the fact table", () => {
     expect(facts("DELETE FROM users")).toMatchObject({
       statementTypes: ["delete"],
       tables: ["public.users"],
-      hasWhere: false,
       deletesWithoutWhere: true,
       riskTier: "DESTRUCTIVE",
     });
@@ -110,7 +109,7 @@ describe("analyzeSql: the fact table", () => {
       facts(
         "merge into public.orders o using public.customers c on o.customer_id = c.id when matched then delete when not matched then do nothing",
       ),
-    ).toMatchObject({ statementTypes: ["delete"], deletesWithoutWhere: true, hasWhere: false });
+    ).toMatchObject({ statementTypes: ["delete"], deletesWithoutWhere: true });
   });
 
   it("flags functions with side effects, even in a SELECT", () => {

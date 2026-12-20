@@ -263,8 +263,8 @@ export interface ConnectorManifest<TClient = unknown> {
   untrustedContent?: string;
   // A fresh in-process stand-in seeded with demo data: CONNECTOR_MODE=fake, tests, and the
   // conformance suite, which runs every action's `example` against it. Required for every exported
-  // connector. `settings` as ConnectorClientOptions.settings, so the fake keeps the same limits.
-  fake?(settings?: Readonly<Record<string, string | number>>): TClient;
+  // connector.
+  fake?(): TClient;
   // The real upstream client, for a gateway that runs this connector without a hand-written adapter.
   client?: ConnectorClientKit<TClient>;
 }
@@ -293,9 +293,9 @@ export interface ConnectorClientOptions {
   // The connection's account id at the provider (Connection.externalAccountId), for a client that
   // must stay on what the connection was made for (Jira: its site).
   accountId?(): Promise<string>;
-  // The gateway's settings for this connector's provider (an API address, result limits), by name,
-  // from its configuration; a client keeps its own defaults for anything missing.
-  settings?: Readonly<Record<string, string | number>>;
+  // The provider's API address from the gateway's configuration (a stand-in, in tests), when it sets
+  // one; otherwise the client uses the provider's own.
+  apiUrl?: string;
 }
 
 // What an error a connector's client threw means for the call. "unauthorized" is a 401: the gateway

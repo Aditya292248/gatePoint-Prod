@@ -50,10 +50,10 @@ export const supabaseConnector: ConnectorManifest<SupabaseClient> = {
   untrustedContent: "query results, table comments and advisor findings",
   // Listed in the dashboard and runnable, but not yet tested against the real service.
   status: "beta",
-  fake: (settings) => new FakeSupabaseClient(demoSupabase(), settings),
+  fake: () => new FakeSupabaseClient(demoSupabase()),
   client: {
-    create: ({ getAccessToken, settings }) =>
-      createSupabaseClient({ getAccessToken: () => getAccessToken(), ...(settings ? { settings } : {}) }),
+    create: ({ getAccessToken, apiUrl }) =>
+      createSupabaseClient({ getAccessToken: () => getAccessToken(), ...(apiUrl ? { apiUrl } : {}) }),
     errorKind: supabaseErrorKind,
   },
 };

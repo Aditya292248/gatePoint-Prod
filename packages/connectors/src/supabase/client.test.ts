@@ -6,7 +6,7 @@ import {
   LIST_EXTENSIONS_SQL,
   listTablesSql,
   SupabaseApiError,
-  supabaseSettings,
+  type SupabaseClientOptions,
 } from "./client.js";
 
 const REF = "acmeprodprojectref01";
@@ -25,8 +25,8 @@ function stubFetch(answers: Array<{ status?: number; body: unknown; headers?: Re
   return { calls, fetchImpl };
 }
 
-const client = (fetchImpl: typeof fetch, settings: Record<string, string | number> = {}) =>
-  createSupabaseClient({ getAccessToken: async () => TOKEN, fetch: fetchImpl, settings });
+const client = (fetchImpl: typeof fetch, options: Omit<SupabaseClientOptions, "getAccessToken" | "fetch"> = {}) =>
+  createSupabaseClient({ getAccessToken: async () => TOKEN, fetch: fetchImpl, ...options });
 
 describe("createSupabaseClient", () => {
   it("calls the configured API with the connection's token", async () => {
@@ -106,7 +106,7 @@ describe("createSupabaseClient", () => {
       );
       return new Response("[]");
     }) as unknown as typeof fetch;
-    await expect(client(slow, { timeoutMs: 5 }).listProjects()).rejects.toMatchObject({ kind: "timeout" });
+    await expect(client(slow, { limits: { timeoutMs: 5 } }).listProjects()).rejects.toMatchObject({ kind: "timeout" });
   });
 
   it("maps a body that stalls past the timeout to a timeout", async () => {
@@ -120,7 +120,7 @@ describe("createSupabaseClient", () => {
       });
       return new Response(body, { status: 200 });
     }) as unknown as typeof fetch;
-    const error = await client(stalls, { timeoutMs: 5 })
+    const error = await client(stalls, { limits: { timeoutMs: 5 } })
       .listProjects()
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SupabaseApiError);
@@ -130,7 +130,7 @@ describe("createSupabaseClient", () => {
   it("refuses an answer larger than maxResponseBytes without reading it all", async () => {
     const { fetchImpl } = stubFetch([{ status: 201, body: [{ blob: "x".repeat(5_000) }] }]);
     await expect(
-      client(fetchImpl, { maxResponseBytes: 1_000 }).runQuery(REF, "select 1", { readOnly: true }),
+      client(fetchImpl, { limits: { maxResponseBytes: 1_000 } }).runQuery(REF, "select 1", { readOnly: true }),
     ).rejects.toMatchObject({
       kind: "too_large",
     });
@@ -331,17 +331,5 @@ describe("createSupabaseClient: the project tools", () => {
     const supabase = client(fetchImpl);
     await expect(supabase.getAdvisors(REF, "performance")).rejects.toMatchObject({ status: 502 });
     await expect(supabase.generateTypescriptTypes(REF, ["public"])).rejects.toMatchObject({ status: 502 });
-  });
-});
-
-describe("supabaseSettings", () => {
-  it("takes the gateway's values and keeps defaults for missing or invalid ones", () => {
-    expect(supabaseSettings({ apiUrl: "https://supabase.internal/", maxRows: "50", maxResultBytes: -1 })).toEqual({
-      apiUrl: "https://supabase.internal",
-      maxRows: 50,
-      maxResultBytes: 1_048_576,
-      maxResponseBytes: 16_777_216,
-      timeoutMs: 30_000,
-    });
   });
 });

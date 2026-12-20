@@ -78,8 +78,6 @@ export function kitRegistration(manifest: ConnectorManifest): RegisteredConnecto
     throw new Error(`Connector ${manifest.id} needs manifest.fake and manifest.client, or a gateway adapter.`);
   }
   const provider = connect.provider;
-  // The provider's settings from this gateway's configuration (an API address, limits), if it has any.
-  const settings = () => providerEntry(provider)?.clientSettings?.(getConfig());
 
   return defineConnector({
     manifest,
@@ -88,9 +86,9 @@ export function kitRegistration(manifest: ConnectorManifest): RegisteredConnecto
       const accessToken = providerEntry(provider)?.accessToken;
       if (!accessToken) throw new Error(`Provider ${provider} cannot hand out access tokens for ${manifest.id}.`);
       let forceRefresh = false;
-      const clientSettings = settings();
+      const apiUrl = providerEntry(provider)?.apiUrl?.(getConfig());
       const upstream = client.create({
-        ...(clientSettings ? { settings: clientSettings } : {}),
+        ...(apiUrl ? { apiUrl } : {}),
         async getAccessToken(options) {
           const token = await accessToken(ref, { log, forceRefresh: forceRefresh || options?.forceRefresh });
           forceRefresh = false;
@@ -114,7 +112,7 @@ export function kitRegistration(manifest: ConnectorManifest): RegisteredConnecto
     },
     fakeClient: (ref: ConnectionRef) => {
       const key = fakeKey(manifest.id, ref);
-      if (!fakes.has(key)) fakes.set(key, fake(settings()));
+      if (!fakes.has(key)) fakes.set(key, fake());
       return fakes.get(key);
     },
     upstreamFailure: (error: unknown): UpstreamFailure | undefined => {
