@@ -1,9 +1,9 @@
 // The GitHub condition presets: "Only these repos", "Ask before targeting the default branch", "Ask
-// before changing workflow files", "Ask before closing an issue" and "Ask before approving a pull request". A preset's label says what the row it adds does: "Ask
-// before ..." for an ASK row, and wording that refuses ("Only", "Never", "Block") only for a BLOCK
-// row (presets.test.ts checks every preset). Each one is an ordinary grid condition row on a fact the gateway derives from GitHub itself
-// (see actions.ts), so an agent cannot get around it by misspelling the repository or leaving the
-// branch out.
+// before changing workflow files", "Ask before closing an issue" and "Ask before approving a pull
+// request". A preset's label says what the row it adds does: "Ask before ..." for an ASK row, and wording
+// that refuses ("Only", "Never", "Block") only for a BLOCK row (presets.test.ts checks every preset). Each
+// one is an ordinary grid condition row on a fact the gateway derives from GitHub itself (see
+// actions.ts), so an agent cannot get around it by misspelling the repository or leaving the branch out.
 import type { ConditionPreset } from "../types.js";
 
 // derived.repo is GitHub's own owner/name for the repository, lowercased, so `not_in` compares whole
