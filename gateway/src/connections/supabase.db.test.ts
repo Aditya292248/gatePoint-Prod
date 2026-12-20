@@ -25,6 +25,7 @@ interface Recorded {
 }
 
 const recorded: Recorded[] = [];
+let tokenStatus = 200;
 let tokenBody: Record<string, unknown> = {};
 let projects: unknown[] = [];
 
@@ -41,7 +42,7 @@ const server: Server = createServer(async (req, res) => {
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(body === undefined ? "" : JSON.stringify(body));
   };
-  if (req.url === "/v1/oauth/token") return send(200, tokenBody);
+  if (req.url === "/v1/oauth/token") return send(tokenStatus, tokenBody);
   if (req.url === "/v1/oauth/revoke") return send(204, undefined);
   if (req.url === "/v1/projects") return send(200, projects);
   // An OAuth app's token cannot read the profile (the endpoint has no OAuth scope): the connect must
@@ -187,6 +188,7 @@ describe.skipIf(!databaseUrl)("Supabase on the OAuth 2.0 helper (real database, 
 
   beforeEach(() => {
     recorded.length = 0;
+    tokenStatus = 200;
     projects = [{ ref: "acmeprodprojectref01", name: "Acme", organization_slug: "Acme-Corp" }];
     tokenBody = {
       access_token: "sb-access-1",
@@ -280,6 +282,32 @@ describe.skipIf(!databaseUrl)("Supabase on the OAuth 2.0 helper (real database, 
     const error = await completed().catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(OAuth2AuthorizationError);
     expect(error).toMatchObject({ code: "account_lookup_failed" });
+  });
+
+  it("marks the connection ERROR when Supabase answers a refresh with 404, the answer for a refresh token it no longer knows", async () => {
+    const { completed } = await connect(t.userIds.reviewer);
+    const { connection } = await completed();
+    const ref = { tenantId: t.tenantId, connectionId: connection.id };
+
+    // NEGATIVE: a server error is passing, and leaves the connection ACTIVE.
+    tokenStatus = 500;
+    tokenBody = { message: "Internal server error" };
+    await expect(provider.getAccessToken(ref, { forceRefresh: true })).rejects.toMatchObject({
+      code: "token_refresh_failed",
+    });
+    expect(await prisma.connection.findUniqueOrThrow({ where: { id: connection.id } })).toMatchObject({
+      status: "ACTIVE",
+    });
+
+    tokenStatus = 404;
+    tokenBody = { message: "Refresh token not found" };
+    await expect(provider.getAccessToken(ref, { forceRefresh: true })).rejects.toMatchObject({
+      code: "invalid_grant",
+    });
+    expect(await prisma.connection.findUniqueOrThrow({ where: { id: connection.id } })).toMatchObject({
+      status: "ERROR",
+      lastError: "invalid_grant: Refresh token not found",
+    });
   });
 
   it("revokes the refresh token with a JSON body on disconnect", async () => {

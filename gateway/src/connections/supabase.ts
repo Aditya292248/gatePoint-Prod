@@ -11,7 +11,9 @@
  *   `scope` parameter is deprecated, so none is sent; the token response's `scope` lists what was
  *   granted, and leaves it out when nothing was, which the callback refuses as lacking
  *   projects:read (required_scope_missing), the scope it needs first;
- * - access tokens are short-lived (read `expires_in`) and come with a refresh token;
+ * - access tokens are short-lived (read `expires_in`) and come with a refresh token; a refresh token
+ *   Supabase no longer knows gets a 404 (not in the OpenAPI document; seen on staging), read as
+ *   invalid_grant so the connection is marked ERROR and the person is asked to reconnect;
  * - disconnect revokes the refresh token at <api>/v1/oauth/revoke (JSON: client id, secret, token);
  * - the token response names no organization, and GET /v1/profile has no OAuth scope: the account is
  *   the organization the granted projects belong to (GET /v1/projects, projects:read).
@@ -245,6 +247,16 @@ export function supabaseDefinition(
         projectRefs: tokens.body.project_refs,
       }),
     refreshToken: "required",
+    // Supabase checks the client first (422 "Unrecognized client_id"), then answers a refresh token it
+    // no longer knows (revoked under Authorized apps, or replaced by a newer grant) with 404.
+    refreshError: (status, body) => {
+      if (status !== 404) return undefined;
+      const message = typeof body === "object" && body !== null ? (body as { message?: unknown }).message : undefined;
+      return {
+        error: "invalid_grant",
+        ...(typeof message === "string" ? { description: message.replace(/\s+/g, " ").trim().slice(0, 200) } : {}),
+      };
+    },
     revokeToken: {
       with: "refresh_token",
       revoke: (token, oauthClient) => revokeSupabaseToken(token, oauthClient, endpoints().revokeUrl),

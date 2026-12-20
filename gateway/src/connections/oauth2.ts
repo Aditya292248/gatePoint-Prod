@@ -115,6 +115,12 @@ export interface OAuth2ProviderDefinition {
   /** Reads the token response. Default: RFC 6749 §5.1 (access_token, refresh_token, expires_in, scope). */
   parseTokens?(body: unknown): OAuth2TokenSet | undefined;
   /**
+   * The RFC 6749 §5.2 error a refused refresh stands for, for a provider that answers without one:
+   * Supabase answers an unknown refresh token with 404 and {"message"}, which would otherwise read as
+   * a passing failure and leave a dead connection ACTIVE.
+   */
+  refreshError?(status: number, body: unknown): { error: string; description?: string } | undefined;
+  /**
    * Which account signed in, from the token response (or an API call with its access token).
    * Throws OAuth2AuthorizationError("account_lookup_failed" or a provider code) when it cannot tell.
    */
@@ -932,7 +938,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       true,
     );
 
-    const oauthError = oauthErrorOf(body);
+    const oauthError = oauthErrorOf(body) ?? (status === 200 ? undefined : definition.refreshError?.(status, body));
     if (oauthError?.error === "invalid_grant") {
       // A reconnect may have stored a new token while this refresh was out: then the refused one is
       // simply old, and the connection is fine. Try again with what the vault holds now.
