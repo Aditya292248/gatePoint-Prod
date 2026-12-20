@@ -4,19 +4,22 @@
 // is built from the URL the gateway reports, never hardcoded.
 //
 // The ChatGPT and Claude steps follow the providers' own help pages (checked November 2026):
-// - Claude: support.claude.com/en/articles/11175166 (Customize > Connectors > + > Add custom
-//   connector; Free allows one custom connector; on Team and Enterprise an owner adds it first).
+// - Claude: support.claude.com/en/articles/11175166 (Customize > Connectors > + Add > Add custom
+//   connector; Free allows one custom connector; on Team and Enterprise an owner adds it first). The
+//   steps follow the newer path in the tutorial video (December 2026): the chat's + menu has Plugins
+//   (no Connectors), the name and Claude's OAuth client (CIMD) come pre-filled, and Add goes straight
+//   to Gatepoint's Allow screen.
 // - ChatGPT: help.openai.com/en/articles/12584461 and developers.openai.com/api/docs/guides/developer-mode
 //   (Plugins > + > Add custom MCP server; Business, Enterprise and Edu on the web; Pro is limited to
 //   read-only servers).
 
 import { REPO_URL } from '../../../config';
 
-export type ClientId = 'chatgpt' | 'claude' | 'claude-code';
+type ClientId = 'chatgpt' | 'claude' | 'claude-code';
 /** A client on the Add agent page: one of the guided ones, or any other MCP client. */
 export type ConnectChoice = ClientId | 'custom';
 
-export interface ClientCommand {
+interface ClientCommand {
   label: string;
   value: string;
 }
@@ -28,8 +31,6 @@ export interface ClientStep {
   link?: { label: string; href: string };
   /** Commands to copy, shown under the step. */
   commands?: ClientCommand[];
-  /** A link inside the dashboard. */
-  internal?: { label: string; to: string };
 }
 
 export interface ClientGuide {
@@ -43,7 +44,25 @@ export interface ClientGuide {
   requirements: string[];
   /** A command that sends a token header instead of signing in, for clients that can use one. */
   tokenCommand?: ClientCommand;
+  /** A short screen recording of the whole setup, shown under the steps. */
+  video?: ClientVideo;
 }
+
+/** A silent tutorial video served from web-ui/public/, with its captions burned in. */
+export interface ClientVideo {
+  src: string;
+  /** The first frame worth showing: the step 1 caption. */
+  poster: string;
+  /** The line above the video, which also names it. */
+  label: string;
+}
+
+/** Copy the URL, add it in claude.ai as a custom connector, allow it on Gatepoint, see it in Agents. */
+export const CLAUDE_VIDEO: ClientVideo = {
+  src: '/videos/connect-claude.mp4',
+  poster: '/videos/connect-claude-poster.jpg',
+  label: 'Watch: connect Claude in 30 seconds',
+};
 
 export const CHATGPT_SETTINGS_URL = 'https://chatgpt.com/plugins';
 export const CLAUDE_SETTINGS_URL = 'https://claude.ai/customize/connectors';
@@ -98,10 +117,7 @@ export const CONNECT_CHOICES: ReadonlyArray<{ id: ClientId; name: string }> = [
 
 export const claudeCodeCommand = (mcpUrl: string) => `claude mcp add --transport http gatepoint ${mcpUrl}`;
 
-export const claudeCodeTokenCommand = (mcpUrl: string) =>
-  `${claudeCodeCommand(mcpUrl)} --header "Authorization: Bearer gp_agt_..."`;
-
-export const TOKEN_HEADER = 'Authorization: Bearer gp_agt_...';
+const TOKEN_HEADER = 'Authorization: Bearer gp_agt_...';
 
 export function clientGuides(mcpUrl: string): ClientGuide[] {
   return [
@@ -136,23 +152,24 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
       requirements: [
         'Works in claude.ai and the Claude desktop app, on any plan. Free allows one custom connector.',
         'On Team and Enterprise, an organization owner adds the connector first; then you press Connect.',
-        'Leave the connector’s advanced sign-in settings (client ID and secret) empty.',
+        'Keep the sign-in method as OAuth with Claude’s OAuth client (CIMD). Gatepoint needs no client ID or secret.',
       ],
       steps: [
         {
-          title: 'Open connector settings',
-          body: 'In claude.ai or the desktop app, open Customize, then Connectors.',
+          title: 'Open plugins in Claude',
+          body: 'In claude.ai or the desktop app, press + in a chat, then Plugins, then Add or manage plugins.',
           link: { label: 'Open Claude settings', href: CLAUDE_SETTINGS_URL },
         },
         {
           title: 'Add a custom connector',
-          body: 'Press +, then Add custom connector. Name it “Gatepoint”, paste the server address and press Add.',
+          body: 'Press Add, then Add custom connector. Paste the server address and press Continue. Keep the name Gatepoint, OAuth and Claude’s OAuth client (CIMD), and press Add.',
         },
         {
-          title: 'Connect and sign in',
-          body: 'Press Connect next to Gatepoint and press Allow on Gatepoint’s screen. In a chat, turn Gatepoint on under + then Connectors.',
+          title: 'Sign in and allow',
+          body: 'Claude opens Gatepoint’s screen: check what Claude may do and press Allow. In a chat, turn Gatepoint on under + then Plugins.',
         },
       ],
+      video: CLAUDE_VIDEO,
     },
     {
       id: 'claude-code',
@@ -170,7 +187,10 @@ export function clientGuides(mcpUrl: string): ClientGuide[] {
           body: 'Start Claude Code, type /mcp, choose gatepoint and pick Authenticate. Sign in and press Allow.',
         },
       ],
-      tokenCommand: { label: 'Copy the command with a token header', value: claudeCodeTokenCommand(mcpUrl) },
+      tokenCommand: {
+        label: 'Copy the command with a token header',
+        value: `${claudeCodeCommand(mcpUrl)} --header "${TOKEN_HEADER}"`,
+      },
     },
   ];
 }

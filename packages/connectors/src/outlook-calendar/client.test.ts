@@ -1,32 +1,18 @@
 // OutlookCalendarRestClient against a local stand-in for Microsoft Graph: headers, paths, bodies,
 // response mapping, paging, error mapping and the timeout. Nothing here reaches the real Graph.
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runAction } from "../types.js";
+import { json, startUpstream, stopUpstream, type RecordedRequest, type UpstreamHandler } from "../testServer.js";
 import { updateEvent } from "./actions.js";
 import { OutlookCalendarApiError, OutlookCalendarRestClient, createOutlookCalendarClient } from "./client.js";
 
-interface Recorded {
-  method: string;
-  url: string;
-  headers: IncomingMessage["headers"];
-  body: string;
-}
-
-type Handler = (req: Recorded, res: ServerResponse) => void;
-
 let server: Server;
 let baseUrl: string;
-let requests: Recorded[];
-let handler: Handler;
-
-function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
-  res.writeHead(status, { "Content-Type": "application/json", ...headers });
-  res.end(JSON.stringify(body));
-}
+let requests: RecordedRequest[];
+let handler: UpstreamHandler;
 
 function graphError(res: ServerResponse, status: number, code: string, message: string, headers = {}) {
   json(
@@ -69,23 +55,13 @@ beforeEach(async () => {
   requests = [];
   handler = (_req, res) =>
     graphError(res, 404, "ErrorItemNotFound", "The specified object was not found in the store.");
-  server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      const recorded = { method: req.method ?? "", url: req.url ?? "", headers: req.headers, body };
-      requests.push(recorded);
-      handler(recorded, res);
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  ({ server, origin: baseUrl } = await startUpstream((req, res) => {
+    requests.push(req);
+    handler(req, res);
+  }));
 });
 
-afterEach(async () => {
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
-});
+afterEach(() => stopUpstream(server));
 
 function client(options: { timeoutMs?: number; token?: () => string } = {}) {
   return new OutlookCalendarRestClient({

@@ -8,8 +8,6 @@
 //   demo check [--offline]
 //
 // `invite` prints the link once; the secret in it is not stored (only its hash) and is not logged.
-import { pathToFileURL } from "url";
-
 import { getConfig, type Config } from "../config";
 import {
   DAY_MS,
@@ -26,6 +24,7 @@ import { oauthUrlsFrom } from "../oauth/urls";
 import { prisma } from "../prisma";
 import { loadProviderSettings, providerConfig } from "../providers/credentials";
 import { AUDIT_EVENTS, SYSTEM_AUDIT_TENANT, logAuditEvent } from "../services/auditLog";
+import { CliError, flag, iso, runIfMain } from "./common";
 
 const USAGE = `Usage:
   demo invite [--label TEXT] [--redeem-days N] [--demo-hours N]
@@ -39,16 +38,6 @@ const USAGE = `Usage:
   demo check [--offline]
       Check this deployment is ready for visitors: its settings, its database, and (unless --offline)
       that its public URL answers with the right OAuth metadata.`;
-
-export class CliError extends Error {}
-
-function flag(argv: string[], name: string): string | undefined {
-  const index = argv.indexOf(name);
-  if (index < 0) return undefined;
-  const value = argv[index + 1];
-  if (value === undefined || value.startsWith("--")) throw new CliError(`${name} needs a value.`);
-  return value;
-}
 
 function positiveNumber(argv: string[], name: string, fallback: number, max: number): number {
   const raw = flag(argv, name);
@@ -144,8 +133,6 @@ export async function readinessChecks(
   }
   return checks;
 }
-
-const iso = (date: Date | null) => (date ? date.toISOString().replace(/\.\d{3}Z$/, "Z") : "-");
 
 export async function run(
   argv: string[],
@@ -263,12 +250,4 @@ export async function run(
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  run(process.argv.slice(2))
-    .then(() => prisma.$disconnect())
-    .catch(async (error: unknown) => {
-      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-      await prisma.$disconnect().catch(() => undefined);
-      process.exit(1);
-    });
-}
+runIfMain(import.meta.url, run);

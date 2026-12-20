@@ -33,8 +33,7 @@ export interface SavedPolicyVersion {
  * Two concurrent saves collide on the unique indexes (P2002); see isConcurrentPolicyWrite.
  *
  * With `recordAs`, the change is also appended to the decision log (rule.changed) in the same
- * transaction, so open it with CHAIN_TX_OPTIONS (`recordAs.reason` is copied into the entry, e.g.
- * "custom_removed" when an admin removed a hand-written policy). `recordAs: null` is only for defaults the gateway
+ * transaction, so open it with CHAIN_TX_OPTIONS. `recordAs: null` is only for defaults the gateway
  * seeds itself, which no user changed.
  */
 export async function savePolicyVersion(

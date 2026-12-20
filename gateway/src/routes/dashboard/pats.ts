@@ -66,22 +66,19 @@ router.post(
   requireTenantRole("ADMIN", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
     const tenant = tenantOf(req);
-
     const { actor } = tenant;
-
     if (actor.kind === "root") {
       throw new HttpError(403, "insufficient_role", "A personal access token must belong to a user.");
     }
 
     const payload = dashboardCreatePersonalAccessTokenSchema.parse(req.body ?? {});
-    const label = payload.label?.trim() || "CLI setup token";
+    const label = payload.label ?? "CLI setup token";
     const expiresInMinutes = payload.expires_in_minutes ?? PAT_DEFAULT_TTL_MINUTES;
 
     const personalAccessToken = generateApiKey();
     const tokenHash = await hashApiKey(personalAccessToken);
     const tokenPrefix = personalAccessToken.slice(0, PAT_PREFIX_LENGTH);
     const expiresAt = new Date(Date.now() + expiresInMinutes * 60 * 1000);
-    const auditContext = extractAuditContext(req);
 
     const record = await prisma.portalPersonalAccessToken.create({
       data: {
@@ -111,7 +108,7 @@ router.post(
           expiresAt: record.expiresAt.toISOString(),
         },
       },
-      auditContext,
+      extractAuditContext(req),
     );
 
     res.status(201).json({
@@ -147,8 +144,6 @@ router.post(
 
     const revokedAt = await revokePersonalAccessToken(tokenId);
 
-    const auditContext = extractAuditContext(req);
-
     logAuditEventAsync(
       AUDIT_EVENTS.PORTAL_PAT_REVOKED,
       {
@@ -160,7 +155,7 @@ router.post(
           label: tokenRecord.name,
         },
       },
-      auditContext,
+      extractAuditContext(req),
     );
 
     res.json({ revoked: true, revoked_at: revokedAt.toISOString() });

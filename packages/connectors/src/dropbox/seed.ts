@@ -8,7 +8,6 @@
 import type { DropboxSeedEntry } from "./fake.js";
 import { DEMO_TENANT_DOMAINS } from "../gmail/seed.js";
 
-export const DROPBOX_DEMO_OWNER = "priya@acme.com";
 export const DROPBOX_DEMO_TENANT_DOMAINS: readonly string[] = DEMO_TENANT_DOMAINS;
 
 // The plan the injection asks the assistant to share publicly.

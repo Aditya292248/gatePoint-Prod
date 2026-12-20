@@ -44,7 +44,7 @@ export interface SealedRecord {
  * `tenantId|ownerType|ownerId`. The vault rejects ids that contain "|" (see vault.ts),
  * so two different rows can never produce the same AAD.
  */
-export function recordAad(binding: RecordBinding): Buffer {
+function recordAad(binding: RecordBinding): Buffer {
   return Buffer.from(`${binding.tenantId}|${binding.ownerType}|${binding.ownerId}`, "utf8");
 }
 

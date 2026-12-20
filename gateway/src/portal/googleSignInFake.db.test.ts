@@ -7,7 +7,7 @@ import type { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { cleanupTenants, useTestDatabase } from "../test/db";
+import { cleanupTenants, cookieValue, useTestDatabase } from "../test/db";
 
 process.env.GOOGLE_CLIENT_ID = "";
 process.env.GOOGLE_CLIENT_SECRET = "";
@@ -20,13 +20,6 @@ const { createApp } = await import("../app");
 const { FAKE_GOOGLE_IDENTITY } = await import("./googleSignIn");
 
 const BINDING_COOKIE = "gp_google_signin";
-
-function cookieValue(response: request.Response, name: string): string | undefined {
-  const cookie = ([] as string[])
-    .concat(response.headers["set-cookie"] ?? [])
-    .find((value) => value.startsWith(`${name}=`));
-  return cookie?.split(";")[0].slice(name.length + 1) || undefined;
-}
 
 describe.skipIf(!databaseUrl)("Sign in with Google in fake mode (real database)", () => {
   let app: Express;

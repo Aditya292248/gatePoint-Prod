@@ -45,8 +45,11 @@ describe('kit motion', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Send email' });
     // Mid-slide when first seen (the reduced-motion file checks the opposite), then at rest.
     expect(drawer.style.transform).toMatch(/translateX\((?!0)[\d.]+%\)/);
-    await waitFor(() => expect(drawer.style.transform).toBe('none'));
-    expect(drawer.style.opacity).toBe('1');
+    // The slide and the fade finish on their own frames: wait for both to settle.
+    await waitFor(() => {
+      expect(drawer.style.transform).toBe('none');
+      expect(drawer.style.opacity).toBe('1');
+    });
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { hidden: true })).not.toBeInTheDocument());
   });

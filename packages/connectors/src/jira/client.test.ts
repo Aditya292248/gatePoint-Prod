@@ -1,12 +1,12 @@
 // JiraRestClient against a local stand-in for api.atlassian.com: the accessible-resources lookup and
 // the site it picks, the Jira REST v3 paths and bodies (ADF), response mapping, error mapping, rate
 // limits and the timeout. Nothing here reaches the real Atlassian.
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runAction } from "../types.js";
+import { json, startUpstream, stopUpstream, type RecordedRequest } from "../testServer.js";
 import { createIssue, searchIssues } from "./actions.js";
 import { adfToText, textToAdf } from "./adf.js";
 import {
@@ -18,10 +18,7 @@ import {
   pickJiraSite,
 } from "./client.js";
 
-interface Recorded {
-  method: string;
-  url: string;
-  headers: IncomingMessage["headers"];
+interface Recorded extends Omit<RecordedRequest, "body"> {
   body: unknown;
 }
 
@@ -36,11 +33,6 @@ const CLOUD_ID = "cloud-1";
 const JIRA = `/ex/jira/${CLOUD_ID}/rest/api/3`;
 const SITE = [{ id: CLOUD_ID, url: "https://acme.atlassian.net", name: "acme", scopes: ["read:jira-work"] }];
 
-function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
-  res.writeHead(status, { "Content-Type": "application/json", ...headers });
-  res.end(body === undefined ? "" : JSON.stringify(body));
-}
-
 // accessible-resources answers SITE unless the test's handler answered first.
 function serve(test: Handler) {
   handler = (req, res) => {
@@ -53,28 +45,14 @@ function serve(test: Handler) {
 beforeEach(async () => {
   requests = [];
   serve(() => false);
-  server = createServer((req, res) => {
-    let raw = "";
-    req.on("data", (chunk) => (raw += chunk));
-    req.on("end", () => {
-      const recorded = {
-        method: req.method ?? "",
-        url: req.url ?? "",
-        headers: req.headers,
-        body: raw ? JSON.parse(raw) : null,
-      };
-      requests.push(recorded);
-      handler(recorded, res);
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  ({ server, origin: baseUrl } = await startUpstream((req, res) => {
+    const recorded = { ...req, body: req.body ? JSON.parse(req.body) : null };
+    requests.push(recorded);
+    handler(recorded, res);
+  }));
 });
 
-afterEach(async () => {
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
-});
+afterEach(() => stopUpstream(server));
 
 function client(options: { timeoutMs?: number } = {}) {
   return new JiraRestClient({ baseUrl, getAccessToken: () => "atl_test_token", timeoutMs: options.timeoutMs ?? 2_000 });

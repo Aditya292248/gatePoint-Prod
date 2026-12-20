@@ -70,6 +70,12 @@ into the gateway). A connection serves an action when its granted scopes cover t
 starts from its risk tier for every agent: READ Allow, WRITE Ask, DESTRUCTIVE Block
 (`RISK_TIER_DEFAULT_EFFECT`).
 
+A fetch client builds on `src/http.ts`: its error class extends `UpstreamApiError` (`status` and `kind`),
+`fetchUpstream` sends a request with the timeout and network failures mapped, `parseJsonBody` checks a
+successful answer against a zod schema, and `errorMessage` keeps the provider's error text short. How a
+provider reports errors and rate limits stays in its own `client.ts`. Client tests run against a local
+server from `src/testServer.ts`.
+
 ## Gmail
 
 | Action                  | Verb   | Tier  | Google scopes                     |

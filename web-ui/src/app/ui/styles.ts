@@ -3,7 +3,6 @@
 // gp-link, and status color is kept for status. Buttons come from the kit (src/ui/styles.ts), so a
 // button looks the same whichever helper drew it.
 import { buttonClasses, iconButtonClasses } from '../../ui/styles';
-import type { Decision } from '../data/types';
 
 export { cx } from '../../ui/cx';
 
@@ -25,28 +24,11 @@ export const button = (variant: ButtonVariant = 'default', size: ButtonSize = 'm
 
 export const iconButton = iconButtonClasses;
 
-/** Text, tint and border for each decision. */
-export const tone: Record<Decision, string> = {
-  allow: 'border-gp-allow-tint/25 bg-gp-allow-tint/[0.1] text-gp-allow',
-  ask: 'border-gp-ask-tint/25 bg-gp-ask-tint/[0.1] text-gp-ask',
-  block: 'border-gp-block-tint/25 bg-gp-block-tint/[0.1] text-gp-block',
-};
-
-export const toneText: Record<Decision, string> = {
-  allow: 'text-gp-allow',
-  ask: 'text-gp-ask',
-  block: 'text-gp-block',
-};
-
 /** A select or text input on a dark well. */
 export const fieldControl =
   'h-10 rounded-md border border-gp-fg-1/[0.14] bg-gp-well px-3 text-[15px] text-gp-fg-1 placeholder:text-gp-fg-3 transition-colors duration-gp-fast hover:border-gp-fg-1/25 focus-visible:border-gp-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gp-focus/40 disabled:cursor-not-allowed disabled:opacity-60 max-md:min-h-[44px]';
 
 export const kbd = 'rounded border border-gp-fg-1/15 bg-gp-well px-1.5 py-px font-sans text-xs text-gp-fg-2';
-
-export const popShadow = 'shadow-gp-pop';
-
-// ---------- Tables ----------
 
 /** Wraps a table so wide content scrolls inside the panel, never the page. */
 export const tableScroll =

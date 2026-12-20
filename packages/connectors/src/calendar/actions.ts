@@ -44,8 +44,6 @@ const CONNECTOR_ID = "calendar";
 
 const defineCalendarAction = actionDefiner<CalendarClient>();
 
-// ---- Argument schemas --------------------------------------------------------------------------
-
 // Event ids from Google are base32hex, with "_<timestamp>" on one occurrence of a series. Anything
 // outside this alphabet is never an id, and cannot reach the URL path as anything else.
 const eventIdSchema = z
@@ -163,8 +161,6 @@ function toApiAttendees(emails: readonly string[]): CalendarAttendee[] {
   });
 }
 
-// ---- Results -----------------------------------------------------------------------------------
-
 const attendeeSummarySchema = z.object({
   email: z.string(),
   name: z.string().optional(),
@@ -218,8 +214,6 @@ function summarize(event: CalendarEvent, maxDescription: number): z.input<typeof
     htmlLink: event.htmlLink,
   };
 }
-
-// ---- Upstream facts ----------------------------------------------------------------------------
 
 // What `lookup` reads from Google about the event an action names.
 const eventUpstreamSchema = z.object({
@@ -328,8 +322,6 @@ const DELETE_FACTS = {
   starts_within_hours: STARTS_WITHIN_HOURS,
 } as const satisfies Record<string, FactDeclaration>;
 
-// ---- calendar.list_events ----------------------------------------------------------------------
-
 export const listEvents = defineCalendarAction({
   id: "calendar.list_events",
   connectorId: CONNECTOR_ID,
@@ -379,8 +371,6 @@ export const listEvents = defineCalendarAction({
   },
 });
 
-// ---- calendar.get_event ------------------------------------------------------------------------
-
 export const getEvent = defineCalendarAction({
   id: "calendar.get_event",
   connectorId: CONNECTOR_ID,
@@ -404,8 +394,6 @@ export const getEvent = defineCalendarAction({
     return summarize(event, MAX_GET_DESCRIPTION_LENGTH);
   },
 });
-
-// ---- calendar.create_event ---------------------------------------------------------------------
 
 // The guests Google emails about a new event: everyone but you and booked rooms.
 function emailedGuests(attendees: readonly CalendarAttendee[]): string[] {
@@ -499,8 +487,6 @@ export const createEvent = defineCalendarAction({
     };
   },
 });
-
-// ---- calendar.update_event ---------------------------------------------------------------------
 
 // The attendee list to send: the new guest list, keeping each existing guest's own entry (their
 // response, organizer flag), plus every room already booked.
@@ -606,8 +592,6 @@ export const updateEvent = defineCalendarAction({
     };
   },
 });
-
-// ---- calendar.delete_event ---------------------------------------------------------------------
 
 export const deleteEvent = defineCalendarAction({
   id: "calendar.delete_event",

@@ -7,7 +7,7 @@
 // AgentUserGrant, then issues a one-time authorization code for the client's redirect_uri.
 import { randomUUID } from "crypto";
 import { mcpToolName, presetSentences } from "@gatepoint/connectors";
-import { GRID_ANY_AGENT, type GridCondition, type RequestPolicySummary } from "@gatepoint/policy";
+import { GRID_ANY_AGENT, type GridCondition } from "@gatepoint/policy";
 import {
   AgentKind,
   OAuthClientRegistration,
@@ -43,6 +43,8 @@ const MAX_AGENT_NAME_LENGTH = 120;
 
 const notFound = () =>
   new HttpError(404, "authorization_request_not_found", "No such authorization request for this account.");
+const alreadyDecided = () =>
+  new HttpError(409, "authorization_request_decided", "This authorization request was already answered.");
 
 /**
  * Loads a pending request for `actor`, binding it to them if nobody has opened it yet.
@@ -70,9 +72,7 @@ export async function claimAuthorizationRequest(requestId: string, actor: Consen
       "This authorization request expired; start again from the app.",
     );
   }
-  if (row.decidedAt) {
-    throw new HttpError(409, "authorization_request_decided", "This authorization request was already answered.");
-  }
+  if (row.decidedAt) throw alreadyDecided();
   return row;
 }
 
@@ -108,14 +108,6 @@ function hostOf(uri: string): string {
 
 function connectorNameOf(connectorId: string): string {
   return connectorRegistry.connector(connectorId)?.manifest.name ?? connectorId;
-}
-
-/**
- * Some calls end differently from the default: a request rule in any applicable policy (they combine
- * at evaluation, see @gatepoint/policy) leads to another effect.
- */
-function hasExceptions(summary: RequestPolicySummary): boolean {
-  return !summary.hardBlocked && summary.exceptions.length > 0;
 }
 
 /**
@@ -212,7 +204,7 @@ export async function describeAuthorizationRequest(request: PendingRequest, acto
       // rule that can still allow or ask for some calls).
       default_effect: policy.defaultEffect,
       // Some request rules lead to a different outcome than the default for some calls.
-      has_exceptions: hasExceptions(policy),
+      has_exceptions: !policy.hardBlocked && policy.exceptions.length > 0,
       // Every call is denied whatever its arguments; the client never sees this tool.
       blocked: policy.hardBlocked,
       // The rule presets that narrow this tool, in plain words ("Can only use acme/web", "Will ask
@@ -247,8 +239,6 @@ export async function decideAuthorizationRequest(
 ): Promise<ConsentOutcome> {
   const request = await claimAuthorizationRequest(requestId, actor);
   const redirect = new URL(request.redirectUri);
-  const alreadyDecided = () =>
-    new HttpError(409, "authorization_request_decided", "This authorization request was already answered.");
   const markDecided = (db: Prisma.TransactionClient) =>
     db.oAuthAuthorizationRequest.updateMany({
       where: { id: request.id, decidedAt: null, tenantId: actor.tenantId, userId: actor.userId },

@@ -2,7 +2,7 @@ import { API_BASE_URL } from '../config';
 import { csrfHeaders, hasPortalSession } from '../utils/adminToken';
 import { REMOVED_FROM_WORKSPACE } from '../app/data/api';
 
-const apiRequest = async <T = any>(endpoint: string, options: RequestInit = {}): Promise<T> => {
+const apiRequest = async <T>(endpoint: string, options: RequestInit = {}): Promise<T> => {
   if (!hasPortalSession()) {
     throw new Error('You are not signed in. Please log in to continue.');
   }
@@ -29,11 +29,10 @@ const apiRequest = async <T = any>(endpoint: string, options: RequestInit = {}):
     throw new Error(`API request failed: ${response.status} ${response.statusText}`);
   }
 
-  const data = await response.json();
-  return data as T;
+  return (await response.json()) as T;
 };
 
-export type TenantMetadataResponse = {
+type TenantMetadataResponse = {
   tenant: {
     id: string;
     name: string;
@@ -74,30 +73,22 @@ export type OnboardingState = {
 };
 
 export const dashboardApi = {
-  getOnboarding: async (): Promise<OnboardingState> => {
-    return apiRequest<OnboardingState>('/v1/dashboard/onboarding');
-  },
+  getOnboarding: () => apiRequest<OnboardingState>('/v1/dashboard/onboarding'),
 
-  getTenantMetadata: async (): Promise<TenantMetadataResponse> => {
-    return apiRequest('/v1/dashboard/tenant');
-  },
+  getTenantMetadata: () => apiRequest<TenantMetadataResponse>('/v1/dashboard/tenant'),
 
-  listPersonalAccessTokens: async (): Promise<{ tokens: PersonalAccessTokenMetadata[] }> => {
-    return apiRequest('/v1/dashboard/personal-access-tokens');
-  },
+  listPersonalAccessTokens: () =>
+    apiRequest<{ tokens: PersonalAccessTokenMetadata[] }>('/v1/dashboard/personal-access-tokens'),
 
-  createPersonalAccessToken: async (
-    payload: { label?: string; expires_in_minutes?: number } = {},
-  ): Promise<IssuePersonalAccessTokenResponse> => {
-    return apiRequest('/v1/dashboard/personal-access-tokens', {
+  createPersonalAccessToken: (payload: { label?: string; expires_in_minutes?: number } = {}) =>
+    apiRequest<IssuePersonalAccessTokenResponse>('/v1/dashboard/personal-access-tokens', {
       method: 'POST',
       body: JSON.stringify(payload),
-    });
-  },
-  revokePersonalAccessToken: async (tokenId: string): Promise<{ revoked: boolean; revoked_at?: string | null }> => {
-    return apiRequest(`/v1/dashboard/personal-access-tokens/${tokenId}/revoke`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    });
-  },
+    }),
+
+  revokePersonalAccessToken: (tokenId: string) =>
+    apiRequest<{ revoked: boolean; revoked_at?: string | null }>(
+      `/v1/dashboard/personal-access-tokens/${tokenId}/revoke`,
+      { method: 'POST', body: JSON.stringify({}) },
+    ),
 };

@@ -34,6 +34,7 @@ import { safeReturnPath } from "../lib/returnPath";
 import { expiredStateSweepCutoff, OAUTH_STATE_TTL_MS } from "../lib/stateSweep";
 import { currentConnectorRegistry } from "../pipeline/connectorRegistry";
 import { connectionKeysOf, providerOfConnectionKey } from "./keys";
+import { setupErrorOf, type SetupErrorCode } from "./setupErrors";
 import { prisma } from "../prisma";
 import { deleteCredential, getCredential, putCredential, type CredentialRef } from "../vault";
 import { OUTBOUND_HTTP_TIMEOUT_MS } from "../lib/http";
@@ -148,6 +149,25 @@ export async function revokeRequest(url: string, init: RequestInit, fetchImpl: t
   return response.ok;
 }
 
+/**
+ * A provider API call that says which account a new token is for (identifyAccount), with the helper's
+ * timeout. A network failure, a non-2xx answer or a body that is not JSON is account_lookup_failed.
+ */
+export async function fetchAccountJson(
+  url: string,
+  init: RequestInit,
+  failure: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<unknown> {
+  try {
+    const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } catch {
+    throw new OAuth2AuthorizationError("account_lookup_failed", failure);
+  }
+}
+
 export type OAuth2AuthorizationErrorCode =
   | "invalid_state"
   | "state_expired"
@@ -159,7 +179,8 @@ export type OAuth2AuthorizationErrorCode =
   | "account_lookup_failed"
   /** The provider granted the connect, but without a scope reading the account needs (Supabase's projects:read). */
   | "required_scope_missing"
-  | "scope_not_granted";
+  | "scope_not_granted"
+  | SetupErrorCode;
 
 /**
  * Why the OAuth callback refused to create a connection. The route sends the browser back to the
@@ -187,12 +208,18 @@ export type OAuth2ConnectionErrorCode =
   | "connection_inactive"
   | "credential_missing"
   | "invalid_grant"
+  | "client_rejected"
+  | "client_changed"
   | "token_refresh_failed";
 
 /**
  * getAccessToken() could not produce an access token. `invalid_grant` (the user revoked access, or
  * the refresh token expired) and `credential_missing` also mark the Connection ERROR;
- * `token_refresh_failed` is treated as transient and changes nothing.
+ * `token_refresh_failed` is treated as transient and changes nothing. `client_rejected` (the provider
+ * does not know the gateway's client, or its secret is wrong) changes nothing either: the connection
+ * works again once an instance admin fixes the setup. `client_changed` (the client is valid but the
+ * refresh token was issued to another one: the setup moved to another app) marks the Connection ERROR,
+ * since only reconnecting through the new app fixes it.
  */
 export class OAuth2ConnectionError extends Error {
   constructor(
@@ -211,6 +238,7 @@ const BROKEN_CONNECTION_CODES: ReadonlySet<OAuth2ConnectionErrorCode> = new Set(
   "credential_missing",
   "connection_inactive",
   "connection_not_found",
+  "client_changed",
 ]);
 
 /** Whether a token error means the user must reconnect (rather than try again later). */
@@ -557,7 +585,10 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     connectors: readonly ConnectorManifest[],
   ): Promise<Omit<CompletedAuthorization, "returnPath" | "connectorId">> {
     if (input.query.error) {
-      const code = input.query.error === "access_denied" ? "access_denied" : (`${id}_error` as const);
+      const code =
+        input.query.error === "access_denied"
+          ? "access_denied"
+          : (setupErrorOf(input.query.error) ?? (`${id}_error` as const));
       throw new OAuth2AuthorizationError(
         code,
         `${definition.name} returned an error: ${input.query.error.slice(0, 64)}.`,
@@ -580,9 +611,10 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     );
     const tokens = parseTokens(body);
     if (status !== 200 || !tokens) {
-      log.warn({ status, oauthError: oauthErrorOf(body)?.error }, `${definition.name} code exchange failed`);
+      const oauthError = oauthErrorOf(body)?.error;
+      log.warn({ status, oauthError }, `${definition.name} code exchange failed`);
       throw new OAuth2AuthorizationError(
-        "token_exchange_failed",
+        setupErrorOf(oauthError) ?? "token_exchange_failed",
         `${definition.name}'s token endpoint answered ${status}.`,
       );
     }
@@ -643,6 +675,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       grantedScopes: input.grantedScopes,
       status: ConnectionStatus.ACTIVE,
       lastError: null,
+      connectedAt: new Date(),
     };
     // The account's row, keyed by this provider, or by a legacy key (healed below); the current key wins.
     const keys = connectionKeysOf(id);
@@ -861,7 +894,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
     if (!client) {
       throw new OAuth2ConnectionError(
         "not_configured",
-        `${definition.name} OAuth is not configured on this gateway.`,
+        `${definition.name} is not set up on this gateway; an instance admin can set it up in Gateway setup.`,
         id,
       );
     }
@@ -919,6 +952,25 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       throw new OAuth2ConnectionError(
         "invalid_grant",
         `${definition.name} rejected the refresh token; the user must reconnect.`,
+        id,
+      );
+    }
+
+    if (oauthError?.error === "unauthorized_client") {
+      // The client is valid (saving checks it with the provider) but this token is not its own.
+      await markConnectionError(connection, "unauthorized_client");
+      log.warn({ status }, `${definition.name} refused a token issued to another app; connection marked ERROR`);
+      throw new OAuth2ConnectionError(
+        "client_changed",
+        `${definition.name} refused this connection's token: it was issued to another ${definition.name} app than the one this gateway now uses. The user must reconnect.`,
+        id,
+      );
+    }
+    if (setupErrorOf(oauthError?.error) === "invalid_client") {
+      log.warn({ status, oauthError: oauthError?.error }, `${definition.name} refused the gateway's app credentials`);
+      throw new OAuth2ConnectionError(
+        "client_rejected",
+        `${definition.name} refused this gateway's app credentials; an instance admin must fix ${definition.name} in Gateway setup.`,
         id,
       );
     }

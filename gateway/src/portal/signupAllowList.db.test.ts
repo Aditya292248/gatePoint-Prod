@@ -1,7 +1,7 @@
 // SIGNUP_ALLOWED_EMAILS end to end against a real Postgres and the local fake of Google's token and
 // JWKS endpoints (test/fakeGoogle.ts). Nothing is mocked: the list comes from the environment the
 // way it does in production, read once by getConfig(). Password sign-up for a listed address also
-// needs an invitation (audit #8); signupOwnership.db.test.ts covers that part.
+// needs an invitation; signupOwnership.db.test.ts covers that part.
 //
 // Negative cases: an unlisted verified Google account creates no user and no tenant (and is sent
 // back with google_error=signup_not_allowed, no session); an unlisted address is refused by
@@ -14,7 +14,7 @@ import bcrypt from "bcrypt";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { cleanupTenants, useTestDatabase } from "../test/db";
+import { cleanupTenants, cookieValue, useTestDatabase } from "../test/db";
 import { FakeGoogle } from "../test/fakeGoogle";
 
 const CLIENT_ID = "allowlist-client.apps.googleusercontent.com";
@@ -51,14 +51,6 @@ const { createSignupInvitation } = await import("./signupInvitations");
 const REFUSAL = {
   error: { code: "signup_not_allowed", message: "This Gatepoint only accepts invited emails." },
 };
-
-function cookieValue(response: request.Response, name: string): string | undefined {
-  const cookie = ([] as string[])
-    .concat(response.headers["set-cookie"] ?? [])
-    .find((value) => value.startsWith(`${name}=`));
-  const value = cookie?.split(";")[0].slice(name.length + 1);
-  return value ? decodeURIComponent(value) : undefined;
-}
 
 describe.skipIf(!databaseUrl)("sign-up allow-list (real database, fake Google)", () => {
   let app: Express;

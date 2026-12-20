@@ -23,7 +23,7 @@ const DashboardPage: React.FC = () => {
     return <AuthPage />;
   }
 
-  return <Navigate to={returnTo ?? '/home'} replace />;
+  return <Navigate to={returnTo ?? '/overview'} replace />;
 };
 
 export default DashboardPage;

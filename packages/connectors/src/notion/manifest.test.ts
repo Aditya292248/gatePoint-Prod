@@ -1,5 +1,5 @@
 // The Notion manifest as the gateway and the rule grid read it: actions, verbs, capabilities, JSON Schemas
-// and condition fields. (Kept in this folder; the shared src/manifest.test.ts is left to the wiring PR.)
+// and condition fields.
 import { describe, expect, it } from "vitest";
 
 import {

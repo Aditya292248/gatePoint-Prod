@@ -8,7 +8,15 @@
 import { z } from "zod";
 
 import { allDayDate, instantOfGraphTime, utcString, type EventTime } from "./time.js";
-import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  errorMessage,
+  fetchUpstream,
+  parseJsonBody,
+  UpstreamApiError,
+  type ApiErrorKind,
+  type UpstreamApi,
+} from "../http.js";
 
 // Delegated Microsoft Graph permissions, listed per action. Calendars.Read and Calendars.ReadWrite cover
 // the signed-in user's own calendars only (not shared or delegated ones, which are the .Shared
@@ -24,7 +32,7 @@ export const OUTLOOK_CALENDAR_SCOPES = {
 // the user's profile, to know which Microsoft account the connection is (User.Read). No action needs them.
 export const OUTLOOK_CALENDAR_CONNECT_SCOPES: readonly string[] = ["offline_access", "User.Read"];
 
-export const OUTLOOK_CALENDAR_GRAPH_BASE_URL = "https://graph.microsoft.com/v1.0";
+const OUTLOOK_CALENDAR_GRAPH_BASE_URL = "https://graph.microsoft.com/v1.0";
 
 // singleInstance: a one-off event. seriesMaster: a recurring series (changing or deleting it changes
 // every occurrence). occurrence: one instance of a series, unchanged. exception: one instance that was
@@ -137,26 +145,27 @@ export interface OutlookCalendarClient {
   deleteEvent(params: { eventId: string }): Promise<void>;
 }
 
-export type OutlookCalendarApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
+// An upstream failure: 404 for an unknown event, 400 for an invalid one, 403 for a permission the token
+// lacks. `code` is Graph's error code ("ErrorItemNotFound"); `retryAfterSeconds` is Graph's Retry-After,
+// when it sent one.
+export class OutlookCalendarApiError extends UpstreamApiError {
+  override name = "OutlookCalendarApiError";
 
-// An upstream failure. `status` is Graph's HTTP status (404 for an unknown event, 400 for an invalid
-// one, 403 for a permission the token lacks), 429 for a rate limit, 504 for a timeout and 502 when Graph
-// could not be reached or answered with something that is not the API. `code` is Graph's error code
-// ("ErrorItemNotFound"); `retryAfterSeconds` is Graph's Retry-After, when it sent one.
-export class OutlookCalendarApiError extends Error {
   constructor(
-    readonly status: number,
+    status: number,
     message: string,
-    readonly kind: OutlookCalendarApiErrorKind = "http",
+    kind?: ApiErrorKind,
     readonly code?: string,
     readonly retryAfterSeconds?: number,
   ) {
-    super(message);
-    this.name = "OutlookCalendarApiError";
+    super(status, message, kind);
   }
 }
 
-// ---- REST implementation ----------------------------------------------------------------------
+const GRAPH_API: UpstreamApi = {
+  name: "Microsoft Graph",
+  error: (status, message, kind) => new OutlookCalendarApiError(status, message, kind),
+};
 
 // Times in UTC and bodies as text, so every response has one shape whatever the mailbox's settings.
 // Immutable ids, so an id the agent holds survives the event moving; and the same id kind as Outlook Mail.
@@ -286,7 +295,7 @@ function toEventTime(time: OutlookDateTimeTimeZone, isAllDay: boolean, originalT
   return isAllDay ? { date: allDayDate(instant, originalTimeZone) } : { dateTime: utcString(instant) };
 }
 
-export function toOutlookEvent(json: z.infer<typeof eventJson>): OutlookEvent {
+function toOutlookEvent(json: z.infer<typeof eventJson>): OutlookEvent {
   const isAllDay = json.isAllDay ?? false;
   const originalStartTimeZone = json.originalStartTimeZone ?? undefined;
   const organizer = json.organizer?.emailAddress;
@@ -350,43 +359,16 @@ export class OutlookCalendarRestClient implements OutlookCalendarClient {
     };
     if (body !== undefined) headers["Content-Type"] = "application/json";
 
-    const signal = AbortSignal.timeout(this.timeoutMs);
-    let response: Response;
-    let text: string;
-    try {
-      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-        method,
-        headers,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        signal,
-      });
-      text = await response.text();
-    } catch (error) {
-      if (signal.aborted) {
-        throw new OutlookCalendarApiError(504, `Microsoft Graph did not answer within ${this.timeoutMs} ms`, "timeout");
-      }
-      throw new OutlookCalendarApiError(502, `Could not reach Microsoft Graph: ${(error as Error).message}`, "network");
-    }
-
+    const { response, body: text } = await fetchUpstream(
+      GRAPH_API,
+      this.fetchImpl,
+      `${this.baseUrl}${path}`,
+      { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) },
+      this.timeoutMs,
+      (res) => res.text(),
+    );
     if (!response.ok) throw errorFromResponse(response, text);
-
-    let json: unknown = null;
-    if (response.status !== 204 && text !== "") {
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new OutlookCalendarApiError(
-          502,
-          `Microsoft Graph answered ${method} with a body that is not JSON`,
-          "network",
-        );
-      }
-    }
-    const parsed = schema.safeParse(json);
-    if (!parsed.success) {
-      throw new OutlookCalendarApiError(502, `Microsoft Graph answered ${method} in an unexpected shape`, "network");
-    }
-    return parsed.data;
+    return parseJsonBody(GRAPH_API, method, text, schema);
   }
 
   private toEvent(json: z.infer<typeof eventJson>): OutlookEvent {
@@ -485,8 +467,7 @@ function retryAfterOf(response: Response): number | undefined {
   return Number.isNaN(date) ? undefined : Math.max(0, Math.ceil((date - Date.now()) / 1000));
 }
 
-// Graph's error body is { error: { code, message, innerError } }. The message is kept short and the
-// token never appears in it (it is only ever in the request headers).
+// Graph's error body is { error: { code, message, innerError } }.
 function errorFromResponse(response: Response, text: string): OutlookCalendarApiError {
   let message = "";
   let code: string | undefined;
@@ -497,7 +478,7 @@ function errorFromResponse(response: Response, text: string): OutlookCalendarApi
   } catch {
     // Not JSON: fall back to the status text.
   }
-  message = (message || response.statusText || "Microsoft Graph request failed").slice(0, MAX_ERROR_MESSAGE_LENGTH);
+  message = errorMessage(GRAPH_API, response, message);
   const retryAfter = retryAfterOf(response);
   if (response.status === 429) {
     return new OutlookCalendarApiError(429, `Microsoft Graph rate limit: ${message}`, "rate_limited", code, retryAfter);

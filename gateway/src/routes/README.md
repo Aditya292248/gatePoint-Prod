@@ -20,10 +20,11 @@ handlers. `index.ts` mounts the modules below in this order.
 | `dashboard/toolCalls.ts`   | `/v1/dashboard/tool-calls/:callId/approve`, `/deny`                                             | Web UI (portal auth)            |
 | `dashboard/approvals.ts`   | `/v1/dashboard/approvals` (inbox list), `/approvals/:approvalId`                                | Web UI (portal auth)            |
 | `dashboard/policies.ts`    | `GET /v1/dashboard/policies`, `/policies/:policyId` (DELETE)                                    | Web UI (portal auth)            |
-| `dashboard/rules.ts`       | `/v1/dashboard/rules`, `/rules/:agentKey[/:actionId]` (PATCH; PUT, DELETE)                      | Web UI (portal auth)            |
+| `dashboard/rules.ts`       | `/v1/dashboard/rules`, `/rules/:agentKey[/:actionId[/preview]]` (PATCH; PUT, DELETE; POST)      | Web UI (portal auth)            |
 | `dashboard/connections.ts` | `/v1/dashboard/connections`, `/connections/:connectionId` (DELETE)                              | Web UI (portal auth)            |
 | `dashboard/slack.ts`       | `/v1/dashboard/slack`, `/slack/install`, `/slack/callback`, `/slack/channels`, `/slack/channel` | Web UI (portal auth)            |
-| `dashboard/audit.ts`       | `GET /v1/dashboard/audit` (decision log), `/audit/verify`                                       | Web UI (portal auth)            |
+| `dashboard/audit.ts`       | `GET /v1/dashboard/audit` (decision log), `/audit/verify`, `/audit/checkpoint[/verify, /key]`   | Web UI (portal auth)            |
+| `dashboard/logs.ts`        | `GET /v1/dashboard/logs`, `/logs/filters`, `/logs/:logId`                                       | Web UI (portal auth)            |
 | `dashboard/onboarding.ts`  | `GET /v1/dashboard/onboarding` (first-run checklist, `/mcp` URL)                                | Web UI (signed-in session)      |
 | `dashboard/members.ts`     | `/v1/dashboard/members[/:userId]`, `/invites[/:inviteId[/resend]]`                              | Web UI (portal auth)            |
 | `dashboard/people.ts`      | `/v1/dashboard/people/:userId/permissions`, `/rules/:actionId`, `/self-rules/:actionId`         | Web UI (portal auth)            |
@@ -43,9 +44,9 @@ The guard sets `req.tenant` (`id`, `role`, `actor`); handlers read it with `tena
 and put `tenantId: tenant.id` in every Prisma `where`. Roles rank `VIEWER < REVIEWER <
 ADMIN`; the root token counts as ADMIN of the tenant named in `X-Gatepoint-Tenant`.
 `dashboard/isolation.test.ts` fails for a dashboard route without the guard, and calls
-every dashboard route with another tenant's IDs against a real database. Shared helpers live in `../lib/`:
-`asyncHandler.ts`, `ed25519.ts` (key and signature decoding for the gateway's CA key) and
-`schemas.ts` (tenant and agent ID validators).
+every dashboard route with another tenant's IDs against a real database. Helpers shared by route
+modules live in `dashboard/shared.ts` (signed-in user, action lookup, concurrent-write 409),
+`connections/shared.ts` (browser-redirect OAuth flows) and `../lib/`.
 
 Express matches routes in registration order, so keep the mount order in `index.ts`.
 `routeTable.test.ts` snapshots the full route table; if it fails, a route moved, appeared or

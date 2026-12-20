@@ -1,26 +1,13 @@
-import React, { FormEvent, useMemo, useState } from 'react';
-import { authApi, type SignupInvitation } from '../../services/authApi';
+import React, { FormEvent, useState } from 'react';
+import type { AuthSession } from '../../context/AuthContext';
+import { authApi, type PortalAuthResponse, type SignupInvitation } from '../../services/authApi';
+import { cx } from '../../ui';
 import { PORTAL_STORAGE_KEYS } from '../../utils/portalStorage';
 
-const isBrowser = typeof window !== 'undefined';
-
-const getLocalStorageValue = (key: string) => {
-  if (!isBrowser) {
-    return '';
-  }
-
-  return window.localStorage.getItem(key) ?? '';
-};
-
-export type AdminAuthSession = {
-  tenantId: string;
-  tenantName?: string | null;
-  email: string;
-  name?: string | null;
-  returnTo?: string;
-};
+export type AdminAuthSession = AuthSession & { returnTo?: string };
 
 type AdminTokenSetupProps = {
+  /** Called once the gateway has signed someone in; the caller stores the session. */
   onAuthSuccess: (session: AdminAuthSession) => void;
   /** Sent with sign-in or sign-up; the gateway echoes it back (as returnTo) when it is safe. */
   returnTo?: string;
@@ -39,17 +26,18 @@ type AdminTokenSetupProps = {
 
 type AuthMode = 'login' | 'signup';
 
-type LoginFormState = {
-  email: string;
-  password: string;
-};
-
-type SignupFormState = {
-  tenantName: string;
-  email: string;
-  password: string;
-  name: string;
-};
+const labelClass = 'block text-sm font-medium text-gray-300 mb-2';
+const inputClass =
+  'w-full rounded-xl border border-gp-muted/60 bg-gp-field px-4 py-3 text-gp-fg-1 placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25';
+const submitClass =
+  'w-full rounded-xl bg-gp-primary px-4 py-3 font-semibold text-gp-on-primary transition-all hover:-translate-y-0.5 hover:bg-gp-primary-hover disabled:translate-y-0 disabled:bg-gp-disabled disabled:text-gp-fg-1/60 disabled:cursor-not-allowed';
+const modeClass = (selected: boolean) =>
+  cx(
+    'rounded-full px-4 py-2 text-sm font-medium transition-colors',
+    selected
+      ? 'bg-gp-primary text-gp-on-primary shadow-[0_20px_45px_-25px_rgba(58,140,255,0.6)]'
+      : 'text-gray-300 hover:text-gp-fg-1',
+  );
 
 const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
   onAuthSuccess,
@@ -60,11 +48,11 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
   signupInvitation,
 }) => {
   const [mode, setMode] = useState<AuthMode>(signupInvitation ? 'signup' : 'login');
-  const [loginForm, setLoginForm] = useState<LoginFormState>(() => ({
-    email: getLocalStorageValue(PORTAL_STORAGE_KEYS.email),
+  const [loginForm, setLoginForm] = useState(() => ({
+    email: window.localStorage.getItem(PORTAL_STORAGE_KEYS.email) ?? '',
     password: '',
   }));
-  const [signupForm, setSignupForm] = useState<SignupFormState>({
+  const [signupForm, setSignupForm] = useState({
     tenantName: '',
     email: signupInvitation?.email ?? '',
     password: '',
@@ -74,114 +62,64 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
   const [error, setError] = useState(initialError ?? '');
   const [success, setSuccess] = useState('');
 
-  const canSubmit = useMemo(() => {
-    if (mode === 'login') {
-      return loginForm.email.trim().length > 0 && loginForm.password.trim().length > 0;
-    }
+  const canSubmit =
+    mode === 'login'
+      ? loginForm.email.trim().length > 0 && loginForm.password.trim().length > 0
+      : signupForm.tenantName.trim().length > 0 &&
+        signupForm.email.trim().length > 0 &&
+        signupForm.password.trim().length >= 8;
 
-    return (
-      signupForm.tenantName.trim().length > 0 &&
-      signupForm.email.trim().length > 0 &&
-      signupForm.password.trim().length >= 8
+  const submit = async (
+    event: FormEvent,
+    request: () => Promise<PortalAuthResponse>,
+    welcome: (tenantName: string) => string,
+    fallbackError: string,
+  ) => {
+    event.preventDefault();
+    if (!canSubmit || isSubmitting) return;
+    setIsSubmitting(true);
+    setError('');
+    setSuccess('');
+    try {
+      const response = await request();
+      setSuccess(welcome(response.tenant_name));
+      onAuthSuccess({
+        tenantId: response.tenant_id,
+        tenantName: response.tenant_name,
+        email: response.email,
+        name: response.name,
+        returnTo: response.return_to,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : fallbackError);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleLoginSubmit = (event: FormEvent) =>
+    submit(
+      event,
+      () => authApi.login({ email: loginForm.email.trim(), password: loginForm.password, returnTo }),
+      (tenantName) => `Signed in to ${tenantName}`,
+      'Unable to sign in. Please try again.',
     );
-  }, [loginForm, mode, signupForm]);
 
-  const handleLoginSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!canSubmit || isSubmitting) {
-      return;
-    }
-
-    setIsSubmitting(true);
-    setError('');
-    setSuccess('');
-
-    try {
-      const response = await authApi.login({
-        email: loginForm.email.trim(),
-        password: loginForm.password,
-        returnTo,
-      });
-
-      if (isBrowser) {
-        window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantId, response.tenant_id);
-        window.localStorage.setItem(PORTAL_STORAGE_KEYS.email, response.email);
-        if (response.tenant_name) {
-          window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantName, response.tenant_name);
-        } else {
-          window.localStorage.removeItem(PORTAL_STORAGE_KEYS.tenantName);
-        }
-        if (response.name) {
-          window.localStorage.setItem(PORTAL_STORAGE_KEYS.userName, response.name);
-        } else {
-          window.localStorage.removeItem(PORTAL_STORAGE_KEYS.userName);
-        }
-      }
-
-      setSuccess(`Signed in to ${response.tenant_name}`);
-      onAuthSuccess({
-        tenantId: response.tenant_id,
-        tenantName: response.tenant_name,
-        email: response.email,
-        name: response.name,
-        returnTo: response.return_to,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in. Please try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleSignupSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!canSubmit || isSubmitting) {
-      return;
-    }
-
-    setIsSubmitting(true);
-    setError('');
-    setSuccess('');
-
-    try {
-      const response = await authApi.signup({
-        tenantName: signupForm.tenantName.trim(),
-        email: signupForm.email.trim(),
-        password: signupForm.password,
-        name: signupForm.name.trim() || undefined,
-        returnTo,
-        invitation: signupInvitation?.secret,
-      });
-
-      if (isBrowser) {
-        window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantId, response.tenant_id);
-        window.localStorage.setItem(PORTAL_STORAGE_KEYS.email, response.email);
-        if (response.tenant_name) {
-          window.localStorage.setItem(PORTAL_STORAGE_KEYS.tenantName, response.tenant_name);
-        } else {
-          window.localStorage.removeItem(PORTAL_STORAGE_KEYS.tenantName);
-        }
-        if (response.name) {
-          window.localStorage.setItem(PORTAL_STORAGE_KEYS.userName, response.name);
-        } else {
-          window.localStorage.removeItem(PORTAL_STORAGE_KEYS.userName);
-        }
-      }
-
-      setSuccess(`Welcome to ${response.tenant_name}! Your workspace is ready.`);
-      onAuthSuccess({
-        tenantId: response.tenant_id,
-        tenantName: response.tenant_name,
-        email: response.email,
-        name: response.name,
-        returnTo: response.return_to,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create your workspace.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  const handleSignupSubmit = (event: FormEvent) =>
+    submit(
+      event,
+      () =>
+        authApi.signup({
+          tenantName: signupForm.tenantName.trim(),
+          email: signupForm.email.trim(),
+          password: signupForm.password,
+          name: signupForm.name.trim() || undefined,
+          returnTo,
+          invitation: signupInvitation?.secret,
+        }),
+      (tenantName) => `Welcome to ${tenantName}! Your workspace is ready.`,
+      'Unable to create your workspace.',
+    );
 
   const toggleMode = (nextMode: AuthMode) => {
     setMode(nextMode);
@@ -200,26 +138,10 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
             </p>
           </div>
           <div className="flex items-center gap-2 rounded-full border border-gp-neutral-border bg-gp-track p-1">
-            <button
-              type="button"
-              onClick={() => toggleMode('login')}
-              className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
-                mode === 'login'
-                  ? 'bg-gp-primary text-gp-on-primary shadow-[0_20px_45px_-25px_rgba(58,140,255,0.6)]'
-                  : 'text-gray-300 hover:text-gp-fg-1'
-              }`}
-            >
+            <button type="button" onClick={() => toggleMode('login')} className={modeClass(mode === 'login')}>
               Sign in
             </button>
-            <button
-              type="button"
-              onClick={() => toggleMode('signup')}
-              className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
-                mode === 'signup'
-                  ? 'bg-gp-primary text-gp-on-primary shadow-[0_20px_45px_-25px_rgba(58,140,255,0.6)]'
-                  : 'text-gray-300 hover:text-gp-fg-1'
-              }`}
-            >
+            <button type="button" onClick={() => toggleMode('signup')} className={modeClass(mode === 'signup')}>
               Create tenant
             </button>
           </div>
@@ -251,7 +173,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
         {mode === 'login' ? (
           <form onSubmit={handleLoginSubmit} className="space-y-5">
             <div>
-              <label htmlFor="email" className="block text-sm font-medium text-gray-300 mb-2">
+              <label htmlFor="email" className={labelClass}>
                 Email
               </label>
               <input
@@ -262,13 +184,13 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
                 onChange={(event) => setLoginForm((prev) => ({ ...prev, email: event.target.value }))}
                 placeholder="you@example.com"
                 autoComplete="email"
-                className="w-full rounded-xl border border-gp-muted/60 bg-gp-field px-4 py-3 text-gp-fg-1 placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
+                className={inputClass}
                 required
               />
             </div>
 
             <div>
-              <label htmlFor="password" className="block text-sm font-medium text-gray-300 mb-2">
+              <label htmlFor="password" className={labelClass}>
                 Password
               </label>
               <input
@@ -279,16 +201,12 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
                 onChange={(event) => setLoginForm((prev) => ({ ...prev, password: event.target.value }))}
                 placeholder="Enter your password"
                 autoComplete="current-password"
-                className="w-full rounded-xl border border-gp-muted/60 bg-gp-field px-4 py-3 text-gp-fg-1 placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
+                className={inputClass}
                 required
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={!canSubmit || isSubmitting}
-              className="w-full rounded-xl bg-gp-primary px-4 py-3 font-semibold text-gp-on-primary transition-all hover:-translate-y-0.5 hover:bg-gp-primary-hover disabled:translate-y-0 disabled:bg-gp-disabled disabled:text-gp-fg-1/60 disabled:cursor-not-allowed"
-            >
+            <button type="submit" disabled={!canSubmit || isSubmitting} className={submitClass}>
               {isSubmitting ? 'Signing in…' : 'Sign in'}
             </button>
           </form>
@@ -303,7 +221,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
             ) : null}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div className="col-span-1 md:col-span-2">
-                <label htmlFor="tenantName" className="block text-sm font-medium text-gray-300 mb-2">
+                <label htmlFor="tenantName" className={labelClass}>
                   Tenant name
                 </label>
                 <input
@@ -312,14 +230,14 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
                   value={signupForm.tenantName}
                   onChange={(event) => setSignupForm((prev) => ({ ...prev, tenantName: event.target.value }))}
                   placeholder="Acme Support"
-                  className="w-full rounded-xl border border-gp-muted/60 bg-gp-field px-4 py-3 text-gp-fg-1 placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
+                  className={inputClass}
                   required
                 />
                 <p className="mt-2 text-xs text-gray-500">We'll create a unique workspace ID for you automatically.</p>
               </div>
 
               <div>
-                <label htmlFor="ownerName" className="block text-sm font-medium text-gray-300 mb-2">
+                <label htmlFor="ownerName" className={labelClass}>
                   Your name (optional)
                 </label>
                 <input
@@ -328,13 +246,13 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
                   value={signupForm.name}
                   onChange={(event) => setSignupForm((prev) => ({ ...prev, name: event.target.value }))}
                   placeholder="Ada Lovelace"
-                  className="w-full rounded-xl border border-gp-muted/60 bg-gp-field px-4 py-3 text-gp-fg-1 placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
+                  className={inputClass}
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="signupEmail" className="block text-sm font-medium text-gray-300 mb-2">
+              <label htmlFor="signupEmail" className={labelClass}>
                 Email
               </label>
               <input
@@ -348,13 +266,13 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
                 aria-readonly={Boolean(signupInvitation?.email)}
                 placeholder="founder@acme.com"
                 autoComplete="email"
-                className="w-full rounded-xl border border-gp-muted/60 bg-gp-field px-4 py-3 text-gp-fg-1 placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
+                className={inputClass}
                 required
               />
             </div>
 
             <div>
-              <label htmlFor="signupPassword" className="block text-sm font-medium text-gray-300 mb-2">
+              <label htmlFor="signupPassword" className={labelClass}>
                 Password
               </label>
               <input
@@ -365,16 +283,12 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
                 onChange={(event) => setSignupForm((prev) => ({ ...prev, password: event.target.value }))}
                 placeholder="Create a password (min. 8 characters)"
                 autoComplete="new-password"
-                className="w-full rounded-xl border border-gp-muted/60 bg-gp-field px-4 py-3 text-gp-fg-1 placeholder-gray-500 transition focus:border-gp-primary/60 focus:outline-none focus:ring-2 focus:ring-gp-primary/25"
+                className={inputClass}
                 required
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={!canSubmit || isSubmitting}
-              className="w-full rounded-xl bg-gp-primary px-4 py-3 font-semibold text-gp-on-primary transition-all hover:-translate-y-0.5 hover:bg-gp-primary-hover disabled:translate-y-0 disabled:bg-gp-disabled disabled:text-gp-fg-1/60 disabled:cursor-not-allowed"
-            >
+            <button type="submit" disabled={!canSubmit || isSubmitting} className={submitClass}>
               {isSubmitting ? 'Creating tenant…' : 'Create workspace'}
             </button>
             <p className="text-xs text-gray-500">

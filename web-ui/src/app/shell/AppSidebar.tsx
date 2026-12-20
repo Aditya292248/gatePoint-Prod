@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ThemeMenuItems } from '../../theme/ThemeToggle';
 import type { ShellData } from '../data/types';
 import { Count } from '../ui/kit';
-import { cx, iconButton, popShadow } from '../ui/styles';
+import { cx, iconButton } from '../ui/styles';
 import { MAIN_NAV, WORKSPACE_NAV, isActive, type NavItem } from './nav';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -112,7 +112,7 @@ const AccountMenu: React.FC = () => {
           aria-label="Account"
           className={cx(
             'absolute bottom-12 right-0 w-52 overflow-hidden rounded-md border border-gp-fg-1/[0.12] bg-gp-raised p-1',
-            popShadow,
+            'shadow-gp-pop',
           )}
         >
           {signOutFailed ? (

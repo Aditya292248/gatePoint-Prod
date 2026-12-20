@@ -83,7 +83,7 @@ const Frame: React.FC<{ children: React.ReactNode }> = ({ children }) => (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gp-grid bg-[length:120px_120px]" />
     <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-xl flex-col px-4 py-8 sm:py-14">
       <div className="mb-8">
-        <GatepointBrand compact />
+        <GatepointBrand />
       </div>
       {children}
     </main>

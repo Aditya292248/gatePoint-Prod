@@ -1,6 +1,4 @@
-// The Manage drawer on /agents: one agent's access (its grants: tokens or app sign-ins, with Revoke,
-// and Create token for token agents), links to its rules and its activity, and Delete agent for
-// workspace admins. The confirmations and the token itself live in dialogs the page owns.
+// The Manage drawer on /agents. The confirmations and the token itself live in dialogs the page owns.
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, KeyRound, Trash2 } from 'lucide-react';

@@ -49,10 +49,7 @@ const AppShell: React.FC = () => {
   const tenant = useResource(fetchTenant);
   const { user } = useAuth();
   const pending = usePendingCount();
-  const data = useMemo(
-    () => (tenant.status === 'ready' ? buildShell(tenant.data, user, pending.count ?? 0) : null),
-    [tenant, user, pending.count],
-  );
+  const data = tenant.status === 'ready' ? buildShell(tenant.data, user, pending.count ?? 0) : null;
   const { pathname } = useLocation();
   const [navOpen, setNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -129,7 +126,7 @@ const AppShell: React.FC = () => {
                     tabIndex={-1}
                     className="mx-auto flex max-w-[1240px] flex-col gap-6 px-8 pb-20 pt-8 focus:outline-none max-lg:px-6 max-md:gap-5 max-md:px-4 max-md:pt-6"
                   >
-                    <Outlet context={data} />
+                    <Outlet />
                   </main>
                 </div>
                 <RequestSearch open={searchOpen} onOpenChange={setSearchOpen} />

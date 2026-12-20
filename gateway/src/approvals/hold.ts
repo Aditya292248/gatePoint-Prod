@@ -1,17 +1,10 @@
 /**
- * Holding an MCP request while a reviewer decides: used by tools/call right after an Ask
- * decision, and by gatepoint_await_approval.
+ * Holds an MCP request while a reviewer decides: tools/call right after an Ask decision, and
+ * gatepoint_await_approval. The holder re-reads the approval whenever LISTEN wakes it (listener.ts),
+ * and every APPROVAL_POLL_MS while LISTEN is unavailable, until the hold runs out.
  *
- * The holder re-reads the approval and its call whenever it is woken (LISTEN, listener.ts) and
- * every APPROVAL_POLL_MS while LISTEN is unavailable, until the hold runs out:
- *   APPROVAL_PENDING  keep waiting; once expiresAt has passed, report it expired, as the
- *                     sweeper (sweeper.ts) will record it
- *   APPROVED          try to claim and run it (execute.ts); if someone else got the claim,
- *                     keep waiting for their outcome
- *   EXECUTING         keep waiting: someone else is running it
- *   anything final    report the stored outcome
- * A caller that went away (signal) stops waiting before it claims anything, never after: a
- * claimed call always runs to completion and records its outcome.
+ * A caller that went away (signal) stops waiting before it claims anything, never after: a claimed
+ * call always runs to completion and records its outcome.
  */
 import { ApprovalStatus, ToolCallStatus } from "@prisma/client";
 
@@ -125,6 +118,7 @@ async function check(
   if (call.status === ToolCallStatus.APPROVED || call.status === ToolCallStatus.EXECUTING) seen.approved = true;
   switch (call.status) {
     case ToolCallStatus.APPROVAL_PENDING: {
+      // Past expiresAt it is reported expired now, as the sweeper (sweeper.ts) will record it.
       const expired =
         approval.status === ApprovalStatus.PENDING && (!approval.expiresAt || approval.expiresAt <= new Date());
       if (!expired) return null;
@@ -137,6 +131,7 @@ async function check(
     }
     case ToolCallStatus.APPROVED:
       if (options.signal?.aborted) return null;
+      // Null when someone else got the claim: keep waiting for their outcome.
       return executeApprovedCall(
         { tenantId: call.tenantId, toolCallId: call.id },
         { log: options.log, ...(options.clients ? { clients: options.clients } : {}) },

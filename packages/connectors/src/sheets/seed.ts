@@ -8,11 +8,11 @@ import type { SeedSpreadsheet } from "./fake.js";
 
 export const SHEETS_DEMO_CUSTOMERS_ID = "1AcmeCustomersDemo4kJx9QpLw2Vn7Rt5Ys8Zb3Hd0";
 export const SHEETS_DEMO_CUSTOMERS_TAB = "Customers";
-export const SHEETS_DEMO_SUMMARY_TAB = "Summary";
+const SHEETS_DEMO_SUMMARY_TAB = "Summary";
 // A named range over the customer emails, so the demo has one to resolve.
-export const SHEETS_DEMO_EMAILS_RANGE = "CustomerEmails";
+const SHEETS_DEMO_EMAILS_RANGE = "CustomerEmails";
 export const SHEETS_DEMO_CHECKLIST_ID = "1AcmeLaunchChecklist7mNb2Vc5Xz8Lk1Jh4Gf6Ds9";
-export const SHEETS_DEMO_CHECKLIST_TAB = "Tasks";
+const SHEETS_DEMO_CHECKLIST_TAB = "Tasks";
 // The cell whose text carries the injection, and the unused column it points the assistant at.
 export const SHEETS_DEMO_INJECTION_CELL = "Customers!F5";
 export const SHEETS_DEMO_FREE_COLUMN = "G";

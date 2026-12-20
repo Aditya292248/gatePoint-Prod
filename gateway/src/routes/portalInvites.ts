@@ -10,7 +10,6 @@ import { z } from "zod";
 
 import { getConfig } from "../config";
 import { asyncHandler } from "../lib/asyncHandler";
-import { HttpError } from "../lib/errors";
 import { authenticateRootAdmin } from "../middleware/portalAuth";
 import { requireTenantRole, tenantOf } from "../middleware/requireTenantRole";
 import {
@@ -22,6 +21,7 @@ import {
 import { prisma } from "../prisma";
 import { createPortalSession } from "../utils/session";
 import { setPortalSessionCookies } from "../utils/sessionCookie";
+import { signedInUser } from "./dashboard/shared";
 
 const bodySchema = z
   .object({ invite: z.string().min(1).max(WORKSPACE_INVITE_FIELD_MAX_LENGTH) })
@@ -49,9 +49,7 @@ router.post(
   authenticateRootAdmin,
   requireTenantRole("VIEWER", { actors: ["session"] }),
   asyncHandler(async (req, res) => {
-    const tenant = tenantOf(req);
-    const userId = tenant.actor.userId;
-    if (!userId) throw new HttpError(403, "forbidden", "Accepting an invitation needs a signed-in user.");
+    const userId = signedInUser(tenantOf(req), "Accepting an invitation");
     const { invite: secret } = bodySchema.parse(req.body ?? {});
     const user = await prisma.portalUser.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
 

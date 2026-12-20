@@ -6,10 +6,10 @@
 //
 // Only sha256(token) is stored. The token is 256 bits of randomness, so a fast hash is enough
 // (no bcrypt); the comparison is constant time anyway.
-import { randomBytes, timingSafeEqual } from "crypto";
+import { randomBytes } from "crypto";
 import { sha256Hex } from "../lib/hash";
 
-export const AGENT_GRANT_TOKEN_PREFIX = "gp_agt_";
+const AGENT_GRANT_TOKEN_PREFIX = "gp_agt_";
 
 const TOKEN_PATTERN = /^gp_agt_([0-9a-f]{12})_([A-Za-z0-9_-]{43})$/;
 
@@ -19,25 +19,14 @@ export interface NewAgentGrantToken {
   tokenHash: string;
 }
 
-export function hashAgentGrantToken(token: string): string {
-  return sha256Hex(token);
-}
-
 export function generateAgentGrantToken(): NewAgentGrantToken {
   const tokenPrefix = randomBytes(6).toString("hex");
   const token = `${AGENT_GRANT_TOKEN_PREFIX}${tokenPrefix}_${randomBytes(32).toString("base64url")}`;
-  return { token, tokenPrefix, tokenHash: hashAgentGrantToken(token) };
+  return { token, tokenPrefix, tokenHash: sha256Hex(token) };
 }
 
 /** The lookup prefix of a well-formed token, or undefined for anything else. */
 export function parseAgentGrantToken(token: string): { tokenPrefix: string } | undefined {
   const match = TOKEN_PATTERN.exec(token);
   return match ? { tokenPrefix: match[1] } : undefined;
-}
-
-/** Constant-time check of a presented token against a stored sha256 hex digest. */
-export function agentGrantTokenMatches(token: string, storedHash: string): boolean {
-  const presented = Buffer.from(hashAgentGrantToken(token), "hex");
-  const stored = Buffer.from(storedHash, "hex");
-  return presented.length === stored.length && timingSafeEqual(presented, stored);
 }

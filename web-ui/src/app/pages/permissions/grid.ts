@@ -35,8 +35,6 @@ import {
 /** The gateway keeps at most this many condition rows per rule. */
 export const MAX_CONDITIONS = 25;
 
-// ---------- Checkbox model ----------
-
 export type ActionState = 'off' | 'allow' | 'ask';
 
 export const stateOf = (decision: Decision): ActionState => (decision === 'block' ? 'off' : decision);
@@ -55,8 +53,6 @@ export const isSendShare = (action: Pick<PermissionAction, 'verb'>) => action.ve
 /** What ticking an action gives it: Ask first for send/share and delete-tier actions, Allow for the rest. */
 export const tickDecision = (action: PermissionAction): Decision =>
   isDeleteTier(action) || isSendShare(action) ? 'ask' : 'allow';
-
-// ---------- Verb cells ----------
 
 export type RollUp = 'none' | 'off' | 'allow' | 'ask' | 'mixed';
 
@@ -107,8 +103,6 @@ export const ROLL_UP_LABEL: Record<RollUp, string> = {
   ask: 'Ask first',
   mixed: 'Mixed',
 };
-
-// ---------- Changes and their warnings ----------
 
 /** One action a change touches, as the confirmation lists it. */
 export interface AffectedAction {
@@ -213,7 +207,7 @@ export function riskSentence(
 }
 
 const droppedSentence = (action: PermissionAction, condition: RuleCondition) =>
-  `Removes the condition “${conditionSentence(condition, fieldOf([action], condition))}” from ${inSentence(action.title)}, since it would let some requests through.`;
+  `Removes the condition “${conditionSentence(condition, fieldOf(action, condition))}” from ${inSentence(action.title)}, since it would let some requests through.`;
 
 /** Conditions on the workspace default that still give some of this agent's requests a looser result. */
 function inheritedLooser(
@@ -226,7 +220,7 @@ function inheritedLooser(
   if (agentId === ALL_AGENTS) return [];
   return looserThan(rule.inheritedConditions, target).map(
     (condition) =>
-      `The workspace default's condition “${conditionSentence(condition, fieldOf([action], condition))}” still applies to ${whoOf(data, agentId)} for ${inSentence(action.title)}.`,
+      `The workspace default's condition “${conditionSentence(condition, fieldOf(action, condition))}” still applies to ${whoOf(data, agentId)} for ${inSentence(action.title)}.`,
   );
 }
 
@@ -292,14 +286,12 @@ export function planReset(
     affected.push(affectedOf(action, rule, change));
     for (const condition of rule.conditions) {
       warnings.push(
-        `Removes ${whoOf(data, agentId)}'s own condition “${conditionSentence(condition, fieldOf([action], condition))}” from ${inSentence(action.title)}.`,
+        `Removes ${whoOf(data, agentId)}'s own condition “${conditionSentence(condition, fieldOf(action, condition))}” from ${inSentence(action.title)}.`,
       );
     }
   }
   return { changes, warnings, affected };
 }
-
-// ---------- Presets ----------
 
 export type PresetId = 'read-only' | 'assistant' | 'full-approvals';
 
@@ -377,8 +369,6 @@ export function planPreset(
   return { changes, warnings, affected };
 }
 
-// ---------- The side panel's draft ----------
-
 /** One action as the panel edits it. `own` false: the agent follows the workspace default for it. */
 export interface DraftAction {
   decision: Decision;
@@ -430,8 +420,6 @@ export const applyChanges = (rules: RuleSet, agentId: string, changes: readonly 
     ),
   );
 
-// ---------- Copying a condition to other actions ----------
-
 /** Whether an action can take a copied condition, and if not, why. */
 export type CopyStatus = 'ready' | 'has-it' | 'no-field' | 'custom' | 'full';
 
@@ -460,7 +448,7 @@ export function copyTargets(
     .filter((action) => action.id !== sourceId)
     .map((action) => {
       const own = drafts[action.id]?.conditions ?? [];
-      const field = action.conditionFields.find((f) => f.field === condition.field);
+      const field = fieldOf(action, condition);
       const status: CopyStatus = ruleOf(rules, agentId, action.id).custom
         ? 'custom'
         : !fitsField(condition, field)
@@ -494,8 +482,6 @@ export function copyCondition(
   return next;
 }
 
-// ---------- Filters ----------
-
 /** On an agent: it has a rule of its own for some action. On the workspace default: some action differs from the built-in default. */
 export function toolChanged(data: Pick<PermissionsData, 'actions'>, rules: RuleSet, agentId: string, toolId: string) {
   return data.actions
@@ -515,8 +501,6 @@ export function toolMatches(data: Pick<PermissionsData, 'actions'>, tool: Tool, 
   if (tool.name.toLowerCase().includes(q) || tool.id.toLowerCase().includes(q)) return true;
   return data.actions.some((action) => action.toolId === tool.id && action.title.toLowerCase().includes(q));
 }
-
-// ---------- Plain-English summary ----------
 
 const ANYTHING: Record<VerbId, string> = {
   read: 'read anything',
@@ -553,8 +537,7 @@ export function agentSummary(
     const rule = ruleOf(rules, agentId, action.id);
     const what = inSentence(action.title);
     const conditions = [...rule.conditions, ...(agentId === ALL_AGENTS ? [] : rule.inheritedConditions)];
-    const when = (condition: RuleCondition) =>
-      `${what} when ${conditionPhrase(condition, fieldOf([action], condition))}`;
+    const when = (condition: RuleCondition) => `${what} when ${conditionPhrase(condition, fieldOf(action, condition))}`;
     if (rule.decision === 'allow') can.push(what);
     else if (rule.decision === 'ask') ask.push(what);
     else blockedByVerb.set(action.verb, [...(blockedByVerb.get(action.verb) ?? []), what]);

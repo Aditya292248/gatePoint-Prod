@@ -15,6 +15,7 @@ import {
 import { providerConfig } from "../../providers/credentials";
 import { getGitHubAccessToken, GitHubConnectionError } from "../../connections/github";
 import { defineConnector, type ClientFactory, type ConnectionRef, type UpstreamFailure } from "../connectorRegistry";
+import { retryOnceOnUnauthorized as retryAfterUnauthorized } from "./kit";
 
 export type GitHubClientFactory = ClientFactory<GitHubClient>;
 
@@ -23,28 +24,11 @@ export type GitHubClientFactory = ClientFactory<GitHubClient>;
  * anything, so even a commit is safe to repeat. `onUnauthorized` makes the next token a fresh one.
  */
 export function retryOnceOnUnauthorized(client: GitHubClient, onUnauthorized: () => void): GitHubClient {
-  const retrying =
-    <A extends unknown[], R>(method: (...args: A) => Promise<R>) =>
-    async (...args: A): Promise<R> => {
-      try {
-        return await method(...args);
-      } catch (error) {
-        if (!(error instanceof GitHubApiError && error.status === 401)) throw error;
-        onUnauthorized();
-        return method(...args);
-      }
-    };
-  return {
-    listRepos: retrying((params) => client.listRepos(params)),
-    getRepo: retrying((params) => client.getRepo(params)),
-    getFile: retrying((params) => client.getFile(params)),
-    searchIssues: retrying((params) => client.searchIssues(params)),
-    createIssue: retrying((params) => client.createIssue(params)),
-    createIssueComment: retrying((params) => client.createIssueComment(params)),
-    createPullRequest: retrying((params) => client.createPullRequest(params)),
-    putFile: retrying((params) => client.putFile(params)),
-    deleteBranch: retrying((params) => client.deleteBranch(params)),
-  };
+  return retryAfterUnauthorized(
+    client,
+    (error) => error instanceof GitHubApiError && error.status === 401,
+    onUnauthorized,
+  );
 }
 
 /** The real client: GitHub REST, tokens from getGitHubAccessToken (cached in memory, never logged). */

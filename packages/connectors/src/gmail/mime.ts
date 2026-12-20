@@ -39,8 +39,6 @@ export interface ParsedEmail {
   attachments: ParsedAttachment[];
 }
 
-// ---- Parsing ----------------------------------------------------------------------------------
-
 function splitHeaderBlock(raw: string): { head: string; body: string } {
   const match = /\r?\n\r?\n/.exec(raw);
   if (!match) {
@@ -78,7 +76,7 @@ function decodePercent(text: string, charset: string): string {
 }
 
 // "type/subtype; a=1; b="two"; c*=utf-8''%E2%9C%93" -> value plus params (RFC 2045 and RFC 2231).
-export function parseStructuredHeader(value: string): { value: string; params: Record<string, string> } {
+function parseStructuredHeader(value: string): { value: string; params: Record<string, string> } {
   const segments: string[] = [];
   let current = "";
   let inQuote = false;
@@ -171,7 +169,7 @@ function splitMultipart(body: string, boundary: string): string[] {
   return parts;
 }
 
-export function decodeCharset(bytes: Buffer, charset: string | undefined): string {
+function decodeCharset(bytes: Buffer, charset: string | undefined): string {
   const label = (charset ?? "utf-8").trim().toLowerCase();
   try {
     return new TextDecoder(label).decode(bytes);
@@ -290,8 +288,6 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
-// ---- Building ---------------------------------------------------------------------------------
-
 // An attachment ready to be written: its MIME headers and its already-encoded body.
 export interface EncodedAttachment {
   headers: MimeHeader[];
@@ -314,7 +310,7 @@ export interface BuildEmailInput {
 const HEADER_BREAKS = /[\r\n\0]/g;
 
 // A header value, as one RFC 2047 word per chunk when it is not plain ASCII.
-export function encodeHeaderText(value: string): string {
+function encodeHeaderText(value: string): string {
   const clean = value.replace(HEADER_BREAKS, " ");
   if (/^[\x20-\x7e]*$/.test(clean)) {
     return clean;
@@ -332,7 +328,7 @@ export function encodeHeaderText(value: string): string {
   return words.map((w) => `=?UTF-8?B?${Buffer.from(w, "utf8").toString("base64")}?=`).join("\r\n ");
 }
 
-export function formatMailbox(mailbox: Mailbox): string {
+function formatMailbox(mailbox: Mailbox): string {
   if (!mailbox.name) {
     return mailbox.address;
   }

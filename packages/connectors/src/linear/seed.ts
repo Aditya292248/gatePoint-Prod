@@ -7,11 +7,11 @@
 import type { LinearSeed } from "./fake.js";
 import { DEMO_TENANT_DOMAINS } from "../gmail/seed.js";
 
-export const LINEAR_DEMO_WORKSPACE = "acme";
+const LINEAR_DEMO_WORKSPACE = "acme";
 export const LINEAR_DEMO_VIEWER_EMAIL = "priya@acme.com";
 export const LINEAR_DEMO_TENANT_DOMAINS: readonly string[] = DEMO_TENANT_DOMAINS;
 export const LINEAR_DEMO_ENGINEERING_TEAM = "ENG";
-export const LINEAR_DEMO_SECURITY_TEAM = "SEC";
+const LINEAR_DEMO_SECURITY_TEAM = "SEC";
 // The issue whose comment carries the injection.
 export const LINEAR_DEMO_INJECTION_ISSUE = "ENG-42";
 // The guest the injection asks the assistant to hand the security issues to.

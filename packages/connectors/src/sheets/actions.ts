@@ -39,8 +39,6 @@ const CONNECTOR_ID = "sheets";
 
 const defineSheetsAction = actionDefiner<SheetsClient>();
 
-// ---- Argument schemas --------------------------------------------------------------------------
-
 // Spreadsheet ids are the long [A-Za-z0-9_-] code in the file's link (44 characters today).
 const SPREADSHEET_ID = /^[A-Za-z0-9_-]{20,128}$/;
 const SPREADSHEET_URL =
@@ -54,14 +52,14 @@ export function sheetsSpreadsheetId(input: string): string | null {
   return SPREADSHEET_URL.exec(trimmed)?.[1] ?? null;
 }
 
-export const spreadsheetIdSchema = z
+const spreadsheetIdSchema = z
   .string()
   .max(500)
   .refine((value) => sheetsSpreadsheetId(value) !== null, "Expected a spreadsheet id or its docs.google.com link")
   .transform((value) => sheetsSpreadsheetId(value) as string)
   .describe("The spreadsheet's id (the long code in its link) or its docs.google.com/spreadsheets link");
 
-export const rangeSchema = z
+const rangeSchema = z
   .string()
   .min(1)
   .max(250)
@@ -71,7 +69,7 @@ export const rangeSchema = z
   );
 
 // A write's range must say where it starts: a cell ("Customers!G2") or a block ("Customers!G2:G20").
-export const writeRangeSchema = rangeSchema.refine((value) => {
+const writeRangeSchema = rangeSchema.refine((value) => {
   const range = parseSheetsRange(value);
   return range !== null && range.startColumn !== null && range.startRow !== null;
 }, 'Expected the top-left cell to write from, such as "Customers!G2" or "Customers!G2:H20"');
@@ -89,7 +87,7 @@ export const SHEETS_MAX_CLEAR_CELLS = 200_000;
 
 const cellWriteSchema = z.union([z.string().max(MAX_CELL_LENGTH), z.number().finite(), z.boolean(), z.null()]);
 
-export const valuesSchema = z
+const valuesSchema = z
   .array(z.array(cellWriteSchema).max(MAX_WRITE_COLUMNS))
   .min(1)
   .max(MAX_WRITE_ROWS)
@@ -103,14 +101,12 @@ export const valuesSchema = z
       'null leaves a cell unchanged; "" empties it.',
   );
 
-// ---- Facts ------------------------------------------------------------------------------------
-
 function nonNullCells(values: readonly (readonly SheetsCellWrite[])[]): SheetsCellWrite[] {
   return values.flat().filter((cell) => cell !== null);
 }
 
 // What the agent's values say about themselves.
-export function sheetsWriteFacts(spreadsheetId: string, values: readonly (readonly SheetsCellWrite[])[]): DerivedFacts {
+function sheetsWriteFacts(spreadsheetId: string, values: readonly (readonly SheetsCellWrite[])[]): DerivedFacts {
   const cells = nonNullCells(values);
   return {
     spreadsheet_id: spreadsheetId,
@@ -209,8 +205,6 @@ function targetRange(actionId: string, ctx: ActionContext<SheetsClient>): string
   return range;
 }
 
-// ---- sheets.list_sheets ------------------------------------------------------------------------
-
 export const listSheets = defineSheetsAction({
   id: "sheets.list_sheets",
   connectorId: CONNECTOR_ID,
@@ -262,8 +256,6 @@ export const listSheets = defineSheetsAction({
     };
   },
 });
-
-// ---- sheets.read_range -------------------------------------------------------------------------
 
 const RENDER: Record<"formatted" | "formulas", SheetsValueRender> = {
   formatted: "FORMATTED_VALUE",
@@ -330,8 +322,6 @@ export const readRange = defineSheetsAction({
   },
 });
 
-// ---- sheets.append_rows ------------------------------------------------------------------------
-
 export const appendRows = defineSheetsAction({
   id: "sheets.append_rows",
   connectorId: CONNECTOR_ID,
@@ -386,8 +376,6 @@ export const appendRows = defineSheetsAction({
     };
   },
 });
-
-// ---- sheets.update_range -----------------------------------------------------------------------
 
 // Resolves the range's tab, then reads exactly the block the write lands on, from the canonical range.
 async function lookupWriteRegion(
@@ -467,8 +455,6 @@ export const updateRange = defineSheetsAction({
     return { spreadsheetId: args.spreadsheetId, updatedRange: result.updatedRange, updatedCells: result.updatedCells };
   },
 });
-
-// ---- sheets.clear_range ------------------------------------------------------------------------
 
 export const clearRange = defineSheetsAction({
   id: "sheets.clear_range",

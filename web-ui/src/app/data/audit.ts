@@ -31,6 +31,7 @@ export interface AuditPage {
 export interface AuditFilters {
   kind?: string;
   agentId?: string;
+  toolCallId?: string;
 }
 
 export type ChainStatus =
@@ -61,6 +62,7 @@ export function fetchAuditPage(
   if (cursor) query.set('cursor', cursor);
   if (filters.kind) query.set('kind', filters.kind);
   if (filters.agentId) query.set('agent_id', filters.agentId);
+  if (filters.toolCallId) query.set('tool_call_id', filters.toolCallId);
   return gatewayRequest<AuditPage>(`/v1/dashboard/audit?${query}`);
 }
 

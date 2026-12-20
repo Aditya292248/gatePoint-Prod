@@ -1,19 +1,16 @@
 // LinearGraphQLClient against a local stand-in for the Linear GraphQL API: auth, operations and
 // variables, response mapping, errors[] mapping, rate limits and the timeout. Nothing here reaches
 // the real Linear.
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runAction } from "../types.js";
+import { json, startUpstream, stopUpstream, type RecordedRequest } from "../testServer.js";
 import { getIssue, updateIssue } from "./actions.js";
 import { createLinearClient, LinearApiError, LinearGraphQLClient } from "./client.js";
 
-interface Recorded {
-  method: string;
-  url: string;
-  headers: IncomingMessage["headers"];
+interface Recorded extends Omit<RecordedRequest, "body"> {
   body: { query: string; variables: Record<string, unknown>; operationName: string };
 }
 
@@ -24,36 +21,19 @@ let endpoint: string;
 let requests: Recorded[];
 let handler: Handler;
 
-function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
-  res.writeHead(status, { "Content-Type": "application/json", ...headers });
-  res.end(JSON.stringify(body));
-}
-
 beforeEach(async () => {
   requests = [];
   handler = (_req, res) => json(res, 200, { data: null });
-  server = createServer((req, res) => {
-    let raw = "";
-    req.on("data", (chunk) => (raw += chunk));
-    req.on("end", () => {
-      const recorded = {
-        method: req.method ?? "",
-        url: req.url ?? "",
-        headers: req.headers,
-        body: JSON.parse(raw || "{}"),
-      };
-      requests.push(recorded);
-      handler(recorded, res);
-    });
+  const upstream = await startUpstream((req, res) => {
+    const recorded = { ...req, body: JSON.parse(req.body || "{}") };
+    requests.push(recorded);
+    handler(recorded, res);
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}/graphql`;
+  server = upstream.server;
+  endpoint = `${upstream.origin}/graphql`;
 });
 
-afterEach(async () => {
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
-});
+afterEach(() => stopUpstream(server));
 
 function client(options: { timeoutMs?: number; token?: () => string } = {}) {
   return new LinearGraphQLClient({

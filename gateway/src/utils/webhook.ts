@@ -13,9 +13,9 @@ export interface WebhookPayload {
     agentId: string;
     toolId: string;
     status: string;
-    args?: any;
-    meta?: any;
-    result?: any;
+    args?: unknown;
+    meta?: unknown;
+    result?: unknown;
   };
 }
 

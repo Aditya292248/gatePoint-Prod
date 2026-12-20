@@ -54,13 +54,12 @@ router.get(
   asyncHandler(async (req, res) => {
     const query = auditLogsQuerySchema.parse(req.query);
     const tenant = tenantOf(req);
-    const tenantScope = tenant.id;
 
-    if (query.tenantId && query.tenantId !== tenantScope) {
+    if (query.tenantId && query.tenantId !== tenant.id) {
       throw new HttpError(403, "forbidden", "Cannot read audit logs for a different tenant");
     }
 
-    const filters: Prisma.AuditLogWhereInput[] = [{ tenantId: tenantScope }];
+    const filters: Prisma.AuditLogWhereInput[] = [{ tenantId: tenant.id }];
     if (query.agentId) filters.push({ agentId: query.agentId });
     if (query.eventType) filters.push({ eventType: query.eventType });
     if (query.startDate) filters.push({ timestamp: { gte: new Date(query.startDate) } });
@@ -115,18 +114,13 @@ router.get(
     await logAuditEvent(
       AUDIT_EVENTS.AUDIT_LOG_READ,
       {
-        tenantId: tenantScope,
+        tenantId: tenant.id,
         userId: tenant.actor.userId,
         success: true,
         metadata: {
           actorKind: tenant.actor.kind,
           role: tenant.role,
-          queryFilters: {
-            agentId: query.agentId,
-            eventType: query.eventType,
-            startDate: query.startDate,
-            endDate: query.endDate,
-          },
+          queryFilters: cursorFilters,
           resultCount: logs.length,
           limit: query.limit,
           paged: query.cursor !== undefined || query.offset !== undefined,
@@ -153,7 +147,7 @@ router.get(
         hasMore && last
           ? encodePageCursor(
               "audit-log",
-              { tenantId: tenantScope, filters: cursorFilters },
+              { tenantId: tenant.id, filters: cursorFilters },
               { at: last.timestamp.toISOString(), id: last.id },
             )
           : null,

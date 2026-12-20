@@ -34,15 +34,13 @@ const CONNECTOR_ID = "jira";
 
 const defineJiraAction = actionDefiner<JiraClient>();
 
-// ---- Argument schemas --------------------------------------------------------------------------
-
-export const issueKeySchema = z
+const issueKeySchema = z
   .string()
   .max(64)
   .refine(isJiraIssueKey, 'Expected an issue key such as "ENG-42"')
   .describe('Issue key such as "ENG-42"');
 
-export const projectKeySchema = z
+const projectKeySchema = z
   .string()
   .max(64)
   .refine(isJiraProjectKey, 'Expected a project key such as "ENG"')
@@ -76,14 +74,13 @@ const MAX_SEARCH_DESCRIPTION_LENGTH = 2_000;
 const MAX_DESCRIPTION_LENGTH = 20_000;
 const MAX_COMMENT_LENGTH = 4_000;
 
-// ---- Resolving names to Jira ids ---------------------------------------------------------------
 // lookup and execute both go through these, so the issue type, transition and assignee policy saw are
 // the ones the write uses. Lookup runs before policy, so nothing it throws may tell an agent more than
 // it already knows: errors list no issue types, statuses or users.
 
 // An issue type of the project by name, any case. Sub-tasks need a parent, which create_issue does not
 // take, so they are not offered.
-export function findIssueType(types: readonly JiraIssueType[], name: string): JiraIssueType | undefined {
+function findIssueType(types: readonly JiraIssueType[], name: string): JiraIssueType | undefined {
   const wanted = name.trim().toLowerCase();
   return types.find((type) => !type.subtask && type.name.toLowerCase() === wanted);
 }
@@ -91,7 +88,7 @@ export function findIssueType(types: readonly JiraIssueType[], name: string): Ji
 // The transition to take for a status the agent named: one leading to a status of that name, or else
 // one whose own name it is ("Start progress"), any case. Anything else is refused, without listing the
 // workflow's statuses.
-export function resolveTransition(transitions: readonly JiraTransition[], name: string): JiraTransition {
+function resolveTransition(transitions: readonly JiraTransition[], name: string): JiraTransition {
   const wanted = name.trim().toLowerCase();
   const found =
     transitions.find((transition) => transition.to.name.toLowerCase() === wanted) ??
@@ -109,8 +106,6 @@ export async function resolveAssignee(client: JiraClient, ref: string): Promise<
   if (!user) throw new JiraApiError(404, "Unknown assignee");
   return user;
 }
-
-// ---- Facts -------------------------------------------------------------------------------------
 
 // An assignee the agent named. `known` is false for an email Jira does not know (or hides): it counts as
 // external, and execute refuses it if policy lets the call through.
@@ -259,7 +254,7 @@ const ASSIGNEE_FACT = {
 
 // derived.project_key is Jira's own key, upper-cased, so `not_in` compares whole keys: "ENGX" is not
 // "ENG". The admin's entries are put in the same form.
-export const ONLY_PROJECTS_PRESET: ConditionPreset = {
+const ONLY_PROJECTS_PRESET: ConditionPreset = {
   id: "only_projects",
   label: "Only these projects",
   description: "Refuses any other Jira project. You can change the condition to Ask once it is added.",
@@ -275,8 +270,6 @@ export const ONLY_PROJECTS_PRESET: ConditionPreset = {
 };
 
 const PRESETS = [ONLY_PROJECTS_PRESET] as const;
-
-// ---- Results -----------------------------------------------------------------------------------
 
 const issueSummarySchema = z.object({
   key: z.string(),
@@ -310,8 +303,6 @@ function summarize(issue: JiraIssue): z.input<typeof issueSummarySchema> {
 function truncate(text: string, max: number): { text: string; truncated: boolean } {
   return { text: text.slice(0, max), truncated: text.length > max };
 }
-
-// ---- jira.search_issues ------------------------------------------------------------------------
 
 const ORDER_BY = { updated: "updated DESC", created: "created DESC", priority: "priority DESC", key: "key ASC" };
 
@@ -403,8 +394,6 @@ export const searchIssues = defineJiraAction({
   },
 });
 
-// ---- jira.get_issue ----------------------------------------------------------------------------
-
 export const getIssue = defineJiraAction({
   id: "jira.get_issue",
   connectorId: CONNECTOR_ID,
@@ -464,8 +453,6 @@ export const getIssue = defineJiraAction({
     };
   },
 });
-
-// ---- jira.create_issue -------------------------------------------------------------------------
 
 export const createIssue = defineJiraAction({
   id: "jira.create_issue",
@@ -550,8 +537,6 @@ export const createIssue = defineJiraAction({
   },
 });
 
-// ---- jira.comment_issue ------------------------------------------------------------------------
-
 export const commentIssue = defineJiraAction({
   id: "jira.comment_issue",
   connectorId: CONNECTOR_ID,
@@ -584,8 +569,6 @@ export const commentIssue = defineJiraAction({
     };
   },
 });
-
-// ---- jira.transition_issue ---------------------------------------------------------------------
 
 export const transitionIssue = defineJiraAction({
   id: "jira.transition_issue",
@@ -654,8 +637,6 @@ export const transitionIssue = defineJiraAction({
   },
 });
 
-// ---- jira.assign_issue -------------------------------------------------------------------------
-
 export const assignIssue = defineJiraAction({
   id: "jira.assign_issue",
   connectorId: CONNECTOR_ID,
@@ -711,8 +692,6 @@ export const assignIssue = defineJiraAction({
     return { key: issue.key, assignee: assignee ? assignee.displayName || assignee.email : null };
   },
 });
-
-// ---- jira.delete_issue -------------------------------------------------------------------------
 
 export const deleteIssue = defineJiraAction({
   id: "jira.delete_issue",

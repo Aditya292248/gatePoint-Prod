@@ -6,7 +6,7 @@
 #   fly deploy . --config deploy/fly/gateway/fly.toml --no-public-ips
 #
 # These are the values gatepoint.dev runs with (apps gatepoint-prod-gateway and gatepoint-prod). For your
-# own deployment, change `app` (Fly app names are global) and every https://gatepoint.dev below.
+# own deployment, change `app` (Fly app names are global) and every https://gatepoint-prod.fly.dev below.
 # Secrets (DATABASE_URL, the vault key, ...) never go in this file: `fly secrets set`.
 
 app = "gatepoint-prod-gateway"
@@ -36,13 +36,15 @@ kill_timeout = "15s"
   # web machine over 6PN/Flycast (fdaa::/16, inside fc00::/7). Trusting those makes req.ip the real
   # client, which Fly's edge put in X-Forwarded-For, and lets req.secure follow X-Forwarded-Proto.
   TRUST_PROXY = "loopback, linklocal, uniquelocal"
-  # Your custom domain, on the web app (`fly certs add`). One origin serves the UI, the API and /mcp.
-  PUBLIC_BASE_URL = "https://gatepoint.dev"
-  WEB_APP_URL = "https://gatepoint.dev"
-  CORS_ORIGINS = "https://gatepoint.dev"
+  # The origin that serves the UI, the API and /mcp (it is also the OAuth issuer). For now gatepoint.dev
+  # runs on the web app's fly.dev address, because some networks (a university's among them) block the
+  # new gatepoint.dev domain. To move to a custom domain (`fly certs add`), change all five values below.
+  PUBLIC_BASE_URL = "https://gatepoint-prod.fly.dev"
+  WEB_APP_URL = "https://gatepoint-prod.fly.dev"
+  CORS_ORIGINS = "https://gatepoint-prod.fly.dev"
   # Register both at Google (docs/deploy-fly.md lists every provider's callback).
-  GOOGLE_REDIRECT_URI = "https://gatepoint.dev/v1/connections/google/callback"
-  GOOGLE_SIGNIN_REDIRECT_URI = "https://gatepoint.dev/v1/portal/google/callback"
+  GOOGLE_REDIRECT_URI = "https://gatepoint-prod.fly.dev/v1/connections/google/callback"
+  GOOGLE_SIGNIN_REDIRECT_URI = "https://gatepoint-prod.fly.dev/v1/portal/google/callback"
 
 # Raw TCP, with no HTTP handlers: Fly's proxy passes the bytes through, so the Host, X-Forwarded-For and
 # X-Forwarded-Proto headers nginx set reach the gateway unchanged. With `--no-public-ips` and a private

@@ -2,9 +2,15 @@
 // real port, a real Postgres, and CONNECTOR_MODE=fake (an in-memory demo mailbox per connection).
 // Grants are created through the dashboard route, as a user would.
 //
+// tools/list does not depend on what the user has connected: MCP clients (claude.ai) fetch it once,
+// when the connector is added. A user who has not connected GitHub yet still sees GitHub's tools (fake
+// mode configures GitHub), and once they connect it, the same call works without listing again.
+//
 // Negative cases: a blocked tool is hidden and calling it anyway is denied with the executor never
 // hit; an Ask call returns approval_pending without running; invalid arguments and unknown tools are
-// refused with no ToolCall; a user without a connection sees no tools and gets connection_required;
+// refused with no ToolCall; calling GitHub before connecting it (or through an ERROR connection)
+// answers connection_required with no ToolCall and no GitHub client built; Gmail's tools are not listed
+// to a user without a Google connection, because no Google client is configured here;
 // a missing, malformed, unknown, wrong-secret or revoked token, or one whose user left the tenant,
 // gets 401; a tenant B grant never acts in tenant A; GET /mcp is 405; no token reaches the logs.
 import type { AddressInfo } from "net";
@@ -22,11 +28,16 @@ import { cleanupTenants, seedTenant, useTestDatabase, type SeededTenant } from "
 
 process.env.CONNECTOR_MODE = "fake";
 process.env.WEB_APP_URL = "http://web.example.test";
+// No Google client (whatever a local gateway/.env says), so Gmail is a provider nobody configured.
+process.env.GOOGLE_CLIENT_ID = "";
+process.env.GOOGLE_CLIENT_SECRET = "";
 const databaseUrl = useTestDatabase();
 
 const { createApp } = await import("../app");
 const { createLogger } = await import("../lib/logger");
 const { fakeGmailClientFactory, fakeGmailClientFor, resetFakeMailboxes } = await import("../pipeline/connectors/gmail");
+const { fakeGitHubClientFactory, resetFakeGitHubRepos } = await import("../pipeline/connectors/github");
+const { FAKE_GITHUB_PERMISSIONS, permissionScopes } = await import("../connections/github");
 const { generateAgentGrantToken } = await import("./grantTokens");
 
 const ALL_GMAIL_SCOPES = [GMAIL_SCOPES.readonly, GMAIL_SCOPES.compose, GMAIL_SCOPES.send];
@@ -47,14 +58,20 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
   const issuedTokens: string[] = [];
   const logger = createLogger({ level: "trace", destination: { write: (line: string) => logLines.push(line) } });
 
-  // Counts how often the gateway asks for an upstream Gmail client, i.e. runs an action.
+  // Counts how often the gateway asks for an upstream Gmail or GitHub client, i.e. runs an action
+  // (or, for GitHub, reads what policy needs).
   let executorCalls = 0;
+  let githubClientsBuilt = 0;
   const app = createApp({
     logger,
     connectorClients: {
       gmail: (ref, log) => {
         executorCalls++;
         return fakeGmailClientFactory(ref, log);
+      },
+      github: (ref, log) => {
+        githubClientsBuilt++;
+        return fakeGitHubClientFactory(ref, log);
       },
     },
   });
@@ -95,7 +112,9 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
 
   beforeEach(() => {
     resetFakeMailboxes();
+    resetFakeGitHubRepos();
     executorCalls = 0;
+    githubClientsBuilt = 0;
   });
 
   afterEach(async () => {
@@ -214,7 +233,8 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
 
       const { tools } = await client.listTools();
 
-      expect(tools.map((tool) => tool.name)).toEqual([
+      // GitHub's tools are listed too (see the connect-later tests below).
+      expect(tools.map((tool) => tool.name).filter((name) => !name.startsWith("github_"))).toEqual([
         "gmail_search_messages",
         "gmail_get_message",
         "gmail_create_draft",
@@ -265,31 +285,90 @@ describe.skipIf(!databaseUrl)("MCP server (real database, fake Gmail, real MCP c
       expect((await client.listTools()).tools).toEqual([]);
     });
 
-    it("lists only actions whose scopes the user's connection grants", async () => {
-      // The seeded grant belongs to the REVIEWER, whose connection has gmail.readonly only.
+    it("lists an unconfigured provider's actions only as far as the user's ACTIVE connection grants them", async () => {
+      // The seeded grant belongs to the REVIEWER, whose Google connection has gmail.readonly only, and
+      // no Google client is configured here, so the send-scope Gmail tools could never be connected.
       await addPolicy({ agentId: t.agentId, defaultEffect: "allow" });
       const client = await connect(t.grantToken);
 
-      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
-        "gmail_search_messages",
-        "gmail_get_message",
-        "gatepoint_await_approval",
-      ]);
+      expect(
+        (await client.listTools()).tools.map((tool) => tool.name).filter((name) => name.startsWith("gmail_")),
+      ).toEqual(["gmail_search_messages", "gmail_get_message"]);
     });
 
-    it("lists nothing for a user with no ACTIVE connection, and a call says to connect Gmail", async () => {
+    it("lists GitHub's tools before the user connects GitHub, minus a Block; a call says to connect first and runs nothing", async () => {
+      const agentId = await newAgent();
+      await addPolicy({ agentId, defaultEffect: "allow" });
+      await addPolicy({ agentId, toolId: "github.delete_branch", defaultEffect: "deny" });
+      // The VIEWER has no connection at all.
+      const client = await connect(await grantFor(agentId, t.tokens.viewer));
+
+      const names = (await client.listTools()).tools.map((tool) => tool.name);
+      expect(names).toEqual(
+        expect.arrayContaining([
+          "github_list_repos",
+          "github_get_file",
+          "github_commit_file",
+          "gatepoint_await_approval",
+        ]),
+      );
+      expect(names).not.toContain("github_delete_branch");
+      // Google is not configured here, so Gmail's tools stay out until a Google connection exists.
+      expect(names.some((name) => name.startsWith("gmail_"))).toBe(false);
+
+      const result = await call(client, "github_list_repos", {});
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain("GitHub isn't connected for you yet.");
+      expect(textOf(result)).toContain("http://web.example.test/connections");
+      expect(result.structuredContent).toMatchObject({
+        status: "connection_required",
+        connectorId: "github",
+        reason: "not_connected",
+      });
+      expect(githubClientsBuilt).toBe(0);
+      expect(await toolCallsOf(agentId)).toEqual([]);
+
+      // A tool that is not listed (no Google client) still answers connection_required by name.
+      const gmail = await call(client, "gmail_search_messages", { query: "invoice" });
+      expect(gmail.structuredContent).toMatchObject({ status: "connection_required", reason: "not_connected" });
+      expect(executorCalls).toBe(0);
+      expect(await toolCallsOf(agentId)).toEqual([]);
+    });
+
+    it("runs the same GitHub call once the user connects GitHub, without listing the tools again", async () => {
       const agentId = await newAgent();
       await addPolicy({ agentId, defaultEffect: "allow" });
       const client = await connect(await grantFor(agentId, t.tokens.viewer));
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toContain("github_list_repos");
 
-      expect((await client.listTools()).tools).toEqual([]);
+      // A connection in ERROR can't serve the call either.
+      const connection = await prisma.connection.create({
+        data: {
+          tenantId: t.tenantId,
+          userId: t.userIds.viewer,
+          connectorId: "github",
+          externalAccountId: `gh-${randomBytes(4).toString("hex")}`,
+          externalEmail: "viewer-gh",
+          grantedScopes: permissionScopes([FAKE_GITHUB_PERMISSIONS]),
+          status: "ERROR",
+        },
+      });
+      try {
+        const broken = await call(client, "github_list_repos", {});
+        expect(broken.isError).toBe(true);
+        expect(broken.structuredContent).toMatchObject({ status: "connection_required", reason: "error" });
+        expect(githubClientsBuilt).toBe(0);
+        expect(await toolCallsOf(agentId)).toEqual([]);
 
-      const result = await call(client, "gmail_search_messages", { query: "invoice" });
-      expect(result.isError).toBe(true);
-      expect(textOf(result)).toContain("http://web.example.test/connections");
-      expect(result.structuredContent).toMatchObject({ status: "connection_required", reason: "not_connected" });
-      expect(executorCalls).toBe(0);
-      expect(await toolCallsOf(agentId)).toEqual([]);
+        await prisma.connection.update({ where: { id: connection.id }, data: { status: "ACTIVE" } });
+        const result = await call(client, "github_list_repos", {});
+        expect(result.isError).toBeFalsy();
+        expect(result.structuredContent).toHaveProperty("repos");
+        expect(githubClientsBuilt).toBeGreaterThan(0);
+        expect(await toolCallsOf(agentId)).toEqual([expect.objectContaining({ status: "SUCCEEDED" })]);
+      } finally {
+        await prisma.connection.delete({ where: { id: connection.id } });
+      }
     });
   });
 

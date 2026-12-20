@@ -180,8 +180,6 @@ export class FakeLinearClient implements LinearClient {
     });
   }
 
-  // ---- Inspection, for tests and the demo ----
-
   get writes(): readonly FakeLinearWrite[] {
     return [...this.writeLog];
   }
@@ -210,8 +208,6 @@ export class FakeLinearClient implements LinearClient {
     issue.stateId = team.states[0].id;
     return this.identifier(issue);
   }
-
-  // ---- Lookups ----
 
   private userByEmail(email: string): LinearUser | undefined {
     return [...this.users.values()].find((user) => user.email.toLowerCase() === email.toLowerCase());
@@ -285,8 +281,6 @@ export class FakeLinearClient implements LinearClient {
   private touch(issue: FakeIssue): void {
     issue.updatedAt = FAKE_CLOCK;
   }
-
-  // ---- LinearClient ----
 
   async viewer() {
     return { ...this.users.get(this.viewerId)! };

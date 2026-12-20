@@ -9,7 +9,14 @@
 import { z } from "zod";
 
 import { adfToText, textToAdf } from "./adf.js";
-import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  errorMessage,
+  fetchUpstream,
+  parseJsonBody,
+  UpstreamApiError,
+  type UpstreamApi,
+} from "../http.js";
 
 // Atlassian's classic scopes, which Atlassian recommends over the granular ones. Every Jira action
 // needs read:jira-work; writes add write:jira-work. read:jira-user resolves an assignee's email to an
@@ -143,24 +150,16 @@ export interface JiraClient {
   browseUrl(issueKey: string): Promise<string>;
 }
 
-export type JiraApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
-
-// An upstream failure. `status` is Jira's HTTP status (401 for a refused token, 403 without permission,
-// 404 for an unknown issue or project, 400 for an invalid field), 429 for a rate limit, 504 for a
-// timeout and 502 when Atlassian could not be reached or answered with something that is not the API.
-// 409 when the grant covers no Jira site, or more than one.
-export class JiraApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly kind: JiraApiErrorKind = "http",
-  ) {
-    super(message);
-    this.name = "JiraApiError";
-  }
+// An upstream failure: 401 for a refused token, 403 without permission, 404 for an unknown issue or
+// project, 400 for an invalid field; 409 when the grant covers no Jira site, or more than one.
+export class JiraApiError extends UpstreamApiError {
+  override name = "JiraApiError";
 }
 
-// ---- REST implementation ----------------------------------------------------------------------
+const JIRA_API: UpstreamApi = {
+  name: "Jira",
+  error: (status, message, kind) => new JiraApiError(status, message, kind),
+};
 
 export const ATLASSIAN_API_BASE_URL = "https://api.atlassian.com";
 // The comments getIssue reads, newest kept when there are more.
@@ -394,35 +393,16 @@ export class JiraRestClient implements JiraClient {
     const headers: Record<string, string> = { Accept: "application/json", Authorization: `Bearer ${token}` };
     if (body !== undefined) headers["Content-Type"] = "application/json";
 
-    const signal = AbortSignal.timeout(this.timeoutMs);
-    let response: Response;
-    let text: string;
-    try {
-      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-        method,
-        headers,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        signal,
-      });
-      text = await response.text();
-    } catch (error) {
-      if (signal.aborted) throw new JiraApiError(504, `Jira did not answer within ${this.timeoutMs} ms`, "timeout");
-      throw new JiraApiError(502, `Could not reach Jira: ${(error as Error).message}`, "network");
-    }
-
+    const { response, body: text } = await fetchUpstream(
+      JIRA_API,
+      this.fetchImpl,
+      `${this.baseUrl}${path}`,
+      { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) },
+      this.timeoutMs,
+      (res) => res.text(),
+    );
     if (!response.ok) throw errorFromResponse(response, text);
-
-    let json: unknown = null;
-    if (response.status !== 204 && text !== "") {
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new JiraApiError(502, `Jira answered ${method} with a body that is not JSON`, "network");
-      }
-    }
-    const parsed = schema.safeParse(json);
-    if (!parsed.success) throw new JiraApiError(502, `Jira answered ${method} in an unexpected shape`, "network");
-    return parsed.data;
+    return parseJsonBody(JIRA_API, method, text, schema);
   }
 
   async myself() {
@@ -558,7 +538,7 @@ function errorFromResponse(response: Response, text: string): JiraApiError {
   } catch {
     // Not JSON: fall back to the status text.
   }
-  message = (message || response.statusText || "Jira request failed").slice(0, MAX_ERROR_MESSAGE_LENGTH);
+  message = errorMessage(JIRA_API, response, message);
   if (response.status === 429) return new JiraApiError(429, `Jira rate limit: ${message}`, "rate_limited");
   return new JiraApiError(response.status, message);
 }

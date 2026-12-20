@@ -31,6 +31,6 @@ These are targets for a small volunteer-run project, not guarantees. If you have
 
 ## Scope
 
-In scope: anything that lets a caller get around tenant isolation, authentication (root admin token, tenant API keys, agent signatures, personal access tokens), policy evaluation, the approval flow or audit logging.
+In scope: anything that lets a caller get around tenant isolation, authentication (root admin token, sign-in sessions, MCP OAuth tokens, agent grant tokens, personal access tokens), policy evaluation, the approval flow or audit logging.
 
 Out of scope: issues that require an already-compromised host or leaked secrets, and findings in third-party dependencies with no demonstrated impact on Gatepoint.

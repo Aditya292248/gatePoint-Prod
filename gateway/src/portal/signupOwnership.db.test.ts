@@ -1,4 +1,4 @@
-// Audit #8: with SIGNUP_ALLOWED_EMAILS set, a new account needs proof that the person owns the
+// With SIGNUP_ALLOWED_EMAILS set, a new account needs proof that the person owns the
 // address, not only an address on the list. Password sign-up needs a single-use invitation the
 // operator issued for that address (portal/signupInvitations.ts); Sign in with Google needs Google
 // to say the email is verified. Real Postgres, and the local fake of Google's token and JWKS
@@ -21,8 +21,9 @@ import request from "supertest";
 import { domainToASCII } from "url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { sha256Hex } from "../lib/hash";
 import { createLogger } from "../lib/logger";
-import { cleanupTenants, useTestDatabase } from "../test/db";
+import { cleanupTenants, cookieValue, useTestDatabase } from "../test/db";
 import { FakeGoogle } from "../test/fakeGoogle";
 
 // Lets one test make the route's read-only invitation check pass for an invitation the claim will
@@ -84,14 +85,6 @@ const INVITATION_INVALID = {
   },
 };
 
-function cookieValue(response: request.Response, name: string): string | undefined {
-  const cookie = ([] as string[])
-    .concat(response.headers["set-cookie"] ?? [])
-    .find((value) => value.startsWith(`${name}=`));
-  const value = cookie?.split(";")[0].slice(name.length + 1);
-  return value ? decodeURIComponent(value) : undefined;
-}
-
 describe.skipIf(!databaseUrl)("email ownership for gated sign-up (real database, fake Google)", () => {
   let app: Express;
   let prisma: PrismaClient;
@@ -142,7 +135,7 @@ describe.skipIf(!databaseUrl)("email ownership for gated sign-up (real database,
   const invite = async (email: string) => (await invitations.createSignupInvitation({ email })).secret;
 
   const invitationFor = (secret: string) =>
-    prisma.signupInvitation.findUniqueOrThrow({ where: { secretHash: invitations.hashInvitationSecret(secret) } });
+    prisma.signupInvitation.findUniqueOrThrow({ where: { secretHash: sha256Hex(secret) } });
 
   const refusedAudits = (email: string) =>
     prisma.auditLog.findMany({
@@ -252,7 +245,7 @@ describe.skipIf(!databaseUrl)("email ownership for gated sign-up (real database,
       const email = listed("late");
       const secret = await invite(email);
       await prisma.signupInvitation.update({
-        where: { secretHash: invitations.hashInvitationSecret(secret) },
+        where: { secretHash: sha256Hex(secret) },
         data: { expiresAt: new Date(Date.now() - 1000) },
       });
 
@@ -491,7 +484,8 @@ describe.skipIf(!databaseUrl)("email ownership for gated sign-up (real database,
     });
 
     it("refuses an unlisted address and a bad --days", async () => {
-      const { run: cli, CliError } = await import("../cli/signupInvite");
+      const { run: cli } = await import("../cli/signupInvite");
+      const { CliError } = await import("../cli/common");
       await expect(cli(["create", `cli-${run}@${UNLISTED_DOMAIN}`], () => undefined)).rejects.toBeInstanceOf(CliError);
       await expect(cli(["create", listed("days"), "--days", "0"], () => undefined)).rejects.toBeInstanceOf(CliError);
       await expect(cli(["create", listed("days"), "--days", "91"], () => undefined)).rejects.toBeInstanceOf(CliError);

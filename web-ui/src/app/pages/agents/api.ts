@@ -43,7 +43,7 @@ const grantFromWire = (grant: WireGrant): Grant => ({
 const grantsPath = (agentId: string) => `/v1/dashboard/agents/${encodeURIComponent(agentId)}/grants`;
 
 /** The agent's live (not revoked) grants. A workspace admin sees everyone's, anyone else their own. */
-export async function fetchGrants(agentId: string): Promise<Grant[]> {
+async function fetchGrants(agentId: string): Promise<Grant[]> {
   const body = await gatewayRequest<{ grants: WireGrant[] }>(grantsPath(agentId));
   return body.grants.filter((grant) => !grant.revoked_at).map(grantFromWire);
 }

@@ -40,12 +40,12 @@ internet --443--> Fly edge (TLS, your certificate)
 
 ## 1. Choose names and edit the two fly.toml files
 
-The two files in this repository hold the values gatepoint.dev itself runs with (apps `gatepoint-prod-gateway` and `gatepoint-prod`, domain `https://gatepoint.dev`). Fly app names are global, so for your own deployment choose your own names, then edit:
+The two files in this repository hold the values gatepoint.dev itself runs with (apps `gatepoint-prod-gateway` and `gatepoint-prod`). For now its public origin is the web app's `https://gatepoint-prod.fly.dev` rather than `https://gatepoint.dev`, because some networks, a university's among them, block the newly registered domain. Moving to the custom domain later is the same five-value edit described below. Fly app names are global, so for your own deployment choose your own names, then edit:
 
 - **`deploy/fly/gateway/fly.toml`:**
   - `app`;
   - `primary_region` (`fly platform regions` lists them; pick one near your users and your database);
-  - every `https://gatepoint.dev`, which becomes `https://gatepoint.<your domain>`: in `PUBLIC_BASE_URL`, `WEB_APP_URL`, `CORS_ORIGINS`, `GOOGLE_REDIRECT_URI` and `GOOGLE_SIGNIN_REDIRECT_URI`.
+  - every `https://gatepoint-prod.fly.dev`, which becomes `https://gatepoint.<your domain>` (or your own app's `fly.dev` address): in `PUBLIC_BASE_URL`, `WEB_APP_URL`, `CORS_ORIGINS`, `GOOGLE_REDIRECT_URI` and `GOOGLE_SIGNIN_REDIRECT_URI`.
 - **`deploy/fly/web/fly.toml`:**
   - `app`;
   - `primary_region` (the same region);
@@ -218,7 +218,7 @@ The MCP URL is:
 https://gatepoint.example.com/mcp
 ```
 
-- **claude.ai**: Settings → Connectors → **Add custom connector**, paste the URL, **Connect**.
+- **claude.ai**: in a chat, **+** → **Plugins** → **Add or manage plugins**, then **Add** → **Add custom connector**, paste the URL, **Continue**, **Add**.
 - **ChatGPT** and **Claude Code**: as in [VPS step 8](deploy.md#8-add-the-connector).
 
 ## Hardening checklist

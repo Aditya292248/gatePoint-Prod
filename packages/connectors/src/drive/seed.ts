@@ -28,7 +28,7 @@ export const DRIVE_DEMO_PRESS_KIT_FOLDER_ID = "1PressKitFolder";
 export const DRIVE_DEMO_BOILERPLATE_ID = "1PressBoilerplateDoc";
 // A doc shared with everyone at a partner's domain.
 export const DRIVE_DEMO_PARTNER_ROADMAP_ID = "1PartnerRoadmapDoc";
-export const DRIVE_DEMO_PARTNER_DOMAIN = "globex.example";
+const DRIVE_DEMO_PARTNER_DOMAIN = "globex.example";
 // A doc another acme.com user owns, in a folder Priya cannot see.
 export const DRIVE_DEMO_HANDBOOK_ID = "1EngHandbookDoc";
 // The vendor folder, shared with one outside person, and the vendor's doc that carries the injection.

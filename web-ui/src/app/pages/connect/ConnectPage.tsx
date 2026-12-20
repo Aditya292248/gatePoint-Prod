@@ -1,13 +1,14 @@
 // /connect, "Connect an agent" (in the sidebar; "Add agent" buttons elsewhere open it): how to connect
 // ChatGPT, Claude, Claude Code or any other MCP client. Client tabs across the top; below them the
 // gateway's /mcp URL (from GET /v1/dashboard/onboarding, built from PUBLIC_BASE_URL), a warning when
-// that URL is local or plain http (ChatGPT and Claude need public HTTPS), and the chosen client's steps, with requirements, token setup (a token agent, workspace admins) and other
+// that URL is local or plain http (ChatGPT and Claude need public HTTPS), and the chosen client's steps (Claude's
+// with a short tutorial video from public/videos/), with requirements, token setup (a token agent, workspace admins) and other
 // help folded into "Requirements and connection help". The chosen client lives in ?client=, so links
 // like /connect?client=claude-code open it. The OAuth consent screen those clients open lives at
 // /connect/consent, outside the signed-in shell.
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, ArrowRight, ExternalLink, Plus } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, ExternalLink, PlayCircle, Plus } from 'lucide-react';
 import { dashboardApi } from '../../../services/dashboardApi';
 import { Button, Skeleton } from '../../../ui';
 import { useReloadableResource } from '../../data/useReloadableResource';
@@ -26,6 +27,7 @@ import {
   customGuide,
   publicHttpsProblem,
   type ClientGuide,
+  type ClientVideo,
   type ConnectChoice,
 } from './clients';
 
@@ -78,6 +80,32 @@ const PublicHttpsWarning: React.FC<{ problem: 'local' | 'http' }> = ({ problem }
     HTTPS URL. Claude Code on this computer works as it is.
   </Notice>
 );
+
+/**
+ * A silent screen recording of the client's setup, under the steps. Muted and never autoplayed; only
+ * its metadata loads until someone presses play. The captions are in the picture, so no text track.
+ */
+const GuideVideo: React.FC<{ video: ClientVideo }> = ({ video }) => {
+  const labelId = useId();
+  return (
+    <figure className="mt-6 max-w-3xl" aria-labelledby={labelId}>
+      <figcaption id={labelId} className="mb-2 flex items-center gap-2 text-sm/normal font-medium text-gp-fg-1">
+        <PlayCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-gp-link" />
+        {video.label}
+      </figcaption>
+      <video
+        className="block aspect-video w-full rounded-md border border-gp-line bg-gp-well"
+        src={video.src}
+        poster={video.poster}
+        aria-labelledby={labelId}
+        controls
+        muted
+        playsInline
+        preload="metadata"
+      />
+    </figure>
+  );
+};
 
 /** "Requirements and connection help": the detail that only some people need. */
 const ConnectionHelp: React.FC<{
@@ -177,33 +205,30 @@ const ConnectPage: React.FC = () => {
   const [tokenFor, setTokenFor] = useState<{ id: string; name: string } | null>(null);
 
   const data = resource.status === 'ready' ? resource.data : null;
-  const guide = useMemo(
-    () =>
-      data ? (choice === 'custom' ? customGuide() : clientGuides(data.mcpUrl).find((g) => g.id === choice)) : null,
-    [data, choice],
-  );
+  const guide = data
+    ? choice === 'custom'
+      ? customGuide()
+      : clientGuides(data.mcpUrl).find((g) => g.id === choice)
+    : null;
   const name = choice === 'custom' ? 'a custom client' : CONNECT_CHOICES.find((c) => c.id === choice)?.name;
   // Claude Code runs on this machine, so a local address is fine there; every other client needs public HTTPS.
   const httpsProblem = data && choice !== 'claude-code' ? publicHttpsProblem(data.mcpUrl) : null;
 
-  const choose = useCallback(
-    (next: ConnectChoice) =>
-      setParams(
-        (prev) => {
-          const updated = new URLSearchParams(prev);
-          updated.set('client', next);
-          return updated;
-        },
-        { replace: true },
-      ),
-    [setParams],
-  );
+  const choose = (next: ConnectChoice) =>
+    setParams(
+      (prev) => {
+        const updated = new URLSearchParams(prev);
+        updated.set('client', next);
+        return updated;
+      },
+      { replace: true },
+    );
 
-  const onAgentCreated = useCallback((agent: { id: string; name: string }) => {
+  const onAgentCreated = (agent: { id: string; name: string }) => {
     setCreatingAgent(false);
     // On to its token: that is what a new token agent is for.
     setTokenFor(agent);
-  }, []);
+  };
 
   return (
     <>
@@ -248,6 +273,7 @@ const ConnectPage: React.FC = () => {
               <div className="mt-6">
                 <ClientSteps steps={guide.steps} />
               </div>
+              {guide.video ? <GuideVideo video={guide.video} /> : null}
               <ConnectionHelp
                 guide={guide}
                 isAdmin={data.isAdmin}

@@ -80,7 +80,7 @@ Docker Compose reads its settings from `.env` in the repository root. Create it 
 node scripts/setup/env.mjs
 ```
 
-Success: it prints `Created .env from .env.example`, a `Generated (not shown):` line naming the three generated variables, and `Set GATEPOINT_CONNECTOR_MODE=fake`.
+Success: it prints `Created .env from .env.example`, a `Generated (not shown):` line naming the two generated secrets, and `Set GATEPOINT_CONNECTOR_MODE=fake`.
 
 The script generates the root admin token and the credential vault key (32 random bytes, base64) on this machine and writes them to `.env` without printing them. Running it again keeps existing values. To check what is set without showing values:
 
@@ -178,13 +178,13 @@ curl -fsS https://<name>.trycloudflare.com/readyz
 
 Success: `/readyz` answers `{"status":"ready"}` through the tunnel. The MCP URL is `https://<name>.trycloudflare.com/mcp`:
 
-- **claude.ai**: Settings, Connectors, **Add custom connector**, paste the URL, **Connect**.
+- **claude.ai**: in a chat, **+**, **Plugins**, **Add or manage plugins**, then **Add**, **Add custom connector**, paste the URL, **Continue**, **Add**.
 - **ChatGPT**: Settings, Apps & Connectors, Advanced settings, turn on **Developer mode**, then create a connector with the URL and OAuth.
 - **Claude Code**: `claude mcp add --transport http gatepoint https://<name>.trycloudflare.com/mcp`, then `/mcp` and **Authenticate**.
 
 A permanent URL on your own server, which survives restarts, is a different setup: see [docs/deploy.md](https://github.com/Aditya292248/gatePoint-Prod/blob/main/docs/deploy.md), and ask the user before starting it.
 
-Signing in through OAuth needs a Gmail connection, so it works after step 9. A quick tunnel gets a new URL each time the `tunnel` container restarts: repeat this step, and clients sign in again. See [Connect Claude or ChatGPT through a tunnel](https://github.com/Aditya292248/gatePoint-Prod/blob/main/README.md#connect-claude-or-chatgpt-through-a-tunnel) in the README.
+To sign in through OAuth before step 9, the human uses the demo account from step 6 (`.gatepoint/demo-account.txt`), which already has the demo mailbox and repositories. A quick tunnel gets a new URL each time the `tunnel` container restarts: repeat this step, and clients sign in again. See [Connect Claude or ChatGPT through a tunnel](https://github.com/Aditya292248/gatePoint-Prod/blob/main/README.md#connect-claude-or-chatgpt-through-a-tunnel) in the README.
 
 ## 9. Optional, HUMAN-ONLY: connect real Gmail
 
@@ -208,9 +208,7 @@ The human, in the [Google Cloud console](https://console.cloud.google.com/):
 
    With the tunnel from step 8, add `https://<name>.trycloudflare.com/v1/connections/google/callback` and `https://<name>.trycloudflare.com/v1/portal/google/callback` as well (a new tunnel URL needs new entries).
 
-7. Open `.env` in the repository root in their own editor and fill in `GATEPOINT_GOOGLE_CLIENT_ID=` and `GATEPOINT_GOOGLE_CLIENT_SECRET=` from the client they just created. With the tunnel, also set `GATEPOINT_GOOGLE_REDIRECT_URI=https://<name>.trycloudflare.com/v1/connections/google/callback`. Save the file.
-
-(An in-app setup screen may replace this `.env` edit later.)
+7. Open `.env` in the repository root in their own editor and fill in `GATEPOINT_GOOGLE_CLIENT_ID=` and `GATEPOINT_GOOGLE_CLIENT_SECRET=` from the client they just created. Save the file. (The callbacks follow the tunnel URL on their own; there is no redirect URI to set.)
 
 When the human says it is done, check without showing values, switch to real Gmail and recreate the gateway:
 
@@ -230,7 +228,7 @@ claude mcp remove gatepoint
 claude mcp add --transport http gatepoint http://localhost:3000/mcp
 ```
 
-In Claude Code, the human runs `/mcp`, picks **gatepoint** and **Authenticate**. The browser opens Gatepoint's consent screen, where they (HUMAN-ONLY) sign in with **Continue with Google**, click **Connect Gmail**, approve Google's screen, and click **Allow**. (Connect Gmail is optional there: **Allow** works without it, but the agent then lists no tools until the human connects an account in **Connections**.) Verify as in step 7.
+In Claude Code, the human runs `/mcp`, picks **gatepoint** and **Authenticate**. The browser opens Gatepoint's consent screen, where they (HUMAN-ONLY) sign in with **Continue with Google**, click **Connect Gmail**, approve Google's screen, and click **Allow**. (Connect Gmail is optional there: **Allow** works without it. The agent still lists the tools of every app this Gatepoint can connect, but each call answers `connection_required` until the human connects the account in **Connections**; no restart or re-adding is needed after that.) Verify as in step 7.
 
 Signing in with Google creates a new workspace, which starts with a default rule per risk tier: reading is allowed and drafting or forwarding asks first, so the tools are listed right away. To change a rule, the human opens **Permissions** in the web UI while signed in as an admin; you can't do it with the root token.
 
@@ -258,6 +256,6 @@ stops the stack and keeps the database. `docker compose down -v` also deletes th
 | `Cannot connect to the Docker daemon` or `error during connect`      | Docker isn't running. Start Docker Desktop (Windows, macOS) or `sudo systemctl start docker` (Linux), wait until `docker info` works, and retry. On Linux, `permission denied` on the socket means the user isn't in the `docker` group.                                                                                                                                         |
 | The tunnel URL changed, and clients fail to connect or sign in again | Quick tunnels get a new URL whenever the `tunnel` container restarts. Repeat step 8 (read the URL, set both URLs, recreate the gateway), re-add the URL in each client, and update the Google redirect URIs if you use real Gmail. Tokens issued for the old URL stop working.                                                                                                   |
 | `401` from `/mcp`                                                    | Expected without credentials. With a token: it was revoked, belongs to a workspace that was deleted (for example after `docker compose down -v`), or was not passed; rerun step 6, run `claude mcp remove gatepoint`, then step 7. With OAuth: `GATEPOINT_PUBLIC_BASE_URL` changed since the client signed in (tokens are bound to `<PUBLIC_BASE_URL>/mcp`); authenticate again. |
-| No tools listed, or the consent screen says no tools are set up      | The user has no Gmail connection (fake mode: run step 6; real mode: **Connect Gmail** on the consent screen), or the workspace's rules block the tools: the human checks **Permissions** in the web UI. A running Claude Code session also needs a restart after `claude mcp add`.                                                                                               |
+| No tools listed, or the consent screen says no tools are set up      | No app's provider is configured on this Gatepoint and the user has no connection (fake mode: run step 6; real mode: **Connect Gmail** on the consent screen), or the workspace's rules block the tools: the human checks **Permissions** in the web UI. A running Claude Code session also needs a restart after `claude mcp add`.                                               |
 | `demo.mjs` says the gateway runs with `CONNECTOR_MODE=real`          | `.env` has another mode, or the gateway was started before step 4. Run `node scripts/setup/env.mjs --set GATEPOINT_CONNECTOR_MODE=fake` and `docker compose up -d gateway`.                                                                                                                                                                                                      |
 | The gateway exits at startup with error `P3005`                      | An old database volume from an image that used `db push`. See "Run with Docker" in the README; `docker compose down -v` fixes it but deletes the data, so ask first.                                                                                                                                                                                                             |

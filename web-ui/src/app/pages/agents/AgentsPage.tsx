@@ -1,9 +1,6 @@
 // /agents: the AI clients acting through Gatepoint. OAuth apps (Claude, ChatGPT) appear once someone
-// signs in to them; token agents (made on /connect, under connection help) send a header token. The
-// table shows each agent's client type, whether it has access and its last request; Manage opens a
-// drawer with its grants (Create token, Revoke), links to its rules and to Activity, and Delete
-// agent for workspace admins. Tokens are shown once, in TokenDialog.
-import React, { useCallback, useMemo, useState } from 'react';
+// signs in to them; token agents (made on /connect, under connection help) send a header token.
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bot, Plus, Search } from 'lucide-react';
 import { EmptyState, Skeleton, useToast } from '../../../ui';
@@ -109,24 +106,22 @@ const AgentsPage: React.FC = () => {
   // Looked up on every load, so the drawer shows fresh grants after a revoke or a new token.
   const managing = data?.agents.find((agent) => agent.id === managingId) ?? null;
 
-  const shown = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const agents = data?.agents ?? [];
-    return needle ? agents.filter((agent) => agent.name.toLowerCase().includes(needle)) : agents;
-  }, [data, query]);
+  const needle = query.trim().toLowerCase();
+  const agents = data?.agents ?? [];
+  const shown = needle ? agents.filter((agent) => agent.name.toLowerCase().includes(needle)) : agents;
 
-  const onRevoked = useCallback(() => {
+  const onRevoked = () => {
     setRevoking(null);
     toast({ title: 'Revoked', tone: 'success' });
     void reload();
-  }, [reload, toast]);
+  };
 
-  const onDeleted = useCallback(() => {
+  const onDeleted = () => {
     setDeleting(null);
     setManagingId(null);
     toast({ title: 'Agent deleted', tone: 'success' });
     void reload();
-  }, [reload, toast]);
+  };
 
   let body: React.ReactNode;
   if (resource.status === 'error') {

@@ -11,7 +11,7 @@ import {
 } from "./client.js";
 
 // Per block. Notion caps a text object at 2,000 characters; longer text is split across several.
-export const MAX_BLOCK_TEXT_LENGTH = 6_000;
+const MAX_BLOCK_TEXT_LENGTH = 6_000;
 // Notion's limit on children in one request.
 export const MAX_BLOCKS_PER_WRITE = 100;
 // Notion's limit on a link URL.
@@ -93,12 +93,12 @@ export function toBlockInput(block: BlockArg): NotionBlockInput {
 }
 
 // Every link URL in the runs.
-export function linkUrls(runs: readonly NotionRichText[]): string[] {
+function linkUrls(runs: readonly NotionRichText[]): string[] {
   return runs.flatMap((run) => (run.url ? [run.url] : []));
 }
 
 // The host of a link, lowercased (URL applies IDNA), with a trailing dot dropped.
-export function linkHost(url: string): string {
+function linkHost(url: string): string {
   return new URL(url).hostname.toLowerCase().replace(/\.$/, "");
 }
 
@@ -111,7 +111,7 @@ function withinDomain(host: string, domain: string): boolean {
 // (attacker.notion.site), so a link to it can carry data out like any other site.
 const NOTION_DOMAINS = ["notion.so"];
 
-export function isExternalHost(host: string, tenantVerifiedDomains: readonly string[]): boolean {
+function isExternalHost(host: string, tenantVerifiedDomains: readonly string[]): boolean {
   return ![...NOTION_DOMAINS, ...tenantVerifiedDomains].some((domain) => withinDomain(host, domain));
 }
 

@@ -1,11 +1,7 @@
-// One person's effective permissions. First a grid of apps (each tool's logo, how its actions end for
-// this person and how many are set specially); choosing one (?app=<tool id>) shows that app's
-// actions: what the admin allows (the workspace default, or a setting for this person), their own
-// stricter setting, and the decision with the layer it came from. Two routes:
-// - /my-permissions: the signed-in member. They may make any action stricter for themselves (never
-//   looser: looser choices are disabled, "Your admin allows up to ..."), and ask to confirm a send
-//   outside their organization. The gateway enforces the same limit.
-// - /workspace/people/:userId: an admin's view of a member, where the admin sets that person's row.
+// One person's effective permissions, at /my-permissions (the signed-in member) and
+// /workspace/people/:userId (an admin's view, where the admin sets that person's row). A member may
+// make any action stricter for themselves, never looser than the admin's level; the gateway enforces
+// the same limit.
 import React, { useCallback, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -17,7 +13,9 @@ import { cellSub, cellTitle, cx, table, tableScroll, td, th } from '../../ui/sty
 import { useToast } from '../../ui/toastContext';
 import { fetchPermissions, fetchTenant } from '../../data/api';
 import { useReloadableResource } from '../../data/useReloadableResource';
+import { useResource } from '../../data/useResource';
 import {
+  EFFECTS,
   EFFECT_LABELS,
   LAYER_LABELS,
   clearPersonRule,
@@ -26,6 +24,7 @@ import {
   savePersonRule,
   saveSelfRule,
   selfChoices,
+  stricterOf,
   type ActionPermission,
   type Condition,
   type Effect,
@@ -67,14 +66,11 @@ const LayerLine: React.FC<{ value: LayerEffect; self?: boolean }> = ({ value, se
 const limitNote = (limit: Effect) =>
   limit === 'BLOCK' ? 'Your admin blocks this.' : `Your admin allows up to ${EFFECT_LABELS[limit]}.`;
 
-const RANK: Record<Effect, number> = { ALLOW: 0, ASK: 1, BLOCK: 2 };
-const stricterOf = (a: Effect, b: Effect): Effect => (RANK[a] >= RANK[b] ? a : b);
-
 /**
  * The person's own setting for one action: Allow / Ask / Block, with anything looser than the
  * admin's level disabled. Allow means "no setting of my own".
  */
-export const SelfControl: React.FC<{
+const SelfControl: React.FC<{
   action: ActionPermission;
   title: string;
   /** Whether the action can tell a recipient outside the organization (offers "Ask before sending outside"). */
@@ -145,7 +141,7 @@ const AdminControl: React.FC<{
     onChange={(event) => onChange(event.target.value === '' ? null : (event.target.value as Effect))}
   >
     <option value="">Default ({EFFECT_LABELS[action.workspace.effect]})</option>
-    {(['ALLOW', 'ASK', 'BLOCK'] as const).map((effect) => (
+    {EFFECTS.map((effect) => (
       <option key={effect} value={effect}>
         {EFFECT_LABELS[effect]}
       </option>
@@ -196,14 +192,12 @@ const AppTile: React.FC<{
           <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-gp-fg-3 group-hover:text-gp-fg-2" />
         </span>
         <span className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-gp-fg-2">
-          {(['ALLOW', 'ASK', 'BLOCK'] as const)
-            .filter((effect) => counts[effect] > 0)
-            .map((effect) => (
-              <span key={effect} className="inline-flex items-center gap-1.5">
-                <span aria-hidden="true" className={cx('h-2 w-2 rounded-full', dot[effect])} />
-                {counts[effect]} {EFFECT_LABELS[effect]}
-              </span>
-            ))}
+          {EFFECTS.filter((effect) => counts[effect] > 0).map((effect) => (
+            <span key={effect} className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className={cx('h-2 w-2 rounded-full', dot[effect])} />
+              {counts[effect]} {EFFECT_LABELS[effect]}
+            </span>
+          ))}
         </span>
         {special.length > 0 ? <span className="mt-1 block text-[13px] text-gp-link">{special.join(' · ')}</span> : null}
       </span>
@@ -211,7 +205,7 @@ const AppTile: React.FC<{
   );
 };
 
-export const PersonPermissionsView: React.FC<{ userId: string; mine: boolean }> = ({ userId, mine }) => {
+const PersonPermissionsView: React.FC<{ userId: string; mine: boolean }> = ({ userId, mine }) => {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const load = useCallback(async (): Promise<Loaded> => {
@@ -396,8 +390,7 @@ export const PersonPermissionsView: React.FC<{ userId: string; mine: boolean }> 
 
 /** /my-permissions: the signed-in member's own. */
 export const MyPermissionsPage: React.FC = () => {
-  const loadTenant = useCallback(() => fetchTenant(), []);
-  const [tenant] = useReloadableResource(loadTenant);
+  const tenant = useResource(fetchTenant);
   if (tenant.status === 'error') return <LoadError what="your account" error={tenant.error} />;
   if (tenant.status === 'loading') return <p className="text-sm text-gp-fg-2">Loading…</p>;
   if (!tenant.data.userId) return <p className="text-sm text-gp-fg-2">Sign in to see your permissions.</p>;

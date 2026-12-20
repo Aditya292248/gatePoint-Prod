@@ -38,7 +38,7 @@ import type { z } from "zod";
 import { connectorRegistry } from "../pipeline/connectors";
 
 /** The schema_version of compiled grid policies. */
-export const GRID_SCHEMA_VERSION = "2024-05-01";
+const GRID_SCHEMA_VERSION = "2024-05-01";
 
 export interface GridCell {
   tenantId: string;
@@ -67,12 +67,12 @@ export function isGridPolicyIdentifier(policyIdentifier: string): boolean {
 }
 
 /** An admin's person row: person:<userId>:<actionId>. */
-export function personPolicyIdentifier(userId: string, actionId: string): string {
+function personPolicyIdentifier(userId: string, actionId: string): string {
   return `person:${userId}:${actionId}`;
 }
 
 /** A member's own (self layer) setting: self:<userId>:<actionId>. */
-export function selfPolicyIdentifier(userId: string, actionId: string): string {
+function selfPolicyIdentifier(userId: string, actionId: string): string {
   return `self:${userId}:${actionId}`;
 }
 
@@ -104,13 +104,14 @@ function factOf(condition: GridCondition, facts: FactDeclarations) {
   return name !== null && Object.hasOwn(facts, name) ? facts[name] : undefined;
 }
 
-const STRICTNESS: Readonly<Record<GridEffect, number>> = { ALLOW: 0, ASK: 1, BLOCK: 2 };
+/** Grid effects from loosest to strictest. */
+export const EFFECT_STRICTNESS: Readonly<Record<GridEffect, number>> = { ALLOW: 0, ASK: 1, BLOCK: 2 };
 
 /** The rules one condition row compiles to: usually one, more for an alsoChecks or emptyMeansAll fact. */
 function conditionRules(condition: GridCondition, index: number, facts: FactDeclarations, cellEffect: GridEffect) {
   const fact = factOf(condition, facts);
   // A Block row can only ever tighten; any other row widens only when it is stricter than the cell.
-  const widens = condition.effect === "BLOCK" || STRICTNESS[condition.effect] > STRICTNESS[cellEffect];
+  const widens = condition.effect === "BLOCK" || EFFECT_STRICTNESS[condition.effect] > EFFECT_STRICTNESS[cellEffect];
   const base = { phase: "request" as const, effect: GRID_POLICY_EFFECT[condition.effect] };
   const reason = `Grid condition ${index + 1}: ${condition.field} ${condition.operator}`;
   const fields = [condition.field, ...(fact?.alsoChecks ? [`derived.${fact.alsoChecks}`] : [])];

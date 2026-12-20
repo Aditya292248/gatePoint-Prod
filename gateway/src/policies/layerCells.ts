@@ -21,23 +21,20 @@ import {
 
 import { HttpError } from "../lib/errors";
 import { disablePolicyVersion, savePolicyVersion } from "../utils/policyUpdate";
-import { cellPolicyIdentifier, compileGridCell, type GridCell } from "./compileGrid";
+import { cellPolicyIdentifier, compileGridCell, EFFECT_STRICTNESS, type GridCell } from "./compileGrid";
 import { gridActions, ORG_CELLS, POLICY_TO_GRID_EFFECT, storedConditions } from "./gridCells";
 
 type Db = Prisma.TransactionClient;
 
-/** Grid effects from loosest to strictest. */
-const EFFECT_RANK: Record<GridEffect, number> = { ALLOW: 0, ASK: 1, BLOCK: 2 };
-
-export const EFFECT_WORDS: Record<GridEffect, string> = { ALLOW: "Allow", ASK: "Ask", BLOCK: "Block" };
+const EFFECT_WORDS: Record<GridEffect, string> = { ALLOW: "Allow", ASK: "Ask", BLOCK: "Block" };
 
 /** Whether `effect` is `limit` or stricter. */
-export function isWithin(effect: GridEffect, limit: GridEffect): boolean {
-  return EFFECT_RANK[effect] >= EFFECT_RANK[limit];
+function isWithin(effect: GridEffect, limit: GridEffect): boolean {
+  return EFFECT_STRICTNESS[effect] >= EFFECT_STRICTNESS[limit];
 }
 
 /** The effects a member may pick under `limit`: that level or stricter. */
-export function effectsWithin(limit: GridEffect): GridEffect[] {
+function effectsWithin(limit: GridEffect): GridEffect[] {
   return (["ALLOW", "ASK", "BLOCK"] as const).filter((effect) => isWithin(effect, limit));
 }
 
@@ -299,7 +296,7 @@ export function assertSelfWithinLimit(
     );
   }
   input.conditions.forEach((condition, index) => {
-    if (EFFECT_RANK[condition.effect] <= EFFECT_RANK[input.effect]) {
+    if (EFFECT_STRICTNESS[condition.effect] <= EFFECT_STRICTNESS[input.effect]) {
       throw new HttpError(
         400,
         "condition_not_stricter",

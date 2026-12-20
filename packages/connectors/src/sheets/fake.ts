@@ -136,8 +136,6 @@ export class FakeSheetsClient implements SheetsClient {
     }
   }
 
-  // ---- Inspection, for tests and the demo ----
-
   get writes(): readonly FakeSheetsWrite[] {
     return this.writeLog.map((write) => ({ ...write }));
   }
@@ -163,8 +161,6 @@ export class FakeSheetsClient implements SheetsClient {
     if (!tab) throw new Error(`No tab ${title} in ${spreadsheetId}`);
     return { rowCount: tab.rowCount, columnCount: tab.columnCount, rows: tab.cells.map((row) => [...(row ?? [])]) };
   }
-
-  // ---- Range resolution ----
 
   private require(spreadsheetId: string): FakeSpreadsheet {
     const found = this.spreadsheets.get(spreadsheetId);
@@ -243,8 +239,6 @@ export class FakeSheetsClient implements SheetsClient {
     });
     return written;
   }
-
-  // ---- SheetsClient ----
 
   async getSpreadsheet(params: { spreadsheetId: string }): Promise<SheetsSpreadsheet> {
     const spreadsheet = this.require(params.spreadsheetId);

@@ -53,23 +53,10 @@ samp {
   }
 }
 
-/* Signed-in app: focus ring, and the flash on a permission cell after it changes. */
+/* Signed-in app: focus ring. */
 .gp-app :focus-visible {
   outline: 2px solid rgb(var(--gp-focus));
   outline-offset: 2px;
-}
-
-@keyframes gp-cell-flash {
-  from {
-    box-shadow: 0 0 0 4px rgb(var(--gp-link) / 0.4);
-  }
-  to {
-    box-shadow: 0 0 0 0 rgb(var(--gp-link) / 0);
-  }
-}
-
-.gp-cell-flash {
-  animation: gp-cell-flash 0.35s ease-out;
 }
 
 .gp-app ::selection {

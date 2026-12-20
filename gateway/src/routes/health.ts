@@ -1,6 +1,6 @@
-import { Router, type Request, type Response } from "express";
+import { Router } from "express";
 
-export const DEFAULT_READINESS_TIMEOUT_MS = 2_000;
+const DEFAULT_READINESS_TIMEOUT_MS = 2_000;
 
 export interface HealthOptions {
   /** Resolves when the database answers; rejects (or never settles) when it does not. */
@@ -37,15 +37,15 @@ export function createHealthRouter(options: HealthOptions): Router {
   const router = Router();
   const timeoutMs = options.readinessTimeoutMs ?? DEFAULT_READINESS_TIMEOUT_MS;
 
-  router.get("/health", (_req: Request, res: Response) => {
+  router.get("/health", (_req, res) => {
     res.json({ status: "ok" });
   });
 
-  router.get("/healthz", (_req: Request, res: Response) => {
+  router.get("/healthz", (_req, res) => {
     res.json({ status: "ok" });
   });
 
-  router.get("/readyz", (req: Request, res: Response) => {
+  router.get("/readyz", (req, res) => {
     if (options.isShuttingDown()) {
       res.status(503).json({ status: "not_ready" });
       return;

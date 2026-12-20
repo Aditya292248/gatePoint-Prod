@@ -4,7 +4,14 @@
 import { randomUUID } from "node:crypto";
 
 import { z } from "zod";
-import { DEFAULT_TIMEOUT_MS, MAX_ERROR_MESSAGE_LENGTH } from "../http.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  fetchUpstream,
+  googleApiError,
+  parseJsonBody,
+  UpstreamApiError,
+  type UpstreamApi,
+} from "../http.js";
 
 // Google OAuth scopes for Drive. Every Drive scope that reaches files the user did not open through
 // Gatepoint is a Google "restricted" scope (like gmail.readonly), so it needs a CASA security assessment.
@@ -111,26 +118,19 @@ export interface DriveClient {
   trashFile(fileId: string): Promise<DriveFile>;
 }
 
-export type DriveApiErrorKind = "http" | "rate_limited" | "timeout" | "network";
-
-// An upstream failure. `status` is Drive's HTTP status (404 for a file that does not exist or the user
-// cannot see, 403 for a missing permission), 429 for a rate limit (Drive sends 403 or 429), 504 for a
-// timeout and 502 when Drive could not be reached or answered with something that is not the API.
-export class DriveApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly kind: DriveApiErrorKind = "http",
-  ) {
-    super(message);
-    this.name = "DriveApiError";
-  }
+// An upstream failure: 404 for a file that does not exist or the user cannot see, 403 for a missing
+// permission.
+export class DriveApiError extends UpstreamApiError {
+  override name = "DriveApiError";
 }
 
-// ---- REST implementation ----------------------------------------------------------------------
+const DRIVE_API: UpstreamApi = {
+  name: "Google Drive",
+  error: (status, message, kind) => new DriveApiError(status, message, kind),
+};
 
 // The API root: Drive's metadata calls are under /drive/v3 and uploads under /upload/drive/v3.
-export const DRIVE_API_BASE_URL = "https://www.googleapis.com";
+const DRIVE_API_BASE_URL = "https://www.googleapis.com";
 // The most permission pages read for one file (100 each); a file with more is refused rather than judged
 // on a partial list.
 const MAX_PERMISSION_PAGES = 20;
@@ -220,7 +220,7 @@ function toPermission(json: z.infer<typeof permissionJson>): DrivePermission {
 }
 
 // A string literal in a Drive search query: single-quoted, with \ and ' escaped.
-export function driveQueryString(value: string): string {
+function driveQueryString(value: string): string {
   return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 }
 
@@ -241,11 +241,6 @@ function filePath(fileId: string): string {
   return `/drive/v3/files/${encodeURIComponent(fileId)}`;
 }
 
-interface RawResponse {
-  status: number;
-  body: Buffer;
-}
-
 export class DriveRestClient implements DriveClient {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
@@ -262,31 +257,21 @@ export class DriveRestClient implements DriveClient {
     method: string,
     path: string,
     body?: { contentType: string; data: string | Buffer },
-  ): Promise<RawResponse> {
+  ): Promise<Buffer> {
     const token = await this.options.getAccessToken();
     const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
     if (body) headers["Content-Type"] = body.contentType;
 
-    const signal = AbortSignal.timeout(this.timeoutMs);
-    let response: Response;
-    let bytes: Buffer;
-    try {
-      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-        method,
-        headers,
-        ...(body ? { body: body.data } : {}),
-        signal,
-      });
-      bytes = Buffer.from(await response.arrayBuffer());
-    } catch (error) {
-      if (signal.aborted) {
-        throw new DriveApiError(504, `Google Drive did not answer within ${this.timeoutMs} ms`, "timeout");
-      }
-      throw new DriveApiError(502, `Could not reach Google Drive: ${(error as Error).message}`, "network");
-    }
-
-    if (!response.ok) throw errorFromResponse(response, bytes.toString("utf8"));
-    return { status: response.status, body: bytes };
+    const { response, body: bytes } = await fetchUpstream(
+      DRIVE_API,
+      this.fetchImpl,
+      `${this.baseUrl}${path}`,
+      { method, headers, ...(body ? { body: body.data } : {}) },
+      this.timeoutMs,
+      async (res) => Buffer.from(await res.arrayBuffer()),
+    );
+    if (!response.ok) throw googleApiError(DRIVE_API, response, bytes.toString("utf8"), RATE_LIMIT_REASONS);
+    return bytes;
   }
 
   // A JSON call: JSON body in (if any), parsed and validated JSON out.
@@ -296,21 +281,8 @@ export class DriveRestClient implements DriveClient {
     schema: T,
     body?: { contentType: string; data: string | Buffer },
   ): Promise<z.output<T>> {
-    const raw = await this.send(method, path, body);
-    let json: unknown = null;
-    const text = raw.body.toString("utf8");
-    if (raw.status !== 204 && text !== "") {
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new DriveApiError(502, `Google Drive answered ${method} with a body that is not JSON`, "network");
-      }
-    }
-    const parsed = schema.safeParse(json);
-    if (!parsed.success) {
-      throw new DriveApiError(502, `Google Drive answered ${method} in an unexpected shape`, "network");
-    }
-    return parsed.data;
+    const bytes = await this.send(method, path, body);
+    return parseJsonBody(DRIVE_API, method, bytes.toString("utf8"), schema);
   }
 
   async searchFiles(params: DriveSearchParams) {
@@ -364,12 +336,12 @@ export class DriveRestClient implements DriveClient {
 
   async exportText(fileId: string, mimeType: string) {
     const query = new URLSearchParams({ mimeType });
-    return (await this.send("GET", `${filePath(fileId)}/export?${query}`)).body.toString("utf8");
+    return (await this.send("GET", `${filePath(fileId)}/export?${query}`)).toString("utf8");
   }
 
   async downloadFile(fileId: string) {
     const query = new URLSearchParams({ alt: "media", supportsAllDrives: "true" });
-    return new Uint8Array((await this.send("GET", `${filePath(fileId)}?${query}`)).body);
+    return new Uint8Array(await this.send("GET", `${filePath(fileId)}?${query}`));
   }
 
   async createFile(params: {
@@ -435,27 +407,6 @@ export class DriveRestClient implements DriveClient {
       }),
     );
   }
-}
-
-// Google's error body is { error: { code, message, errors: [{ reason }] } }. The message is kept short
-// and the token never appears in it (it is only ever in the request headers).
-function errorFromResponse(response: Response, text: string): DriveApiError {
-  let message = "";
-  let reasons: string[] = [];
-  try {
-    const json = JSON.parse(text) as { error?: { message?: unknown; errors?: { reason?: unknown }[] } };
-    if (typeof json.error?.message === "string") message = json.error.message;
-    if (Array.isArray(json.error?.errors)) {
-      reasons = json.error.errors.map((e) => e?.reason).filter((r): r is string => typeof r === "string");
-    }
-  } catch {
-    // Not JSON: fall back to the status text.
-  }
-  message = (message || response.statusText || "Google Drive request failed").slice(0, MAX_ERROR_MESSAGE_LENGTH);
-  const rateLimited =
-    response.status === 429 || (response.status === 403 && reasons.some((r) => RATE_LIMIT_REASONS.has(r)));
-  if (rateLimited) return new DriveApiError(429, `Google Drive rate limit: ${message}`, "rate_limited");
-  return new DriveApiError(response.status, message);
 }
 
 // The REST client the gateway registers for the drive connector.

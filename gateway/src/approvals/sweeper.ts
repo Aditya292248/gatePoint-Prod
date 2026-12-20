@@ -1,20 +1,13 @@
 /**
- * The approval sweeper: a periodic job in every gateway instance that settles what nobody else will.
+ * The approval sweeper, run periodically by every gateway instance. It expires approvals nobody
+ * decided in time (the call never runs), and marks calls stuck in EXECUTING as OUTCOME_UNKNOWN: their
+ * gateway died mid-call (execute.ts), and since a Gmail send is not idempotent they are never retried.
  *
- *   expiry  An Approval still PENDING after its expiresAt becomes DENIED with decidedVia SYSTEM
- *           ("expired" in the inbox), and its ToolCall APPROVAL_PENDING -> DENIED with errorCode
- *           approval_expired. The call never runs.
- *   stuck   A ToolCall still EXECUTING stuckAfterMs after it started is taken to have died with its
- *           gateway (execute.ts leaves the row EXECUTING if the process stops mid-call). It becomes
- *           OUTCOME_UNKNOWN and is never retried: Gmail send is not idempotent, so the email may or
- *           may not have gone out.
- *
- * Each change is one transaction: a status-conditioned UPDATE, the decision log entry
- * (approval.decided or call.outcome_unknown), and a pg_notify that wakes held calls once it commits.
- * The UPDATE is the same compare-and-set decide() and the execute claim use. Postgres serializes
- * writers on the row lock and re-checks the WHERE clause, so whoever changes the row first (a
- * reviewer, another instance's sweeper) wins, and everyone else sees 0 rows and writes nothing.
- * However many instances sweep at once, each change is made and logged exactly once.
+ * Each change is one transaction: a status-conditioned UPDATE (the same compare-and-set as decide()
+ * and the execute claim), its decision log entry, and a pg_notify that wakes held calls on commit.
+ * Postgres serializes writers on the row lock and re-checks the WHERE clause, so whoever changes the
+ * row first (a reviewer, another instance's sweeper) wins and everyone else writes nothing: however
+ * many instances sweep at once, each change is made and logged exactly once.
  */
 import { ApprovalDecidedVia, ApprovalKind, ApprovalStatus, ToolCallStatus, type Prisma } from "@prisma/client";
 

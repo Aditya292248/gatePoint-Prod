@@ -4,7 +4,7 @@
 // Overview and request search). "Audit tools" holds the chain check and the signed checkpoints.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { History, ShieldAlert } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AUDIT_KINDS, fetchAgentOptions, fetchAuditPage, type AuditEntry, type AuditFilters } from '../../data/audit';
 import {
   DECISION_STATUS,
@@ -16,7 +16,8 @@ import {
 import PageHead from '../../shell/PageHead';
 import { Button, EmptyState, Skeleton } from '../../../ui';
 import { LoadError, Notice, Panel, Select, Status } from '../../ui/kit';
-import { cellSub, cellTitle, cx, rowHover, table, tableScroll, td, th } from '../../ui/styles';
+import { button, cellSub, cellTitle, cx, rowHover, table, tableScroll, td, th } from '../../ui/styles';
+import { useNow } from '../approvals/approvalView';
 import { useChainCheck } from './activityData';
 import AuditTools from './AuditTools';
 import RequestInspector, { type Inspection } from './RequestInspector';
@@ -41,15 +42,6 @@ const DECISION_FILTERS: Array<{ value: Exclude<PolicyDecision, 'unknown'>; label
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
-function useNow(intervalMs = 30_000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(timer);
-  }, [intervalMs]);
-  return now;
-}
-
 const When: React.FC<{ iso: string; now: number }> = ({ iso, now }) => (
   <time dateTime={iso} title={exactTime(iso)} className="whitespace-nowrap tabular-nums">
     {timeAgo(iso, now)}
@@ -63,13 +55,23 @@ const RequestRow: React.FC<{ row: Row; now: number; broken: boolean; onInspect: 
   onInspect,
 }) => {
   const { group } = row;
-  const title = row.type === 'call' ? row.request.title : group.title;
-  const who = row.type === 'call' ? row.request.agentName : group.agentName;
+  const call = row.type === 'call' ? row.request : null;
+  const title = call ? call.title : group.title;
+  const who = call ? call.agentName : group.agentName;
+  const at = call ? call.at : group.startedAt;
+  const decision = call ? (
+    <Status tone={DECISION_STATUS[call.decision].tone}>{DECISION_STATUS[call.decision].label}</Status>
+  ) : (
+    <Status tone="neutral">{eventLabel(group.entries[0].kind)}</Status>
+  );
+  const execution = call ? (
+    <Status tone={EXECUTION_STATUS[call.execution].tone}>{EXECUTION_STATUS[call.execution].label}</Status>
+  ) : null;
   return (
     <tr className={rowHover}>
       <td className={cx(td, 'md:min-w-[240px]')}>
         <span className={cx(cellTitle, 'line-clamp-2 break-words')}>{title}</span>
-        <span className={cellSub}>{who ?? (row.type === 'call' ? 'Unknown agent' : 'Workspace')}</span>
+        <span className={cellSub}>{who ?? (call ? 'Unknown agent' : 'Workspace')}</span>
         {broken ? (
           <span className="mt-0.5 block text-[13px]/normal font-semibold text-gp-block">
             Does not match the log&apos;s chain
@@ -77,49 +79,22 @@ const RequestRow: React.FC<{ row: Row; now: number; broken: boolean; onInspect: 
         ) : null}
         {/* On a phone the other columns fold into the request cell (hidden from assistive tech: the cells hold them). */}
         <span aria-hidden="true" className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 md:hidden">
-          {row.type === 'call' ? (
-            <>
-              <Status tone={DECISION_STATUS[row.request.decision].tone}>
-                {DECISION_STATUS[row.request.decision].label}
-              </Status>
-              <Status tone={EXECUTION_STATUS[row.request.execution].tone}>
-                {EXECUTION_STATUS[row.request.execution].label}
-              </Status>
-            </>
-          ) : (
-            <Status tone="neutral">{eventLabel(group.entries[0].kind)}</Status>
-          )}
-          <span className="text-[13px] text-gp-fg-2">
-            {timeAgo(row.type === 'call' ? row.request.at : group.startedAt, now)}
-          </span>
+          {decision}
+          {execution}
+          <span className="text-[13px] text-gp-fg-2">{timeAgo(at, now)}</span>
         </span>
       </td>
-      {row.type === 'call' ? (
-        <>
-          <td className={cx(td, 'max-md:hidden')}>
-            <Status tone={DECISION_STATUS[row.request.decision].tone}>
-              {DECISION_STATUS[row.request.decision].label}
-            </Status>
-          </td>
-          <td className={cx(td, 'max-md:hidden')}>
-            <Status tone={EXECUTION_STATUS[row.request.execution].tone}>
-              {EXECUTION_STATUS[row.request.execution].label}
-            </Status>
-          </td>
-        </>
+      <td className={cx(td, 'max-md:hidden')}>{decision}</td>
+      {execution ? (
+        <td className={cx(td, 'max-md:hidden')}>{execution}</td>
       ) : (
-        <>
-          <td className={cx(td, 'max-md:hidden')}>
-            <Status tone="neutral">{eventLabel(group.entries[0].kind)}</Status>
-          </td>
-          <td className={cx(td, 'text-gp-fg-3 max-md:hidden')}>
-            <span aria-hidden="true">—</span>
-            <span className="sr-only">Not a request</span>
-          </td>
-        </>
+        <td className={cx(td, 'text-gp-fg-3 max-md:hidden')}>
+          <span aria-hidden="true">—</span>
+          <span className="sr-only">Not a request</span>
+        </td>
       )}
       <td className={cx(td, 'text-gp-fg-2 max-md:hidden')}>
-        <When iso={row.type === 'call' ? row.request.at : group.startedAt} now={now} />
+        <When iso={at} now={now} />
       </td>
       <td className={cx(td, 'text-right max-md:align-top')}>
         <Button variant="secondary" size="sm" onClick={onInspect} aria-label={`Inspect: ${title}`}>
@@ -157,7 +132,7 @@ const ActivityPage: React.FC = () => {
   const [entrySeq, setEntrySeq] = useState<string | null>(null);
   const request = useRef(0);
   const sentinel = useRef<HTMLDivElement>(null);
-  const now = useNow();
+  const now = useNow(30_000);
 
   useEffect(() => {
     fetchAgentOptions().then(setAgents, () => setAgents([]));
@@ -364,9 +339,14 @@ const ActivityPage: React.FC = () => {
         title="Activity"
         lede="Follow a request from policy decision to execution."
         actions={
-          <Button variant="secondary" onClick={() => setToolsOpen(true)}>
-            Audit tools
-          </Button>
+          <>
+            <Link to="/logs" className={button('default')}>
+              Logs
+            </Link>
+            <Button variant="secondary" onClick={() => setToolsOpen(true)}>
+              Audit tools
+            </Button>
+          </>
         }
       />
 

@@ -33,6 +33,14 @@ const handleResponse = async <T = unknown>(response: Response): Promise<T> => {
   throw new Error(typeof message === 'string' && message ? message : text || 'Request failed');
 };
 
+const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+  fetch(`${API_BASE_URL}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+
 export const authApi = {
   async signup(payload: {
     tenantName: string;
@@ -43,35 +51,23 @@ export const authApi = {
     /** A sign-up invitation's secret (from a #signup_invite= link); a gateway with an allow-list needs it. */
     invitation?: string;
   }) {
-    const response = await fetch(`${API_BASE_URL}/v1/portal/signup`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        tenant_name: payload.tenantName,
-        email: payload.email,
-        password: payload.password,
-        name: payload.name,
-        return_to: payload.returnTo,
-        invitation: payload.invitation,
-      }),
+    const response = await post('/v1/portal/signup', {
+      tenant_name: payload.tenantName,
+      email: payload.email,
+      password: payload.password,
+      name: payload.name,
+      return_to: payload.returnTo,
+      invitation: payload.invitation,
     });
-
     return handleResponse<PortalAuthResponse>(response);
   },
   async login(payload: { tenantId?: string; email: string; password: string; returnTo?: string }) {
-    const response = await fetch(`${API_BASE_URL}/v1/portal/login`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        tenant_id: payload.tenantId,
-        email: payload.email,
-        password: payload.password,
-        return_to: payload.returnTo,
-      }),
+    const response = await post('/v1/portal/login', {
+      tenant_id: payload.tenantId,
+      email: payload.email,
+      password: payload.password,
+      return_to: payload.returnTo,
     });
-
     return handleResponse<PortalAuthResponse>(response);
   },
   /**
@@ -90,20 +86,8 @@ export const authApi = {
    * show "signed out" while the session is still live.
    */
   async logout() {
-    const response = await fetch(`${API_BASE_URL}/v1/portal/logout`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...csrfHeaders('POST'),
-      },
-      body: JSON.stringify({}),
-    });
-
-    if (response.status === 401) {
-      return;
-    }
-
+    const response = await post('/v1/portal/logout', {}, csrfHeaders('POST'));
+    if (response.status === 401) return;
     await handleResponse(response);
   },
 };

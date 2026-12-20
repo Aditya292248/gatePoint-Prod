@@ -133,5 +133,3 @@ export async function createOAuthProviderFixture(db: PrismaClient, label: string
     },
   };
 }
-
-export type OAuthProviderFixture = Awaited<ReturnType<typeof createOAuthProviderFixture>>;

@@ -30,28 +30,10 @@ describe("outcomeOf", () => {
   });
 
   it("reads the gateway's status, and treats a plain result as executed", () => {
-    const text = (t: string) => [{ type: "text" as const, text: t }];
-    expect(outcomeOf({ content: text("{}"), structuredContent: { messages: [] } })).toBe("executed");
-    expect(
-      outcomeOf({
-        isError: true,
-        content: text("blocked"),
-        structuredContent: { status: "denied", code: "policy_denied" },
-      }),
-    ).toBe("blocked");
-    expect(outcomeOf({ content: text("wait"), structuredContent: { status: "approval_pending" } })).toBe(
-      "approval_pending",
-    );
-    expect(outcomeOf({ isError: true, content: text("x"), structuredContent: { status: "connection_required" } })).toBe(
-      "connection_required",
-    );
-    expect(
-      outcomeOf({
-        isError: true,
-        content: text("x"),
-        structuredContent: { status: "rate_limited", retry_after_seconds: 2 },
-      }),
-    ).toBe("rate_limited");
+    expect(status({ messages: [] }, false)).toBe("executed");
+    expect(status({ status: "approval_pending" }, false)).toBe("approval_pending");
+    expect(status({ status: "connection_required" })).toBe("connection_required");
+    expect(status({ status: "rate_limited", retry_after_seconds: 2 })).toBe("rate_limited");
     expect(outcomeOf({ isError: true, content: text("no tool called x") })).toBe("error");
   });
 

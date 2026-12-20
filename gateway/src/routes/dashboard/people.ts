@@ -12,17 +12,15 @@
 // limit check is a courtesy to the person, not the guarantee: a self setting saved before the admin
 // tightened can never loosen anything (@gatepoint/policy evaluatePolicies).
 import express from "express";
-import { MembershipRole, PermissionLayer } from "@prisma/client";
+import { MembershipRole, PermissionLayer, type Prisma } from "@prisma/client";
 import { z } from "zod";
 import { gridConditionsSchema, gridEffectSchema } from "@gatepoint/policy";
-import type { AnyActionDefinition } from "@gatepoint/connectors";
 
 import { CHAIN_TX_OPTIONS } from "../../audit/chain";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { HttpError } from "../../lib/errors";
 import { authenticateRootAdmin } from "../../middleware/portalAuth";
-import { requireTenantRole, tenantOf } from "../../middleware/requireTenantRole";
-import { connectorRegistry } from "../../pipeline/connectors";
+import { requireTenantRole, tenantOf, type TenantContext } from "../../middleware/requireTenantRole";
 import { assertConditionsFitAction } from "../../policies/gridCells";
 import {
   adminLimitFor,
@@ -33,19 +31,11 @@ import {
   type PersonCellKey,
 } from "../../policies/layerCells";
 import { prisma } from "../../prisma";
-import { isConcurrentPolicyWrite } from "../../utils/policyUpdate";
+import { actionOr404, conflictOnConcurrentWrite, signedInUser } from "./shared";
 
 const saveSchema = z
   .object({ effect: gridEffectSchema, conditions: gridConditionsSchema.default([]) })
   .strict("Unknown fields are not allowed");
-
-type Tenant = ReturnType<typeof tenantOf>;
-
-function actionOr404(actionId: string): AnyActionDefinition {
-  const action = connectorRegistry.findAction(actionId);
-  if (!action) throw new HttpError(404, "unknown_action", `There is no action called ${actionId}.`);
-  return action;
-}
 
 async function assertMember(tenantId: string, userId: string) {
   const membership = await prisma.tenantMembership.findUnique({
@@ -56,31 +46,22 @@ async function assertMember(tenantId: string, userId: string) {
   return membership;
 }
 
-const isAdminUser = (tenant: Tenant) => tenant.role === MembershipRole.ADMIN;
-const isThePerson = (tenant: Tenant, userId: string) => tenant.actor.kind !== "root" && tenant.actor.userId === userId;
+const isAdminUser = (tenant: TenantContext) => tenant.role === MembershipRole.ADMIN;
+const isThePerson = (tenant: TenantContext, userId: string) =>
+  tenant.actor.kind !== "root" && tenant.actor.userId === userId;
 
 /** The person's own settings are theirs alone: anyone else, admins included, gets 403. */
-function assertSelf(tenant: Tenant, userId: string): string {
+function assertSelf(tenant: TenantContext, userId: string): string {
   if (!isThePerson(tenant, userId)) {
     throw new HttpError(403, "not_your_permissions", "Only this person can change their own permissions.");
   }
   return userId;
 }
 
-function signedInUser(tenant: Tenant, doing: string): string {
-  if (!tenant.actor.userId) throw new HttpError(403, "forbidden", `${doing} needs a signed-in user.`);
-  return tenant.actor.userId;
-}
-
-function conflictOnConcurrentWrite(error: unknown): never {
-  if (isConcurrentPolicyWrite(error)) {
-    throw new HttpError(409, "conflict", "This setting was saved concurrently. Reload and try again.");
-  }
-  throw error;
-}
+const settingConflict = conflictOnConcurrentWrite("This setting was saved concurrently. Reload and try again.");
 
 async function auditChange(
-  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  tx: Prisma.TransactionClient,
   key: PersonCellKey,
   actorId: string,
   metadata: Record<string, unknown>,
@@ -156,7 +137,7 @@ router.put(
         });
         return result;
       }, CHAIN_TX_OPTIONS)
-      .catch(conflictOnConcurrentWrite);
+      .catch(settingConflict);
     res.json({
       setting: { effect: saved.cell.effect, conditions: payload.conditions, policy_id: saved.policy.policyIdentifier },
     });
@@ -180,7 +161,7 @@ router.delete(
         await auditChange(tx, key, actorId, { change: "cleared", policy_id: result.cell.compiledPolicyIdentifier });
         return result;
       }, CHAIN_TX_OPTIONS)
-      .catch(conflictOnConcurrentWrite);
+      .catch(settingConflict);
     res.json({ cleared: { action_id: actionId, policy_id: cleared.cell.compiledPolicyIdentifier } });
   }),
 );
@@ -213,7 +194,7 @@ router.put(
         });
         return result;
       }, CHAIN_TX_OPTIONS)
-      .catch(conflictOnConcurrentWrite);
+      .catch(settingConflict);
     res.json({
       setting: { effect: saved.cell.effect, conditions: payload.conditions, policy_id: saved.policy.policyIdentifier },
     });
@@ -236,7 +217,7 @@ router.delete(
         await auditChange(tx, key, userId, { change: "cleared", policy_id: result.cell.compiledPolicyIdentifier });
         return result;
       }, CHAIN_TX_OPTIONS)
-      .catch(conflictOnConcurrentWrite);
+      .catch(settingConflict);
     res.json({ cleared: { action_id: actionId, policy_id: cleared.cell.compiledPolicyIdentifier } });
   }),
 );

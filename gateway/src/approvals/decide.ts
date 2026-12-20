@@ -9,19 +9,12 @@
  *   - SELF (the person's own "confirm before it runs"): only that person, whatever their role.
  * Checked here, not only by the route, because Slack has no route guard.
  *
- * In one transaction:
- *   1. The decider may decide this approval (above).
- *   2. Approval PENDING -> APPROVED | DENIED, guarded on status = PENDING and expiresAt > now.
- *      Two reviewers racing both run this UPDATE; Postgres serializes them on the row lock and
- *      the second sees 0 rows, so exactly one decision wins and the other gets 409. The sweeper
- *      (sweeper.ts) expires approvals with the same kind of guarded UPDATE, so a reviewer racing
- *      it also gets exactly one winner.
- *   3. ToolCall APPROVAL_PENDING -> APPROVED | DENIED, guarded the same way.
- *   4. approval.decided appended to the decision log.
- *   5. pg_notify on the approval channel, which Postgres delivers when (and only if) the
- *      transaction commits, waking the held MCP call.
- * Approving does not run the call: the held tools/call or gatepoint_await_approval claims and
- * runs it (approvals/execute.ts), so it runs at most once.
+ * One transaction moves the Approval (PENDING, not expired) and its ToolCall (APPROVAL_PENDING) with
+ * status-guarded UPDATEs, appends approval.decided and runs pg_notify, which Postgres delivers only if
+ * the transaction commits. Racing writers (two reviewers, or a reviewer and the sweeper expiring it)
+ * serialize on the row lock and the second sees 0 rows, so exactly one wins; a losing reviewer gets 409.
+ * Approving does not run the call: the held tools/call or gatepoint_await_approval claims and runs it
+ * (approvals/execute.ts), so it runs at most once.
  */
 import {
   ApprovalDecidedVia,
@@ -71,6 +64,8 @@ export const APPROVAL_EXPIRED = {
 };
 
 const notFound = () => new HttpError(404, "approval_not_found", "Approval not found for this tenant.");
+const notReviewer = () => new HttpError(403, "insufficient_role", "This action requires the REVIEWER role or higher.");
+const notDecidable = () => new HttpError(409, "not_decidable", "This approval can no longer be decided.");
 
 /**
  * Why `decider` may not decide an approval imposed by `imposedBy` on `requesterUserId`'s call, or
@@ -93,7 +88,7 @@ export function decisionRefusal(
     return null;
   }
   if (!hasTenantRole(decider.role, "REVIEWER")) {
-    return new HttpError(403, "insufficient_role", "This action requires the REVIEWER role or higher.");
+    return notReviewer();
   }
   // Someone else reviews an admin-imposed Ask. Only an ADMIN with nobody else to review may decide
   // their own: otherwise a one-person workspace could never approve anything.
@@ -137,7 +132,7 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
     // Without REVIEWER, only the person of a self-imposed approval may see whether it exists.
     if (!current) {
       if (!hasTenantRole(input.reviewer.role, "REVIEWER")) {
-        throw new HttpError(403, "insufficient_role", "This action requires the REVIEWER role or higher.");
+        throw notReviewer();
       }
       throw notFound();
     }
@@ -153,7 +148,7 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
     if (refusal) throw refusal;
     // Approvals from the removed /v1/call path (and post-execution ones) have nothing to run.
     if (current.kind !== ApprovalKind.PRE_EXECUTION || !current.toolCallId || !current.toolCall?.actionId) {
-      throw new HttpError(409, "not_decidable", "This approval can no longer be decided.");
+      throw notDecidable();
     }
 
     const { count } = await tx.approval.updateMany({
@@ -198,7 +193,7 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
     });
     if (toolCall.count === 0) {
       // The approval was pending but its call was not: never let a decision through then.
-      throw new HttpError(409, "not_decidable", "This approval can no longer be decided.");
+      throw notDecidable();
     }
 
     await appendDecision(tx, {
