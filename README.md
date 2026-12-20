@@ -76,7 +76,7 @@ Then edit `gateway/.env`:
 | ------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`                                               | Yes           | e.g. `postgresql://postgres:postgres@localhost:5432/postgres`                                                                                                                                     |
 | `ROOT_ADMIN_TOKEN`                                           | Yes           | Set by `generate-admin-token.js`. Server-side admin credential (used to create tenants); keep it secret.                                                                                          |
-| `VAULT_KEK_V1`                                               | In production | Key that encrypts stored OAuth credentials: 32 random bytes, base64. `generate-admin-token.js` fills it when empty and never replaces it.                                                                                                  |
+| `VAULT_KEK_V1`                                               | In production | Key that encrypts stored OAuth credentials: 32 random bytes, base64. `generate-admin-token.js` fills it when empty and never replaces it.                                                         |
 | `PORT`                                                       | No            | Defaults to `3000`.                                                                                                                                                                               |
 | `CORS_ORIGINS`                                               | No            | Defaults to `http://localhost:5173` (the web UI dev server).                                                                                                                                      |
 | `GW_CA_ED25519_PRIVATE_B64` / `GW_CA_ED25519_PUBLIC_B64`     | No            | Ed25519 key (32-byte seed, Base64) that signs decision-log checkpoints; the public key is optional and must match. Unset: the checkpoint routes answer 503.                                       |
@@ -440,21 +440,19 @@ Policy decisions, approval requests and decisions, rule changes, Gmail connectio
 hash[n] = sha256( hash[n-1] || JCS({ seq, at, kind, payload, prevHash }) )
 ```
 
-A database trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`, and `GET /v1/dashboard/audit/verify` recomputes the chain. Someone who owns the table could still rewrite it and recompute every hash, so the gateway also signs checkpoints: an Ed25519 signature (`GW_CA_ED25519_PRIVATE_B64`) over the tenant, a `seq` and its hash, exported from the dashboard (`/v1/dashboard/audit/checkpoint`) and kept outside the database. A rewrite at or before a kept checkpoint no longer verifies. Entries after the newest kept checkpoint are covered only by a later one. Checkpoints need the signing key: without `GW_CA_ED25519_PRIVATE_B64` the checkpoint routes answer `503 checkpoints_not_configured`. The compose files do not pass it to the gateway yet, so today checkpoints work when you run the gateway from source with the key in `gateway/.env` (32 random bytes, base64: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`). Keep that key away from the database: whoever holds it can sign a checkpoint for a rewritten chain. Payloads hold ids, hashes and derived facts, never email bodies or addresses.
+A database trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`, and `GET /v1/dashboard/audit/verify` recomputes the chain. Someone who owns the table could still rewrite it and recompute every hash, so the gateway also signs checkpoints: an Ed25519 signature (`GW_CA_ED25519_PRIVATE_B64`) over the tenant, a `seq` and its hash, exported from the dashboard (`/v1/dashboard/audit/checkpoint`) and kept outside the database. A rewrite at or before a kept checkpoint no longer verifies. Entries after the newest kept checkpoint are covered only by a later one. Checkpoints need the signing key: without `GW_CA_ED25519_PRIVATE_B64` the checkpoint routes answer `503 checkpoints_not_configured`. The Docker stack generates it on first start (see [Run with Docker](#run-with-docker)); from source, put it in `gateway/.env`. Keep that key away from the database: whoever holds it can sign a checkpoint for a rewritten chain. Payloads hold ids, hashes and derived facts, never email bodies or addresses.
 
 ### Supported today
 
-- Gmail through MCP: search, read, draft and forward, against real Gmail or a fake in-memory mailbox (`CONNECTOR_MODE=fake`).
+- 13 connectors: Gmail, Google Calendar, Drive and Sheets; Outlook Mail and Outlook Calendar; GitHub, Slack, Notion, Linear, Jira, Dropbox and HubSpot. Each also runs against fake in-memory data (`CONNECTOR_MODE=fake`).
 - MCP over streamable HTTP, with OAuth 2.1 (Claude, ChatGPT, Claude Code) or agent grant tokens.
 - A permission grid per agent and action (allow, ask, block, with conditions), approvals in the web UI, and held calls that return the result once someone decides.
-- The decision log, per-agent rate limits, the approval cap and an invitation-only hosted demo. Signed checkpoints too, once `GW_CA_ED25519_PRIVATE_B64` is set (not yet in the Docker stack).
+- Workspace members with roles and invitations, the decision log with signed checkpoints, per-agent rate limits and the approval cap.
 
 ### Current limitations
 
-- Gmail is the only connector.
-- The Docker stack does not configure the checkpoint signing key, so checkpoints answer 503 there.
 - Slack can be installed and given a channel, but approval cards are not posted yet.
-- The fake mailbox lives in memory: a gateway restart empties its outbox, while the call records stay.
+- Fake connector data lives in memory: a gateway restart empties it, while the call records stay.
 - A call marked `OUTCOME_UNKNOWN` needs a person to check what happened; Gatepoint cannot.
 - When a response rule withholds a result, the action has already run, but the agent is told it was blocked.
 - Approval webhooks fire when someone decides, not when the approved action finishes.
