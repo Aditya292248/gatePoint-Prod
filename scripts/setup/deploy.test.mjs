@@ -280,6 +280,10 @@ describe("docker-compose.prod.yml and deploy/Caddyfile", () => {
     assert.match(read("gateway/Dockerfile"), /^RUN mkdir -p \/data && chown node:node \/data/m);
   });
 
+  it("runs the gateway without WebAssembly tier-up, whose recompile of the SQL parser needs ~500 MB", () => {
+    assert.match(read("gateway/Dockerfile"), /^CMD \[.*exec tsx --liftoff-only dist\/server\.js"\]$/m);
+  });
+
   it("the base file's TRUST_PROXY covers the compose network Caddy is on", () => {
     assert.match(read("docker-compose.yml"), /TRUST_PROXY: "loopback, linklocal, uniquelocal"/);
   });

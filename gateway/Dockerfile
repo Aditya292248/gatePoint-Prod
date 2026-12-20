@@ -55,4 +55,8 @@ EXPOSE 3000
 # migrations on later starts (same as the README's manual setup).
 # tsx runs the compiled output because tsc emits extensionless ESM imports that
 # plain `node` cannot resolve.
-CMD ["sh", "-c", "prisma migrate deploy && exec tsx dist/server.js"]
+# --liftoff-only: after the first few SQL parses, V8 recompiles libpg-query's WebAssembly parser
+# (Supabase run_query and apply_migration) with its optimizing compiler in the background, which
+# briefly needs about 500 MB more; on a 512 MB machine the kernel kills the gateway. The baseline
+# compiler keeps a parse well under a millisecond. NODE_OPTIONS does not accept this flag.
+CMD ["sh", "-c", "prisma migrate deploy && exec tsx --liftoff-only dist/server.js"]
