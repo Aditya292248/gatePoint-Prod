@@ -138,15 +138,19 @@ describe.skipIf(!databaseUrl)("MCP tool outputSchema (real database, fake Gmail,
     const client = await clientFor("allow");
     const { tools } = await client.listTools();
 
-    expect(tools.map((tool) => tool.name).sort()).toEqual(
-      [...gmailConnector.actions.map((action) => mcpToolName(action)), "gatepoint_await_approval"].sort(),
+    // Gmail's tools, and those of any connector that can be connected here (GitHub, in fake mode).
+    expect(tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining([
+        ...gmailConnector.actions.map((action) => mcpToolName(action)),
+        "gatepoint_await_approval",
+      ]),
     );
     for (const tool of tools) {
       if (tool.name === "gatepoint_await_approval") {
         expect(tool.outputSchema).toEqual(awaitApprovalOutputSchema(connectorRegistry.actions));
         continue;
       }
-      const action = findAction(gmailConnector, actionIdForTool(tool.name)!)!;
+      const action = connectorRegistry.findAction(actionIdForTool(tool.name)!)!;
       expect(tool.outputSchema, tool.name).toEqual(toolOutputSchema(action));
     }
   });

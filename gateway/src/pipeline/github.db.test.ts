@@ -1,7 +1,8 @@
 // GitHub through the whole gateway: the real MCP SDK client over streamable HTTP, a real Postgres, the
 // seeded grid and CONNECTOR_MODE=fake (one FakeGitHubClient with demoRepos() per connection).
 //
-// - tools/list shows the github_* tools a user's ACTIVE GitHub connection covers, minus Block cells.
+// - tools/list shows every github_* tool but Block cells, whatever the user's GitHub connection grants
+//   (GitHub can be connected here); a call the connection does not cover answers connection_required.
 // - The seeded defaults: reads run, every write asks first, delete_branch is blocked (and costs no
 //   GitHub read).
 // - Approve -> the approved call runs exactly once, however many callers race for it; a call left
@@ -208,27 +209,24 @@ describe.skipIf(!databaseUrl)("GitHub through the gateway (real database, fake G
       expect(names.some((name) => name.startsWith("gmail_"))).toBe(false);
     });
 
-    it("lists only the read tools for a connection granted read permissions only", async () => {
+    it("still lists the write tools for a connection granted read permissions only, and a write says to reconnect", async () => {
       await prisma.connection.update({
         where: { id: connectionId },
         data: { grantedScopes: ["contents:read", "issues:read", "metadata:read"] },
       });
       try {
-        const { client } = await connectAgent();
-        const names = (await client.listTools()).tools.map((tool) => tool.name).sort();
-        // The reads that need only contents, issues and metadata; pull request reads need pull_requests:read.
-        expect(names).toEqual(
-          [
-            "github_get_file",
-            "github_get_issue",
-            "github_list_branches",
-            "github_list_commits",
-            "github_list_repos",
-            "github_search_code",
-            "github_search_issues",
-            "gatepoint_await_approval",
-          ].sort(),
+        const { client, agentId } = await connectAgent();
+        const names = (await client.listTools()).tools.map((tool) => tool.name);
+        expect(names).toEqual(expect.arrayContaining(["github_get_file", "github_commit_file", "github_create_issue"]));
+
+        const before = clientsBuilt;
+        await expect(call(agentId, "github.create_issue", { repo: REPO, title: "Flaky deploy" })).rejects.toMatchObject(
+          {
+            code: "connection_required",
+            details: { reason: "missing_scopes" },
+          },
         );
+        expect(clientsBuilt).toBe(before);
       } finally {
         await prisma.connection.update({ where: { id: connectionId }, data: { grantedScopes: GITHUB_SCOPES } });
       }

@@ -138,7 +138,8 @@ describe.skipIf(!databaseUrl)("a second connector (real database, in-memory note
 
       const names = (await client.listTools()).tools.map((tool) => tool.name);
       expect(names).toEqual(expect.arrayContaining(["notes_list", "notes_delete", "gmail_search_messages"]));
-      // Gmail's send-scope actions stay hidden: the Gmail connection has gmail.readonly only.
+      // Gmail's send-scope actions stay hidden: the Gmail connection has gmail.readonly only, and no
+      // Google client is configured here to connect more.
       expect(names).not.toContain("gmail_forward");
       expect(notesState.clientsBuilt).toBe(0);
     });
@@ -157,8 +158,11 @@ describe.skipIf(!databaseUrl)("a second connector (real database, in-memory note
       });
       try {
         const tools = await listToolsFor(auth(agentId, t.userIds.admin));
-        expect(tools.map((tool) => tool.name)).toEqual(["notes_list"]);
-        expect(await listToolsFor(auth(agentId, t.userIds.viewer))).toEqual([]);
+        const notesTools = (listed: { name: string }[]) =>
+          listed.map((tool) => tool.name).filter((name) => name.startsWith("notes_"));
+        expect(notesTools(tools)).toEqual(["notes_list"]);
+        // The notes connector has no connect flow, so a user without a notes connection sees none of it.
+        expect(notesTools(await listToolsFor(auth(agentId, t.userIds.viewer)))).toEqual([]);
       } finally {
         await prisma.connection.delete({ where: { id: connection.id } });
       }

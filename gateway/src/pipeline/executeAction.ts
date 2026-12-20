@@ -197,7 +197,7 @@ export function requestPayloadFor(
 
 export type RequestPayload = ReturnType<typeof requestPayloadFor>;
 
-function decisionMetadata(evaluation: EvaluationResult) {
+export function decisionMetadata(evaluation: EvaluationResult) {
   const { decision } = evaluation;
   return {
     effect: decision.effect,
@@ -254,12 +254,16 @@ async function selectConnection(input: ExecuteActionInput, action: AnyActionDefi
   const usable = active.find((connection) => grantsAction(connection.grantedScopes, action));
   if (usable) return usable;
 
+  // tools/list shows the actions of every provider the user could connect, so this is how a model
+  // that called one too early learns to send the user to Connections (mcp/results.ts adds the link).
+  const name = connectorRegistry.connector(action.connectorId)?.manifest.name ?? action.connectorId;
+
   if (active.length > 0) {
     const missing = missingScopes(active[0].grantedScopes, action.scopes);
     return reject(
       input,
       "connection_required",
-      `Your ${action.connectorId} connection does not grant everything ${action.id} needs; reconnect it and allow all permissions.`,
+      `Your ${name} connection does not grant everything ${action.id} needs; reconnect it and allow all permissions.`,
       { connectorId: action.connectorId, reason: "missing_scopes", missingScopes: missing },
     );
   }
@@ -268,8 +272,8 @@ async function selectConnection(input: ExecuteActionInput, action: AnyActionDefi
     input,
     "connection_required",
     inactive
-      ? `Your ${action.connectorId} connection is ${inactive.status.toLowerCase()}; reconnect it to use ${action.id}.`
-      : `Connect ${action.connectorId} to use ${action.id}.`,
+      ? `Your ${name} connection is ${inactive.status.toLowerCase()}; reconnect it to use ${action.id}.`
+      : `${name} isn't connected for you yet.`,
     { connectorId: action.connectorId, reason: inactive ? inactive.status.toLowerCase() : "not_connected" },
   );
 }

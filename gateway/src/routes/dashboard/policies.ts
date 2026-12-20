@@ -6,6 +6,7 @@
 // removeCustomPolicy for what replaces it).
 import express from "express";
 import { MembershipRole, Prisma } from "@prisma/client";
+import { z } from "zod";
 
 import { CHAIN_TX_OPTIONS } from "../../audit/chain";
 import { prisma } from "../../prisma";
@@ -23,7 +24,7 @@ router.get(
   requireTenantRole("VIEWER", { actors: ["session", "pat"] }),
   asyncHandler(async (req, res) => {
     const tenant = tenantOf(req);
-    const agentId = req.query.agent_id as string | undefined;
+    const agentId = z.string().optional().parse(req.query.agent_id);
 
     const where: Prisma.PolicyWhereInput = {
       tenantId: tenant.id,

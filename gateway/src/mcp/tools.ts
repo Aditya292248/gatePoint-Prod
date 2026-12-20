@@ -2,12 +2,18 @@
 //
 // tools/list is a convenience for the model, not the enforcement point: a hidden tool can still
 // be called by name, and executeAction then denies it (policy) or refuses it (no connection).
+//
+// The list does not depend on which accounts the user has connected yet: MCP clients such as
+// claude.ai fetch tools/list once, when the connector is added, and keep that list. A user who adds
+// Gatepoint to Claude before connecting GitHub must still get the GitHub tools; calling one before
+// connecting answers connection_required (executeAction) with where to connect.
 import { actionInputSchema, mcpToolName, type AnyActionDefinition, type RiskTier } from "@gatepoint/connectors";
 import { summarizeRequestPolicies, type RequestPolicySummary } from "@gatepoint/policy";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { ConnectionStatus } from "@prisma/client";
 
 import { connectionServesAction } from "../connections/match";
+import { connectAvailable } from "../connections/providers";
 import { connectorRegistry } from "../pipeline/connectors";
 import { loadAgentPolicies } from "../policies/load";
 import { prisma } from "../prisma";
@@ -86,12 +92,21 @@ export async function availableActionsFor(
   });
 }
 
+/** This gateway can run the connect flow of the action's provider, so the user can connect it. */
+function connectable(action: AnyActionDefinition): boolean {
+  const provider = connectorRegistry.connector(action.connectorId)?.manifest.connect?.provider;
+  return provider !== undefined && connectAvailable(provider);
+}
+
 /**
- * The tools for this caller: actions that the user's ACTIVE connections have every scope for,
- * and that the agent's connector policies do not hard-block. A user with no connection sees no
- * tools.
+ * The tools for this caller: actions that the agent's connector policies do not hard-block, and
+ * that the user can use now (an ACTIVE connection grants every scope) or can connect for on this
+ * gateway (its provider is configured), whatever they have connected so far. A provider nobody
+ * configured stays out of the list unless the user already holds a connection for it.
  */
 export async function listToolsFor(auth: McpAuthContext): Promise<Tool[]> {
   const actions = await availableActionsFor(auth);
-  return actions.filter(({ connected }) => connected).map(({ action, policy }) => toTool(action, policy));
+  return actions
+    .filter(({ action, connected }) => connected || connectable(action))
+    .map(({ action, policy }) => toTool(action, policy));
 }
