@@ -130,7 +130,7 @@ Open `http://localhost:5173/dashboard`, sign up, and create an agent. The web UI
 
 ### Run with Docker
 
-The [Quickstart](#quickstart) runs the Docker stack. In it, the gateway is at `http://localhost:3000` and the web UI at `http://localhost:5173`. The web UI's nginx also proxies the gateway on its own origin (`/v1`, `/mcp` and the OAuth endpoints), and the web bundle calls the API there (`VITE_API_URL=/`), so one origin serves everything; that is what the [tunnel](#connect-claude-or-chatgpt-through-a-tunnel) exposes. Without the demo workspace, open `http://localhost:5173/dashboard` and sign up to create your first tenant. Root admin calls use `GATEPOINT_ROOT_ADMIN_TOKEN` from `.env`. `OPENAI_API_KEY` defaults to a placeholder, so dashboard summaries fail; to use them, type `GATEPOINT_OPENAI_API_KEY=<key>` into `.env` yourself (`env.mjs --set` refuses secrets, so they stay out of shell history) and run `docker compose up -d gateway`.
+The [Quickstart](#quickstart) runs this stack with the `.env` that `env.mjs` writes; root admin calls then use `GATEPOINT_ROOT_ADMIN_TOKEN` from it. To run it without the setup helpers:
 
 ```bash
 docker compose up --build
@@ -434,7 +434,7 @@ If a gateway stops between the claim and recording the result, the row stays `EX
 
 ### A tamper-evident log with signed checkpoints
 
-Policy decisions, approval requests and decisions, rule changes, Gmail connections added or revoked, and each call's outcome (executed, or outcome unknown) are appended to a per-tenant hash chain, the decision log. Other admin actions, such as creating agents or grants, go to the ordinary audit log, which is not chained. An entry for something that already happened (a sent email, a revoked token) is written best-effort: if appending fails after three tries, the gateway logs an error and the chain misses that entry.
+Policy decisions, approval requests and decisions, rule changes, connections added or revoked, and each call's outcome (executed, or outcome unknown) are appended to a per-tenant hash chain, the decision log. Other admin actions, such as creating agents or grants, go to the ordinary audit log, which is not chained. An entry for something that already happened (a sent email, a revoked token) is written best-effort: if appending fails after three tries, the gateway logs an error and the chain misses that entry.
 
 ```text
 hash[n] = sha256( hash[n-1] || JCS({ seq, at, kind, payload, prevHash }) )

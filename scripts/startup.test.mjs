@@ -82,7 +82,7 @@ describe("clean-checkout startup", () => {
     });
   }
 
-  it("README step 1 (copy .env.example, generate-admin-token.js) fills every key the gateway refuses to start without", () => {
+  it("README step 1 (copy .env.example, generate-admin-token.js) leaves only DATABASE_URL of the required keys to set", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "gp-startup-"));
     try {
       mkdirSync(path.join(dir, "scripts"));
@@ -98,7 +98,12 @@ describe("clean-checkout startup", () => {
       );
       assert.ok(env.ROOT_ADMIN_TOKEN?.length >= 32, "ROOT_ADMIN_TOKEN");
       assert.equal(Buffer.from(env.VAULT_KEK_V1 ?? "", "base64").length, 32, "VAULT_KEK_V1 is 32 bytes, base64");
-      assert.ok(env.OPENAI_API_KEY, "OPENAI_API_KEY has a value");
+      // gateway/src/config.ts refuses to start without DATABASE_URL and ROOT_ADMIN_TOKEN, and without VAULT_KEK_V1
+      // when VAULT_KEK_CURRENT_VERSION is set, as .env.example sets it. The database URL is the user's own.
+      assert.deepEqual(
+        ["DATABASE_URL", "ROOT_ADMIN_TOKEN", "VAULT_KEK_V1"].filter((name) => !env[name]),
+        ["DATABASE_URL"],
+      );
       // Unlike the root token, which the script shows once, the vault key never goes to the terminal.
       assert.ok(!run.stdout.includes(env.VAULT_KEK_V1), "the vault key is not printed");
       // Running it again keeps the vault key: a new one would make stored credentials unreadable.
@@ -182,12 +187,12 @@ describe("README and the agent setup guide match the helpers", () => {
     }
   });
 
-  it("the guide names as many generated variables as env.mjs generates, and every tool demo.mjs lists", () => {
+  it("the guide names as many generated secrets as env.mjs generates, and every tool demo.mjs lists", () => {
     const words = ["no", "one", "two", "three", "four"];
-    assert.match(guide, new RegExp(`naming the ${words[Object.keys(GENERATED_SECRETS).length]} generated variables`));
+    assert.match(guide, new RegExp(`naming the ${words[Object.keys(GENERATED_SECRETS).length]} generated secrets`));
     assert.match(
       guide,
-      /tools\/list: gmail_search_messages, gmail_get_message, gmail_create_draft, gmail_forward, gatepoint_await_approval\n/,
+      /tools\/list: gmail_search_messages, gmail_get_message, gmail_create_draft, gmail_forward, github_list_repos, github_get_file, github_search_issues, github_create_issue, github_comment_issue, github_create_pull_request, github_commit_file, gatepoint_await_approval\n/,
     );
   });
 });
