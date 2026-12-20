@@ -1219,7 +1219,7 @@ export function codeSearchQuery(args: { query: string; repo?: string }): string 
 
 // Qualifiers that choose which repositories a code search reaches. The repo argument is the only way to
 // narrow one, so the repo fact always describes what the search can reach.
-const SCOPE_QUALIFIER = /(^|\s)-?(repo|org|user):/i;
+const SCOPE_QUALIFIER = /(^|[\s(])-?(repo|org|user):/i;
 
 // What `lookup` reads for a code search: GitHub's name for the repository named, or "" for every one.
 const codeSearchUpstreamSchema = z.object({ repo: z.string() });

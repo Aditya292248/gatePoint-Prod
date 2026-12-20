@@ -429,7 +429,13 @@ describe("the newer actions' facts and arguments", () => {
   // Required negative case: a scope qualifier in the query would search repositories the repo fact
   // does not name, past an "Only these repos" rule.
   it("github.search_code refuses repo:, org: and user: in the query", () => {
-    for (const query of ["token repo:evil/x", "org:acme token", "token -repo:acme/web", "token USER:someone"]) {
+    for (const query of [
+      "token repo:evil/x",
+      "org:acme token",
+      "token -repo:acme/web",
+      "token USER:someone",
+      "token OR (repo:evil/x)",
+    ]) {
       expect(searchCode.args.safeParse({ query, repo: "acme/web" }).success, query).toBe(false);
     }
     expect(searchCode.args.safeParse({ query: "token path:src language:ts" }).success).toBe(true);
