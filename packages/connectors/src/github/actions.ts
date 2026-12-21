@@ -9,7 +9,6 @@ import {
   type DeriveContext,
   type DerivedFacts,
   type FactDeclaration,
-  type UpstreamFacts,
 } from "../types.js";
 import { GITHUB_PERMISSIONS, GitHubApiError, type GitHubClient, type GitHubRepoRef } from "./client.js";
 import {
@@ -112,7 +111,7 @@ const repoUpstreamSchema = z.object({
 });
 export type GitHubRepoUpstream = z.infer<typeof repoUpstreamSchema>;
 
-async function lookupRepo(client: GitHubClient, repo: string): Promise<UpstreamFacts> {
+async function lookupRepo(client: GitHubClient, repo: string): Promise<GitHubRepoUpstream> {
   const found = await client.getRepo(splitRepo(repo));
   const upstream: GitHubRepoUpstream = {
     fullName: found.fullName,
@@ -902,9 +901,9 @@ export const getPullRequest = defineGitHubAction({
       repo: args.repo,
       pull: { ...pull, body: body.text, bodyTruncated: body.truncated },
       files: files.map((file) => {
-        const fits = file.patch !== null && file.patch.length <= budget;
-        if (fits) budget -= file.patch!.length;
-        return { ...file, patch: fits ? file.patch : null, patchTruncated: file.patch !== null && !fits };
+        const patch = file.patch !== null && file.patch.length <= budget ? file.patch : null;
+        if (patch !== null) budget -= patch.length;
+        return { ...file, patch, patchTruncated: file.patch !== null && patch === null };
       }),
       ...(pull.changedFiles > args.filesPage * perPage && args.filesPage < MAX_PAGE
         ? { nextFilesPage: args.filesPage + 1 }
@@ -1022,7 +1021,7 @@ export const mergePullRequest = defineGitHubAction({
       lookupRepo(ctx.client, args.repo),
       ctx.client.getPullRequest({ ...ref, pullNumber: args.pullNumber }),
     ]);
-    return { ...(repo as GitHubRepoUpstream), base: pull.base, headSha: pull.headSha };
+    return { ...repo, base: pull.base, headSha: pull.headSha };
   },
   derive: (_args, ctx) => {
     const upstream = mergeUpstream(ctx);
