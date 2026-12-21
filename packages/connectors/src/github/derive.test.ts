@@ -366,6 +366,27 @@ describe("the newer actions' facts and arguments", () => {
     expect(await review("REQUEST_CHANGES")).toMatchObject({ approves: false });
   });
 
+  // Required negative case: an approving review must land on the commit the reviewer saw, not on one
+  // pushed while it waited for approval.
+  it("github.review_pull_request: a push after policy decided changes the target, and the review names the old head", async () => {
+    const { client } = setup();
+    const ctx = { client, tenantVerifiedDomains: [] };
+    const args = reviewPullRequest.args.parse({
+      repo: "ACME/web",
+      pullNumber: GITHUB_DEMO_DEPS_PULL,
+      event: "APPROVE",
+    });
+    const decided = await derivePolicyInputs(reviewPullRequest, args, ctx);
+    const head = client.branchSha("acme/web", GITHUB_DEMO_DEPS_BRANCH);
+    expect(decided.target).toEqual({ repo: "acme/web", headSha: head });
+    client.pushCommit("acme/web", GITHUB_DEMO_DEPS_BRANCH, "Another change");
+    // The gateway re-checks an approved call this way: a different target needs a fresh approval.
+    expect((await derivePolicyInputs(reviewPullRequest, args, ctx)).target).not.toEqual(decided.target);
+    await reviewPullRequest.execute({ ...ctx, target: decided.target }, args);
+    expect(client.reviews.map((review) => review.commitId)).toEqual([head]);
+    await expect(reviewPullRequest.execute(ctx, args)).rejects.toThrow(/needs the target/);
+  });
+
   // Required negative case: the base branch a merge lands on is GitHub's, not anything the agent says,
   // so "ask before the default branch" holds for every merge into main.
   it("github.merge_pull_request: the base branch and head commit come from GitHub", async () => {

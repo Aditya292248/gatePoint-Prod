@@ -4,12 +4,7 @@
 // "never the default branch" holds even when the agent leaves the branch out or misnames the repo.
 import { z } from "zod";
 
-import {
-  actionDefiner,
-  type DeriveContext,
-  type DerivedFacts,
-  type FactDeclaration,
-} from "../types.js";
+import { actionDefiner, type DeriveContext, type DerivedFacts, type FactDeclaration } from "../types.js";
 import { GITHUB_PERMISSIONS, GitHubApiError, type GitHubClient, type GitHubRepoRef } from "./client.js";
 import {
   APPROVE_PULL_PRESET,
@@ -912,6 +907,30 @@ export const getPullRequest = defineGitHubAction({
   },
 });
 
+// What `lookup` reads for a review or a merge: the repository, and the pull request's base branch and
+// head commit.
+const pullUpstreamSchema = repoUpstreamSchema.extend({ base: z.string().min(1), headSha: z.string().min(1) });
+type GitHubPullUpstream = z.infer<typeof pullUpstreamSchema>;
+
+async function lookupPull(client: GitHubClient, repo: string, pullNumber: number): Promise<GitHubPullUpstream> {
+  const [found, pull] = await Promise.all([
+    lookupRepo(client, repo),
+    client.getPullRequest({ ...splitRepo(repo), pullNumber }),
+  ]);
+  return { ...found, base: pull.base, headSha: pull.headSha };
+}
+
+function pullUpstream(actionId: string, ctx: DeriveContext): GitHubPullUpstream {
+  const parsed = pullUpstreamSchema.safeParse(ctx.upstream);
+  if (!parsed.success) throw new Error(`${actionId}: derive needs the pull request looked up first`);
+  return parsed.data;
+}
+
+// The head commit a review applies to: the one GitHub reported when policy decided. A push to the pull
+// request after that changes the target, so an approved review needs a fresh approval, and the review
+// names this commit to GitHub rather than whatever the head is when it runs.
+const reviewTargetSchema = z.object({ repo: z.string().min(3), headSha: z.string().min(1) }).strict();
+
 export const reviewPullRequest = defineGitHubAction({
   id: "github.review_pull_request",
   connectorId: CONNECTOR_ID,
@@ -943,11 +962,15 @@ export const reviewPullRequest = defineGitHubAction({
     htmlUrl: z.string(),
   }),
   scopes: [GITHUB_PERMISSIONS.metadataRead, GITHUB_PERMISSIONS.pullRequestsWrite],
-  lookup: (ctx, args) => lookupRepo(ctx.client, args.repo),
+  lookup: (ctx, args) => lookupPull(ctx.client, args.repo, args.pullNumber),
   derive: (args, ctx) => ({
-    ...repoFacts(repoUpstream("github.review_pull_request", ctx)),
+    ...repoFacts(pullUpstream("github.review_pull_request", ctx)),
     approves: args.event === "APPROVE",
   }),
+  target: (_args, ctx) => {
+    const upstream = pullUpstream("github.review_pull_request", ctx);
+    return { repo: upstream.fullName, headSha: upstream.headSha };
+  },
   facts: {
     ...REPO_FACTS,
     approves: {
@@ -962,9 +985,16 @@ export const reviewPullRequest = defineGitHubAction({
   wording: GITHUB_WORDING.reviewPullRequest,
   example: { repo: GITHUB_DEMO_REPO, pullNumber: GITHUB_DEMO_DEPS_PULL, body: "Builds and tests pass locally." },
   async execute(ctx, args) {
+    const parsed = reviewTargetSchema.safeParse(ctx.target);
+    if (!parsed.success) {
+      throw new Error(
+        "github.review_pull_request: execute needs the target resolved when policy decided (use derivePolicyInputs)",
+      );
+    }
     const review = await ctx.client.createPullRequestReview({
-      ...splitRepo(args.repo),
+      ...splitRepo(parsed.data.repo),
       pullNumber: args.pullNumber,
+      commitId: parsed.data.headSha,
       event: args.event,
       body: args.body,
     });
@@ -977,9 +1007,6 @@ export const reviewPullRequest = defineGitHubAction({
     };
   },
 });
-
-// What `lookup` reads for a merge: the repository, and the pull request's base branch and head commit.
-const mergeUpstreamSchema = repoUpstreamSchema.extend({ base: z.string().min(1), headSha: z.string().min(1) });
 
 // Where a merge lands, and the one head commit it merges: the base branch and head GitHub reported when
 // policy decided. A push to the pull request after that changes the head, so an approved merge needs a
@@ -1015,20 +1042,13 @@ export const mergePullRequest = defineGitHubAction({
   }),
   // GitHub lists the merge endpoint under pull requests, and it writes the base branch.
   scopes: [GITHUB_PERMISSIONS.metadataRead, GITHUB_PERMISSIONS.contentsWrite, GITHUB_PERMISSIONS.pullRequestsWrite],
-  async lookup(ctx, args) {
-    const ref = splitRepo(args.repo);
-    const [repo, pull] = await Promise.all([
-      lookupRepo(ctx.client, args.repo),
-      ctx.client.getPullRequest({ ...ref, pullNumber: args.pullNumber }),
-    ]);
-    return { ...repo, base: pull.base, headSha: pull.headSha };
-  },
+  lookup: (ctx, args) => lookupPull(ctx.client, args.repo, args.pullNumber),
   derive: (_args, ctx) => {
-    const upstream = mergeUpstream(ctx);
+    const upstream = pullUpstream("github.merge_pull_request", ctx);
     return { ...repoFacts(upstream), ...branchFacts(upstream, upstream.base) };
   },
   target: (_args, ctx) => {
-    const upstream = mergeUpstream(ctx);
+    const upstream = pullUpstream("github.merge_pull_request", ctx);
     return { repo: upstream.fullName, branch: upstream.base, headSha: upstream.headSha };
   },
   facts: { ...REPO_FACTS, ...BRANCH_FACTS },
@@ -1062,14 +1082,6 @@ export const mergePullRequest = defineGitHubAction({
     };
   },
 });
-
-function mergeUpstream(ctx: DeriveContext): z.infer<typeof mergeUpstreamSchema> {
-  const parsed = mergeUpstreamSchema.safeParse(ctx.upstream);
-  if (!parsed.success) {
-    throw new Error("github.merge_pull_request: derive needs the pull request looked up first");
-  }
-  return parsed.data;
-}
 
 export const listBranches = defineGitHubAction({
   id: "github.list_branches",

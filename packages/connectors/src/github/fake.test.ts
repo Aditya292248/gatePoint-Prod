@@ -322,7 +322,15 @@ describe("FakeGitHubExecutor: issues, pull requests, branches, commits and code"
     await expect(
       github.run("github.review_pull_request", { repo, pullNumber: GITHUB_DEMO_DEPS_PULL, event: "COMMENT" }),
     ).rejects.toThrow(/needs a body/);
-    expect(github.client.reviews).toEqual([{ repo, pullNumber: GITHUB_DEMO_DEPS_PULL, event: "APPROVE", body: "" }]);
+    expect(github.client.reviews).toEqual([
+      {
+        repo,
+        pullNumber: GITHUB_DEMO_DEPS_PULL,
+        commitId: github.client.branchSha(repo, GITHUB_DEMO_DEPS_BRANCH),
+        event: "APPROVE",
+        body: "",
+      },
+    ]);
   });
 
   it("merge_pull_request merges the head policy saw into the base, then refuses a second merge", async () => {

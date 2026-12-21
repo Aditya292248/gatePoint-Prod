@@ -176,6 +176,8 @@ Repository facts come from GitHub through `lookup` (`GET /repos/{owner}/{repo}`)
 `merge_pull_request`'s target is the repository, the base branch and the head commit GitHub reported when
 policy decided. It merges with that `sha`, so GitHub refuses (409) if the pull request moved, and the
 gateway's re-check of an approved call sees a different target and asks for a fresh approval.
+`review_pull_request`'s target is the repository and that head commit, and the review is posted on it
+(`commit_id`), so an approval given before a push needs a fresh approval too.
 
 Arguments are strict: `repo` is `owner/name` by GitHub's naming rules, branches follow
 `git check-ref-format` (no `refs/` prefix, `..`, control characters...), and file paths are relative with

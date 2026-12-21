@@ -88,6 +88,7 @@ export interface FakePullRequest {
 export interface FakeReview {
   repo: string;
   pullNumber: number;
+  commitId: string;
   event: GitHubReviewEvent;
   body: string;
 }
@@ -636,7 +637,7 @@ export class FakeGitHubClient implements GitHubClient {
   }
 
   async createPullRequestReview(
-    params: GitHubRepoRef & { pullNumber: number; event: GitHubReviewEvent; body: string },
+    params: GitHubRepoRef & { pullNumber: number; commitId: string; event: GitHubReviewEvent; body: string },
   ) {
     const repo = this.require(params);
     const { issue } = this.pull(repo, params.pullNumber);
@@ -644,7 +645,13 @@ export class FakeGitHubClient implements GitHubClient {
       throw new GitHubApiError(422, "Validation Failed: body is required for this event");
     }
     const id = this.nextId++;
-    this.reviewLog.push({ repo: repo.info.fullName, pullNumber: issue.number, event: params.event, body: params.body });
+    this.reviewLog.push({
+      repo: repo.info.fullName,
+      pullNumber: issue.number,
+      commitId: params.commitId,
+      event: params.event,
+      body: params.body,
+    });
     const state = { COMMENT: "COMMENTED", APPROVE: "APPROVED", REQUEST_CHANGES: "CHANGES_REQUESTED" }[params.event];
     return { id, state, htmlUrl: `${issue.htmlUrl}#pullrequestreview-${id}` };
   }

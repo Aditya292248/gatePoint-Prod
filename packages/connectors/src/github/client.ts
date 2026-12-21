@@ -199,8 +199,9 @@ export interface GitHubClient {
   listPullRequestFiles(
     params: GitHubRepoRef & { pullNumber: number; perPage: number; page: number },
   ): Promise<GitHubPullFile[]>;
+  // pulls/reviews POST on `commitId`, the head commit the review is for.
   createPullRequestReview(
-    params: GitHubRepoRef & { pullNumber: number; event: GitHubReviewEvent; body: string },
+    params: GitHubRepoRef & { pullNumber: number; commitId: string; event: GitHubReviewEvent; body: string },
   ): Promise<{ id: number; state: string; htmlUrl: string }>;
   // pulls/merge PUT. GitHub refuses (409) when the head is no longer `sha`, and 405 when it cannot merge.
   mergePullRequest(
@@ -654,13 +655,13 @@ export class GitHubRestClient implements GitHubClient {
   }
 
   async createPullRequestReview(
-    params: GitHubRepoRef & { pullNumber: number; event: GitHubReviewEvent; body: string },
+    params: GitHubRepoRef & { pullNumber: number; commitId: string; event: GitHubReviewEvent; body: string },
   ) {
     const json = await this.request(
       "POST",
       `${repoPath(params)}/pulls/${params.pullNumber}/reviews`,
       z.object({ id: z.number(), state: z.string(), html_url: z.string() }),
-      { event: params.event, body: params.body },
+      { commit_id: params.commitId, event: params.event, body: params.body },
     );
     return { id: json.id, state: json.state, htmlUrl: json.html_url };
   }

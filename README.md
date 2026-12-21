@@ -228,7 +228,7 @@ Rules see facts the gateway reads from GitHub, never the agent's word: `repo` (G
 
 The same sentences show in rule summaries and, for each tool, on the MCP consent screen. Repositories are compared as lowercase `owner/name`: the builder saves `Acme/Web/` as `acme/web`, and the rules API refuses a repository row in any other spelling (it would never match, so a Block on it would block nothing). `github_list_repos` and `github_search_issues` name no single repository, so "Only these repos" does not apply to them. `github_search_code` does: its `repo` fact is the repository named, or empty for a search of every repository, which "Only these repos" refuses. Its query cannot name repositories itself (`repo:`, `org:` and `user:` are refused).
 
-A merge is checked against the pull request's head commit when the rules decide. If someone pushes to the pull request while the merge waits for approval, the approved call no longer matches what GitHub reports and needs a fresh approval, and GitHub itself refuses to merge a head other than the one checked.
+A merge or a review is checked against the pull request's head commit when the rules decide. If someone pushes to the pull request while it waits for approval, the approved call no longer matches what GitHub reports and needs a fresh approval. GitHub itself refuses to merge a head other than the one checked, and a review is posted on the commit that was checked.
 
 To see the rules stop a prompt injection hidden in an issue, run the [repo agent demo](examples/repo-agent/README.md): it reads issue #42 of `acme/web`, tries to commit a token-stealing deploy workflow to `main` and to delete the `release` branch; the commit waits in **Approvals** and the delete is refused.
 

@@ -321,13 +321,13 @@ describe("issue, pull request, branch, commit and code requests", () => {
     ]);
   });
 
-  it("POSTs a review with its event and body", async () => {
+  it("POSTs a review on its commit, with its event and body", async () => {
     handler = (_req, res) => json(res, 200, { id: 9, state: "APPROVED", html_url: "https://x#r9" });
     await expect(
-      client().createPullRequestReview({ ...ref, pullNumber: 7, event: "APPROVE", body: "" }),
+      client().createPullRequestReview({ ...ref, pullNumber: 7, commitId: "abc123", event: "APPROVE", body: "" }),
     ).resolves.toEqual({ id: 9, state: "APPROVED", htmlUrl: "https://x#r9" });
     expect(requests[0]).toMatchObject({ method: "POST", url: "/repos/acme/web/pulls/7/reviews" });
-    expect(JSON.parse(requests[0].body)).toEqual({ event: "APPROVE", body: "" });
+    expect(JSON.parse(requests[0].body)).toEqual({ commit_id: "abc123", event: "APPROVE", body: "" });
   });
 
   it("merges with the head sha policy saw, and keeps GitHub's 409 for a moved head", async () => {
@@ -473,7 +473,7 @@ describe("errors", () => {
   it("adds the reasons GitHub lists in errors, as strings or as objects with a message", async () => {
     handler = (_req, res) =>
       json(res, 422, { message: "Unprocessable Entity", errors: ["Review Can not approve your own pull request"] });
-    const review = { owner: "a", repo: "b", pullNumber: 2, event: "APPROVE" as const, body: "" };
+    const review = { owner: "a", repo: "b", pullNumber: 2, commitId: "abc123", event: "APPROVE" as const, body: "" };
     expect(await failure(client().createPullRequestReview(review))).toMatchObject({
       status: 422,
       message: "Unprocessable Entity: Review Can not approve your own pull request",
