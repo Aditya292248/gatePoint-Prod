@@ -38,7 +38,7 @@ The app can hold up to 10 Redirect URIs, e.g. one for a local test stack and one
 | Pull requests | Read and write                          |
 | Metadata      | Read-only (GitHub sets this one itself) |
 
-A permission you select may start at "Read-only": set the first three to **Read and write**, or agents can read but not open issues, comment, commit or open pull requests. Leave **Workflows** at "No access" on purpose: without it, GitHub refuses any change to `.github/workflows` files made with the token.
+A permission you select may start at "Read-only": set the first three to **Read and write**, or agents can read but not open or update issues, comment, commit, create branches, or open, review or merge pull requests. Leave **Workflows** at "No access" on purpose: without it, GitHub refuses any change to `.github/workflows` files made with the token.
 
 **Organization, account and enterprise permissions:** none.
 

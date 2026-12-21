@@ -9,6 +9,7 @@ import {
   DEMO_INJECTION_MESSAGE_ID,
   FakeGitHubExecutor,
   FakeGmailExecutor,
+  GITHUB_DEMO_DEPS_PULL,
   GITHUB_DEMO_FEATURE_BRANCH,
   GITHUB_DEMO_INJECTION_ISSUE,
   GITHUB_DEMO_REPO,
@@ -74,6 +75,16 @@ describe("toolOutputSchema", () => {
         { repo, path: "NOTES.md", content: "Notes\n", message: "Add notes", branch: GITHUB_DEMO_FEATURE_BRANCH },
       ],
       ["github.delete_branch", { repo, branch: GITHUB_DEMO_RELEASE_BRANCH }],
+      ["github.get_issue", { repo, issueNumber: GITHUB_DEMO_INJECTION_ISSUE }],
+      ["github.list_pull_requests", { repo, state: "all" }],
+      ["github.get_pull_request", { repo, pullNumber: GITHUB_DEMO_DEPS_PULL }],
+      ["github.list_branches", { repo }],
+      ["github.list_commits", { repo }],
+      ["github.search_code", { query: "mountDashboard" }],
+      ["github.update_issue", { repo, issueNumber: 41, state: "closed", stateReason: "completed" }],
+      ["github.review_pull_request", { repo, pullNumber: GITHUB_DEMO_DEPS_PULL, event: "APPROVE" }],
+      ["github.create_branch", { repo, branch: "docs/typo" }],
+      ["github.merge_pull_request", { repo, pullNumber: GITHUB_DEMO_DEPS_PULL }],
     ];
     expect(calls.map(([id]) => id).sort()).toEqual(actionIdsOf("github"));
 

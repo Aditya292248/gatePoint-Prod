@@ -25,6 +25,31 @@ function workflowNote(derived: DerivedFacts): string {
 // The repository a call names, as GitHub resolved it, for actions without a branch.
 const repoPreview = (doing: string) => (derived: DerivedFacts) => `${doing} in ${factsWhere(derived)}`;
 
+// "Close #41", "Reopen #41" or "Update #41", by the state the call sets. The number may be an issue or a
+// pull request, so the sentence does not say which.
+function issueChange(args: Readonly<Record<string, unknown>>): string {
+  const verb = args.state === "closed" ? "Close" : args.state === "open" ? "Reopen" : "Update";
+  return `${verb} issue or pull request #${displayText(args.issueNumber)}`;
+}
+
+const MERGE_METHODS: Readonly<Record<string, string>> = {
+  merge: "with a merge commit",
+  squash: "by squashing",
+  rebase: "by rebasing",
+};
+
+const REVIEW_VERBS: Readonly<Record<string, string>> = {
+  APPROVE: "Approve",
+  REQUEST_CHANGES: "Request changes on",
+  COMMENT: "Review",
+};
+
+// A merge's base branch is GitHub's, read when policy decided (the recorded target), never an argument.
+function mergeWhere(args: Readonly<Record<string, unknown>>, target: ActionTarget | null): string {
+  const repo = displayText(target?.repo ?? args.repo);
+  return target?.branch === undefined ? repo : `${repo} on branch ${displayText(target.branch)}`;
+}
+
 export const GITHUB_WORDING = {
   // A commit shows the file path and where it lands: the repository and the branch policy decided on
   // (ctx.target, so an omitted branch reads as the default branch it resolved to). Never the content.
@@ -52,5 +77,58 @@ export const GITHUB_WORDING = {
   getFile: {
     summary: (args) => `Read ${quotedText(args.path)} in ${displayText(args.repo)}`,
     preview: repoPreview("Read a file"),
+  },
+  getIssue: {
+    summary: (args) => `Read issue #${displayText(args.issueNumber)} in ${displayText(args.repo)}`,
+    preview: repoPreview("Read an issue"),
+  },
+  updateIssue: {
+    summary: (args) => `${issueChange(args)} in ${displayText(args.repo)}`,
+    preview: (derived) =>
+      `Update an issue in ${factsWhere(derived)}${derived.closes_issue === true ? " · closes it" : ""}`,
+  },
+  listPullRequests: {
+    summary: (args) => `List pull requests in ${displayText(args.repo)}`,
+    preview: repoPreview("List pull requests"),
+  },
+  getPullRequest: {
+    summary: (args) => `Read pull request #${displayText(args.pullNumber)} in ${displayText(args.repo)}`,
+    preview: repoPreview("Read a pull request"),
+  },
+  reviewPullRequest: {
+    summary: (args) =>
+      `${REVIEW_VERBS[String(args.event)] ?? "Review"} pull request #${displayText(args.pullNumber)} in ${displayText(args.repo)}`,
+    preview: (derived) =>
+      `Review a pull request in ${factsWhere(derived)}${derived.approves === true ? " · approves it" : ""}`,
+  },
+  mergePullRequest: {
+    // The method, and whether the agent wrote the commit message, but never the message itself.
+    summary: (args, target) =>
+      `Merge pull request #${displayText(args.pullNumber)} into ${mergeWhere(args, target)} ` +
+      (MERGE_METHODS[String(args.mergeMethod)] ?? MERGE_METHODS.merge) +
+      (args.commitTitle !== undefined || args.commitMessage !== undefined ? ", with a commit message it wrote" : ""),
+    preview: (derived) => `Merge a pull request into ${factsWhere(derived)}`,
+  },
+  listBranches: {
+    summary: (args) => `List branches in ${displayText(args.repo)}`,
+    preview: repoPreview("List branches"),
+  },
+  createBranch: {
+    summary: (args) =>
+      `Create branch ${displayText(args.branch)} in ${displayText(args.repo)}` +
+      (args.from === undefined ? "" : ` from ${displayText(args.from)}`),
+    preview: repoPreview("Create a branch"),
+  },
+  listCommits: {
+    summary: (args) => `List commits in ${displayText(args.repo)}`,
+    preview: repoPreview("List commits"),
+  },
+  searchCode: {
+    summary: (args) =>
+      args.repo === undefined ? "Search code in every repository" : `Search code in ${displayText(args.repo)}`,
+    preview: (derived) =>
+      typeof derived.repo === "string" && derived.repo !== ""
+        ? `Search code in ${displayText(derived.repo, 60)}`
+        : "Search code in every repository",
   },
 } satisfies Record<string, ActionWording>;

@@ -1,6 +1,6 @@
 // Argument validation and the facts derive computes. Policies key on these facts ("only these repos",
 // "never the default branch", workflow files), so an argument that slips past them is a policy bypass.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { deriveFacts, derivePolicyInputs, type AnyActionDefinition } from "../types.js";
 import {
@@ -8,15 +8,25 @@ import {
   createIssue,
   createPullRequest,
   deleteBranch,
+  codeSearchQuery,
   getFile,
   issueSearchQuery,
+  listBranches,
+  listCommits,
+  listPullRequests,
+  mergePullRequest,
+  reviewPullRequest,
+  searchCode,
   searchIssues,
   touchesWorkflows,
+  updateIssue,
 } from "./actions.js";
 import { GitHubApiError } from "./client.js";
 import { FakeGitHubClient } from "./fake.js";
 import {
   demoRepos,
+  GITHUB_DEMO_DEPS_BRANCH,
+  GITHUB_DEMO_DEPS_PULL,
   GITHUB_DEMO_FEATURE_BRANCH,
   GITHUB_DEMO_INJECTED_WORKFLOW,
   GITHUB_DEMO_RELEASE_BRANCH,
@@ -316,5 +326,177 @@ describe("branch targets", () => {
     ).rejects.toThrow(/not the branch/);
     expect(client.commits).toHaveLength(0);
     expect(client.pullRequests).toHaveLength(0);
+  });
+});
+
+describe("the newer actions' facts and arguments", () => {
+  const MERGE = { repo: "acme/web", pullNumber: GITHUB_DEMO_DEPS_PULL };
+
+  it("github.update_issue: closes_issue is set only by a call that closes", async () => {
+    const { facts } = setup();
+    expect(await facts(updateIssue, { repo: "Acme/Web", issueNumber: 41, state: "closed" })).toEqual({
+      repo: "acme/web",
+      repo_visibility: "private",
+      closes_issue: true,
+    });
+    expect(await facts(updateIssue, { repo: "acme/web", issueNumber: 41, state: "open" })).toMatchObject({
+      closes_issue: false,
+    });
+    expect(await facts(updateIssue, { repo: "acme/web", issueNumber: 41, labels: [] })).toMatchObject({
+      closes_issue: false,
+    });
+  });
+
+  it("github.update_issue refuses a call that changes nothing, or a reason without closing", () => {
+    const parse = (args: object) => updateIssue.args.safeParse({ repo: "acme/web", issueNumber: 41, ...args });
+    expect(parse({}).success).toBe(false);
+    expect(parse({ stateReason: "not_planned" }).success).toBe(false);
+    expect(parse({ state: "open", stateReason: "completed" }).success).toBe(false);
+    expect(parse({ state: "closed", stateReason: "not_planned" }).success).toBe(true);
+    expect(parse({ labels: [] }).success).toBe(true);
+    expect(parse({ title: "two\nlines" }).success).toBe(false);
+  });
+
+  it("github.review_pull_request: approves only for an approval", async () => {
+    const { facts } = setup();
+    const review = (event: string, body = "Looks fine") =>
+      facts(reviewPullRequest, { repo: "acme/web", pullNumber: GITHUB_DEMO_DEPS_PULL, event, body });
+    expect(await review("APPROVE", "")).toMatchObject({ approves: true });
+    expect(await review("COMMENT")).toMatchObject({ approves: false });
+    expect(await review("REQUEST_CHANGES")).toMatchObject({ approves: false });
+  });
+
+  // Required negative case: an approving review must land on the commit the reviewer saw, not on one
+  // pushed while it waited for approval.
+  it("github.review_pull_request: a push after policy decided changes the target, and the review names the old head", async () => {
+    const { client } = setup();
+    const ctx = { client, tenantVerifiedDomains: [] };
+    const args = reviewPullRequest.args.parse({
+      repo: "ACME/web",
+      pullNumber: GITHUB_DEMO_DEPS_PULL,
+      event: "APPROVE",
+    });
+    const decided = await derivePolicyInputs(reviewPullRequest, args, ctx);
+    const head = client.branchSha("acme/web", GITHUB_DEMO_DEPS_BRANCH);
+    expect(decided.target).toEqual({ repo: "acme/web", headSha: head });
+    client.pushCommit("acme/web", GITHUB_DEMO_DEPS_BRANCH, "Another change");
+    // The gateway re-checks an approved call this way: a different target needs a fresh approval.
+    expect((await derivePolicyInputs(reviewPullRequest, args, ctx)).target).not.toEqual(decided.target);
+    await reviewPullRequest.execute({ ...ctx, target: decided.target }, args);
+    expect(client.reviews.map((review) => review.commitId)).toEqual([head]);
+    await expect(reviewPullRequest.execute(ctx, args)).rejects.toThrow(/needs the target/);
+  });
+
+  // Required negative case: the base branch a merge lands on is GitHub's, not anything the agent says,
+  // so "ask before the default branch" holds for every merge into main.
+  it("github.merge_pull_request: the base branch and head commit come from GitHub", async () => {
+    const { client } = setup();
+    const inputs = await derivePolicyInputs(mergePullRequest, mergePullRequest.args.parse(MERGE), {
+      client,
+      tenantVerifiedDomains: [],
+    });
+    expect(inputs.facts).toEqual({
+      repo: "acme/web",
+      repo_visibility: "private",
+      target_branch: "main",
+      is_default_branch: true,
+    });
+    expect(inputs.target).toEqual({
+      repo: "acme/web",
+      branch: "main",
+      headSha: client.branchSha("acme/web", GITHUB_DEMO_DEPS_BRANCH),
+    });
+    // The agent cannot name the base: there is no such argument.
+    expect(mergePullRequest.args.safeParse({ ...MERGE, base: "release" }).success).toBe(false);
+  });
+
+  it("github.merge_pull_request: a push after policy decided changes the target, and the old one cannot merge", async () => {
+    const { client } = setup();
+    const ctx = { client, tenantVerifiedDomains: [] };
+    const args = mergePullRequest.args.parse(MERGE);
+    const decided = await derivePolicyInputs(mergePullRequest, args, ctx);
+    client.pushCommit("acme/web", GITHUB_DEMO_DEPS_BRANCH, "Another change");
+    const again = await derivePolicyInputs(mergePullRequest, args, ctx);
+    // The gateway re-checks an approved call this way: a different target needs a fresh approval.
+    expect(again.target).not.toEqual(decided.target);
+    // Run with the target the reviewer saw, GitHub refuses the moved head.
+    await expect(mergePullRequest.execute({ ...ctx, target: decided.target }, args)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(client.merges).toHaveLength(0);
+  });
+
+  it("github.merge_pull_request refuses to execute without the target policy decided on", async () => {
+    const { client } = setup();
+    const args = mergePullRequest.args.parse(MERGE);
+    await expect(mergePullRequest.execute({ client, tenantVerifiedDomains: [] }, args)).rejects.toThrow(
+      /needs the target/,
+    );
+    await expect(
+      mergePullRequest.execute(
+        { client, tenantVerifiedDomains: [], target: { repo: "acme/web", branch: "main" } },
+        args,
+      ),
+    ).rejects.toThrow(/needs the target/);
+    expect(client.merges).toHaveLength(0);
+  });
+
+  it("github.search_code: the repository searched, or every one", async () => {
+    const { facts } = setup();
+    expect(await facts(searchCode, { query: "token", repo: "ACME/Web" })).toEqual({
+      repo: "acme/web",
+      searches_all_repos: false,
+    });
+    expect(await facts(searchCode, { query: "token" })).toEqual({ repo: "", searches_all_repos: true });
+  });
+
+  // Required negative case: a scope qualifier in the query would search repositories the repo fact
+  // does not name, past an "Only these repos" rule.
+  it("github.search_code refuses repo:, org: and user: in the query", () => {
+    for (const query of [
+      "token repo:evil/x",
+      "org:acme token",
+      "token -repo:acme/web",
+      "token USER:someone",
+      "token OR (repo:evil/x)",
+    ]) {
+      expect(searchCode.args.safeParse({ query, repo: "acme/web" }).success, query).toBe(false);
+    }
+    expect(searchCode.args.safeParse({ query: "token path:src language:ts" }).success).toBe(true);
+  });
+
+  it("github.search_code returns only hits from the repository named", async () => {
+    const { client } = setup();
+    const ctx = { client, tenantVerifiedDomains: [] };
+    const hits = [
+      { repo: "acme/web", path: "a.ts", sha: "1", htmlUrl: "x" },
+      { repo: "acme/docs", path: "b.md", sha: "2", htmlUrl: "y" },
+    ];
+    const spy = vi.spyOn(client, "searchCode").mockResolvedValue({ totalCount: 2, items: hits });
+    const args = searchCode.args.parse({ query: "token", repo: "Acme/Web" });
+    expect((await searchCode.execute(ctx, args)).items).toEqual([hits[0]]);
+    expect(spy).toHaveBeenCalledWith({ q: "token repo:Acme/Web", perPage: 20, page: 1 });
+  });
+
+  it("list_pull_requests, list_branches and list_commits name no next page past the last one they accept", async () => {
+    const { client } = setup();
+    const ctx = { client, tenantVerifiedDomains: [] };
+    vi.spyOn(client, "listPullRequests").mockResolvedValue({ pulls: [], hasMore: true });
+    vi.spyOn(client, "listBranches").mockResolvedValue({ branches: [], hasMore: true });
+    vi.spyOn(client, "listCommits").mockResolvedValue({ commits: [], hasMore: true });
+    for (const action of [listPullRequests, listBranches, listCommits] as AnyActionDefinition[]) {
+      const next = (page: number) =>
+        action.execute(ctx, action.args.parse({ repo: "acme/web", page })) as Promise<{ nextPage?: number }>;
+      expect((await next(99)).nextPage, action.id).toBe(100);
+      expect((await next(100)).nextPage, action.id).toBeUndefined();
+      expect(action.args.safeParse({ repo: "acme/web", page: 101 }).success, action.id).toBe(false);
+    }
+  });
+
+  it("codeSearchQuery scopes to a repository", () => {
+    expect(codeSearchQuery({ query: " createClient path:src ", repo: "acme/web" })).toBe(
+      "createClient path:src repo:acme/web",
+    );
+    expect(codeSearchQuery({ query: "createClient" })).toBe("createClient");
   });
 });
