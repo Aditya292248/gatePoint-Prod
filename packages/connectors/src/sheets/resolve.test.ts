@@ -88,6 +88,21 @@ describe("sheet_title: every spelling of the Payroll tab derives Payroll", () =>
   });
 });
 
+describe("tab names with apostrophes, spaces and unicode", () => {
+  it("resolve from any quoting or case, and the target names the tab quoted as Sheets needs it", async () => {
+    const spreadsheets = seed();
+    spreadsheets[0]!.sheets.push({ title: "Gehälter 'Q4'", rows: [["x"]] });
+    const client = new FakeSheetsClient({ spreadsheets });
+    const { target, facts } = await derivePolicyInputs(
+      updateRange,
+      updateRange.args.parse({ spreadsheetId: ID, range: "'GEHÄLTER ''q4'''!b2", values: [[1]] }),
+      { client, tenantVerifiedDomains: [] },
+    );
+    expect(target).toEqual({ range: "'Gehälter ''Q4'''!B2", sheet_title: "Gehälter 'Q4'" });
+    expect(facts.sheet_title).toBe("Gehälter 'Q4'");
+  });
+});
+
 describe("execute acts on the canonical range policy decided on", () => {
   it("a write spelled 'payroll'!c4 lands on Payroll!C4", async () => {
     const { client, ctx } = setup();
@@ -221,6 +236,35 @@ describe("resolveSheetsRangeIn", () => {
 
   it("refuses a named range that points at no tab", () => {
     expect(() => resolveSheetsRangeIn(spreadsheet, "Dangling")).toThrow(SheetsApiError);
+  });
+
+  it("of two tabs whose titles differ only in case, takes an exact match and refuses a guess", () => {
+    const twins = {
+      ...spreadsheet,
+      sheets: [
+        ...spreadsheet.sheets,
+        { sheetId: 10, title: "PAYROLL", index: 2, hidden: false, rowCount: 10, columnCount: 2 },
+      ],
+    };
+    expect(resolveSheetsRangeIn(twins, "PAYROLL!A1").sheetTitle).toBe("PAYROLL");
+    expect(resolveSheetsRangeIn(twins, "Payroll!A1").sheetTitle).toBe("Payroll");
+    expect(() => resolveSheetsRangeIn(twins, "payroll!A1")).toThrow(/no tab named/);
+  });
+
+  it("a hidden tab named outright is that tab; a named range with no cells is refused", () => {
+    const more = {
+      ...spreadsheet,
+      sheets: [
+        ...spreadsheet.sheets,
+        { sheetId: 11, title: "Archive", index: 2, hidden: true, rowCount: 5, columnCount: 5 },
+      ],
+      namedRanges: [
+        ...spreadsheet.namedRanges,
+        { name: "Nothing", range: { sheetId: 9, startRowIndex: 4, endRowIndex: 4 } },
+      ],
+    };
+    expect(resolveSheetsRangeIn(more, "archive!A1")).toEqual({ sheetTitle: "Archive", range: "Archive!A1", cells: 1 });
+    expect(() => resolveSheetsRangeIn(more, "Nothing")).toThrow(/named range is empty/);
   });
 });
 

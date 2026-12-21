@@ -4,9 +4,9 @@ import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { runAction } from "../types.js";
+import { apiErrorKind, runAction } from "../types.js";
 import { json, startUpstream, stopUpstream, type RecordedRequest, type UpstreamHandler } from "../testServer.js";
-import { updateEvent } from "./actions.js";
+import { createEvent, deleteEvent, getEvent, listEvents, updateEvent } from "./actions.js";
 import { OutlookCalendarApiError, OutlookCalendarRestClient, createOutlookCalendarClient } from "./client.js";
 
 let server: Server;
@@ -315,7 +315,120 @@ describe("requests", () => {
   });
 });
 
+describe("actions over REST", () => {
+  const ctx = () => ({ client: client(), tenantVerifiedDomains: ["acme.com"] });
+
+  it("encodes + and = in an event id, in the lookup and in the delete", async () => {
+    handler = (req, res) => (req.method === "DELETE" ? res.writeHead(204).end() : json(res, 200, EVENT));
+    await runAction(deleteEvent, ctx(), { eventId: "AAMk+b==" });
+    expect(requests.map((r) => `${r.method} ${new URL(r.url, baseUrl).pathname}`)).toEqual([
+      "GET /v1.0/me/events/AAMk%2Bb%3D%3D",
+      "DELETE /v1.0/me/events/AAMk%2Bb%3D%3D",
+    ]);
+  });
+
+  it("cuts descriptions at 2,000 characters in a list and 20,000 in a read, and says so", async () => {
+    handler = (req, res) => {
+      const event = { ...EVENT, body: { contentType: "text", content: "é".repeat(25_000) } };
+      json(res, 200, req.url.includes("calendarView") ? { value: [event] } : event);
+    };
+    const listed = (await runAction(listEvents, ctx(), {})).result as {
+      events: { description: string; descriptionTruncated: boolean }[];
+    };
+    expect(listed.events[0].description).toHaveLength(2_000);
+    expect(listed.events[0].descriptionTruncated).toBe(true);
+    const read = (await runAction(getEvent, ctx(), { eventId: EVENT.id })).result as { description: string };
+    expect(read.description).toHaveLength(20_000);
+  });
+
+  it("create_event sends the wall clock in the event's zone, and repeats on the local weekday", async () => {
+    handler = (_req, res) => json(res, 201, { ...EVENT, type: "seriesMaster" });
+    await runAction(createEvent, ctx(), {
+      title: "Late sync",
+      // Monday 23:30 in New York, already Tuesday in UTC.
+      start: "2026-12-07T23:30:00-05:00",
+      end: "2026-12-08T00:15:00-05:00",
+      timeZone: "America/New_York",
+      recurrence: ["RRULE:FREQ=WEEKLY;COUNT=4"],
+    });
+    expect(JSON.parse(requests[0].body)).toMatchObject({
+      start: { dateTime: "2026-12-07T23:30:00", timeZone: "America/New_York" },
+      end: { dateTime: "2026-12-08T00:15:00", timeZone: "America/New_York" },
+      isAllDay: false,
+      attendees: [],
+      recurrence: {
+        pattern: { type: "weekly", daysOfWeek: ["monday"] },
+        range: { type: "numbered", startDate: "2026-12-07", numberOfOccurrences: 4 },
+      },
+    });
+  });
+
+  it("an empty page, or a nextLink with no page position, ends the listing", async () => {
+    handler = (_req, res) => json(res, 200, {});
+    expect(await client().listCalendarView({ startDateTime: "a", endDateTime: "b", top: 1 })).toEqual({ events: [] });
+    handler = (_req, res) =>
+      json(res, 200, { value: [], "@odata.nextLink": `${baseUrl}/v1.0/me/calendarView?startDateTime=a&$top=1` });
+    expect(
+      (await client().listCalendarView({ startDateTime: "a", endDateTime: "b", top: 1 })).nextPageToken,
+    ).toBeUndefined();
+  });
+});
+
 describe("errors", () => {
+  const failure = (promise: Promise<unknown>) =>
+    promise.then(
+      () => {
+        throw new Error("expected a failure");
+      },
+      (e: unknown) => e as OutlookCalendarApiError,
+    );
+
+  it("keeps 401 as 401 for the gateway's token refresh, and a 403 as a plain refusal", async () => {
+    const kind = apiErrorKind(OutlookCalendarApiError);
+    handler = (_req, res) => graphError(res, 401, "InvalidAuthenticationToken", "Access token has expired.");
+    const expired = await failure(client().deleteEvent({ eventId: "e" }));
+    expect(expired).toMatchObject({ status: 401, code: "InvalidAuthenticationToken" });
+    expect(kind(expired)).toBe("unauthorized");
+    handler = (_req, res) => graphError(res, 403, "ErrorAccessDenied", "Access is denied.");
+    const denied = await failure(client().deleteEvent({ eventId: "e" }));
+    expect(denied).toMatchObject({ status: 403, kind: "http", code: "ErrorAccessDenied" });
+    expect(kind(denied)).toBe("http");
+  });
+
+  it("409 and a 504 from Graph are http errors that keep their status", async () => {
+    handler = (_req, res) => graphError(res, 409, "ErrorIrresolvableConflict", "Conflict.");
+    await expect(client().updateEvent({ eventId: "e", patch: {} })).rejects.toMatchObject({
+      status: 409,
+      kind: "http",
+      code: "ErrorIrresolvableConflict",
+    });
+    handler = (_req, res) => graphError(res, 504, "GatewayTimeout", "Backend timed out.");
+    await expect(client().getEvent({ eventId: "e" })).rejects.toMatchObject({ status: 504, kind: "http" });
+  });
+
+  it("an envelope without error.message uses the status text; long messages and codes are capped", async () => {
+    handler = (_req, res) => json(res, 403, { error: { code: "ErrorAccessDenied" } });
+    await expect(client().getEvent({ eventId: "e" })).rejects.toMatchObject({
+      status: 403,
+      code: "ErrorAccessDenied",
+      message: "Forbidden",
+    });
+    handler = (_req, res) => graphError(res, 400, "C".repeat(500), "x".repeat(5_000));
+    const long = await failure(client().getEvent({ eventId: "e" }));
+    expect(long.message).toHaveLength(300);
+    expect(long.code).toHaveLength(100);
+  });
+
+  it("reads Retry-After as an HTTP date too, and ignores one it cannot read", async () => {
+    const at = new Date(Date.now() + 30_000).toUTCString();
+    handler = (_req, res) => graphError(res, 429, "TooManyRequests", "slow", { "Retry-After": at });
+    const dated = await failure(client().getEvent({ eventId: "e" }));
+    expect(dated.retryAfterSeconds).toBeGreaterThanOrEqual(28);
+    expect(dated.retryAfterSeconds).toBeLessThanOrEqual(31);
+    handler = (_req, res) => graphError(res, 429, "TooManyRequests", "slow", { "Retry-After": "soon" });
+    expect((await failure(client().getEvent({ eventId: "e" }))).retryAfterSeconds).toBeUndefined();
+  });
+
   it("maps Graph's error envelope, keeping its code", async () => {
     const error = await client()
       .getEvent({ eventId: "missing" })

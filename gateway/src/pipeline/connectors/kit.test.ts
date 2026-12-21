@@ -5,8 +5,19 @@ import {
   CalendarApiError,
   calendarConnector,
   CONNECTORS,
+  DriveApiError,
+  DropboxApiError,
   FakeCalendarClient,
+  GitHubApiError,
   gmailConnector,
+  HubSpotApiError,
+  JiraApiError,
+  LinearApiError,
+  NotionApiError,
+  OutlookCalendarApiError,
+  OutlookMailApiError,
+  SheetsApiError,
+  SlackApiError,
   type ConnectorManifest,
 } from "@gatepoint/connectors";
 import { describe, expect, it, vi } from "vitest";
@@ -110,6 +121,70 @@ describe("kitRegistration", () => {
     }
     expect(seen).toEqual(["Bearer cached-token", "Bearer fresh-token"]);
     expect(accessToken.mock.calls.map(([, options]) => Boolean(options.forceRefresh))).toEqual([false, true]);
+  });
+});
+
+// Every kit connector's own error class, built as its client builds one.
+type ErrorFactory = (
+  status: number,
+  message: string,
+  kind?: ConstructorParameters<typeof CalendarApiError>[2],
+) => Error;
+const KIT_ERRORS: Record<string, ErrorFactory> = {
+  calendar: (s, m, k) => new CalendarApiError(s, m, k),
+  drive: (s, m, k) => new DriveApiError(s, m, k),
+  sheets: (s, m, k) => new SheetsApiError(s, m, k),
+  outlook_mail: (s, m, k) => new OutlookMailApiError(s, m, { kind: k }),
+  outlook_calendar: (s, m, k) => new OutlookCalendarApiError(s, m, k),
+  slack: (s, m, k) => new SlackApiError(s, m, k),
+  notion: (s, m, k) => new NotionApiError(s, m, k),
+  linear: (s, m, k) => new LinearApiError(s, m, k),
+  jira: (s, m, k) => new JiraApiError(s, m, k),
+  dropbox: (s, m, k) => new DropboxApiError(s, m, k),
+  hubspot: (s, m, k) => new HubSpotApiError(s, m, k),
+};
+const kitManifests = CONNECTORS.filter((manifest) => manifest.id !== "gmail" && manifest.id !== "github");
+
+describe("every kit connector's error mapping", () => {
+  it("covers every connector that runs on its manifest's kit", () => {
+    expect(Object.keys(KIT_ERRORS).sort()).toEqual(kitManifests.map((manifest) => manifest.id).sort());
+  });
+
+  describe.each(kitManifests.map((manifest) => [manifest.id, manifest] as const))("%s", (id, manifest) => {
+    const registration = kitRegistration(manifest);
+    const error = KIT_ERRORS[id];
+
+    it("asks for a reconnect only on a 401, never on a 403 (a missing scope is not a stale token)", () => {
+      expect(registration.upstreamFailure(error(401, "Unauthorized"))?.code).toBe("connection_required");
+      expect(registration.upstreamFailure(error(403, "Forbidden"))?.code).toBe("upstream_error");
+      expect(manifest.client!.errorKind(error(403, "Forbidden"))).toBe("http");
+    });
+
+    it("reports a timeout as may-have-happened, and rate limits, network and HTTP errors as failed", () => {
+      expect(registration.upstreamFailure(error(504, "Slow", "timeout"))?.code).toBe("upstream_timeout");
+      expect(registration.upstreamFailure(error(429, "Slow down", "rate_limited"))?.code).toBe("upstream_error");
+      expect(registration.upstreamFailure(error(502, "Unreachable", "network"))?.code).toBe("upstream_error");
+      for (const status of [404, 409, 500, 503]) {
+        expect(registration.upstreamFailure(error(status, "No")), String(status)).toEqual({
+          code: "upstream_error",
+          message: "No",
+        });
+      }
+    });
+
+    it("maps its provider's token errors: a revoked grant needs a reconnect, a failed refresh does not", () => {
+      expect(registration.upstreamFailure(new OAuth2ConnectionError("invalid_grant", "Revoked."))?.code).toBe(
+        "connection_required",
+      );
+      expect(registration.upstreamFailure(new OAuth2ConnectionError("token_refresh_failed", "Later."))?.code).toBe(
+        "upstream_unavailable",
+      );
+    });
+
+    it("leaves another connector's error to the pipeline", () => {
+      expect(manifest.client!.errorKind(new Error("plain"))).toBeUndefined();
+      expect(registration.upstreamFailure(new GitHubApiError(401, "Bad credentials"))).toBeUndefined();
+    });
   });
 });
 

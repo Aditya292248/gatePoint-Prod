@@ -63,7 +63,9 @@ export function parseRecurrenceRule(line: string): RecurrenceRule | null {
     const date = UNTIL.exec(until);
     if (!date) return null;
     const iso = `${date[1]}-${date[2]}-${date[3]}`;
-    if (Number.isNaN(Date.parse(`${iso}T00:00:00Z`))) return null;
+    // Date.parse rolls an impossible day over ("2027-02-30" is March 2), so the date must round-trip.
+    const parsed = Date.parse(`${iso}T00:00:00Z`);
+    if (Number.isNaN(parsed) || new Date(parsed).toISOString().slice(0, 10) !== iso) return null;
     rule.until = iso;
   }
   const byDay = parts.get("BYDAY");

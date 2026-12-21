@@ -197,6 +197,35 @@ describe("drive.share_file sharing facts", () => {
     });
   });
 
+  it("a subdomain is not the organization: a person there is external, the whole subdomain public", async () => {
+    expect(await share(DRIVE_DEMO_Q4_FOLDER_ID, { type: "user", emailAddress: "cfo@finance.acme.com" })).toMatchObject({
+      share_target_domains: ["finance.acme.com"],
+      shares_externally: true,
+      makes_public: false,
+    });
+    expect(await share(DRIVE_DEMO_Q4_FOLDER_ID, { type: "domain", domain: "finance.acme.com" })).toMatchObject({
+      shares_externally: true,
+      makes_public: true,
+    });
+  });
+
+  it("the address inside <...> decides, and is the one Drive is sent; a trailing dot is the same domain", async () => {
+    const drive = FakeDriveExecutor.demo();
+    const { facts: spoofed } = await drive.run("drive.share_file", {
+      fileId: DRIVE_DEMO_Q4_FOLDER_ID,
+      type: "user",
+      emailAddress: `"dana@acme.com" <${DRIVE_DEMO_VENDOR_ADDRESS}>`,
+    });
+    expect(spoofed).toMatchObject({ share_target_domains: ["northwind-logistics.example"], shares_externally: true });
+    expect(drive.client.shares.at(-1)?.permission.emailAddress).toBe(DRIVE_DEMO_VENDOR_ADDRESS);
+
+    expect(await share(DRIVE_DEMO_Q4_FOLDER_ID, { type: "domain", domain: "acme.com." })).toMatchObject({
+      share_target_domains: ["acme.com"],
+      shares_externally: false,
+      makes_public: false,
+    });
+  });
+
   it("with no verified domains, every share is external", async () => {
     const drive = new FakeDriveExecutor({ client: FakeDriveExecutor.demo().client, tenantVerifiedDomains: [] });
     expect(
