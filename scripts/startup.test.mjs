@@ -192,7 +192,7 @@ describe("README and the agent setup guide match the helpers", () => {
     assert.match(guide, new RegExp(`naming the ${words[Object.keys(GENERATED_SECRETS).length]} generated secrets`));
     assert.match(
       guide,
-      /tools\/list: gmail_search_messages, gmail_get_message, gmail_create_draft, gmail_forward, github_list_repos, github_get_file, github_search_issues, github_create_issue, github_comment_issue, github_create_pull_request, github_commit_file, gatepoint_await_approval\n/,
+      /tools\/list: gmail_search_messages, gmail_get_message, gmail_create_draft, gmail_forward, github_list_repos, github_get_file, github_search_issues, github_create_issue, github_comment_issue, github_create_pull_request, github_commit_file, github_get_issue, github_list_pull_requests, github_get_pull_request, github_list_branches, github_list_commits, github_search_code, github_update_issue, github_review_pull_request, github_create_branch, github_merge_pull_request, gatepoint_await_approval\n/,
     );
   });
 });
