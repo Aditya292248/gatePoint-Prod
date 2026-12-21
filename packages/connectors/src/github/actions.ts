@@ -835,7 +835,7 @@ export const listPullRequests = defineGitHubAction({
       perPage: args.perPage,
       page: args.page,
     });
-    return { repo: args.repo, pulls, ...(hasMore ? { nextPage: args.page + 1 } : {}) };
+    return { repo: args.repo, pulls, ...(hasMore && args.page < MAX_PAGE ? { nextPage: args.page + 1 } : {}) };
   },
 });
 
@@ -1111,7 +1111,7 @@ export const listBranches = defineGitHubAction({
       repo: args.repo,
       defaultBranch: repo.defaultBranch,
       branches,
-      ...(hasMore ? { nextPage: args.page + 1 } : {}),
+      ...(hasMore && args.page < MAX_PAGE ? { nextPage: args.page + 1 } : {}),
     };
   },
 });
@@ -1207,7 +1207,7 @@ export const listCommits = defineGitHubAction({
         const message = clip(commit.message, MAX_COMMENT_LENGTH);
         return { ...commit, message: message.text, messageTruncated: message.truncated };
       }),
-      ...(hasMore ? { nextPage: args.page + 1 } : {}),
+      ...(hasMore && args.page < MAX_PAGE ? { nextPage: args.page + 1 } : {}),
     };
   },
 });

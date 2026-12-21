@@ -11,6 +11,9 @@ import {
   codeSearchQuery,
   getFile,
   issueSearchQuery,
+  listBranches,
+  listCommits,
+  listPullRequests,
   mergePullRequest,
   reviewPullRequest,
   searchCode,
@@ -452,6 +455,21 @@ describe("the newer actions' facts and arguments", () => {
     const args = searchCode.args.parse({ query: "token", repo: "Acme/Web" });
     expect((await searchCode.execute(ctx, args)).items).toEqual([hits[0]]);
     expect(spy).toHaveBeenCalledWith({ q: "token repo:Acme/Web", perPage: 20, page: 1 });
+  });
+
+  it("list_pull_requests, list_branches and list_commits name no next page past the last one they accept", async () => {
+    const { client } = setup();
+    const ctx = { client, tenantVerifiedDomains: [] };
+    vi.spyOn(client, "listPullRequests").mockResolvedValue({ pulls: [], hasMore: true });
+    vi.spyOn(client, "listBranches").mockResolvedValue({ branches: [], hasMore: true });
+    vi.spyOn(client, "listCommits").mockResolvedValue({ commits: [], hasMore: true });
+    for (const action of [listPullRequests, listBranches, listCommits] as AnyActionDefinition[]) {
+      const next = (page: number) =>
+        action.execute(ctx, action.args.parse({ repo: "acme/web", page })) as Promise<{ nextPage?: number }>;
+      expect((await next(99)).nextPage, action.id).toBe(100);
+      expect((await next(100)).nextPage, action.id).toBeUndefined();
+      expect(action.args.safeParse({ repo: "acme/web", page: 101 }).success, action.id).toBe(false);
+    }
   });
 
   it("codeSearchQuery scopes to a repository", () => {
