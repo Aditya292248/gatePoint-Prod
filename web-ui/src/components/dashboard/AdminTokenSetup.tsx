@@ -1,6 +1,15 @@
 import React, { FormEvent, useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { AuthSession } from '../../context/AuthContext';
-import { authApi, type PortalAuthResponse, type SignupInvitation } from '../../services/authApi';
+import {
+  AuthApiError,
+  authApi,
+  isVerificationSent,
+  type PortalAuthResponse,
+  type SignupInvitation,
+  type VerificationSent,
+} from '../../services/authApi';
+import CheckEmail from '../auth/CheckEmail';
 import { cx } from '../../ui';
 import { PORTAL_STORAGE_KEYS } from '../../utils/portalStorage';
 
@@ -61,6 +70,8 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(initialError ?? '');
   const [success, setSuccess] = useState('');
+  // The address a confirmation link was sent to: after a sign-up, or a sign-in refused until it is confirmed.
+  const [checkEmail, setCheckEmail] = useState<string | null>(null);
 
   const canSubmit =
     mode === 'login'
@@ -71,7 +82,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
 
   const submit = async (
     event: FormEvent,
-    request: () => Promise<PortalAuthResponse>,
+    request: () => Promise<PortalAuthResponse | VerificationSent>,
     welcome: (tenantName: string) => string,
     fallbackError: string,
   ) => {
@@ -82,6 +93,10 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
     setSuccess('');
     try {
       const response = await request();
+      if (isVerificationSent(response)) {
+        setCheckEmail(response.email);
+        return;
+      }
       setSuccess(welcome(response.tenant_name));
       onAuthSuccess({
         tenantId: response.tenant_id,
@@ -91,6 +106,10 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
         returnTo: response.return_to,
       });
     } catch (err) {
+      if (err instanceof AuthApiError && err.code === 'email_not_verified') {
+        setCheckEmail(loginForm.email.trim());
+        return;
+      }
       setError(err instanceof Error ? err.message : fallbackError);
     } finally {
       setIsSubmitting(false);
@@ -123,6 +142,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
 
   const toggleMode = (nextMode: AuthMode) => {
     setMode(nextMode);
+    setCheckEmail(null);
     setError('');
     setSuccess('');
   };
@@ -159,7 +179,9 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
           </div>
         )}
 
-        {alternateSignIn ? (
+        {checkEmail ? (
+          <CheckEmail email={checkEmail} returnTo={returnTo} />
+        ) : alternateSignIn ? (
           <>
             {alternateSignIn}
             <div className="my-6 flex items-center gap-3 text-xs uppercase tracking-wide text-gray-500">
@@ -170,7 +192,7 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
           </>
         ) : null}
 
-        {mode === 'login' ? (
+        {checkEmail ? null : mode === 'login' ? (
           <form onSubmit={handleLoginSubmit} className="space-y-5">
             <div>
               <label htmlFor="email" className={labelClass}>
@@ -204,6 +226,12 @@ const AdminTokenSetup: React.FC<AdminTokenSetupProps> = ({
                 className={inputClass}
                 required
               />
+              <Link
+                to="/reset-password"
+                className="mt-2 inline-block text-sm text-gp-link underline-offset-4 hover:underline"
+              >
+                Forgot your password?
+              </Link>
             </div>
 
             <button type="submit" disabled={!canSubmit || isSubmitting} className={submitClass}>

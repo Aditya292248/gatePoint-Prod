@@ -46,6 +46,8 @@ const envSchema = z.object({
   WEB_APP_URL: z.string().optional(),
   // Parsed by parseSignupAllowList into `signupAllowList`.
   SIGNUP_ALLOWED_EMAILS: z.string().optional(),
+  // RESEND_API_KEY and EMAIL_FROM are parsed by parseEmail below into `email`, and deliberately not
+  // part of `env`, so the API key is not passed around.
   // CONNECTOR_MODE and GMAIL_API_URL are parsed by parseConnectors below into `connectors`.
   CONNECTOR_MODE: z.string().optional(),
   GMAIL_API_URL: z.string().optional(),
@@ -279,6 +281,13 @@ export const SLACK_ENDPOINT_DEFAULTS = Object.freeze({
  * The Slack app (src/slack): per-tenant install through Slack OAuth v2, and the signing secret
  * that verifies requests Slack sends to /v1/slack/*.
  */
+/** Sending email through Resend (services/email.ts). */
+export interface EmailConfig {
+  readonly apiKey: string;
+  /** The From header: an address, or `Name <address>`. */
+  readonly from: string;
+}
+
 export interface SlackConfig {
   /**
    * "real": slack.com. "fake" (CONNECTOR_MODE=fake): an in-process stand-in workspace
@@ -456,6 +465,11 @@ export interface Config {
   /** Approval cap: how many approvals may be pending at once, per agent and per tenant. */
   readonly approvalCap: ApprovalCapConfig;
   readonly demo: DemoConfig;
+  /**
+   * RESEND_API_KEY and EMAIL_FROM, or null when both are unset: emails are then logged instead of
+   * sent, and new password accounts are not asked to verify their address (they could not).
+   */
+  readonly email: EmailConfig | null;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -709,6 +723,33 @@ const slackEnvSchema = z.object({
  * Slack is always available: the client id and secret default to placeholders the fake accepts.
  * The redirect URI defaults to <PUBLIC_BASE_URL>/v1/dashboard/slack/callback.
  */
+// An address, or a display name and an address in angle brackets.
+const EMAIL_FROM_PATTERN = /^(?:[^<>"\r\n]+ <([^<>\s]+)>|([^<>\s]+))$/;
+
+function parseEmail(source: NodeJS.ProcessEnv, issues: string[]): EmailConfig | null {
+  const apiKey = optional(source.RESEND_API_KEY);
+  const from = optional(source.EMAIL_FROM);
+  if (!apiKey && !from) return null;
+  if (!apiKey || !from) {
+    issues.push("RESEND_API_KEY and EMAIL_FROM must be set together (or both left unset, to log emails instead).");
+    return null;
+  }
+  const match = EMAIL_FROM_PATTERN.exec(from);
+  const address = match?.[1] ?? match?.[2];
+  if (!address || !z.string().email().safeParse(address).success) {
+    issues.push('EMAIL_FROM must be an address, or a name and an address: "Gatepoint <noreply@example.com>".');
+    return null;
+  }
+  return Object.freeze({
+    apiKey,
+    from,
+    // Keeps the key out of JSON.stringify(config) and anything that logs the config.
+    toJSON() {
+      return { from: this.from, apiKey: "[REDACTED]" };
+    },
+  });
+}
+
 function parseSlack(
   source: NodeJS.ProcessEnv,
   mode: ConnectorMode,
@@ -1193,6 +1234,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     null,
   );
   const approvalCap = parseApprovalCap(source, issues);
+  const email = parseEmail(source, issues);
 
   const webAppUrl = (() => {
     const value = optional(raw.WEB_APP_URL);
@@ -1233,6 +1275,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     caSigningKey,
     approvalCap,
     demo,
+    email,
   });
 }
 

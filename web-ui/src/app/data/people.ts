@@ -1,5 +1,6 @@
 // The workspace's people: members, invitations, and one person's permissions layer by layer
 // (/v1/dashboard/members, /v1/dashboard/invites, /v1/dashboard/people/:userId/...).
+import { isVerificationSent, type VerificationSent } from '../../services/authApi';
 import { gatewayRequest } from './api';
 
 export type Role = 'ADMIN' | 'REVIEWER' | 'VIEWER';
@@ -47,6 +48,8 @@ export interface Invite {
 export interface IssuedInvite {
   invite: Invite;
   link: string;
+  /** Whether the gateway emailed the link; when not, the admin sends it themselves. */
+  emailSent: boolean;
 }
 
 interface MemberJson {
@@ -103,25 +106,37 @@ export async function removeMember(userId: string): Promise<void> {
   await gatewayRequest(`/v1/dashboard/members/${encodeURIComponent(userId)}`, { method: 'DELETE' });
 }
 
+interface IssuedJson {
+  invite: InviteJson;
+  link: string;
+  email_sent: boolean;
+}
+
+const toIssued = (body: IssuedJson): IssuedInvite => ({
+  invite: toInvite(body.invite),
+  link: body.link,
+  emailSent: body.email_sent,
+});
+
 export async function fetchInvites(): Promise<Invite[]> {
   const body = await gatewayRequest<{ invites: InviteJson[] }>('/v1/dashboard/invites');
   return body.invites.map(toInvite);
 }
 
 export async function createInvite(email: string, role: Role): Promise<IssuedInvite> {
-  const body = await gatewayRequest<{ invite: InviteJson; link: string }>('/v1/dashboard/invites', {
+  const body = await gatewayRequest<IssuedJson>('/v1/dashboard/invites', {
     method: 'POST',
     body: JSON.stringify({ email, role }),
   });
-  return { invite: toInvite(body.invite), link: body.link };
+  return toIssued(body);
 }
 
 export async function resendInvite(id: string): Promise<IssuedInvite> {
-  const body = await gatewayRequest<{ invite: InviteJson; link: string }>(
-    `/v1/dashboard/invites/${encodeURIComponent(id)}/resend`,
-    { method: 'POST', body: JSON.stringify({}) },
-  );
-  return { invite: toInvite(body.invite), link: body.link };
+  const body = await gatewayRequest<IssuedJson>(`/v1/dashboard/invites/${encodeURIComponent(id)}/resend`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return toIssued(body);
 }
 
 export async function revokeInvite(id: string): Promise<void> {
@@ -282,8 +297,8 @@ export async function signUpWithInvite(input: {
   name?: string;
   /** The operator's sign-up invitation, on a gateway with an allow-list. */
   signupInvitation?: string;
-}): Promise<JoinedWorkspace> {
-  const body = await gatewayRequest<JoinedJson>('/v1/portal/signup', {
+}): Promise<JoinedWorkspace | VerificationSent> {
+  const body = await gatewayRequest<JoinedJson | VerificationSent>('/v1/portal/signup', {
     method: 'POST',
     body: JSON.stringify({
       email: input.email,
@@ -293,7 +308,8 @@ export async function signUpWithInvite(input: {
       invitation: input.signupInvitation,
     }),
   });
-  return toJoined(body);
+  // A gateway that sends email signs the new account in only once its address is confirmed.
+  return isVerificationSent(body) ? body : toJoined(body);
 }
 
 /** The workspace invitation in a location hash such as "#workspace_invite=gpwi_...&email=...". */

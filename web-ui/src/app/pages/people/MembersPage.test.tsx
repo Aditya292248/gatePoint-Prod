@@ -1,5 +1,5 @@
-// The People page against a stubbed gateway: an admin invites someone and gets the link once, and
-// sees invitations. Negative case: a member who is not an admin gets no invite form, role picker or
+// The People page against a stubbed gateway: an admin invites someone, is told the invitation was
+// emailed (or, when it was not, asked to send the link), gets the link once, and sees invitations. Negative case: a member who is not an admin gets no invite form, role picker or
 // Remove button, and the page never asks for the invitations.
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -32,6 +32,15 @@ const invite = {
   expires_at: '2026-12-16T00:00:00Z',
 };
 
+const LINK = 'https://gp.test/join#workspace_invite=gpwi_x&email=priya%40acme.com';
+
+async function invitePriya() {
+  const form = await screen.findByRole('form', { name: 'Invite someone' });
+  await userEvent.type(within(form).getByLabelText('Email'), 'priya@acme.com');
+  await userEvent.selectOptions(within(form).getByRole('combobox', { name: 'Role' }), 'REVIEWER');
+  await userEvent.click(within(form).getByRole('button', { name: /Invite/ }));
+}
+
 const renderPage = () =>
   render(
     <MemoryRouter>
@@ -42,28 +51,40 @@ const renderPage = () =>
   );
 
 describe('People page', () => {
-  it('lets an admin invite someone and shows the link once', async () => {
+  it('lets an admin invite someone, says it was emailed, and shows the link once', async () => {
     let invites: unknown[] = [];
     const { calls } = stubFetch({
       'GET /v1/dashboard/members': () => json(200, members(true)),
       'GET /v1/dashboard/invites': () => json(200, { invites }),
       'POST /v1/dashboard/invites': () => {
         invites = [invite];
-        return json(201, { invite, link: 'https://gp.test/join#workspace_invite=gpwi_x&email=priya%40acme.com' });
+        return json(201, { invite, link: LINK, email_sent: true });
       },
     });
     renderPage();
-
-    const form = await screen.findByRole('form', { name: 'Invite someone' });
-    await userEvent.type(within(form).getByLabelText('Email'), 'priya@acme.com');
-    await userEvent.selectOptions(within(form).getByRole('combobox', { name: 'Role' }), 'REVIEWER');
-    await userEvent.click(within(form).getByRole('button', { name: /Invite/ }));
+    await invitePriya();
 
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ email: 'priya@acme.com', role: 'REVIEWER' });
-    expect(await screen.findByText(/Send this link to priya@acme.com/)).toBeInTheDocument();
-    expect(screen.getByText('https://gp.test/join#workspace_invite=gpwi_x&email=priya%40acme.com')).toBeInTheDocument();
+    expect(await screen.findByText('Invitation emailed to priya@acme.com.')).toBeInTheDocument();
+    expect(screen.getByText(LINK)).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Invitations' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resend' })).toBeInTheDocument();
+  });
+
+  it('asks the admin to send the link when the invitation was not emailed', async () => {
+    stubFetch({
+      'GET /v1/dashboard/members': () => json(200, members(true)),
+      'GET /v1/dashboard/invites': () => json(200, { invites: [] }),
+      'POST /v1/dashboard/invites': () => json(201, { invite, link: LINK, email_sent: false }),
+    });
+    renderPage();
+    await invitePriya();
+
+    expect(
+      await screen.findByText(/The invitation was not emailed. Send this link to priya@acme.com/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Invitation emailed/)).not.toBeInTheDocument();
+    expect(screen.getByText(LINK)).toBeInTheDocument();
   });
 
   it('shows a member the list only: no invite form, role picker or Remove', async () => {

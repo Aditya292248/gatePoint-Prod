@@ -48,6 +48,8 @@ const JSON_BODY_LIMIT = "10kb";
 const AUTH_RATE_LIMITED_PATHS = [
   "/v1/portal/login",
   "/v1/portal/signup",
+  "/v1/portal/verify-email",
+  "/v1/portal/password-reset",
   "/v1/portal/google",
   "/v1/demo/redeem",
   "/v1/demo/invitations",

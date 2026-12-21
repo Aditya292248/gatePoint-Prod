@@ -1,8 +1,9 @@
 // Workspace invitations: an ADMIN invites one address to join their workspace with a role.
 //
-// - The gateway sends no email. Creating (or resending) an invitation returns its link once, and the
-//   admin sends it to the address. The link is <WEB_APP_URL>/join#workspace_invite=<secret>&email=<address>:
-//   both are in the fragment, which browsers never send to a server. Only sha256(secret) is stored.
+// - Creating (or resending) an invitation emails its link to the address (routes/dashboard/members.ts)
+//   and also returns it once, for the admin to send themselves when the email cannot go out. The link
+//   is <WEB_APP_URL>/join#workspace_invite=<secret>&email=<address>: both are in the fragment, which
+//   browsers never send to a server. Only sha256(secret) is stored.
 // - An invitation is single use, expires, and can be revoked. Resending issues a new secret and a new
 //   expiry, so the old link stops working.
 // - Accepting joins the inviting workspace (a membership with the invited role) instead of creating a
@@ -16,6 +17,7 @@ import { MembershipRole, Prisma, type WorkspaceInvite } from "@prisma/client";
 
 import { HttpError } from "../lib/errors";
 import { sha256Hex } from "../lib/hash";
+import type { Email } from "../services/email";
 import { normalizeAccountEmail } from "../utils/accountEmail";
 import { DAY_MS } from "./signupInvitations";
 
@@ -47,6 +49,33 @@ const newSecret = () => `${SECRET_PREFIX}${randomBytes(32).toString("base64url")
 export function workspaceInviteLink(webAppUrl: string, secret: string, email: string): string {
   const fragment = new URLSearchParams({ workspace_invite: secret, email });
   return `${webAppUrl.replace(/\/+$/, "")}/join#${fragment.toString()}`;
+}
+
+const ROLE_NAMES: Record<MembershipRole, string> = { VIEWER: "a viewer", REVIEWER: "a reviewer", ADMIN: "an admin" };
+
+/** The invitation email. The names are the workspace's and the inviter's own, kept to one short line. */
+export function workspaceInviteEmail(input: {
+  invite: Pick<WorkspaceInvite, "email" | "role" | "expiresAt">;
+  link: string;
+  tenantName: string;
+  inviterName: string;
+}): Email {
+  const oneLine = (value: string) => value.replace(/\s+/g, " ").trim().slice(0, 60);
+  const tenant = oneLine(input.tenantName);
+  const inviter = oneLine(input.inviterName);
+  return {
+    to: input.invite.email,
+    subject: `${inviter} invited you to ${tenant} on Gatepoint`,
+    text: [
+      `${inviter} invited you to join the ${tenant} workspace on Gatepoint as ${ROLE_NAMES[input.invite.role]}.`,
+      "",
+      "Accept the invitation:",
+      input.link,
+      "",
+      `The link works once, only for ${input.invite.email}, and expires on ${input.invite.expiresAt.toISOString().slice(0, 10)} (UTC).`,
+      "If you were not expecting this, ignore this email.",
+    ].join("\n"),
+  };
 }
 
 export function inviteStatus(invite: Pick<WorkspaceInvite, "acceptedAt" | "revokedAt" | "expiresAt">, now: Date) {

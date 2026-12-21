@@ -4,6 +4,7 @@
 import express from "express";
 
 import { portalRoutes } from "./portal";
+import { portalEmailRoutes } from "./portalEmail";
 import { portalGoogleRoutes } from "./portalGoogle";
 import { portalInviteRoutes } from "./portalInvites";
 import { tenantRoutes } from "./tenants";
@@ -33,6 +34,7 @@ import { adminProviderRoutes } from "./admin/providers";
 const router = express.Router();
 
 router.use(portalRoutes);
+router.use(portalEmailRoutes);
 router.use(portalGoogleRoutes);
 router.use(portalInviteRoutes);
 router.use(tenantRoutes);

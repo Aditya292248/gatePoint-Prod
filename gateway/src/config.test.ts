@@ -853,4 +853,35 @@ describe("loadConfig", () => {
       ).toEqual(["OAUTH_CIMD_DEV_ALLOW_HOSTS must not be set in production."]);
     });
   });
+
+  describe("email", () => {
+    it("is off (emails are logged) when RESEND_API_KEY and EMAIL_FROM are both unset", () => {
+      expect(loadConfig(VALID_ENV).email).toBeNull();
+      expect(loadConfig({ ...VALID_ENV, RESEND_API_KEY: " ", EMAIL_FROM: "" }).email).toBeNull();
+    });
+
+    it("reads the key and the From address, and keeps the key out of JSON", () => {
+      const email = loadConfig({
+        ...VALID_ENV,
+        RESEND_API_KEY: "re_secret_value",
+        EMAIL_FROM: "Gatepoint <noreply@mail.gatepoint.dev>",
+      }).email;
+      expect(email).toMatchObject({ apiKey: "re_secret_value", from: "Gatepoint <noreply@mail.gatepoint.dev>" });
+      expect(JSON.stringify(email)).not.toContain("re_secret_value");
+      expect(
+        loadConfig({ ...VALID_ENV, RESEND_API_KEY: "re_x", EMAIL_FROM: "noreply@mail.gatepoint.dev" }).email,
+      ).toMatchObject({ from: "noreply@mail.gatepoint.dev" });
+    });
+
+    it("refuses one without the other, and a From that is not an address", () => {
+      const both = "RESEND_API_KEY and EMAIL_FROM must be set together (or both left unset, to log emails instead).";
+      expect(configError({ ...VALID_ENV, RESEND_API_KEY: "re_x" }).issues).toEqual([both]);
+      expect(configError({ ...VALID_ENV, EMAIL_FROM: "noreply@mail.gatepoint.dev" }).issues).toEqual([both]);
+      for (const from of ["Gatepoint", "Gatepoint <not-an-address>", "a@b.dev, c@d.dev", "Gate\npoint <a@b.dev>"]) {
+        expect(configError({ ...VALID_ENV, RESEND_API_KEY: "re_x", EMAIL_FROM: from }).issues).toEqual([
+          'EMAIL_FROM must be an address, or a name and an address: "Gatepoint <noreply@example.com>".',
+        ]);
+      }
+    });
+  });
 });

@@ -112,6 +112,23 @@ fly secrets set --stage -a gatepoint-gateway \
 - **`OPENAI_API_KEY`** is required at startup, but only dashboard summaries use it. If you don't want summaries, any placeholder will do.
 - **Provider credentials** (Google, GitHub, Slack, Microsoft, ...) don't go here. Paste them into **Connections → Gateway setup** in the web UI after the deploy; they're stored encrypted with the vault key. Environment variables still work and win, as `fly secrets set GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...`.
 
+Then email, which Gatepoint sends through [Resend](https://resend.com): the link that confirms a new account's address, password reset links, and workspace invitations.
+
+1. In Resend, add a sending domain, such as `mail.example.com`, and add the DNS records Resend shows for it at your DNS provider. These are an MX record and an SPF TXT record (`v=spf1 include:amazonses.com ~all`) on `send.mail.example.com`, and a DKIM TXT record at `resend._domainkey.mail.example.com`. If the parent domain has no DMARC record, add a TXT record at `_dmarc.example.com`: `v=DMARC1; p=none; rua=mailto:you@example.com`. Move it to `p=quarantine` once its reports show only your own mail. Wait until Resend says the domain is verified.
+2. Create a Resend API key with **Sending access** for that domain only.
+3. Stage it with the From address:
+
+   ```bash
+   fly secrets set --stage -a gatepoint-gateway \
+     RESEND_API_KEY='re_...' \
+     EMAIL_FROM='Gatepoint <noreply@mail.example.com>'
+   ```
+
+- **Set both or neither.** One alone stops the gateway at startup.
+- **Without them**, the gateway logs each email (address and subject, never the link) instead of sending it. New accounts then sign in without confirming their address, nobody can reset a password, and admins copy invitation links themselves.
+- **With them**, a new password account signs in only after opening the emailed link and entering its password there. Accounts that existed before email verification were marked confirmed by the migration, and Google sign-in doesn't need the link. An account created while the variables were unset is asked to confirm at its next password sign-in. Links in the emails point at `WEB_APP_URL`.
+- A workspace sends at most 50 invitation emails a day. Past that, the admin copies the link.
+
 `fly secrets list -a gatepoint-gateway` shows the names and digests, never the values.
 
 ## 5. Give the gateway a private address, and only that
@@ -225,6 +242,7 @@ https://gatepoint.example.com/mcp
 Before you invite anyone:
 
 - [ ] **`SIGNUP_ALLOWED_EMAILS` was set before the first deploy** (step 4). If the gateway ever ran without it, look at who signed up, and check who owns the instance.
+- [ ] **`RESEND_API_KEY` and `EMAIL_FROM` are set** (step 4), and Resend shows the domain verified. The gateway logs `RESEND_API_KEY is not set` at startup when they aren't.
 - [ ] **`TRUST_PROXY` is `loopback, linklocal, uniquelocal`** (fly.toml). Every hop in front of the gateway is on Fly's private ranges, so `req.ip` is the client that Fly's edge recorded, and per-IP rate limits work. If the audit log shows one `172.16.x.x` or `fdaa:` address for everyone, a hop isn't private as expected: set `TRUST_PROXY = "2"` (Fly's edge and nginx) and deploy again.
 - [ ] **`COOKIE_SECURE = "true"`** (fly.toml), and `force_https = true` on the web app.
 - [ ] **No public default secrets.**
@@ -316,6 +334,8 @@ It's the production setup with these differences:
      OPENAI_API_KEY='placeholder'
    fly secrets set --stage -a gatepoint-staging GATEPOINT_SITE_PASSWORD='<the site password>'
    ```
+
+   There is no `RESEND_API_KEY` either, so staging logs emails instead of sending them, and new accounts sign in without confirming their address. To try the real emails there, stage `RESEND_API_KEY` (a separate key from production's) and `EMAIL_FROM` the same way.
 
    There is no `SIGNUP_ALLOWED_EMAILS`: the site password keeps strangers out, so anyone who has it can sign up without an invitation. The first account owns the staging instance. The password may not contain spaces or `:`. A short one is easy to guess by trying; it guards a test copy, not real data.
 

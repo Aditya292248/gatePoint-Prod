@@ -1,4 +1,11 @@
-// /v1/portal/signup, /v1/portal/login, /v1/portal/logout (Google sign-in: portalGoogle.ts)
+// /v1/portal/signup, /v1/portal/login, /v1/portal/logout (Google sign-in: portalGoogle.ts; the links
+// emailed to confirm an address or reset a password: portalEmail.ts)
+//
+// On a gateway that sends email (RESEND_API_KEY), a password sign-up signs no one in: it answers 202
+// and emails a link that confirms the address and signs in (portal/emailTokens.ts), and signing in
+// with a password is refused until then. An address that already has an account gets the same 202
+// and an email saying so, so the answer does not tell whether it has one. Without email, sign-up
+// signs in at once, as before.
 import express from "express";
 import bcrypt from "bcrypt";
 import { Prisma, MembershipRole } from "@prisma/client";
@@ -32,11 +39,13 @@ import {
   signupNeedsInvitation,
 } from "../portal/signupInvitations";
 import { extractAuditContext } from "../services/auditLog";
+import { emailConfigured } from "../services/email";
+import { sendAccountExistsEmail, sendVerificationEmail } from "../portal/emailTokens";
 import { normalizeAccountEmail } from "../utils/accountEmail";
 
 // Where the web app goes after signing in (e.g. back to the MCP consent screen): only a
 // same-origin relative path. The response echoes it normalized and the web app navigates there.
-const returnToValidator = z
+export const returnToValidator = z
   .string()
   .transform((value, ctx) => {
     const path = safeReturnPath(value);
@@ -48,7 +57,7 @@ const returnToValidator = z
   })
   .optional();
 
-const passwordValidator = z
+export const passwordValidator = z
   .string()
   .min(8, "Password must be at least 8 characters")
   .max(128, "Password must be at most 128 characters");
@@ -92,6 +101,14 @@ const portalLoginSchema = z
   })
   .strict("Unknown fields are not allowed");
 
+const userExists = () =>
+  new HttpError(409, "user_exists", "An account with this email already exists. Please sign in instead.");
+const tenantExists = () =>
+  new HttpError(409, "tenant_exists", "A workspace with this name already exists. Choose another name.");
+
+/** The answer to a sign-up on a gateway that sends email, whether or not the address had an account. */
+const verificationSent = (email: string) => ({ status: "verification_sent", email });
+
 const router = express.Router();
 
 router.post(
@@ -131,12 +148,26 @@ router.post(
       if (!invite || invite.email !== email) throw new WorkspaceInviteInvalidError();
     }
 
-    const existingUser = await prisma.portalUser.findUnique({ where: { email } });
-    if (existingUser) {
-      throw new HttpError(409, "user_exists", "An account with this email already exists. Please sign in instead.");
+    // Also before the existing-user lookup: whether a name is taken must not depend on the address.
+    if (
+      payload.tenant_name !== undefined &&
+      payload.workspace_invite === undefined &&
+      (await prisma.tenant.findUnique({ where: { name: payload.tenant_name }, select: { id: true } }))
+    ) {
+      throw tenantExists();
     }
 
+    // Hashed before the lookup, so an existing address is not answered faster than a new one.
     const passwordHash = await bcrypt.hash(payload.password, BCRYPT_COST);
+    const verifyByEmail = emailConfigured();
+    const existingUser = await prisma.portalUser.findUnique({ where: { email } });
+    if (existingUser) {
+      if (!verifyByEmail) throw userExists();
+      sendAccountExistsEmail(existingUser);
+      res.status(202).json(verificationSent(email));
+      return;
+    }
+
     const ownership = invitation === undefined ? undefined : ({ kind: "invitation", secret: invitation } as const);
     const refusedClaim = async (error: unknown): Promise<never> => {
       // The invitation passed the check above but was used, revoked or expired before the claim.
@@ -146,9 +177,9 @@ router.post(
       }
       switch (uniqueViolationOf(error)) {
         case "tenant_name":
-          throw new HttpError(409, "tenant_exists", "A workspace with this name already exists. Choose another name.");
+          throw tenantExists();
         case "email":
-          throw new HttpError(409, "user_exists", "An account with this email already exists. Please sign in instead.");
+          throw userExists();
         default:
           throw error;
       }
@@ -160,6 +191,11 @@ router.post(
         payload.workspace_invite,
         ownership,
       ).catch(refusedClaim);
+      if (verifyByEmail) {
+        sendVerificationEmail(joined.user, payload.return_to);
+        res.status(202).json(verificationSent(email));
+        return;
+      }
       const session = await createPortalSession({
         tenantId: joined.tenant.id,
         userId: joined.user.id,
@@ -188,6 +224,11 @@ router.post(
       },
       ownership,
     ).catch(refusedClaim);
+    if (verifyByEmail) {
+      sendVerificationEmail(user, payload.return_to);
+      res.status(202).json(verificationSent(email));
+      return;
+    }
 
     const session = await createPortalSession({
       tenantId: tenant.id,
@@ -223,6 +264,15 @@ router.post(
     const passwordValid = user.passwordHash !== null && (await bcrypt.compare(payload.password, user.passwordHash));
     if (!passwordValid) {
       throw new HttpError(401, "invalid_credentials", "Invalid email or password.");
+    }
+    // Checked after the password, so it tells nothing to someone who does not know it. Without
+    // email nobody could confirm, so it is not asked for.
+    if (user.emailVerifiedAt === null && emailConfigured()) {
+      throw new HttpError(
+        403,
+        "email_not_verified",
+        "Confirm your email address first: open the link we emailed you, or send a new one.",
+      );
     }
 
     const requestedTenantId = payload.tenant_id?.trim();

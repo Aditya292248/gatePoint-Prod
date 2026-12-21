@@ -234,6 +234,57 @@ describe('sign-up allow-list', () => {
   });
 });
 
+// A gateway that sends email signs no one in at sign-up, and refuses a password sign-in until the
+// address is confirmed: both show "Check your email", which can send a new link.
+describe('email verification', () => {
+  const consentPath = '/connect/consent?request=req-1';
+
+  it('after sign-up, asks to check email instead of signing in, and can send a new link', async () => {
+    const { calls } = stubFetch({
+      'POST /v1/portal/signup': () => json(202, { status: 'verification_sent', email: 'priya@acme.com' }),
+      'POST /v1/portal/verify-email/resend': () => json(202, { status: 'verification_sent', email: 'priya@acme.com' }),
+    });
+    renderLogin(`/dashboard?returnTo=${encodeURIComponent(consentPath)}`);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create tenant' }));
+    await userEvent.type(screen.getByLabelText('Tenant name'), 'Acme Support');
+    await userEvent.type(screen.getByLabelText('Email'), 'priya@acme.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'correct-horse');
+    await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
+    expect(screen.getByText('priya@acme.com')).toBeInTheDocument();
+    expect(screen.queryByTestId('landed')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create workspace' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Send a new link' }));
+    expect(await screen.findByText(/A new link is on its way/)).toBeInTheDocument();
+    expect(calls.find((call) => call.path === '/v1/portal/verify-email/resend')!.body).toEqual({
+      email: 'priya@acme.com',
+      return_to: consentPath,
+    });
+  });
+
+  it('when sign-in is refused until the address is confirmed, asks to check email', async () => {
+    stubFetch({
+      'POST /v1/portal/login': () =>
+        json(403, { error: { code: 'email_not_verified', message: 'Confirm your email address first.' } }),
+    });
+    renderLogin('/dashboard');
+
+    await signIn();
+
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
+    expect(screen.getByText('priya@acme.com')).toBeInTheDocument();
+    expect(screen.queryByTestId('landed')).not.toBeInTheDocument();
+  });
+
+  it('links to resetting a forgotten password', () => {
+    renderLogin('/dashboard');
+    expect(screen.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute('href', '/reset-password');
+  });
+});
+
 // A gateway with SIGNUP_ALLOWED_EMAILS needs a sign-up invitation for password sign-up.
 // The operator's link is /dashboard#signup_invite=<secret>: the secret stays out of request URLs.
 describe('sign-up invitation link', () => {

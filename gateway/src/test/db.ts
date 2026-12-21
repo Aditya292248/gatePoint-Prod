@@ -52,6 +52,9 @@ export function useTestDatabase(): string | undefined {
   process.env.ROOT_ADMIN_ALLOWED_IPS = "";
   // Open sign-up, whatever a local gateway/.env says (portal/signupAllowList.db.test.ts sets its own).
   process.env.SIGNUP_ALLOWED_EMAILS = "";
+  // Emails are logged, not sent, whatever a local gateway/.env says (suites that send set their own).
+  process.env.RESEND_API_KEY = "";
+  process.env.EMAIL_FROM = "";
   // An Ask call answers approval_pending at once unless a test sets a hold (approvals.db.test.ts).
   process.env.APPROVAL_HOLD_MS ??= "0";
   // Tool-call rate limits are off unless a test passes its own (limits/rateLimit.db.test.ts), so
