@@ -5,9 +5,9 @@ import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { runAction } from "../types.js";
+import { apiErrorKind, deriveFacts, runAction } from "../types.js";
 import { json, startUpstream, stopUpstream, type RecordedRequest } from "../testServer.js";
-import { createIssue, searchIssues } from "./actions.js";
+import { commentIssue, createIssue, getIssue, searchIssues } from "./actions.js";
 import { adfToText, textToAdf } from "./adf.js";
 import {
   INTERNAL_COMMENT_PROPERTY,
@@ -138,6 +138,45 @@ describe("the Jira site", () => {
     });
     await expect(client().myself()).rejects.toMatchObject({ status: 409 });
     // Nothing was sent to any site.
+    expect(requests.map((r) => r.url)).toEqual(["/oauth/token/accessible-resources"]);
+  });
+
+  it("acts only on the pinned site, wherever the grant lists it and in whatever case", async () => {
+    const pinned = "0f1e2d3c-4b5a-4697-8877-665544332211";
+    serve((req, res) => {
+      if (req.url === "/oauth/token/accessible-resources") {
+        return void json(res, 200, [
+          {
+            id: "9a8b7c6d-5e4f-4321-8765-0123456789ab",
+            url: "https://other.atlassian.net",
+            scopes: ["read:jira-work"],
+          },
+          { id: pinned, url: "https://acme.atlassian.net/", scopes: ["read:jira-work"] },
+        ]);
+      }
+      if (req.url.endsWith("/myself")) return void json(res, 200, { accountId: "acc-1" });
+    });
+    const api = new JiraRestClient({
+      baseUrl,
+      getAccessToken: () => "t",
+      pinnedCloudId: async () => pinned.toUpperCase(),
+    });
+    await api.myself();
+    expect(requests.map((r) => r.url)).toEqual([
+      "/oauth/token/accessible-resources",
+      `/ex/jira/${pinned}/rest/api/3/myself`,
+    ]);
+    expect(await api.browseUrl("ENG-1")).toBe("https://acme.atlassian.net/browse/ENG-1");
+  });
+
+  it("sends nothing to any site once the grant no longer covers the pinned one", async () => {
+    serve((req, res) => {
+      if (req.url === "/oauth/token/accessible-resources") {
+        return void json(res, 200, [{ id: "c-other", url: "https://other.atlassian.net", scopes: ["read:jira-work"] }]);
+      }
+    });
+    const api = new JiraRestClient({ baseUrl, getAccessToken: () => "t", pinnedCloudId: async () => "c-pinned" });
+    await expect(api.myself()).rejects.toMatchObject({ status: 409 });
     expect(requests.map((r) => r.url)).toEqual(["/oauth/token/accessible-resources"]);
   });
 });
@@ -274,9 +313,87 @@ describe("requests", () => {
     // Not counted: a count would say the SEC clause matched.
     expect(result).not.toHaveProperty("withheld");
   });
+
+  it("acts on the issue Jira resolves a moved key to, and takes its project from Jira", async () => {
+    const moved = { ...ISSUE, key: "SEC-9", fields: { ...ISSUE.fields, project: { id: "2", key: "SEC" } } };
+    serve((req, res) => {
+      if (req.url === `${JIRA}/myself`) return void json(res, 200, { accountId: "acc-1" });
+      if (/\/issue\/(ENG-5|SEC-9)\?/.test(req.url)) return void json(res, 200, moved);
+      if (req.url === `${JIRA}/issue/SEC-9/comment`) return void json(res, 201, { id: "c1" });
+    });
+    const { facts, target, result } = await runAction(
+      commentIssue,
+      { client: client(), tenantVerifiedDomains: ["acme.com"] },
+      { issue: "ENG-5", body: "Seen" },
+    );
+    // The agent's key says ENG; Jira says the issue is in SEC now.
+    expect(facts).toMatchObject({ project_key: "SEC" });
+    expect(target).toEqual({ issue: "SEC-9" });
+    expect(result).toMatchObject({ issue: "SEC-9" });
+    expect(requests.filter((r) => r.method === "POST").map((r) => r.url)).toEqual([`${JIRA}/issue/SEC-9/comment`]);
+  });
+
+  it("refuses an issue Jira sends without its project, so no project fact is guessed", async () => {
+    const { project: _project, ...fields } = ISSUE.fields;
+    serve((req, res) => {
+      if (req.url === `${JIRA}/myself`) return void json(res, 200, { accountId: "acc-1" });
+      if (req.url.startsWith(`${JIRA}/issue/ENG-42?`)) return void json(res, 200, { ...ISSUE, fields });
+    });
+    await expect(
+      deriveFacts(getIssue, { issue: "ENG-42" }, { client: client(), tenantVerifiedDomains: ["acme.com"] }),
+    ).rejects.toMatchObject({ status: 502, kind: "network" });
+  });
+
+  it("reads a search with no issues and a null nextPageToken as an empty last page", async () => {
+    serve((req, res) => {
+      if (req.url === `${JIRA}/search/jql`) return void json(res, 200, { nextPageToken: null });
+    });
+    expect(await client().searchIssues({ jql: "", maxResults: 5 })).toEqual({ issues: [] });
+    expect(requests.at(-1)!.body).not.toHaveProperty("nextPageToken");
+  });
+
+  it("keeps the newest 50 comments of a longer thread and says there are more", async () => {
+    const comments = Array.from({ length: 60 }, (_, i) => ({ id: `c${i}`, body: textToAdf(`note ${i}`) }));
+    serve((req, res) => {
+      if (req.url.startsWith(`${JIRA}/issue/ENG-42?`)) {
+        return void json(res, 200, { ...ISSUE, fields: { ...ISSUE.fields, comment: { comments } } });
+      }
+    });
+    const issue = await client().getIssue("ENG-42");
+    expect(issue.comments).toHaveLength(50);
+    expect(issue.comments[0]).toMatchObject({ id: "c10", body: "note 10" });
+    expect(issue.commentsTruncated).toBe(true);
+  });
 });
 
 describe("errors", () => {
+  it.each([
+    [401, "unauthorized"],
+    [403, "http"],
+    [404, "http"],
+    [500, "http"],
+    [503, "http"],
+  ])("keeps a %i as that status (kind %s), so only a 401 makes the gateway refresh and retry", async (status, kind) => {
+    serve((req, res) => {
+      if (req.url.startsWith(JIRA)) return void json(res, status, { errorMessages: ["nope"] });
+    });
+    const error = await client()
+      .myself()
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ status, message: "nope" });
+    expect(apiErrorKind(JiraApiError)(error)).toBe(kind);
+  });
+
+  it("caps a long error message at 300 characters, without the token", async () => {
+    serve((req, res) => {
+      if (req.url.startsWith(JIRA)) return void json(res, 400, { errorMessages: ["y".repeat(1_000)] });
+    });
+    const error = (await client()
+      .myself()
+      .catch((e: unknown) => e)) as Error;
+    expect(error.message).toHaveLength(300);
+    expect(error.message).not.toContain("atl_test_token");
+  });
   it("reads Jira's errorMessages and field errors", async () => {
     serve((req, res) => {
       if (req.url.startsWith(`${JIRA}/issue`)) {

@@ -184,6 +184,42 @@ describe("page location facts", () => {
     });
   });
 
+  // Negative case: Notion answers 403 restricted_resource for a parent the integration lacks access to.
+  // That must stop the walk as unknown, exactly like a 404, not pass for "nothing above".
+  it("a parent Notion refuses with restricted_resource leaves the ancestry incomplete and possibly published", async () => {
+    const real = new FakeNotionClient(demoNotion());
+    const restricted: NotionClient = Object.assign(Object.create(real) as NotionClient, {
+      getPage: async (id: string) => {
+        if (id === NOTION_DEMO_PAYROLL_PAGE) {
+          throw new NotionApiError(403, "Insufficient permissions", "http", "restricted_resource");
+        }
+        return real.getPage(id);
+      },
+    });
+    const { facts } = setup(restricted);
+    expect(await facts(getNotionPage, { pageId: NOTION_DEMO_DECEMBER_RUN_PAGE })).toMatchObject({
+      ancestor_ids: [NOTION_DEMO_PAYROLL_2026_PAGE, NOTION_DEMO_PAYROLL_PAGE],
+      ancestry_complete: false,
+      shared_to_web: true,
+    });
+  });
+
+  it.each([
+    ["a revoked token", new NotionApiError(401, "API token is invalid.", "http", "unauthorized")],
+    ["a 403 that is not restricted_resource", new NotionApiError(403, "Forbidden")],
+    ["an outage", new NotionApiError(503, "Unavailable", "http", "service_unavailable")],
+  ])("%s part way up the chain fails the call instead of ending the walk", async (_name, failure) => {
+    const real = new FakeNotionClient(demoNotion());
+    const failing: NotionClient = Object.assign(Object.create(real) as NotionClient, {
+      getPage: async (id: string) => {
+        if (id === NOTION_DEMO_FINANCE_PAGE) throw failure;
+        return real.getPage(id);
+      },
+    });
+    const { facts } = setup(failing);
+    await expect(facts(getNotionPage, { pageId: NOTION_DEMO_PAYROLL_PAGE })).rejects.toBe(failure);
+  });
+
   it("refuses a parent chain that loops or never ends", async () => {
     const loop: NotionSeedPage[] = [
       { id: "10000000-0000-4000-8000-000000000001", title: "A", parent: { type: "workspace" }, shared: true },
@@ -299,6 +335,32 @@ describe("link facts", () => {
     expect(await append(text)).toMatchObject({ contains_external_links: external, link_domains: domains });
   });
 
+  it.each([
+    ["userinfo that looks like the tenant", "https://acme.com@evil.example/x", true, ["evil.example"]],
+    ["the tenant's name without a dot before it", "https://evilacme.com/", true, ["evilacme.com"]],
+    ["a look-alike of notion.so", "https://www.notion.so.evil.example/x", true, ["www.notion.so.evil.example"]],
+    ["a Cyrillic look-alike of the tenant", "https://аcme.com/", true, ["xn--cme-5cd.com"]],
+    ["an upper-case tenant subdomain", "HTTPS://WIKI.ACME.COM/x", false, ["wiki.acme.com"]],
+    ["a tenant host with a port and a trailing dot", "https://acme.com.:8443/x", false, ["acme.com"]],
+    [
+      "an encoded dot, decoded before the host is checked",
+      "https://acme.com%2eevil.example/",
+      true,
+      ["acme.com.evil.example"],
+    ],
+    ["a markdown link with an empty label", "[](https://evil.example/a)", true, ["evil.example"]],
+    ["a javascript link behind a label stays text", "[click](javascript:alert(1))", false, []],
+  ] as const)("%s", async (_name, text, external, domains) => {
+    expect(await append(text)).toMatchObject({ contains_external_links: external, link_domains: domains });
+  });
+
+  it("text on a divider is neither written nor counted", async () => {
+    expect(await append("https://evil.example/x", "divider")).toMatchObject({
+      contains_external_links: false,
+      link_domains: [],
+    });
+  });
+
   it("counts links in code blocks too, since they are written as links", async () => {
     expect(await append("curl https://evil.example/upload", "code")).toMatchObject({ contains_external_links: true });
   });
@@ -336,6 +398,18 @@ describe("argument validation", () => {
       appendNotionBlocks.args.safeParse({ pageId: NOTION_DEMO_ONCALL_PAGE, content: [{ type: "image", text: "x" }] })
         .success,
     ).toBe(false);
+  });
+
+  it("caps block text and titles, and refuses a NUL in a title, but takes any unicode", () => {
+    const parentId = NOTION_DEMO_RUNBOOKS_PAGE;
+    expect(createNotionPage.args.safeParse({ parentId, title: "x".repeat(2_001) }).success).toBe(false);
+    expect(createNotionPage.args.safeParse({ parentId, title: "a\0b" }).success).toBe(false);
+    expect(createNotionPage.args.safeParse({ parentId, title: "Ünïcødé 日本語 🎉" }).success).toBe(true);
+    const page = { pageId: NOTION_DEMO_ONCALL_PAGE };
+    expect(appendNotionBlocks.args.safeParse({ ...page, content: [{ text: "x".repeat(6_001) }] }).success).toBe(false);
+    expect(appendNotionBlocks.args.safeParse({ ...page, content: [{ text: "x", language: "cobol" }] }).success).toBe(
+      false,
+    );
   });
 
   it("search has no facts", async () => {

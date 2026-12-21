@@ -9,6 +9,8 @@ import { runAction } from "../types.js";
 import { json, startUpstream, stopUpstream, type RecordedRequest } from "../testServer.js";
 import { getIssue, updateIssue } from "./actions.js";
 import { createLinearClient, LinearApiError, LinearGraphQLClient } from "./client.js";
+import { FakeLinearClient } from "./fake.js";
+import { linearConnector } from "./manifest.js";
 
 interface Recorded extends Omit<RecordedRequest, "body"> {
   body: { query: string; variables: Record<string, unknown>; operationName: string };
@@ -285,6 +287,68 @@ describe("errors", () => {
     });
   });
 
+  it.each([
+    ["AUTHENTICATION_ERROR", 200, 401, "unauthorized"],
+    ["FORBIDDEN", 200, 403, "http"],
+    ["FORBIDDEN", 403, 403, "http"],
+    ["RATELIMITED", 200, 429, "rate_limited"],
+  ])("reads errors[] code %s in an HTTP %i as %i, %s for the gateway", async (code, httpStatus, status, kind) => {
+    handler = (_req, res) => json(res, httpStatus, { data: null, errors: [{ message: "nope", extensions: { code } }] });
+    const error = await client()
+      .viewer()
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ status });
+    expect(linearConnector.client!.errorKind(error)).toBe(kind);
+  });
+
+  it("keeps the HTTP status of a 401 or 403 that has no JSON body or no error code", async () => {
+    for (const status of [401, 403]) {
+      handler = (_req, res) => {
+        res.writeHead(status);
+        res.end("denied");
+      };
+      await expect(client().viewer()).rejects.toMatchObject({ status, kind: "http" });
+      handler = (_req, res) => json(res, status, { errors: [{ message: "denied" }] });
+      await expect(client().viewer()).rejects.toMatchObject({ status, kind: "http" });
+    }
+  });
+
+  it("refuses partial data that comes with errors, and reads the rate limit from any error or header", async () => {
+    handler = (_req, res) =>
+      json(res, 200, {
+        data: { viewer: VIEWER },
+        errors: [{ message: "Cannot return null for non-nullable field", path: ["viewer", "email"] }],
+      });
+    await expect(client().viewer()).rejects.toMatchObject({ status: 502, kind: "http" });
+
+    handler = (_req, res) =>
+      json(res, 200, {
+        errors: [{ message: "first", extensions: { code: "INVALID_INPUT" } }, { extensions: { code: "RATELIMITED" } }],
+      });
+    await expect(client().viewer()).rejects.toMatchObject({ status: 429, kind: "rate_limited" });
+
+    handler = (_req, res) => json(res, 400, { errors: [{ message: "x" }] }, { "X-RateLimit-Requests-Remaining": "0" });
+    await expect(client().viewer()).rejects.toMatchObject({ status: 429, kind: "rate_limited" });
+  });
+
+  it.todo(
+    "a mutation answered with its payload and errors[] reads as may-have-happened - today it is a plain error, so a created issue can be reported as failed and retried",
+  );
+
+  it("an empty errors[] is no error", async () => {
+    handler = (_req, res) => json(res, 200, { data: { viewer: VIEWER }, errors: [] });
+    await expect(client().viewer()).resolves.toEqual(VIEWER);
+  });
+
+  it("caps a long error message and never includes the token", async () => {
+    handler = (_req, res) => json(res, 400, { errors: [{ message: "m".repeat(1_000) }] });
+    const error = (await client({ token: () => "lin_secret_value" })
+      .viewer()
+      .catch((e: unknown) => e)) as LinearApiError;
+    expect(error.message).toHaveLength(300);
+    expect(error.message).not.toContain("lin_secret_value");
+  });
+
   it("times out as 504", async () => {
     handler = () => {
       // Never answers.
@@ -295,6 +359,29 @@ describe("errors", () => {
   it("maps a refused connection to 502", async () => {
     const closed = new LinearGraphQLClient({ endpoint: "http://127.0.0.1:1/graphql", getAccessToken: () => "t" });
     await expect(closed.viewer()).rejects.toMatchObject({ status: 502, kind: "network" });
+  });
+});
+
+describe("unicode and shapes", () => {
+  it("sends unicode and JSON-special characters in mutation variables unchanged", async () => {
+    handler = (_req, res) =>
+      json(res, 200, {
+        data: { issueCreate: { success: true, issue: { id: ISSUE.id, identifier: "ENG-1", url: "u" } } },
+      });
+    const title = 'Fix "quotes" \\ <script> — Ünïcødé 日本語 🎉';
+    await client().createIssue({ teamId: "t-eng", title, description: "line 1\nline 2 $x" });
+    expect(requests[0].body.variables).toEqual({
+      input: { teamId: "t-eng", title, description: "line 1\nline 2 $x" },
+    });
+  });
+
+  it("maps an issue to the same shape the fake answers with", async () => {
+    handler = (_req, res) => json(res, 200, { data: { issue: { ...ISSUE, comments: { nodes: [] } } } });
+    const real = await client().getIssue("SEC-12");
+    const fake = await new FakeLinearClient().getIssue("SEC-12");
+    expect(Object.keys(real).sort()).toEqual(Object.keys(fake).sort());
+    expect(Object.keys(real.team).sort()).toEqual(Object.keys(fake.team).sort());
+    expect(Object.keys(real.assignee!).sort()).toEqual(Object.keys(fake.assignee!).sort());
   });
 });
 

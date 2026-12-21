@@ -16,7 +16,7 @@ import {
   searchIssues,
   updateIssue,
 } from "./actions.js";
-import { LinearApiError } from "./client.js";
+import { LinearApiError, type LinearClient } from "./client.js";
 import { FakeLinearClient } from "./fake.js";
 import {
   demoLinear,
@@ -71,6 +71,16 @@ describe("argument schemas", () => {
     expect(createIssue.args.safeParse({ team: "ENG", title: "a\nb" }).success).toBe(false);
     expect(createIssue.args.safeParse({ team: "ENG/../SEC", title: "a" }).success).toBe(false);
     expect(createIssue.args.safeParse({ team: "ENG", title: "a", project: "Dashboard v2" }).success).toBe(false);
+  });
+
+  it("caps titles, bodies and labels, but takes any unicode", () => {
+    expect(createIssue.args.safeParse({ team: "ENG", title: "x".repeat(256) }).success).toBe(false);
+    expect(createIssue.args.safeParse({ team: "ENG", title: 'Ünïcødé 日本語 🎉 "quoted"' }).success).toBe(true);
+    expect(commentIssue.args.safeParse({ issue: "ENG-1", body: "x".repeat(65_537) }).success).toBe(false);
+    expect(commentIssue.args.safeParse({ issue: "ENG-1", body: "" }).success).toBe(false);
+    const labels = Array.from({ length: 21 }, (_, i) => `l${i}`);
+    expect(createIssue.args.safeParse({ team: "ENG", title: "x", labels }).success).toBe(false);
+    expect(createIssue.args.safeParse({ team: "ENG", title: "x", labels: ["  "] }).success).toBe(false);
   });
 
   it("fills search defaults", () => {
@@ -241,6 +251,52 @@ describe("issue facts", () => {
   });
 });
 
+describe("assigns_external_user on the member's own email", () => {
+  // The email Linear holds for the member decides, never how the agent spelled it.
+  function withMember(email: string, guest = false) {
+    const seed = demoLinear();
+    seed.users.push({ id: "05e50000-0000-4000-8000-0000000000ff", name: "New", email, guest });
+    const client = new FakeLinearClient(seed);
+    return (assignee: string) =>
+      deriveFacts(updateIssue, updateIssue.args.parse({ issue: "ENG-41", assignee }), {
+        client,
+        tenantVerifiedDomains: LINEAR_DEMO_TENANT_DOMAINS,
+      });
+  }
+
+  it.each([
+    ["a tenant member in upper case", "Ops@ACME.COM", false],
+    ["a tenant member with a +tag", "ops+linear@acme.com", false],
+    ["a member at a subdomain of the tenant", "ops@eng.acme.com", true],
+    ["a look-alike of the tenant", "ops@acme.com.evil.example", true],
+    ["a look-alike with the tenant as a prefix", "ops@acme.co", true],
+  ])("%s (%s) -> %s", async (_name, email, external) => {
+    expect(await withMember(email)(email.toLowerCase())).toMatchObject({ assigns_external_user: external });
+  });
+
+  it("a guest at the tenant's own domain is still outside", async () => {
+    expect(await withMember("contractor@acme.com", true)("contractor@acme.com")).toMatchObject({
+      assigns_external_user: true,
+    });
+  });
+
+  it("a member Linear answers with an email that does not parse is outside", async () => {
+    const real = new FakeLinearClient(demoLinear());
+    const client: LinearClient = Object.assign(Object.create(real) as FakeLinearClient, {
+      findUserByEmail: async (email: string) => ({ ...(await real.findUserByEmail(email))!, email: "" }),
+    });
+    const facts = await deriveFacts(
+      updateIssue,
+      updateIssue.args.parse({ issue: "ENG-41", assignee: "dan@acme.com" }),
+      {
+        client,
+        tenantVerifiedDomains: LINEAR_DEMO_TENANT_DOMAINS,
+      },
+    );
+    expect(facts).toMatchObject({ assigns_external_user: true });
+  });
+});
+
 describe("create_issue facts", () => {
   it("reads the team from Linear, whatever case the agent used", async () => {
     const { facts } = setup();
@@ -312,6 +368,23 @@ describe("search_issues facts", () => {
     const { facts } = setup();
     expect(await facts(searchIssues, { team: "sec" })).toEqual({ team_key: "SEC", searches_all_teams: false });
     expect(await facts(searchIssues, {})).toEqual({ team_key: "", searches_all_teams: true });
+  });
+});
+
+describe("lookup failures", () => {
+  it.each([
+    ["viewer", { viewer: () => Promise.reject(new LinearApiError(429, "slow", "rate_limited", "RATELIMITED")) }],
+    [
+      "getIssue",
+      { getIssue: () => Promise.reject(new LinearApiError(401, "revoked", "http", "AUTHENTICATION_ERROR")) },
+    ],
+  ] as const)("a failed %s fails archive_issue before anything is written", async (_method, overrides) => {
+    const real = new FakeLinearClient(demoLinear());
+    const client: LinearClient = Object.assign(Object.create(real) as FakeLinearClient, overrides);
+    await expect(
+      runAction(archiveIssue, { client, tenantVerifiedDomains: LINEAR_DEMO_TENANT_DOMAINS }, { issue: "SEC-12" }),
+    ).rejects.toBeInstanceOf(LinearApiError);
+    expect(real.writes).toEqual([]);
   });
 });
 

@@ -87,11 +87,12 @@ async function resolveChannel(client: SlackClient, ref: string): Promise<SlackCh
 
 // Someone outside the connected user's organization: a user Slack marks as a stranger (seen through
 // Slack Connect), a guest, or a member of another workspace that is not in the same Enterprise Grid.
+// A user whose workspace Slack left out counts as outside: there is nothing to compare.
 export function isExternalSlackUser(user: SlackUser, viewer: SlackIdentity): boolean {
   if (user.id === viewer.userId) return false;
   if (user.isStranger || user.isRestricted) return true;
   if (viewer.enterpriseId && user.enterpriseId) return user.enterpriseId !== viewer.enterpriseId;
-  return user.teamId !== "" && user.teamId !== viewer.teamId;
+  return user.teamId === "" || user.teamId !== viewer.teamId;
 }
 
 // What `lookup` reads about the conversation a call names.

@@ -5,9 +5,9 @@ import type { Server, ServerResponse } from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { deriveFacts } from "../types.js";
+import { deriveFacts, runAction } from "../types.js";
 import { json, startUpstream, stopUpstream, type RecordedRequest } from "../testServer.js";
-import { dropboxShareLink } from "./actions.js";
+import { dropboxGetFile, dropboxShareLink } from "./actions.js";
 import { dropboxConnector } from "./manifest.js";
 import { createDropboxClient, DropboxApiError, dropboxApiArg, type DropboxClient } from "./client.js";
 
@@ -272,6 +272,38 @@ describe("errors", () => {
     await expect(client().getMetadata("/a")).rejects.toMatchObject({ status: 502, kind: "network" });
   });
 
+  it.each([
+    [401, "invalid_access_token/", "unauthorized"],
+    [403, "no_permission/", "http"],
+    [500, "internal_error/", "http"],
+    [503, "", "http"],
+  ])("keeps a %i (%j) as that status, so only a 401 is retried after a refresh", async (status, summary, kind) => {
+    handler = (_req, res) => dropboxError(res, status, summary);
+    const error = await client()
+      .getMetadata("/a")
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ status, summary });
+    expect(dropboxConnector.client!.errorKind(error)).toBe(kind);
+  });
+
+  it("reads a 409 too_many_write_operations as a rate limit", async () => {
+    handler = (_req, res) => dropboxError(res, 409, "too_many_write_operations/..");
+    const error = await client()
+      .delete("/a.md")
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 429, kind: "rate_limited", summary: "too_many_write_operations/.." });
+  });
+
+  it("keeps a long error_summary short", async () => {
+    handler = (_req, res) => dropboxError(res, 409, `path/not_found/${"x".repeat(1_000)}`);
+    const error = (await client()
+      .getMetadata("/a")
+      .catch((e: unknown) => e)) as DropboxApiError;
+    expect(error.summary).toHaveLength(200);
+    expect(error.message.length).toBeLessThanOrEqual(300);
+    expect(error.is("path/not_found")).toBe(true);
+  });
+
   it("times out", async () => {
     handler = () => undefined;
     await expect(client({ timeoutMs: 50 }).getMetadata("/a")).rejects.toMatchObject({ status: 504, kind: "timeout" });
@@ -307,5 +339,50 @@ describe("facts through the REST client", () => {
     });
     // The links were read for Dropbox's own path, not the agent's spelling.
     expect(bodyOf(requests[1])).toEqual({ path: "/public/kit.md", direct_only: true });
+  });
+
+  it.each([
+    ["a deleted entry", { ".tag": "deleted", name: "a.md", path_lower: "/work/a.md" }],
+    ["an entry without its lowercase path", { ...FILE, path_lower: undefined }],
+  ])("fails closed when get_metadata answers %s", async (_label, entry) => {
+    handler = (_req, res) => json(res, 200, entry);
+    await expect(
+      deriveFacts(dropboxGetFile, { path: "/Work/a.md" }, { client: client(), tenantVerifiedDomains: [] }),
+    ).rejects.toMatchObject({ status: 502, kind: "network" });
+  });
+
+  it.each(["password", "other"])(
+    "never hands back an existing %s link for a team request, and creates nothing",
+    async (visibility) => {
+      handler = (req, res) => {
+        if (req.path.endsWith("get_metadata")) return json(res, 200, FILE);
+        if (req.path.endsWith("create_shared_link_with_settings")) {
+          return dropboxError(res, 409, "shared_link_already_exists/..");
+        }
+        return json(res, 200, {
+          links: [{ url: "https://x", link_permissions: { resolved_visibility: { ".tag": visibility } } }],
+        });
+      };
+      await expect(
+        runAction(
+          dropboxShareLink,
+          { client: client(), tenantVerifiedDomains: [] },
+          { path: "/Work/Q4 plan.md", audience: "team" },
+        ),
+      ).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/more open than team/) });
+    },
+  );
+
+  it("reads a file Dropbox cannot download (a Paper doc) as details without text", async () => {
+    handler = (req, res) => {
+      if (req.path.endsWith("get_metadata")) return json(res, 200, FILE);
+      return dropboxError(res, 409, "unsupported_file/..");
+    };
+    const { result } = await runAction(
+      dropboxGetFile,
+      { client: client(), tenantVerifiedDomains: [] },
+      { path: "/Work/Q4 plan.md" },
+    );
+    expect(result).toMatchObject({ path: "/Work/Q4 plan.md", content: null, contentUnavailable: "unsupported_type" });
   });
 });

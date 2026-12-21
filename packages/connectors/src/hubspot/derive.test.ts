@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { deriveFacts, derivePolicyInputs, presetCondition, runAction, type AnyActionDefinition } from "../types.js";
 import { addNote, archiveRecord, createContact, getRecord, searchRecords, updateDeal } from "./actions.js";
 import { FakeHubSpotClient } from "./fake.js";
-import { HUBSPOT_DEMO_IDS, HUBSPOT_DEMO_PIPELINES, HUBSPOT_DEMO_TENANT_DOMAINS } from "./seed.js";
+import { demoHubSpot, HUBSPOT_DEMO_IDS, HUBSPOT_DEMO_PIPELINES, HUBSPOT_DEMO_TENANT_DOMAINS } from "./seed.js";
 
 const ctx = (client = new FakeHubSpotClient()) => ({ client, tenantVerifiedDomains: HUBSPOT_DEMO_TENANT_DOMAINS });
 
@@ -56,6 +56,21 @@ describe("record facts", () => {
     });
   });
 
+  it("counts a contact whose stored email is in display-name form as outside, and trims a padded one", async () => {
+    const client = new FakeHubSpotClient();
+    const contact = { objectType: "contacts", recordId: HUBSPOT_DEMO_IDS.internalContact };
+    client.setProperty("contacts", HUBSPOT_DEMO_IDS.internalContact, "email", '"Priya" <priya@acme.com>');
+    expect(await facts(getRecord, contact, client)).toMatchObject({
+      contact_email_domain: "",
+      contact_is_external: true,
+    });
+    client.setProperty("contacts", HUBSPOT_DEMO_IDS.internalContact, "email", "  Priya@ACME.com ");
+    expect(await facts(getRecord, contact, client)).toMatchObject({
+      contact_email_domain: "acme.com",
+      contact_is_external: false,
+    });
+  });
+
   it("refuses a record that does not exist before any rule runs", async () => {
     await expect(facts(getRecord, { objectType: "deals", recordId: "123456" })).rejects.toMatchObject({ status: 404 });
   });
@@ -90,12 +105,41 @@ describe("search facts", () => {
       "Unknown deal pipeline",
     );
   });
+
+  it("refuses an archived pipeline by its label", async () => {
+    const seed = demoHubSpot();
+    for (const pipeline of seed.pipelines)
+      if (pipeline.id === HUBSPOT_DEMO_PIPELINES.renewals) pipeline.archived = true;
+    await expect(
+      facts(searchRecords, { objectType: "deals", pipeline: "Renewals" }, new FakeHubSpotClient(seed)),
+    ).rejects.toThrow("Unknown deal pipeline");
+  });
+
+  it.todo(
+    'a Block rule on a pipeline also covers an unscoped deals search - deal_pipeline is "" there and not ' +
+      "declared emptyMeansAll, so a search of every pipeline (which returns that pipeline's deals) passes it",
+  );
+});
+
+describe("arguments", () => {
+  it.each(["1/../2", "abc", "-1", "", "1 ", "１２"])("refuses %j as a record id", (recordId) => {
+    expect(getRecord.args.safeParse({ objectType: "deals", recordId }).success).toBe(false);
+  });
+
+  it("refuses an object type it has no rules for, and a page cursor that is not HubSpot's", () => {
+    expect(getRecord.args.safeParse({ objectType: "tickets", recordId: "1" }).success).toBe(false);
+    expect(searchRecords.args.safeParse({ objectType: "deals", after: "1 OR 2" }).success).toBe(false);
+  });
 });
 
 describe("create_contact facts", () => {
   it.each([
     ["sam@globex.example", "globex.example", true],
     ["Dan@ACME.com", "acme.com", false],
+    ["dan+crm@acme.com", "acme.com", false],
+    [" dan@acme.com ", "acme.com", false],
+    ["dan@sales.acme.com", "sales.acme.com", true],
+    ["dan@acme.com.evil.io", "acme.com.evil.io", true],
   ])("%s is at %s (external: %s)", async (email, domain, external) => {
     expect(await facts(createContact, { email })).toEqual({
       object_type: "contacts",
@@ -163,6 +207,20 @@ describe("update_deal facts", () => {
     );
     expect(updateDeal.args.safeParse({ dealId: "9001", pipeline: "default" }).success).toBe(false);
     expect(updateDeal.args.safeParse({ dealId: "9001" }).success).toBe(false);
+  });
+
+  it("refuses a stage change on a deal whose pipeline HubSpot no longer lists, and denies it under only-pipelines", async () => {
+    const seed = demoHubSpot();
+    seed.pipelines = seed.pipelines.filter((pipeline) => pipeline.id !== HUBSPOT_DEMO_PIPELINES.renewals);
+    const client = new FakeHubSpotClient(seed);
+    await expect(facts(updateDeal, { dealId: HUBSPOT_DEMO_IDS.renewalDeal, stage: "Renewed" }, client)).rejects.toThrow(
+      "Unknown deal pipeline",
+    );
+    client.setProperty("deals", HUBSPOT_DEMO_IDS.salesDeal, "pipeline", "");
+    const derived = await facts(updateDeal, { dealId: HUBSPOT_DEMO_IDS.salesDeal, amount: 1 }, client);
+    expect(derived).toMatchObject({ deal_pipeline: "", moves_pipeline: false });
+    const onlySales = presetCondition(updateDeal, "only_pipelines", { values: ["default"] });
+    expect(decide(updateDeal.id, onlySales, derived)).toBe("deny");
   });
 
   it("execute writes the target policy decided on, and refuses to run without one", async () => {
