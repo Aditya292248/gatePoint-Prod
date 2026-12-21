@@ -755,12 +755,18 @@ export class GitHubRestClient implements GitHubClient {
   }
 }
 
-// GitHub's error body is { message, documentation_url, errors? }.
+// GitHub's error body is { message, documentation_url, errors? }. A 422's message is often only
+// "Unprocessable Entity" or "Validation Failed"; the reason is in errors, as strings or { message }.
 function errorFromResponse(response: Response, text: string): GitHubApiError {
   let message = "";
   try {
-    const json = JSON.parse(text) as { message?: unknown };
-    if (typeof json.message === "string") message = json.message;
+    const json = JSON.parse(text) as { message?: unknown; errors?: unknown };
+    const reasons = (Array.isArray(json.errors) ? json.errors : [])
+      .map((entry: unknown) =>
+        typeof entry === "object" && entry !== null ? (entry as { message?: unknown }).message : entry,
+      )
+      .filter((reason): reason is string => typeof reason === "string" && reason !== "");
+    if (typeof json.message === "string") message = [json.message, reasons.join("; ")].filter(Boolean).join(": ");
   } catch {
     // Not JSON: fall back to the status text.
   }

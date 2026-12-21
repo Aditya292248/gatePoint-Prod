@@ -470,6 +470,35 @@ describe("errors", () => {
     });
   });
 
+  it("adds the reasons GitHub lists in errors, as strings or as objects with a message", async () => {
+    handler = (_req, res) =>
+      json(res, 422, { message: "Unprocessable Entity", errors: ["Review Can not approve your own pull request"] });
+    const review = { owner: "a", repo: "b", pullNumber: 2, event: "APPROVE" as const, body: "" };
+    expect(await failure(client().createPullRequestReview(review))).toMatchObject({
+      status: 422,
+      message: "Unprocessable Entity: Review Can not approve your own pull request",
+    });
+
+    handler = (_req, res) =>
+      json(res, 422, {
+        message: "Validation Failed",
+        errors: [{ resource: "PullRequest", code: "custom", message: "No commits between main and feature" }],
+      });
+    expect(
+      await failure(
+        client().createPullRequest({
+          owner: "a",
+          repo: "b",
+          title: "t",
+          body: "",
+          head: "feature",
+          base: "main",
+          draft: false,
+        }),
+      ),
+    ).toMatchObject({ status: 422, message: "Validation Failed: No commits between main and feature" });
+  });
+
   it("maps a rate limit (403 with no remaining quota, or 429) to 429", async () => {
     handler = (_req, res) => json(res, 403, { message: "API rate limit exceeded" }, { "x-ratelimit-remaining": "0" });
     expect(await failure(client().getRepo({ owner: "a", repo: "b" }))).toMatchObject({
