@@ -66,6 +66,50 @@ jobs:
       # Repository-wide checks, such as no references to removed packages.
       - run: pnpm test:repo
 
+  # The README's "Run from source" steps on a clean checkout (no packages/*/dist, no gateway/.env):
+  # the gateway must start with `pnpm dev`, and with `pnpm build` + `pnpm start`, and answer /health.
+  clean-start:
+    name: clean checkout starts
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: gatepoint
+          POSTGRES_PASSWORD: gatepoint
+          POSTGRES_DB: gatepoint
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gatepoint -d gatepoint"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: README step 1 (configure the gateway)
+        working-directory: gateway
+        run: |
+          cp .env.example .env
+          node scripts/generate-admin-token.js > /dev/null
+          sed -i 's|^DATABASE_URL=.*|DATABASE_URL=postgresql://gatepoint:gatepoint@localhost:5432/gatepoint|' .env
+      - name: README step 2 (schema, then pnpm dev)
+        working-directory: gateway
+        run: |
+          pnpm exec prisma generate
+          pnpm exec prisma migrate deploy
+          node ../scripts/ci/start-and-check.mjs pnpm dev
+      - name: pnpm build, then pnpm start
+        run: |
+          pnpm build
+          cd gateway && node ../scripts/ci/start-and-check.mjs pnpm start
+
   secret-scan:
     name: secret scan (gitleaks)
     runs-on: ubuntu-latest
