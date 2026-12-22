@@ -211,6 +211,24 @@ export const LINEAR_SETUP: ProviderSetupSpec = {
   docsUrl: "https://linear.app/settings/api/applications/new",
 };
 
+export const SUPABASE_SETUP: ProviderSetupSpec = {
+  name: "Supabase",
+  purpose:
+    "A Supabase OAuth app (Organization settings > OAuth Apps) for connecting Supabase organizations. Give it the scopes Projects: read, Database: read and write, and Environment: read (add Edge Functions: read to let agents list Edge Functions). People connect it; nobody enters a project API key, and a service_role key must never be given to an agent: it bypasses Row Level Security.",
+  fields: [
+    {
+      key: "clientId",
+      label: "Client ID",
+      env: "SUPABASE_CLIENT_ID",
+      pattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      patternHint: "Supabase OAuth client IDs are UUIDs, like 00000000-0000-0000-0000-000000000000.",
+    },
+    { key: "clientSecret", label: "Client secret", env: "SUPABASE_CLIENT_SECRET", secret: true },
+  ],
+  callbackPaths: ["/v1/connections/supabase/callback"],
+  docsUrl: "https://supabase.com/docs/guides/integrations/build-a-supabase-oauth-integration",
+};
+
 /**
  * Every provider the dashboard can configure, in the order the setup form lists them. Slack's app
  * also sends approval requests.
@@ -225,6 +243,7 @@ export const PROVIDER_SETUPS: Readonly<Record<string, ProviderSetupSpec>> = {
   microsoft: MICROSOFT_SETUP,
   notion: NOTION_SETUP,
   linear: LINEAR_SETUP,
+  supabase: SUPABASE_SETUP,
 };
 
 /** The setup spec for a provider id, if the dashboard can configure it. */

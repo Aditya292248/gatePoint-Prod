@@ -16,6 +16,7 @@ import { outlookCalendarConnector } from "./outlook-calendar/manifest.js";
 import { outlookMailConnector } from "./outlook-mail/manifest.js";
 import { sheetsConnector } from "./sheets/manifest.js";
 import { slackConnector } from "./slack/manifest.js";
+import { supabaseConnector } from "./supabase/manifest.js";
 import type { ConnectorManifest } from "./types.js";
 
 export const CONNECTORS: readonly ConnectorManifest[] = Object.freeze([
@@ -32,4 +33,5 @@ export const CONNECTORS: readonly ConnectorManifest[] = Object.freeze([
   jiraConnector,
   dropboxConnector,
   hubspotConnector,
+  supabaseConnector,
 ]);

@@ -124,9 +124,10 @@ describe.skipIf(!databaseUrl)("/v1/admin/providers (real database)", () => {
       "microsoft",
       "notion",
       "linear",
+      "supabase",
     ]);
     // Each new provider shows its callback URL, so it can be registered with the provider.
-    for (const id of ["microsoft", "notion", "linear"]) {
+    for (const id of ["microsoft", "notion", "linear", "supabase"]) {
       expect(providerIn(response.body, id)).toMatchObject({
         callback_urls: [`http://localhost:3000/v1/connections/${id}/callback`],
         status: { configured: false, source: "none" },

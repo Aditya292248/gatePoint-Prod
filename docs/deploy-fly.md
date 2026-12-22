@@ -206,6 +206,7 @@ Open `https://gatepoint.example.com`, sign up as an allow-listed address (the fi
 | Atlassian (Jira)                              | `https://gatepoint.example.com/v1/connections/atlassian/callback`                                                                         |
 | Dropbox                                       | `https://gatepoint.example.com/v1/connections/dropbox/callback`                                                                           |
 | HubSpot                                       | `https://gatepoint.example.com/v1/connections/hubspot/callback`                                                                           |
+| Supabase (OAuth app)                          | `https://gatepoint.example.com/v1/connections/supabase/callback`                                                                          |
 
 Register them character for character. Creating the Google client is described in [VPS step 5](deploy.md#5-create-the-google-oauth-client-for-your-domain), and each provider's app in [docs/connectors.md](connectors.md). Unlike a quick tunnel, these never change.
 

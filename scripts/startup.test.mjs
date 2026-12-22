@@ -119,8 +119,8 @@ describe("clean-checkout startup", () => {
   });
 
   it("gateway start runs the compiled server with tsx, as the Docker image does", () => {
-    assert.equal(gateway.scripts.start, "tsx dist/server.js");
-    assert.match(read("gateway/Dockerfile"), /exec tsx dist\/server\.js/);
+    assert.equal(gateway.scripts.start, "tsx --liftoff-only dist/server.js");
+    assert.match(read("gateway/Dockerfile"), /exec tsx --liftoff-only dist\/server\.js/);
     assert.ok(gateway.dependencies.tsx || gateway.devDependencies?.tsx, "tsx is installed with the gateway");
   });
 });

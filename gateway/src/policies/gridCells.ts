@@ -1,7 +1,12 @@
 // Permission-grid cells in the database: the default cells (by risk tier), saving a cell (compile + version its
 // policy in one transaction) and telling which cells are backed by a hand-edited policy.
 import type { Policy, Prisma, PrismaClient, RuleGridCell } from "@prisma/client";
-import { conditionFields, defaultEffectFor, type AnyActionDefinition } from "@gatepoint/connectors";
+import {
+  conditionFields,
+  defaultConditionsFor,
+  defaultEffectFor,
+  type AnyActionDefinition,
+} from "@gatepoint/connectors";
 import {
   GRID_ANY_AGENT,
   gridConditionFormatProblem,
@@ -40,6 +45,14 @@ export const POLICY_TO_GRID_EFFECT = {
 /** The effect of the "*" x action cell every tenant starts with (@gatepoint/connectors defaultEffectFor). */
 export function gridDefaultEffect(action: AnyActionDefinition): GridEffect {
   return defaultEffectFor(action);
+}
+
+/**
+ * The condition rows the "*" x action cell starts with: none, unless the action declares a default
+ * cell (a SQL query whose reads run and whose writes ask). Ordinary rows, editable like any other.
+ */
+export function gridDefaultConditions(action: AnyActionDefinition): GridCondition[] {
+  return [...defaultConditionsFor(action)];
 }
 
 /** Every connector action, in manifest order: the grid's columns. */
@@ -299,7 +312,7 @@ export async function removeCustomPolicy(
 
 /**
  * Creates the "*" x action cell (and its policy) for every connector action the tenant has no
- * "*" cell for, with the action's default (gridDefaultEffect). Idempotent: existing cells, whatever their
+ * "*" cell for, with the action's default (gridDefaultEffect and gridDefaultConditions). Idempotent: existing cells, whatever their
  * effect, are left alone, so running it again (or for a new action) only fills gaps. An enabled
  * grid policy that already exists without a cell was written by hand: it is kept, and the new
  * cell is flagged custom.
@@ -324,7 +337,7 @@ export async function seedGridDefaults(db: Db, tenantId: string): Promise<number
     agentKey: GRID_ANY_AGENT,
     actionId: action.id,
     effect: gridDefaultEffect(action),
-    conditions: [],
+    conditions: gridDefaultConditions(action),
   }));
   const identifiers = cells.map((cell) => gridPolicyIdentifier(cell.agentKey, cell.actionId));
   const versions = await db.policy.findMany({
@@ -367,7 +380,7 @@ export async function seedGridDefaults(db: Db, tenantId: string): Promise<number
         agentKey: cell.agentKey,
         actionId: cell.actionId,
         effect: cell.effect,
-        conditions: [],
+        conditions: cell.conditions as Prisma.InputJsonValue,
         // An enabled policy that was already there was written by hand.
         custom: enabled.has(policyIdentifier),
         compiledPolicyIdentifier: policyIdentifier,

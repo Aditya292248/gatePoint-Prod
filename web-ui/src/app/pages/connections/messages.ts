@@ -70,6 +70,8 @@ const CONNECT_ERRORS: Record<string, (tool: string, provider: string) => string>
   user_lookup_failed: (_tool, provider) => `Gatepoint couldn't confirm which ${provider} account this is. Try again.`,
   account_lookup_failed: (_tool, provider) =>
     `Gatepoint couldn't confirm which ${provider} account this is. Try again.`,
+  required_scope_missing: (_tool, provider) =>
+    `${provider} didn't give Gatepoint a permission it needs to see your account. Whoever set up the ${provider} app for this server should check its permissions (for Supabase: Projects: read). Then remove Gatepoint from the apps you authorized at ${provider} and connect again.`,
   app_not_installed: (tool) =>
     `The Gatepoint app wasn't installed on any GitHub account, so nothing was connected. Start again with Connect ${tool} and install it on the repositories agents may use.`,
   install_requested: () =>

@@ -601,6 +601,7 @@ describe('ConnectionsPage', () => {
     ['google_error', /Google reported a problem/],
     ['token_exchange_failed', /didn't accept the sign-in/],
     ['invalid_id_token', /couldn't confirm which Google account/],
+    ['required_scope_missing', /didn't give Gatepoint a permission it needs/],
     ['something_new', /Gmail couldn't be connected/],
     ['constructor', /Gmail couldn't be connected/],
   ])('explains ?error=%s in plain words', async (code, message) => {

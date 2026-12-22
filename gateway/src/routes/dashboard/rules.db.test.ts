@@ -44,6 +44,12 @@ const TIER_OF = Object.fromEntries(
   CONNECTORS.flatMap((manifest) => manifest.actions.map((action) => [action.id, action.riskTier])),
 );
 const PINNED_CONNECTORS = new Set(["gmail", "github"]);
+// Actions whose manifest declares its own default cell instead of its tier's: Supabase's run_query is
+// Allow, with condition rows that ask before writes and block DDL and unfiltered deletes; its
+// apply_migration is Ask, with a row that blocks unfiltered deletes.
+const DECLARED_DEFAULT: Record<string, string> = { "supabase.run_query": "ALLOW", "supabase.apply_migration": "ASK" };
+const DECLARED_ROW_COUNT: Record<string, number> = { "supabase.run_query": 9, "supabase.apply_migration": 1 };
+const defaultOf = (actionId: string) => DECLARED_DEFAULT[actionId] ?? TIER_DEFAULT[TIER_OF[actionId]];
 
 interface CellBody {
   agent_key: string;
@@ -113,7 +119,7 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         "github.delete_branch": ["*", "BLOCK"],
       });
       // Every other connector's actions start from their risk tier: read Allow, write Ask, destructive Block.
-      for (const action of ACTIONS) expect(seeded[action], action).toEqual(["*", TIER_DEFAULT[TIER_OF[action]]]);
+      for (const action of ACTIONS) expect(seeded[action], action).toEqual(["*", defaultOf(action)]);
       const policies = (await gridPolicies(a.tenantId)).map((p) => [p.policyIdentifier, p.version, p.isEnabled]);
       expect(policies.sort()).toEqual(ACTIONS.map((action) => [`grid:*:${action}`, 1, true]).sort());
     });
@@ -169,7 +175,7 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
 
         const cells = await prisma.ruleGridCell.findMany({ where: { tenantId, agentKey: "*" } });
         const effects = Object.fromEntries(cells.map((cell) => [cell.actionId, cell.effect]));
-        for (const action of added) expect(effects[action], action).toBe(TIER_DEFAULT[TIER_OF[action]]);
+        for (const action of added) expect(effects[action], action).toBe(defaultOf(action));
         expect(effects["notion.archive_page"]).toBe("BLOCK");
         expect(effects["outlook_mail.send"]).toBe("ASK");
         expect(effects["drive.search_files"]).toBe("ALLOW");
@@ -276,8 +282,12 @@ describe.skipIf(!databaseUrl)("permission grid API (real database)", () => {
         expect(served.get(action.id), action.id).toMatchObject({
           verb: action.verb,
           description: action.description,
-          default_effect: TIER_DEFAULT[action.riskTier],
+          default_effect: defaultOf(action.id),
         });
+        expect(
+          (served.get(action.id) as { default_conditions?: unknown[] }).default_conditions,
+          action.id,
+        ).toHaveLength(DECLARED_ROW_COUNT[action.id] ?? 0);
       }
       // A VIEWER sees the grid but cannot change it.
       expect(response.body.can_edit).toBe(false);

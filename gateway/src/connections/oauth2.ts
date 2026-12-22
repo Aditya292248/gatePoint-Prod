@@ -106,8 +106,20 @@ export interface OAuth2ProviderDefinition {
    */
   scopeParam?: string;
   scopeSeparator?: string;
+  /**
+   * false: no scope parameter on the authorization URL, for a provider whose app is given its scopes
+   * in the provider's own settings (Supabase, which deprecated the parameter). The connectors' scopes
+   * are still what the callback checks the granted ones against. Default true.
+   */
+  scopesInAuthorizeUrl?: boolean;
   /** Reads the token response. Default: RFC 6749 §5.1 (access_token, refresh_token, expires_in, scope). */
   parseTokens?(body: unknown): OAuth2TokenSet | undefined;
+  /**
+   * The RFC 6749 §5.2 error a refused refresh stands for, for a provider that answers without one:
+   * Supabase answers an unknown refresh token with 404 and {"message"}, which would otherwise read as
+   * a passing failure and leave a dead connection ACTIVE.
+   */
+  refreshError?(status: number, body: unknown): { error: string; description?: string } | undefined;
   /**
    * Which account signed in, from the token response (or an API call with its access token).
    * Throws OAuth2AuthorizationError("account_lookup_failed" or a provider code) when it cannot tell.
@@ -171,6 +183,8 @@ export type OAuth2AuthorizationErrorCode =
   | "no_refresh_token"
   | "invalid_id_token"
   | "account_lookup_failed"
+  /** The provider granted the connect, but without a scope reading the account needs (Supabase's projects:read). */
+  | "required_scope_missing"
   | "scope_not_granted"
   | SetupErrorCode;
 
@@ -470,7 +484,9 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       client_id: client.clientId,
       redirect_uri: client.redirectUri,
       response_type: "code",
-      ...(scopes.length ? { [definition.scopeParam ?? "scope"]: scopes.join(definition.scopeSeparator ?? " ") } : {}),
+      ...(scopes.length && definition.scopesInAuthorizeUrl !== false
+        ? { [definition.scopeParam ?? "scope"]: scopes.join(definition.scopeSeparator ?? " ") }
+        : {}),
       ...definition.authorizeParams,
       state,
       ...(definition.pkce
@@ -922,7 +938,7 @@ export function createOAuth2Provider(definition: OAuth2ProviderDefinition): OAut
       true,
     );
 
-    const oauthError = oauthErrorOf(body);
+    const oauthError = oauthErrorOf(body) ?? (status === 200 ? undefined : definition.refreshError?.(status, body));
     if (oauthError?.error === "invalid_grant") {
       // A reconnect may have stored a new token while this refresh was out: then the refused one is
       // simply old, and the connection is fine. Try again with what the vault holds now.

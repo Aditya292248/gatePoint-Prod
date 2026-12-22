@@ -65,6 +65,8 @@ const envSchema = z.object({
   // APPROVAL_{HOLD,POLL,EXPIRY}_MS and DATABASE_LISTEN_URL are parsed by parseApprovals below
   // into `approvals`; DATABASE_LISTEN_URL is not part of `env` because it carries a password.
   // APPROVAL_CAP_PER_{AGENT,TENANT} are parsed by parseApprovalCap below into `approvalCap`.
+  // SUPABASE_API_URL is parsed by parseSupabase below into `supabase`; SUPABASE_CLIENT_ID and
+  // SUPABASE_CLIENT_SECRET are read through providers/credentials.ts.
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -456,6 +458,8 @@ export interface Config {
   /** Approval cap: how many approvals may be pending at once, per agent and per tenant. */
   readonly approvalCap: ApprovalCapConfig;
   readonly demo: DemoConfig;
+  /** Where the Supabase connector reaches Supabase. */
+  readonly supabase: SupabaseConfig;
 }
 
 /** Thrown when the environment is invalid; `issues` has one entry per problem. */
@@ -583,6 +587,7 @@ const PROVIDER_VARIABLE_PAIRS = [
   ["HUBSPOT_CLIENT_ID", "HUBSPOT_CLIENT_SECRET"],
   ["ATLASSIAN_CLIENT_ID", "ATLASSIAN_CLIENT_SECRET"],
   ["DROPBOX_APP_KEY", "DROPBOX_APP_SECRET"],
+  ["SUPABASE_CLIENT_ID", "SUPABASE_CLIENT_SECRET"],
 ] as const;
 
 function checkProviderVariablePairs(source: NodeJS.ProcessEnv, issues: string[]): void {
@@ -962,6 +967,24 @@ export function providerConfigFromCredentials<K extends CredentialProviderId>(
   return { config: (issues.length ? null : config) as Config[K], issues };
 }
 
+/** Where the Supabase connector reaches Supabase. */
+export interface SupabaseConfig {
+  /** SUPABASE_API_URL: the Management API (OAuth endpoints are under it at /v1/oauth). */
+  readonly apiUrl: string;
+}
+
+/** Reads SUPABASE_API_URL (https only in production). */
+function parseSupabase(source: NodeJS.ProcessEnv, issues: string[]): SupabaseConfig {
+  return Object.freeze({
+    apiUrl: parseHttpUrl(
+      "SUPABASE_API_URL",
+      optional(source.SUPABASE_API_URL) ?? "https://api.supabase.com",
+      source.NODE_ENV === "production",
+      issues,
+    ),
+  });
+}
+
 /** Reads CONNECTOR_MODE (default "real") and GMAIL_API_URL (https only in production). */
 function parseConnectors(source: NodeJS.ProcessEnv, issues: string[]): ConnectorsConfig {
   const rawMode = optional(source.CONNECTOR_MODE)?.toLowerCase() ?? "real";
@@ -1194,6 +1217,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   );
   const approvalCap = parseApprovalCap(source, issues);
 
+  const supabase = parseSupabase(source, issues);
+
   const webAppUrl = (() => {
     const value = optional(raw.WEB_APP_URL);
     if (value) {
@@ -1233,6 +1258,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     caSigningKey,
     approvalCap,
     demo,
+    supabase,
   });
 }
 

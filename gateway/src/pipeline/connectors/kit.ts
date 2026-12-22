@@ -11,6 +11,7 @@
  */
 import type { ConnectorManifest, UpstreamErrorKind } from "@gatepoint/connectors";
 
+import { getConfig } from "../../config";
 import { providerEntry } from "../../connections/providers";
 import type { Logger } from "../../lib/logger";
 import { prisma } from "../../prisma";
@@ -85,7 +86,9 @@ export function kitRegistration(manifest: ConnectorManifest): RegisteredConnecto
       const accessToken = providerEntry(provider)?.accessToken;
       if (!accessToken) throw new Error(`Provider ${provider} cannot hand out access tokens for ${manifest.id}.`);
       let forceRefresh = false;
+      const apiUrl = providerEntry(provider)?.apiUrl?.(getConfig());
       const upstream = client.create({
+        ...(apiUrl ? { apiUrl } : {}),
         async getAccessToken(options) {
           const token = await accessToken(ref, { log, forceRefresh: forceRefresh || options?.forceRefresh });
           forceRefresh = false;

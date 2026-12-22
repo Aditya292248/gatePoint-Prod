@@ -1,6 +1,6 @@
 // The connector contract, as one suite connectors run through the real pipeline: Gmail, GitHub,
 // Calendar, Jira, Dropbox, HubSpot, Drive, Sheets, Outlook Mail, Outlook Calendar, Slack, Notion and
-// Linear (registered from CONNECTORS) and the test-only Notes connector. A connector joins by adding
+// Linear, Supabase (registered from CONNECTORS) and the test-only Notes connector. A connector joins by adding
 // one fixture below; the cases for lookups and approval-time changes run only for connectors whose
 // actions have them.
 //
@@ -80,6 +80,10 @@ import {
   type FakeNotionClient,
   LINEAR_SCOPES,
   LinearApiError,
+  SUPABASE_DEMO_BRANCH_REF,
+  SUPABASE_SCOPES,
+  SupabaseApiError,
+  type FakeSupabaseClient,
   type FakeLinearClient,
 } from "@gatepoint/connectors";
 import { MembershipRole, type PrismaClient } from "@prisma/client";
@@ -654,6 +658,44 @@ const FIXTURES: ContractFixture[] = [
       change: (client) => {
         (client as FakeLinearClient).moveIssue("ENG-40", "SEC");
       },
+    },
+  },
+  {
+    connectorId: "supabase",
+    connectionKey: "supabase",
+    scopes: { partial: [SUPABASE_SCOPES.projectsRead], full: Object.values(SUPABASE_SCOPES) },
+    read: { actionId: "supabase.list_projects", args: {} },
+    hidden: { actionId: "supabase.run_query", args: { project_ref: SUPABASE_DEMO_BRANCH_REF, query: "select 1" } },
+    write: {
+      actionId: "supabase.run_query",
+      args: {
+        project_ref: SUPABASE_DEMO_BRANCH_REF,
+        query: "insert into public.orders (id, customer_id, total_cents, status) values (9, 1, 100, 'paid')",
+      },
+    },
+    wrote: (client) => (client as FakeSupabaseClient).writes.some((write) => write.query.includes("values (9")),
+    errors: [
+      { error: () => new SupabaseApiError(500, "Supabase broke"), code: "upstream_error" },
+      { error: () => new SupabaseApiError(0, "Slow", "timeout"), code: "upstream_timeout" },
+    ],
+    // The agent names only a ref: that it is a preview branch comes from Supabase's branch list, and
+    // what the SQL does comes from the parser.
+    lookup: {
+      actionId: "supabase.run_query",
+      args: { project_ref: SUPABASE_DEMO_BRANCH_REF, query: "update public.orders set status = 'void'" },
+      expect: {
+        project_ref: SUPABASE_DEMO_BRANCH_REF,
+        is_branch: true,
+        statement_types: ["update"],
+        updates_without_where: true,
+        tables: ["public.orders"],
+      },
+    },
+    // The branch becomes the production one while a query on it waits for approval.
+    targetChange: {
+      actionId: "supabase.run_query",
+      args: { project_ref: SUPABASE_DEMO_BRANCH_REF, query: "update public.orders set status = 'paid' where id = 2" },
+      change: (client) => (client as FakeSupabaseClient).setBranchDefault(SUPABASE_DEMO_BRANCH_REF, true),
     },
   },
 ];

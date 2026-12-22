@@ -6,7 +6,18 @@
 // where to remove access by hand, and what to call a provider's missing setup (the setup forms
 // themselves come from the gateway: ./GatewaySetup.tsx). Many connectors share one provider (Gmail,
 // Calendar and Drive would all be "google").
-import { Calendar, FileText, Github, HardDrive, List, Mail, Plug, Table, type LucideIcon } from 'lucide-react';
+import {
+  Calendar,
+  Database,
+  FileText,
+  Github,
+  HardDrive,
+  List,
+  Mail,
+  Plug,
+  Table,
+  type LucideIcon,
+} from 'lucide-react';
 import { API_BASE_URL } from '../../../config';
 import type { PermissionAction, Tool } from '../../data/types';
 import { githubPermissionsInWords, scopesInWords } from './messages';
@@ -48,6 +59,16 @@ const PROVIDERS: Record<string, Provider> = {
       memberNeeds: 'the GitHub App and the credential vault',
     },
     scopesInWords: githubPermissionsInWords,
+  },
+  supabase: {
+    name: 'Supabase',
+    revokeHint:
+      "Also remove Gatepoint under your Supabase organization's settings, OAuth Apps, Authorized apps, to be sure.",
+    requirement: {
+      adminNeeds: 'a Supabase OAuth app and a credential vault key',
+      memberNeeds: 'Supabase sign-in and the credential vault',
+    },
+    scopesInWords: (scopes) => scopes,
   },
 };
 
@@ -108,6 +129,7 @@ const ICONS: Record<string, LucideIcon> = {
   'file-text': FileText,
   table: Table,
   list: List,
+  database: Database,
   plug: Plug,
 };
 
