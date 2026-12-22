@@ -10,7 +10,7 @@
     "demo": "pnpm --filter \"@gatepoint/gateway^...\" build && tsx src/cli/demo.ts",
     "generate": "prisma generate",
     "signup-invite": "tsx src/cli/signupInvite.ts",
-    "start": "tsx dist/server.js",
+    "start": "tsx --liftoff-only dist/server.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "validate-policies": "tsx scripts/validate-policies.ts",
